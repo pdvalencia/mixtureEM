@@ -4,6 +4,12 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Add Ubuntu devel and oldrel-1 (release candidate)'
+        type: boolean
+        default: false
 
 name: R-CMD-check.yaml
 
@@ -11,6 +17,8 @@ permissions: read-all
 
 jobs:
   R-CMD-check:
+    # The development mirror runs only on demand, and on a smaller matrix.
+    if: github.repository == 'pdvalencia/mixtureEM' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.config.os }}
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
@@ -18,12 +26,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config:
-          - {os: macos-latest,   r: 'release'}
-          - {os: windows-latest, r: 'release'}
-          - {os: ubuntu-latest,   r: 'devel', http-user-agent: 'release'}
-          - {os: ubuntu-latest,   r: 'release'}
-          - {os: ubuntu-latest,   r: 'oldrel-1'}
+        config: >-
+          ${{ fromJSON(
+            github.repository == 'pdvalencia/mixtureEM' && '[
+              {"os": "macos-latest",   "r": "release"},
+              {"os": "windows-latest", "r": "release"},
+              {"os": "ubuntu-latest",  "r": "devel", "http-user-agent": "release"},
+              {"os": "ubuntu-latest",  "r": "release"},
+              {"os": "ubuntu-latest",  "r": "oldrel-1"}]'
+            || inputs.full && '[
+              {"os": "macos-latest",   "r": "release"},
+              {"os": "ubuntu-latest",  "r": "devel", "http-user-agent": "release"},
+              {"os": "ubuntu-latest",  "r": "release"},
+              {"os": "ubuntu-latest",  "r": "oldrel-1"}]'
+            || '[
+              {"os": "macos-latest",   "r": "release"},
+              {"os": "ubuntu-latest",  "r": "release"}]') }}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}

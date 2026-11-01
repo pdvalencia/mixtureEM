@@ -14,6 +14,8 @@ permissions: read-all
 
 jobs:
   pkgdown:
+    # The site is published from the public repository only.
+    if: github.repository == 'pdvalencia/mixtureEM'
     runs-on: ubuntu-latest
     # Only restrict concurrency for non-PR jobs
     concurrency:
