@@ -29,7 +29,8 @@
 #'
 #' A gap between `"robust"` and `"hessian"` is a sign of misspecification.
 #' Sample `weights` and a `cluster` variable are honoured as in
-#' [`growth_estimates()`].
+#' [`growth_estimates()`]: under a survey design `"hessian"` is replaced by
+#' `"robust"`, with a message.
 #'
 #' A parameter held equal across classes -- a variance under
 #' `variances_equal = TRUE` -- is repeated once per class, with the same
@@ -105,6 +106,7 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
          "cannot be differentiated. Refit with the current version.",
          call. = FALSE)
 
+  se  <- .route_design_se(se, .fit_has_design(fit))
   v   <- .reported_vcov(fit, .measurement_reported, "measurement model",
                         drop_walls = TRUE, prior = TRUE)
   V   <- v[[se]]

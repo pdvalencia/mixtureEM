@@ -825,6 +825,7 @@ fit_lcga <- function(indicator,
                      predictors = NULL,
                      ...) {
 
+  .refuse_wrapper_dots("fit_lcga", names(match.call(expand.dots = FALSE)$...))
   family <- match.arg(family)
   dispersion <- match.arg(dispersion)
   layout <- match.arg(layout)

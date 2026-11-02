@@ -235,3 +235,14 @@ test_that("an LCGA fit reaches the rest of the package", {
   expect_true(all(gen %in% c(0, 1)))
 })
 
+
+test_that("the longitudinal wrappers refuse groups and item effects by name", {
+  set.seed(3)
+  y <- matrix(rbinom(240, 1, 0.5), 60, 4)
+  g <- rep(1:2, 30)
+  expect_error(fit_lcga(y, times = 4, group = g), "multiple-group.*`group`")
+  expect_error(fit_gmm(y + rnorm(240), times = 4, group = g), "multiple-group.*`group`")
+  expect_error(fit_rmlca(y, times = 2, group = g), "multiple-group.*`group`")
+  expect_error(fit_rmlca(y, times = 2, predictors_items = list(V1 = ~ x)),
+               "direct effects.*`predictors_items`")
+})

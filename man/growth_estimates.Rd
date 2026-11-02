@@ -59,12 +59,22 @@ When the model is right the three agree in large samples; a marked gap
 between \code{"robust"} and the other two is a sign of misspecification.
 With sample \code{weights} every case's contribution is weighted, and with a
 \code{cluster} variable the scores are summed within clusters before \eqn{B} is
-formed.
+formed. \code{"hessian"} assumes simple random sampling, so under a survey
+design (sampling weights that are not all equal, strata or clusters) it is
+replaced by the design-based \code{"robust"}, with a message.
 
 Constrained parameters are repeated across the classes they are shared by,
-with the same standard error, as in \code{\link[=measurement_summary]{measurement_summary()}}. The prior
-that keeps the variances away from zero during estimation is not part of
-the variance: these are the standard errors of the likelihood.
+with the same standard error, as in \code{\link[=measurement_summary]{measurement_summary()}}.
+
+The estimates maximise the log-likelihood plus the prior that keeps them
+off the edge of the parameter space (\code{bayes_constants} in \code{\link[=fit_gmm]{fit_gmm()}} and
+\code{\link[=fit_lcga]{fit_lcga()}}), so the information is that sum's, as in
+\code{\link[=measurement_estimates]{measurement_estimates()}}: the prior's curvature is added to \eqn{H},
+and to \eqn{B} on each parameter's natural scale, so that \code{"robust"}
+reduces to \code{"hessian"} when the model holds. Where the likelihood alone is
+nearly flat -- a binomial trajectory class whose probabilities sit close
+to 0 or 1 -- this is what keeps the standard errors finite. With
+\code{bayes_constants = 0} these are the textbook likelihood estimators.
 
 A growth-factor covariance matrix outside the positive semi-definite cone
 still gets standard errors (see \code{psi} in \code{\link[=fit_gmm]{fit_gmm()}}); the point is a

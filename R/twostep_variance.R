@@ -373,6 +373,44 @@
   model_state
 }
 
+# The one-step class regression's variance: the coefficients are estimated
+# jointly with the measurement model, so their covariance is the inverse of
+# the whole model's observed information (log-likelihood plus prior), items,
+# sizes and coefficients together, read off at the coefficients' rows
+# (.reported_vcov(), R/gmm_se.R). The M-step's own Hessian is the complete-
+# data curvature with the posteriors held fixed, which leaves out what the
+# classes' uncertainty costs and understates the standard errors (0.60-0.97
+# of the observed-information ones on simulated sets). `se = "robust"` takes
+# the sandwich on the same information; anything else the observed
+# information. Same K*D layout as the two-step's, anchored on row K before
+# sort_model_classes(). Where it cannot be computed the M-step's Hessian
+# stays, with its label.
+.attach_onestep_covariate_vcov <- function(model_state, X, Y, se = "corrected") {
+  sm <- model_state$sm
+  K  <- model_state$n_components
+  if (!inherits(sm, "covariate") || K < 2L) return(model_state)
+  D  <- ncol(sm$parameters$beta)
+  st <- model_state
+  st$data <- X; st$Y <- Y; st$n_steps <- 1L
+  coefs <- function(fit, s, logits)
+    data.frame(estimate = .step1_pack_sm(s$sm))
+  v <- tryCatch(suppressWarnings(
+         .reported_vcov(st, coefs, "class regression", drop_walls = TRUE,
+                        prior = TRUE)),
+       error = function(e) NULL)
+  robust <- identical(se, "robust")
+  V <- if (robust) v$robust else v$hessian
+  if (is.null(V) || anyNA(V)) return(model_state)
+  out <- matrix(0, K * D, K * D)
+  out[seq_len((K - 1L) * D), seq_len((K - 1L) * D)] <- (V + t(V)) / 2
+  model_state$sm$parameters$V_robust <- out
+  model_state$sm$parameters$V_method <- if (!robust)
+    "Observed information (one step)"
+  else if (isTRUE(model_state$has_survey_design))
+    "Sandwich (one step, survey-linearized)" else "Sandwich (one step)"
+  model_state
+}
+
 # ==============================================================================
 # The same variance for a latent transition model
 # ==============================================================================

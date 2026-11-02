@@ -295,7 +295,7 @@ test_that("the estimator used is recorded and reported", {
   expect_match(analytical_wald_test(fit, "z")$Method, "Bakk")
 })
 
-test_that("BCH reports the case-clustered sandwich; a one-step fit the Hessian", {
+test_that("BCH reports the case-clustered sandwich; a one-step fit the observed information", {
   d <- .cse_sim()
   bch_fit <- function(se) suppressWarnings(suppressMessages(fit_mixture(
     d$X, n_classes = 2, measurement = "binary", predictors = d$Z,
@@ -309,11 +309,23 @@ test_that("BCH reports the case-clustered sandwich; a one-step fit the Hessian",
     expect_false(is.null(bch$sm$parameters$V_robust))
     expect_output(summary(bch), "Standard errors: Case-clustered sandwich")
   }
-  one <- suppressMessages(fit_mixture(
+  # A one-step fit reports the whole model's observed information (items,
+  # sizes and coefficients together), not the M-step's Q-function Hessian,
+  # and with se = "robust" the sandwich on it.
+  one <- function(se) suppressMessages(fit_mixture(
     d$X, n_classes = 2, measurement = "binary", predictors = d$Z,
-    n_steps = 1, n_init = 3, random_state = 1))
-  expect_null(one$sm$parameters$V_robust)
-  expect_output(summary(one), "Standard errors: Q-function Hessian")
+    n_steps = 1, n_init = 3, random_state = 1, se = se))
+  o1 <- one("corrected")
+  expect_false(is.null(o1$sm$parameters$V_robust))
+  expect_output(summary(o1), "Standard errors: Observed information (one step)",
+                fixed = TRUE)
+  expect_output(summary(one("robust")), "Standard errors: Sandwich (one step)",
+                fixed = TRUE)
+  # Never smaller than the complete-data curvature it replaces.
+  K <- o1$n_components; D <- ncol(o1$sm$parameters$beta)
+  q <- .covariate_sigma_full(o1$sm$parameters$beta, o1$sm$parameters$hessian)
+  free <- which(diag(o1$sm$parameters$V_robust) > 0)
+  expect_true(all(diag(o1$sm$parameters$V_robust)[free] >= diag(q)[free] * 0.999))
 })
 
 test_that("the Hessian-based standard errors invert the free block, never the padded matrix", {
@@ -329,6 +341,9 @@ test_that("the Hessian-based standard errors invert the free block, never the pa
   one <- suppressMessages(fit_mixture(
     d$X, n_classes = 2, measurement = "binary", predictors = d$Z,
     n_steps = 1, n_init = 3, random_state = 1))
+  # The fallback a fit takes when the observed information cannot be formed.
+  one$sm$parameters$V_robust <- NULL
+  one$sm$parameters$V_method <- NULL
 
   H <- one$sm$parameters$hessian
   V <- vcov(one)

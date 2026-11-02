@@ -579,7 +579,8 @@ fit_gmm <- function(indicator,
                     ...) {
 
   growth_predictors_expr <- substitute(growth_predictors)
-  residual_given <- !missing(residual) || !missing(residual_equal) ||
+  .refuse_wrapper_dots("fit_gmm", names(match.call(expand.dots = FALSE)$...))
+  residual_given <-!missing(residual) || !missing(residual_equal) ||
     !is.null(residual_covariances)
   family         <- match.arg(family)
   # A character vector naming growth factors picks the random ones directly;

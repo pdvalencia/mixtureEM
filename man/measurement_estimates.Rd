@@ -49,7 +49,8 @@ maximum-likelihood variance when the model is correct.
 
 A gap between \code{"robust"} and \code{"hessian"} is a sign of misspecification.
 Sample \code{weights} and a \code{cluster} variable are honoured as in
-\code{\link[=growth_estimates]{growth_estimates()}}.
+\code{\link[=growth_estimates]{growth_estimates()}}: under a survey design \code{"hessian"} is replaced by
+\code{"robust"}, with a message.
 
 A parameter held equal across classes -- a variance under
 \code{variances_equal = TRUE} -- is repeated once per class, with the same

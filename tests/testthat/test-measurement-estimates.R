@@ -99,3 +99,21 @@ test_that("the prior's curvature counts at default priors and vanishes without o
   expect_equal(measurement_estimates(off, "hessian")$se, plain(off),
                tolerance = 1e-10)
 })
+
+test_that("under sampling weights \"hessian\" is routed to the design-based SE", {
+  set.seed(5)
+  n <- 300
+  z <- rbinom(n, 1, 0.4)
+  X <- matrix(rbinom(n * 5, 1, ifelse(z == 1, 0.8, 0.2)), n)
+  w <- exp(0.5 * z + rnorm(n, 0, 0.3))
+  fit <- fit_mixture(X, n_classes = 2, measurement = "binary", n_init = 3,
+                     random_state = 1, weights = w)
+  expect_message(h <- measurement_estimates(fit, se = "hessian"), "design-based")
+  r <- measurement_estimates(fit, se = "robust")
+  expect_equal(h$se, r$se)
+  # Frequency weights are not a design: no routing.
+  fitf <- fit_mixture(X, n_classes = 2, measurement = "binary", n_init = 3,
+                      random_state = 1, weights = rep(1:2, n / 2),
+                      weight_type = "frequency")
+  expect_no_message(measurement_estimates(fitf, se = "hessian"))
+})

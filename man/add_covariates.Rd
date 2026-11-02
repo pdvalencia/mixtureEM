@@ -42,7 +42,9 @@ Kuha, 2018, eq. 5); see \link{covariate_se}.}
 
 \item{se}{Standard-error estimator for the structural coefficients:
 \code{"corrected"} (default), \code{"robust"}, or \code{"hessian"}. What each is under
-the three-step and under the two-step is in \link{covariate_se}.}
+the three-step and under the two-step is in \link{covariate_se}. On a fit
+with a survey design, \code{"hessian"} is replaced by \code{"robust"} with a
+message.}
 
 \item{assignment}{How step 1's posteriors are turned into the assigned-class
 variable whose classification error the correction inverts.

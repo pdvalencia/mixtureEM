@@ -692,3 +692,49 @@ prepare_covariates <- function(Y, min_level_n = 5L) {
   if (length(lvls)) attr(out, "covariate_levels") <- lvls
   out
 }
+
+# The fit_mixture() arguments a longitudinal wrapper passes on through `...`
+# (`dots`: their names, unevaluated) but whose models it does not build:
+# multiple groups, and direct effects of covariates on items. Refused by name
+# before they reach fit_mixture(), where they would fail on an argument the
+# wrapper never sets.
+.refuse_wrapper_dots <- function(fn, dots) {
+  grp <- intersect(dots, c("group", "group_effects", "group_invariant_items",
+                                  "group_invariant_params", "group_prevalence_equal"))
+  if (length(grp))
+    stop(sprintf(paste0(
+      "%s() does not fit multiple-group models, so `%s` is not available ",
+      "here. To compare groups, enter the grouping variable in `predictors`, ",
+      "or fit each group on its own."), fn, grp[1]), call. = FALSE)
+  dif <- intersect(dots, c("predictors_items", "predictors_items_by_class"))
+  if (length(dif))
+    stop(sprintf(paste0(
+      "%s() does not fit direct effects of covariates on the indicators, so ",
+      "`%s` is not available here; it is a fit_mixture() option for binary ",
+      "and ordinal items measured once."), fn, dif[1]), call. = FALSE)
+  invisible(NULL)
+}
+
+# Does a fit, or a call's survey arguments, carry a survey design: strata,
+# clusters, or sampling weights that are not all equal? Frequency weights are
+# not a design: they say how many cases a row stands for.
+.has_design <- function(strata = NULL, cluster = NULL, weights = NULL,
+                        weight_type = "sampling")
+  !is.null(strata) || !is.null(cluster) ||
+    (!identical(weight_type, "frequency") && length(weights) > 1L &&
+       is.numeric(weights) && length(unique(weights[is.finite(weights)])) > 1L)
+.fit_has_design <- function(fit)
+  isTRUE(fit$has_survey_design) ||
+    .has_design(weights = fit$sample_weights, weight_type = fit$weight_type)
+
+# The model-based "hessian" standard errors assume simple random sampling.
+# Under a survey design they are replaced by the design-based sandwich
+# ("robust"), with a message, wherever a user asks for them.
+.route_design_se <- function(se, design) {
+  if (!identical(se, "hessian") || !isTRUE(design)) return(se)
+  message("This fit has a survey design (sampling weights, strata or ",
+          "clusters), which the model-based \"hessian\" standard errors ",
+          "ignore; the design-based \"robust\" standard errors are reported ",
+          "instead.")
+  "robust"
+}

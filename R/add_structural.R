@@ -263,7 +263,9 @@
 #'   Kuha, 2018, eq. 5); see [covariate_se].
 #' @param se Standard-error estimator for the structural coefficients:
 #'   `"corrected"` (default), `"robust"`, or `"hessian"`. What each is under
-#'   the three-step and under the two-step is in [covariate_se].
+#'   the three-step and under the two-step is in [covariate_se]. On a fit
+#'   with a survey design, `"hessian"` is replaced by `"robust"` with a
+#'   message.
 #' @param assignment How step 1's posteriors are turned into the assigned-class
 #'   variable whose classification error the correction inverts.
 #'   `"proportional"` (default) gives every case a weight in every class equal
@@ -411,6 +413,7 @@ add_covariates <- function(fit, predictors,
   correction      <- match.arg(correction)
   steps           <- .check_steps(steps, corr_set)
   se              <- match.arg(se)
+  se              <- .route_design_se(se, .fit_has_design(fit))
   assignment      <- match.arg(assignment)
   missing_predictors <- match.arg(missing_predictors)
   predictors_expr <- substitute(predictors)
@@ -519,7 +522,8 @@ add_covariates <- function(fit, predictors,
 #'   and `"robust"` its sandwich. An outcome with `covariates` keeps the
 #'   M-step's standard errors.
 #' @param se Standard-error estimator passed on to the third step:
-#'   `"corrected"` (default), `"robust"`, or `"hessian"`. It governs the
+#'   `"corrected"` (default), `"robust"`, or `"hessian"` (replaced by
+#'   `"robust"`, with a message, on a fit with a survey design). It governs the
 #'   covariate part of the third step. Under `correction = "BCH"` every
 #'   outcome, and a BCH model with `predictors`, reports a sandwich clustered
 #'   on the case whatever this is set to, with `"corrected"` adding step 1's
@@ -643,6 +647,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   correction   <- match.arg(correction)
   steps        <- .check_steps(steps, corr_set)
   se           <- match.arg(se)
+  se           <- .route_design_se(se, .fit_has_design(fit))
   assignment   <- match.arg(assignment)
   variances    <- match.arg(variances)
   cov_expr     <- substitute(covariates)

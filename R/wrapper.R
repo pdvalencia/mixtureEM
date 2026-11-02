@@ -2689,6 +2689,7 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
                           refine = refine, warm_start = warm_start,
                           n_cores = n_cores)
     model_state <- .expand_patterns(model_state, coll, X, Y)
+    model_state <- .attach_onestep_covariate_vcov(model_state, X, Y, se)
 
   } else {
     model_state <- fit_em(model_state, X_em, NULL, n_init, max_iter, random_state,
@@ -3642,7 +3643,10 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   \code{"hessian"} inverts the step-3 observed
 #'   information only. On a measurement model the step-1 term cannot be
 #'   computed for, \code{"corrected"} reports the uncorrected estimator with
-#'   a warning. See \code{\link{covariate_se}}.
+#'   a warning. Under a survey design (sampling \code{weights},
+#'   \code{strata} or \code{cluster}) \code{"hessian"}, which assumes simple
+#'   random sampling, is replaced by \code{"robust"} with a message. See
+#'   \code{\link{covariate_se}}.
 #' @param n_cores Positive integer. Number of processes to spread the random
 #'   starts over. The default, \code{1}, runs them one after another in the
 #'   current session. Restarts are independent, so raising this divides the
@@ -3817,6 +3821,8 @@ fit_mixture <- function(indicators = NULL,
   se            <- match.arg(se)
   missing_predictors <- match.arg(missing_predictors)
   assignment    <- match.arg(assignment)
+  se            <- .route_design_se(se, .has_design(strata, cluster, weights,
+                                                    match.arg(weight_type)))
   outcome_type  <- match.arg(outcome_type)
   outcome_variances <- match.arg(outcome_variances)
   group_effects <- match.arg(group_effects)

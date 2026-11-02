@@ -573,7 +573,10 @@ over from step 1 to the step-3 sandwich, following Bakk et al.
 \code{"hessian"} inverts the step-3 observed
 information only. On a measurement model the step-1 term cannot be
 computed for, \code{"corrected"} reports the uncorrected estimator with
-a warning. See \code{\link{covariate_se}}.}
+a warning. Under a survey design (sampling \code{weights},
+\code{strata} or \code{cluster}) \code{"hessian"}, which assumes simple
+random sampling, is replaced by \code{"robust"} with a message. See
+\code{\link{covariate_se}}.}
 
 \item{n_cores}{Positive integer. Number of processes to spread the random
 starts over. The default, \code{1}, runs them one after another in the

@@ -22,6 +22,61 @@ each group's prior is now a third as strong. Fits with
 `group_effects = "prevalence"` or `"none"`, and every single-group fit are
 unchanged.
 
+## One-step class predictors: standard errors from the observed information
+
+The standard errors of class predictors fitted in one step
+(`fit_mixture(predictors = , n_steps = 1)`, and the same option in the
+growth and repeated-measures wrappers) were the M-step's complete-data
+curvature, which holds each case's class membership fixed and so leaves out
+what the uncertainty about it costs. They understated: 0.60 to 0.97 of the
+correct value on simulated sets. `summary()`, `confint()`, `vcov()` and the
+Wald tests now use the inverse of the whole model's observed information
+(item parameters, class sizes and coefficients together, prior included),
+labelled "Observed information (one step)", or with `se = "robust"` the
+sandwich on it. On simulated binary sets these equal the standard errors of
+the textbook definition to 3e-4, with and without the prior and under a
+survey design. **Every one-step class-predictor standard error moves**;
+the coefficients do not.
+
+## `growth_estimates()` counts the prior in the information
+
+The estimates of `fit_gmm()` and `fit_lcga()` maximise the log-likelihood
+plus a prior, and their standard errors now come from that sum's
+information, as `measurement_estimates()`'s have since 0.6.0. Where the
+likelihood alone is nearly flat, as in a binomial trajectory class whose
+probabilities sit close to 0 or 1, the old standard errors were up to three
+times too large, and on large samples could all come back `NA`; they are
+now finite and match the penalised-likelihood definition to 2e-4 on
+simulated sets. **Standard errors move for default-prior fits**; with
+`bayes_constants = 0` nothing changes.
+
+## A runaway binomial trajectory class no longer blanks every standard error
+
+Without a prior, a binomial trajectory class that answers 0 early and 1 late
+can run its coefficients off without bound. Its coefficients are now held
+where they stopped, as many as its few informative occasions cannot
+identify (highest order first), so its other coefficients and every other
+class keep finite standard errors. Before, all of them were `NA`.
+
+## `se = "hessian"` under a survey design
+
+The model-based `"hessian"` standard errors assume simple random sampling.
+Requested on a fit with sampling weights that are not all equal, strata or
+clusters, `measurement_estimates()`, `growth_estimates()`, `fit_mixture()`,
+`add_covariates()` and `add_outcome()` now report the design-based
+`"robust"` ones instead, with a message. Frequency weights are not a design
+and are unaffected.
+
+## Smaller changes
+
+* `measurement_estimates()` and `growth_estimates()` form the observed
+  information from analytic case scores wherever the model has them: the
+  same standard errors (to 1e-5) three to ten times faster, about 1.4 s
+  instead of 15 s for a binary LCA on 30,000 cases.
+* `fit_lcga()`, `fit_gmm()` and `fit_rmlca()` refuse `group =` and the other
+  multiple-group arguments, and `predictors_items =`, by name with a message
+  saying why, instead of failing on an internal argument.
+
 # mixtureEM 0.7.1
 
 A follow-up to 0.7.0: the joint model's latent variables get names of

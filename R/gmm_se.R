@@ -39,12 +39,22 @@
 #' between `"robust"` and the other two is a sign of misspecification.
 #' With sample `weights` every case's contribution is weighted, and with a
 #' `cluster` variable the scores are summed within clusters before \eqn{B} is
-#' formed.
+#' formed. `"hessian"` assumes simple random sampling, so under a survey
+#' design (sampling weights that are not all equal, strata or clusters) it is
+#' replaced by the design-based `"robust"`, with a message.
 #'
 #' Constrained parameters are repeated across the classes they are shared by,
-#' with the same standard error, as in [`measurement_summary()`]. The prior
-#' that keeps the variances away from zero during estimation is not part of
-#' the variance: these are the standard errors of the likelihood.
+#' with the same standard error, as in [`measurement_summary()`].
+#'
+#' The estimates maximise the log-likelihood plus the prior that keeps them
+#' off the edge of the parameter space (`bayes_constants` in [`fit_gmm()`] and
+#' [`fit_lcga()`]), so the information is that sum's, as in
+#' [`measurement_estimates()`]: the prior's curvature is added to \eqn{H},
+#' and to \eqn{B} on each parameter's natural scale, so that `"robust"`
+#' reduces to `"hessian"` when the model holds. Where the likelihood alone is
+#' nearly flat -- a binomial trajectory class whose probabilities sit close
+#' to 0 or 1 -- this is what keeps the standard errors finite. With
+#' `bayes_constants = 0` these are the textbook likelihood estimators.
 #'
 #' A growth-factor covariance matrix outside the positive semi-definite cone
 #' still gets standard errors (see `psi` in [`fit_gmm()`]); the point is a
@@ -116,6 +126,7 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
       !isTRUE(fit$growth$model %in% c("gmm", "lcga")))
     stop("`fit` must be a growth model from fit_gmm() or fit_lcga().",
          call. = FALSE)
+  se <- .route_design_se(se, .fit_has_design(fit))
   v <- .gmm_vcov(fit)
   V <- v[[se]]
   est <- v$table$estimate
@@ -225,7 +236,7 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
 # where it stopped, as measurement_estimates() holds it, rather than making
 # every other standard error NA.
 .gmm_vcov <- function(fit) .reported_vcov(fit, .gmm_reported, "growth model",
-                                          drop_walls = TRUE)
+                                          drop_walls = TRUE, prior = TRUE)
 
 # The same three matrices for any fit .qn_mixture_problem() can pack, with
 # `reported(fit, st, logits)` naming the parameters as they are reported and
@@ -265,8 +276,19 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     S <- cf$S
     info <- cf$info
   } else {
-    S <- .qn_fd_scores(pr$case_ll, par, idx)
-    grad <- function(x) colSums(w * .qn_fd_scores(pr$case_ll, x, idx))
+    # Analytic case scores (R/qn_scores.R) wherever every block has them, one
+    # E-step a point, so the observed information is 2p passes rather than
+    # the 4p^2 of differencing differenced scores; central differences of the
+    # case log-likelihood for the rest.
+    an <- function(x) .qn_mixture_scores(pr$unpack(x), pr$lay, fit$data, pr$Yp)
+    a0 <- an(par)
+    if (!is.null(a0)) {
+      S <- a0$S
+      grad <- function(x) colSums(w * an(x)$S)
+    } else {
+      S <- .qn_fd_scores(pr$case_ll, par, idx)
+      grad <- function(x) colSums(w * .qn_fd_scores(pr$case_ll, x, idx))
+    }
     H <- vapply(idx, function(j) {
       a <- par; a[j] <- a[j] + h[j]
       b <- par; b[j] <- b[j] - h[j]
@@ -315,7 +337,8 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # flat along it, so leaving it in makes the whole information singular and
   # takes every other standard error down with it. It gets a zero row and
   # column, i.e. no sampling variance.
-  keep <- if (drop_walls) !.qn_wall_hit(par, pr$kind) else rep(TRUE, p)
+  keep <- if (drop_walls) !.qn_wall_hit(par, pr$kind) & !.lcga_runaway(pr, sum(w))
+          else rep(TRUE, p)
   inv <- function(M) {
     e <- eigen(M[keep, keep, drop = FALSE], symmetric = TRUE)
     if (min(e$values) <= 1e-8 * max(abs(e$values))) return(NULL)
@@ -347,6 +370,35 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
        hessian = map(Hi),
        opg     = map(Bi),
        robust  = if (is.null(Hi)) NULL else map(Hi %*% meat %*% Hi))
+}
+
+# A binomial trajectory class can run off along a ridge: a class that
+# answers 0 early and 1 late fits better the sharper its switch, so its
+# coefficients grow without bound. They are packed "free", so .qn_wall_hit()
+# cannot see the run, yet the likelihood is flat along it and the whole
+# information is singular. A class's coefficients are identified only by the
+# occasions where its fitted probability is not at 0 or 1: where the class's
+# expected size times p(1 - p), the information one occasion carries about
+# its log-odds, is at least 0.1 of a case. (On a 30,000-case set a 0.6% class
+# at log-odds 9.6 carried 0.012, and left the information singular; a 200-case
+# class at p = 0.996 carries 0.8 and keeps its standard errors.) With r such
+# occasions and p > r coefficients, the p - r highest-order ones are held where they stopped,
+# as a probability at the wall is, and the lower-order ones stay free (with
+# one informative occasion the intercept is estimated and the slope held).
+# The other classes keep their standard errors; the held ones are NA.
+.lcga_runaway <- function(pr, n) {
+  out <- rep(FALSE, length(pr$par))
+  mm  <- pr$unpack(pr$par)$mm
+  if (!inherits(mm, "lcga") || !identical(mm$family, "binomial"))
+    return(out)
+  C    <- mm$parameters$coefs
+  P    <- stats::plogis(mm$design %*% t(C))
+  nk   <- pr$unpack(pr$par)$weights * n
+  r    <- colSums(sweep(P * (1 - P), 2, nk, "*") >= 0.1)
+  cell <- matrix(seq_along(C), nrow(C))
+  for (k in which(r < ncol(C)))
+    out[pr$lay$idx$mm[cell[k, (r[k] + 1L):ncol(C)]]] <- TRUE
+  out
 }
 
 # The case scores and observed information of a growth mixture fitted alone,

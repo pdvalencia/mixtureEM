@@ -16,8 +16,13 @@
 
 test_that("growth_estimates() reproduces the inverse observed information", {
   y   <- .gmm_se_data()
+  # The reference below is the likelihood alone, so the prior is switched
+  # off; with it on, growth_estimates() adds the prior's curvature.
   fit <- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, n_init = 5,
-                                  random_state = 1))
+                                  random_state = 1,
+                                  bayes_constants = list(categorical = 0,
+                                                         latent = 0,
+                                                         variances = 0)))
   ge  <- growth_estimates(fit, se = "hessian")
 
   L  <- cbind(1, 0:3)
@@ -203,4 +208,27 @@ test_that("one-step predictors and a categorical outcome are reported with SEs",
 
 test_that("growth_estimates() refuses a fit that is not a growth model", {
   expect_error(growth_estimates(list()), "fit_gmm")
+})
+
+test_that("a runaway binomial trajectory class is held and the others keep their SEs", {
+  # Class 3 answers 0 at the first two occasions and 1 at the last two, so its
+  # linear log-odds run off along a ridge with the prior off. Only its third
+  # occasion is informative, which identifies one coefficient: its slope is
+  # held (SE NA), its intercept and every other class keep a finite SE, and
+  # there is no warning.
+  set.seed(11)
+  n  <- 300
+  cl <- sample(3, n, TRUE, c(.4, .35, .25))
+  p  <- rbind(plogis(-2 + 0.3 * 0:3), plogis(1.5 + 0.2 * 0:3), c(0, 0, 1, 1))
+  y  <- matrix(rbinom(n * 4, 1, p[cl, ]), n)
+  fit <- fit_lcga(y, times = 4, n_classes = 3, family = "binomial", n_init = 10,
+                  random_state = 1,
+                  bayes_constants = list(categorical = 0, latent = 0))
+  run <- which(abs(fit$mm$parameters$coefs[, 1]) > 30)
+  expect_length(run, 1L)
+  ge <- expect_no_warning(growth_estimates(fit, se = "hessian"))
+  g  <- ge[ge$parameter == "growth_mean", ]
+  expect_true(is.na(g$se[g$class == run & g$item == "linear"]))
+  expect_true(is.finite(g$se[g$class == run & g$item == "intercept"]))
+  expect_true(all(is.finite(g$se[g$class != run])))
 })

@@ -92,7 +92,8 @@ and \code{"robust"} its sandwich. An outcome with \code{covariates} keeps the
 M-step's standard errors.}
 
 \item{se}{Standard-error estimator passed on to the third step:
-\code{"corrected"} (default), \code{"robust"}, or \code{"hessian"}. It governs the
+\code{"corrected"} (default), \code{"robust"}, or \code{"hessian"} (replaced by
+\code{"robust"}, with a message, on a fit with a survey design). It governs the
 covariate part of the third step. Under \code{correction = "BCH"} every
 outcome, and a BCH model with \code{predictors}, reports a sandwich clustered
 on the case whatever this is set to, with \code{"corrected"} adding step 1's

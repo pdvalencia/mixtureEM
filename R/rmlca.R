@@ -86,6 +86,7 @@ fit_rmlca <- function(indicators,
                       predictors = NULL,
                       ...) {
 
+  .refuse_wrapper_dots("fit_rmlca", names(match.call(expand.dots = FALSE)$...))
   measurement_invariance <- match.arg(measurement_invariance)
   layout                 <- match.arg(layout)
   time_invariance        <- measurement_invariance
