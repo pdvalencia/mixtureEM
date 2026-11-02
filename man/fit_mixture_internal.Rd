@@ -28,6 +28,7 @@ fit_mixture_internal(
   se = c("corrected", "robust", "hessian"),
   n_cores = .default_n_cores(),
   missing_predictors = c("listwise", "mean"),
+  constraints = NULL,
   ...
 )
 }
@@ -161,6 +162,9 @@ given here overrides the option.}
 \item{missing_predictors}{What to do with a case missing a covariate:
 \code{"listwise"} (the default) or \code{"mean"}, as in
 \code{\link{fit_mixture}}.}
+
+\item{constraints}{Optional data frame of fixed values and equalities on the
+item parameters, as in \code{\link{fit_mixture}}.}
 
 \item{...}{Additional arguments passed to the measurement or structural
 model constructors (e.g., \code{max_val} for multinoulli models).}

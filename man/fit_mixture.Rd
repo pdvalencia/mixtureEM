@@ -25,6 +25,7 @@ fit_mixture(
   start_from = NULL,
   refine_from = NULL,
   variances_equal = NULL,
+  constraints = NULL,
   n_steps = 1,
   correction = "none",
   assignment = c("proportional", "modal"),
@@ -329,6 +330,32 @@ model is wrong, it fails visibly — a genuinely heteroscedastic class splits
 into two, and the comparison against the free model says so. When the free
 model is wrong it fails silently, as a boundary solution that gets written
 up as a finding.}
+
+\item{constraints}{Optional data frame of fixed values and equalities on the
+item parameters, one row per constrained parameter, named the way
+\code{\link{measurement_estimates}} reports it: \code{parameter}
+(\code{"probability"} for a binary item, the probability of a 1),
+\code{item} (an indicator name) and \code{class} (a class number), plus
+either \code{value}, the number the parameter is fixed at, or
+\code{label}, shared by every row held equal to it. This is how a
+confirmatory latent class model is written: Goodman's (1975) all-nothing
+model fixes one class at 0 on every item and another at 1; a class with a
+known profile is fixed at it; parallel items share one probability within
+a class; an item that does not separate two classes is held equal across
+them.
+
+A fixed parameter is not estimated, so it has no standard error, carries
+no prior, and is not counted in the number of parameters (and hence in
+BIC or the degrees of freedom); a tie is one parameter and its members
+share one standard error. \code{\link{measurement_estimates}} marks the
+rows in its \code{constrained} column. Because the table names classes,
+a constrained fit keeps the class numbering the table gives them and
+\code{order_by_size} has no effect. \code{\link{blrt}} refuses a
+constrained fit, since nothing says which class keeps the constraints
+with one class fewer.
+
+Available for binary items, on single-group models without
+\code{predictors_items}; other item types follow.}
 
 \item{n_steps}{Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 (bias-adjusted three-step; recommended when a structural model is

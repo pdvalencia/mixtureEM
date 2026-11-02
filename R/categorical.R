@@ -77,7 +77,10 @@ init_params.bernoulli <- function(model_state, X, resp, random_state = NULL, ...
     runif(model_state$n_components * ncol(X), 0.25, 0.75),
     nrow = model_state$n_components
   )
-  return(model_state)
+  # A constrained fit holds its fixed cells from the first E-step of every
+  # start (R/constraints.R). The draw above is taken whole first, so the random
+  # stream a start consumes does not depend on the table.
+  return(.constraints_enforce(model_state))
 }
 
 #' @exportS3Method
@@ -105,7 +108,9 @@ m_step.bernoulli <- function(model_state, X, resp, weights = NULL, alpha = NULL,
 
   # Add Dirichlet prior to denominator
   sum_resp <- colSums(resp) + prior_obs
-  pis <- sweep(pis, 1, sum_resp, "/")
+  g <- model_state$constraints$grids$pis
+  pis <- if (is.null(g)) sweep(pis, 1, sum_resp, "/") else
+    .constraints_pool(pis, matrix(sum_resp, K, ncol(pis)), g)
 
   model_state$parameters$pis <- pis
   return(model_state)
@@ -121,6 +126,8 @@ log_likelihood.bernoulli <- function(model_state, X, ...) {
 
 #' @exportS3Method
 n_parameters.bernoulli <- function(model_state, ...) {
+  g <- model_state$constraints$grids$pis
+  if (!is.null(g)) return(g$n_slot)
   return(length(model_state$parameters$pis))
 }
 
@@ -145,6 +152,24 @@ m_step.bernoulli_nan <- function(model_state, X, resp, weights = NULL, alpha = N
   prior_obs <- prior_scale * alpha / K
   pis <- matrix(0, nrow = K, ncol = ncol(X),
                 dimnames = list(NULL, colnames(X)))
+  g <- model_state$constraints$grids$pis
+  # A constrained fit pools sums over cells, so it keeps each cell's numerator
+  # and denominator, all items at once (two products instead of a pass per
+  # item: the loop below was 40% of a constrained fit at n = 50,000). An item
+  # with no observed case stays at 0 / 1, as before.
+  if (!is.null(g)) {
+    M  <- (!is.na(X)) * 1
+    X0 <- X; X0[is.na(X0)] <- 0
+    w  <- weights %||% rep(1, nrow(X))
+    seen <- colSums(M * w) > 0
+    marg <- ifelse(seen, colSums(X0 * w) / colSums(M * w), 0)
+    num <- crossprod(resp, X0) + rep(prior_obs * marg, each = K)
+    den <- crossprod(resp, M) + prior_obs
+    num[, !seen] <- 0; den[, !seen] <- 1
+    pis[] <- .constraints_pool(num, den, g)
+    model_state$parameters$pis <- pis
+    return(model_state)
+  }
 
   for (j in seq_len(ncol(X))) {
     valid <- !is.na(X[, j])

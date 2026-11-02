@@ -5,6 +5,9 @@
 sort_model_classes <- function(model_state) {
   K <- model_state$n_components
   if (K <= 1) return(model_state)
+  # A constraint table names its classes, so a constrained fit keeps the
+  # numbering the table gives them (R/constraints.R).
+  if (!is.null(model_state$mm$constraints)) return(model_state)
 
   new_order <- order(model_state$weights, decreasing = TRUE)
   model_state$weights <- model_state$weights[new_order]
@@ -496,9 +499,23 @@ measurement_summary.default <- function(object,
                 md$handled_by))
   }
   .print_recode_note(object$binary_recode)
-  if (!isTRUE(object$.ri_fit)) .print_boundary_note(do.call(rbind, collected))
+  tab <- do.call(rbind, collected)
+  # A constrained fit marks its fixed and tied rows (R/constraints.R), and a
+  # value fixed at 0 or 1 is not a boundary estimate.
+  if (!is.null(mm$constraints) && !is.null(tab)) {
+    tab$constrained <- .constraints_row_labels(mm, nrow(tab))
+    lab <- tab$constrained[!is.na(tab$constrained)]
+    cat(sprintf(paste0("\nConstrained: %d parameter%s fixed, %d held equal ",
+                       "in %d tie%s (column `constrained`).\n"),
+                sum(lab == "fixed"), if (sum(lab == "fixed") == 1L) "" else "s",
+                sum(lab != "fixed"), length(unique(lab[lab != "fixed"])),
+                if (length(unique(lab[lab != "fixed"])) == 1L) "" else "s"))
+  }
+  if (!isTRUE(object$.ri_fit))
+    .print_boundary_note(if (is.null(tab$constrained)) tab else
+      tab[!(tab$constrained %in% "fixed"), , drop = FALSE])
   cat("=========================================================\n")
-  invisible(do.call(rbind, collected))
+  invisible(tab)
 }
 
 # Names of any polytomous categorical blocks in a measurement model, or
@@ -2311,6 +2328,8 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 #' @param missing_predictors What to do with a case missing a covariate:
 #'   \code{"listwise"} (the default) or \code{"mean"}, as in
 #'   \code{\link{fit_mixture}}.
+#' @param constraints Optional data frame of fixed values and equalities on the
+#'   item parameters, as in \code{\link{fit_mixture}}.
 #' @param ... Additional arguments passed to the measurement or structural
 #'   model constructors (e.g., \code{max_val} for multinoulli models).
 #'
@@ -2367,6 +2386,7 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
                                  se = c("corrected", "robust", "hessian"),
                                  n_cores = .default_n_cores(),
                                  missing_predictors = c("listwise", "mean"),
+                                 constraints = NULL,
                                  ...) {
 
   missing_predictors <- match.arg(missing_predictors)
@@ -2665,6 +2685,10 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   }
   model_state$mm <- .attach_bayes_constants(model_state$mm, bayes_constants)
   model_state$sm <- .attach_bayes_constants(model_state$sm, bayes_constants)
+  # Fixed values and equalities on the item parameters (R/constraints.R).
+  model_state$mm <- .constraints_attach(
+    model_state$mm, constraints,
+    colnames(X) %||% paste0("Item_", seq_len(ncol(X))), n_components)
 
   # Mirror the survey design onto the structural sub-model (see
   # .mirror_design_onto_sm in R/stepwise.R).
@@ -2973,8 +2997,11 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 # category still has that category, so it is fitted over the original's
 # response space and its parameters line up with the original's.
 .refit_cat_args <- function(fitted_mm)
-  if (inherits(fitted_mm, c("multinoulli", "multinoulli_nan")) &&
-      !is.null(fitted_mm$cats)) list(cats = fitted_mm$cats) else list()
+  c(if (inherits(fitted_mm, c("multinoulli", "multinoulli_nan")) &&
+        !is.null(fitted_mm$cats)) list(cats = fitted_mm$cats),
+    # A constrained model is refitted under the same table (R/constraints.R).
+    if (!is.null(fitted_mm$constraints))
+      list(constraints = fitted_mm$constraints$table))
 
 # Level labels for every column of the user's indicators, so a recoded item can
 # say which of the original categories is the one whose probability is reported.
@@ -3407,6 +3434,31 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   into two, and the comparison against the free model says so. When the free
 #'   model is wrong it fails silently, as a boundary solution that gets written
 #'   up as a finding.
+#' @param constraints Optional data frame of fixed values and equalities on the
+#'   item parameters, one row per constrained parameter, named the way
+#'   \code{\link{measurement_estimates}} reports it: \code{parameter}
+#'   (\code{"probability"} for a binary item, the probability of a 1),
+#'   \code{item} (an indicator name) and \code{class} (a class number), plus
+#'   either \code{value}, the number the parameter is fixed at, or
+#'   \code{label}, shared by every row held equal to it. This is how a
+#'   confirmatory latent class model is written: Goodman's (1975) all-nothing
+#'   model fixes one class at 0 on every item and another at 1; a class with a
+#'   known profile is fixed at it; parallel items share one probability within
+#'   a class; an item that does not separate two classes is held equal across
+#'   them.
+#'
+#'   A fixed parameter is not estimated, so it has no standard error, carries
+#'   no prior, and is not counted in the number of parameters (and hence in
+#'   BIC or the degrees of freedom); a tie is one parameter and its members
+#'   share one standard error. \code{\link{measurement_estimates}} marks the
+#'   rows in its \code{constrained} column. Because the table names classes,
+#'   a constrained fit keeps the class numbering the table gives them and
+#'   \code{order_by_size} has no effect. \code{\link{blrt}} refuses a
+#'   constrained fit, since nothing says which class keeps the constraints
+#'   with one class fewer.
+#'
+#'   Available for binary items, on single-group models without
+#'   \code{predictors_items}; other item types follow.
 #' @param n_steps Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 #'   (bias-adjusted three-step; recommended when a structural model is
 #'   present). Defaults to 3 when \code{predictors} or \code{outcome} is
@@ -3799,6 +3851,7 @@ fit_mixture <- function(indicators = NULL,
                         start_from = NULL,
                         refine_from = NULL,
                         variances_equal = NULL,
+                        constraints = NULL,
                         n_steps = 1,
                         correction = "none",
                         assignment = c("proportional", "modal"),
@@ -3882,6 +3935,11 @@ fit_mixture <- function(indicators = NULL,
          "`. For a mixed measurement model, pass the ",
          "constraint in the measurement descriptor itself.", call. = FALSE)
 
+  if (!is.null(constraints) && (!is.null(group) || !is.null(predictors_items) ||
+                                 !is.null(start_from) || !is.null(refine_from)))
+    stop("`constraints` is not available yet together with `group`, ",
+         "`predictors_items`, `start_from` or `refine_from`.", call. = FALSE)
+
   if (legacy) {
     message("Note: `X`, `Y`, `n_components`, and `structural` are the legacy ",
             "interface. The current arguments are `indicators`, `n_classes`, ",
@@ -3897,7 +3955,8 @@ fit_mixture <- function(indicators = NULL,
       strata = strata, cluster = cluster, refine = refine,
       bayes_constants = bayes_constants, se = se, n_cores = n_cores,
       missing_predictors = missing_predictors,
-      variances_equal = isTRUE(variances_equal), ...))
+      variances_equal = isTRUE(variances_equal),
+      constraints = constraints, ...))
   }
 
   if (is.null(indicators))
@@ -4231,7 +4290,8 @@ fit_mixture <- function(indicators = NULL,
     strata = strata, cluster = cluster, refine = refine,
     bayes_constants = bayes_constants, warm_start = group_warm_start,
     dif = dif_spec, n_cores = n_cores,
-    se = se, missing_predictors = missing_predictors), dots))
+    se = se, missing_predictors = missing_predictors,
+    constraints = constraints), dots))
 
   # One start, and it was not a random one: `n_init` was set to zero above, and
   # a fit reporting "0 requested" would read as a fit that was never asked for

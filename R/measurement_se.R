@@ -120,6 +120,12 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # Same edge as the note measurement_summary() prints (.print_boundary_note()).
   out$boundary <- out$parameter %in% c("probability", "inflation") &
     (est <= 1e-3 | est >= 1 - 1e-3)
+  # A constrained fit says which rows were fixed or tied (R/constraints.R); a
+  # value fixed at 0 or 1 was put there, not run into.
+  if (!is.null(fit$mm$constraints)) {
+    out$constrained <- .constraints_row_labels(fit$mm, nrow(out))
+    out$boundary    <- out$boundary & !(out$constrained %in% "fixed")
+  }
   rownames(out) <- NULL
   if (any(out$boundary))
     message(sprintf(paste0(

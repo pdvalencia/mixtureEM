@@ -346,6 +346,9 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   # cell; polishing such a model would walk straight off the constraint surface.
   # `col_map` ties columns together but says nothing about rows.
   if (isTRUE(view$mm$variances_equal)) return(FALSE)
+  # Nor has a fixed or tied item parameter (R/constraints.R); the Newton-type
+  # finish packs those as the constraints they are.
+  if (!is.null(view$mm$constraints)) return(FALSE)
   class(view$mm)[1] %in% .refine_supported
 }
 
@@ -602,7 +605,12 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     if (a > 0) {
       p <- pmin(pmax(mm$parameters$pis, 1e-300), 1 - 1e-300)
       m <- matrix(marginals$m, nrow = K, ncol = ncol(p), byrow = TRUE)
-      val <- val + (a / K) * sum(m * log(p) + (1 - m) * log1p(-p))
+      term <- m * log(p) + (1 - m) * log1p(-p)
+      # A fixed cell is not estimated, so it is not smoothed: its term is a
+      # constant (log 0 at 0 or 1) and is left out (R/constraints.R).
+      g <- mm$constraints$grids$pis
+      if (!is.null(g)) term[!is.na(g$fixed)] <- 0
+      val <- val + (a / K) * sum(term)
     }
   } else if (fam %in% c("multinoulli", "multinoulli_nan",
                         "ordinal", "ordinal_nan", "ordinal_dif")) {
@@ -946,6 +954,7 @@ refine_lbfgs <- function(model_state, X, Y = NULL, max_iter = 500,
   mm_type <- class(view$mm)[1]
   if (!mm_type %in% .refine_supported) return(model_state)
   if (isTRUE(view$mm$variances_equal)) return(model_state)   # see .is_refinable()
+  if (!is.null(view$mm$constraints)) return(model_state)     # likewise
   if (inherits(view$mm, "nested")) return(model_state)
   # The parameterisation below packs the *pooled* class weights (K-1 log-ratios)
   # and has no slot for a class-membership regression. Where one is active the

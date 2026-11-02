@@ -1,5 +1,35 @@
 # mixtureEM (development version)
 
+## Confirmatory latent class models: `fit_mixture(constraints = )`
+
+A new argument fixes item parameters at chosen values or holds several of
+them equal. It takes a data frame, one row per constrained parameter, named
+as `measurement_estimates()` names it (`parameter`, `item`, `class`) plus a
+`value` to fix it at or a `label` shared by the rows held equal. That is
+enough to write Goodman's all-nothing model (one class fixed at 0 on every
+item, another at 1), a class with a known profile, parallel items, or an
+item that does not separate two classes.
+
+A fixed parameter is not estimated: it has no standard error, no prior, and
+does not count towards the number of parameters, BIC or the degrees of
+freedom. A tie is one parameter, its members share one standard error, and
+under the default prior it pools every member's pseudo-counts.
+`measurement_estimates()` and `measurement_summary()` mark the rows in a
+`constrained` column, and a value fixed at 0 or 1 is not reported as a
+boundary estimate. A constrained fit keeps the class numbers the table
+gives (`order_by_size` has no effect), and `blrt()` refuses it.
+
+On simulated sets, including one of 50,000 cases with missing responses,
+the fits reach the constrained maximum with the observed-information and
+sandwich standard errors of the usual definitions. On small, weakly
+separated samples (200 cases) the default search can stop at a lower
+maximum with probabilities at the boundary, as unconstrained fits can.
+
+**Covered so far: binary items** on single-group models. Continuous and
+polytomous items, ordinal and count items, `group`, `predictors_items`,
+mixed measurement models and the longitudinal and growth wrappers are not
+yet; they are refused by name. Fits without `constraints` are unchanged.
+
 ## Multiple-group continuous indicators: one variance prior per item
 
 A multiple-group model whose continuous indicators are free by group

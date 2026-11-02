@@ -65,6 +65,13 @@
     Rk <- R[, ix$kk, drop = FALSE]
     D  <- o$X[, ix$jj, drop = FALSE] -
       sweep(o$M[, ix$jj, drop = FALSE], 2, E[cbind(ix$kk, ix$jj)], "*")
+    g <- if (fam == "bernoulli") emis$constraints$grids$pis
+    if (!is.null(g)) {
+      # A fixed cell is no coordinate and a tie is one (R/constraints.R).
+      it <- .constraints_slot_items(g)
+      return(list(S = .constraints_collapse(Rk * D, g), item = it,
+                  part = rep("p", length(it))))
+    }
     if (fam != "gaussian_diag")
       return(list(S = Rk * D, item = ix$jj, part = rep("p", K * J)))
     v    <- p$covariances[cbind(ix$kk, ix$jj)]
@@ -779,6 +786,14 @@
       list(g = numeric(K * J), h = numeric(K * J)))
     out$item <- jj
     out$part <- rep(if (fam == "gaussian_diag") "mean" else "p", K * J)
+    cg <- if (fam == "bernoulli") sub$constraints$grids$pis
+    if (!is.null(cg)) {
+      # Onto the constrained coordinates, as the scores (R/constraints.R).
+      it <- .constraints_slot_items(cg)
+      return(list(g = .constraints_collapse(out$g, cg),
+                  h = .constraints_collapse(out$h, cg),
+                  item = it, part = rep("p", length(it))))
+    }
     if (fam == "bernoulli_dif") {
       n_sl <- length(.dif_pack(sub)) - K * J
       out <- list(g = c(out$g, numeric(n_sl)), h = c(out$h, numeric(n_sl)),

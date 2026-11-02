@@ -401,6 +401,17 @@ blrt <- function(indicators, k_small, k_large, measurement,
       from_fit <- fits[[1L]]
   }
 
+  # A constraint table names its classes, and nothing says which of them keep
+  # their constraints in the model with a class fewer (R/constraints.R).
+  if (!is.null(list(...)$constraints) ||
+      any(vapply(c(fits, list(from_fit)), function(f)
+        is.list(f) && !is.null(f$mm$constraints), logical(1))))
+    stop("blrt() cannot bootstrap a model with a constraint table: there is ",
+         "no rule for which classes keep the constraints with one class ",
+         "fewer. Compare constrained models by BIC, or by lr_test() for ",
+         "nested constraint tables at the same number of classes.",
+         call. = FALSE)
+
   supplied            <- !missing(indicators)
   measurement_missing <- missing(measurement)
   if (!is.null(X) && !supplied) {

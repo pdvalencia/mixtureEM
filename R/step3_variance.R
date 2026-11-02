@@ -439,6 +439,19 @@ NULL
 # parameters are, so they pack identically.
 .step1_family <- function(emis) sub("_nan$", "", class(emis)[1])
 
+# A constrained emission's coordinate map for its probabilities
+# (R/constraints.R), or NULL. A tie may span items, so the constrained packing
+# is defined over all of them at once; a subset is what a `blocks` model asks
+# for, and those are refused a constraint table when it is attached.
+.step1_constraint_grid <- function(emis, items) {
+  g <- emis$constraints$grids$pis
+  if (is.null(g)) return(NULL)
+  if (!identical(as.integer(items), seq_len(ncol(g$slot))))
+    stop("A constrained measurement model is packed over all its items at ",
+         "once.", call. = FALSE)
+  g
+}
+
 .step1_pack_sub <- function(emis, items = NULL) {
   fam <- .step1_family(emis)
   p   <- emis$parameters
@@ -449,9 +462,12 @@ NULL
   if (is.null(items)) items <- seq_len(.step1_n_items(emis))
   if (!length(items)) return(numeric(0))
   cols <- .item_param_cols(emis, items)
+  g    <- .step1_constraint_grid(emis, items)
 
   switch(fam,
-    bernoulli = qlogis(pmin(pmax(as.vector(p$pis[, cols, drop = FALSE]),
+    bernoulli = if (!is.null(g))
+      .constraints_pack(qlogis(pmin(pmax(p$pis, 1e-10), 1 - 1e-10)), g) else
+      qlogis(pmin(pmax(as.vector(p$pis[, cols, drop = FALSE]),
                                  1e-10), 1 - 1e-10)),
     poisson   = log(pmax(as.vector(p$rates[, cols, drop = FALSE]), 1e-12)),
     gaussian_unit = as.vector(p$means[, cols, drop = FALSE]),
@@ -491,7 +507,12 @@ NULL
   K    <- emis$n_components
   nc   <- length(cols)
 
-  if (fam == "bernoulli") {
+  g    <- .step1_constraint_grid(emis, items)
+
+  if (fam == "bernoulli" && !is.null(g)) {
+    emis$parameters$pis <- .constraints_unpack(par, g, emis$parameters$pis,
+                                               stats::plogis)
+  } else if (fam == "bernoulli") {
     emis$parameters$pis[, cols] <- matrix(plogis(par), K, nc)
   } else if (fam == "poisson") {
     emis$parameters$rates[, cols] <- matrix(exp(par), K, nc)
