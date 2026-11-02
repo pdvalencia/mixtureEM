@@ -29,6 +29,7 @@ fit_mixture_internal(
   n_cores = .default_n_cores(),
   missing_predictors = c("listwise", "mean"),
   constraints = NULL,
+  prior_centre = NULL,
   ...
 )
 }
@@ -165,6 +166,10 @@ given here overrides the option.}
 
 \item{constraints}{Optional data frame of fixed values and equalities on the
 item parameters, as in \code{\link{fit_mixture}}.}
+
+\item{prior_centre}{Internal: the data and weights the measurement prior is
+centred on, and the share of its strength this fit carries, when it is one
+group's warm-start fit for a multiple-group model.}
 
 \item{...}{Additional arguments passed to the measurement or structural
 model constructors (e.g., \code{max_val} for multinoulli models).}

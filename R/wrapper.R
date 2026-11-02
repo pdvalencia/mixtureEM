@@ -2330,6 +2330,9 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 #'   \code{\link{fit_mixture}}.
 #' @param constraints Optional data frame of fixed values and equalities on the
 #'   item parameters, as in \code{\link{fit_mixture}}.
+#' @param prior_centre Internal: the data and weights the measurement prior is
+#'   centred on, and the share of its strength this fit carries, when it is one
+#'   group's warm-start fit for a multiple-group model.
 #' @param ... Additional arguments passed to the measurement or structural
 #'   model constructors (e.g., \code{max_val} for multinoulli models).
 #'
@@ -2387,6 +2390,7 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
                                  n_cores = .default_n_cores(),
                                  missing_predictors = c("listwise", "mean"),
                                  constraints = NULL,
+                                 prior_centre = NULL,
                                  ...) {
 
   missing_predictors <- match.arg(missing_predictors)
@@ -2688,6 +2692,10 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   # Fixed values and equalities on the item parameters (R/constraints.R).
   model_state$mm <- .constraints_attach(model_state$mm, constraints, X,
                                         n_components)
+  # A per-group warm-start fit takes the configural model's prior
+  # (R/group_blocks.R).
+  if (!is.null(prior_centre))
+    model_state$mm <- .group_prior_centre(model_state$mm, prior_centre)
 
   # Mirror the survey design onto the structural sub-model (see
   # .mirror_design_onto_sm in R/stepwise.R).
@@ -4052,6 +4060,15 @@ fit_mixture <- function(indicators = NULL,
       # seconds at n = 1,000, and a start's result does not depend on the
       # worker that runs it.
       .sub_fit <- function(rows) {
+        # One group's fit takes the configural model's own prior: 1 / G of
+        # its strength, centred on every group's data. The configural model
+        # is separable by group, so its optimum is then the groups' optima
+        # side by side (0.8-A11; .group_prior_centre(), R/group_blocks.R).
+        # Under `group_invariant_params` the blocks keep a per-group prior
+        # (the ECM path), which is what the old start already matched.
+        pc <- if (!is.null(rows) && is.null(group_invariant_params))
+          list(X = X_use, weights = weights,
+               scale = 1 / nlevels(group_info$factor))
         args <- c(list(X = if (is.null(rows)) X_use else X_use[rows, , drop = FALSE],
                        Y = NULL, n_components = n_classes,
                        measurement = measurement_engine, structural = NULL,
@@ -4064,7 +4081,8 @@ fit_mixture <- function(indicators = NULL,
                        cluster = if (is.null(rows)) cluster else cluster[rows],
                        refine = refine, bayes_constants = bayes_constants,
                        se = se, n_cores = n_cores,
-                       variances_equal = isTRUE(variances_equal)),
+                       variances_equal = isTRUE(variances_equal),
+                       prior_centre = pc),
                   cat_args, list(...))
         out <- try(suppressWarnings(suppressMessages(
           do.call(fit_mixture_internal, args))), silent = TRUE)

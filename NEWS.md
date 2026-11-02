@@ -39,6 +39,25 @@ models. Ordinal and count items, `group`, `predictors_items`, mixed
 measurement models and the longitudinal and growth wrappers are not yet;
 they are refused by name. Fits without `constraints` are unchanged.
 
+## Multiple-group models free by group: a warm start under the model's own prior
+
+A multiple-group model whose items are free by group (`group_effects =
+"both"` or `"measurement"`) starts one of its restarts from each group's own
+fit. Those per-group fits now carry the prior the group's block carries in
+the joint model: the measurement constants divided by the number of groups,
+centred on the items' marginals over every case. Before, each carried the
+whole constant centred on its own group, so its optimum was not the joint
+model's, and the joint search could climb a neighbouring peak instead. Such
+a model separates by group, so with the same prior the groups' optima side
+by side are the joint optimum.
+
+**Fits can move, upwards**: a seven-item, four-class, three-group
+continuous model at `variances = 5` reaches a log-likelihood 12.8 higher;
+on simulated two-group continuous sets, two of seven move up (by 0.2 and
+4.1) and the rest are unchanged, as are simulated binary sets with some
+items invariant. Fits with `group_invariant_params`, with group-invariant
+or prevalence-only measurement, and every single-group fit are unchanged.
+
 ## Multiple-group continuous indicators: one variance prior per item
 
 A multiple-group model whose continuous indicators are free by group

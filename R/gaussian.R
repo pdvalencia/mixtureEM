@@ -245,7 +245,7 @@ m_step.gaussian_diag <- function(model_state, X, resp, weights = NULL,
   # approximate one.
   alpha     <- .bayes_alpha(model_state, "variances")
   prior_obs <- prior_scale * alpha / model_state$n_components
-  s2        <- .marginal_var(X, weights)
+  s2        <- model_state$prior_marginals$s2 %||% .marginal_var(X, weights)
 
   rx <- t(resp) %*% X                       # this is what `means` was built from
   ss <- t(resp) %*% (X * X) - 2 * means * rx + means^2 * sum_resp
@@ -299,7 +299,7 @@ init_params.gaussian_diag_nan <- function(model_state, X, resp, random_state = N
                                          prior_scale) {
   alpha     <- .bayes_alpha(model_state, "variances")
   prior_obs <- prior_scale * alpha / model_state$n_components
-  s2        <- .marginal_var(X, weights)
+  s2        <- model_state$prior_marginals$s2 %||% .marginal_var(X, weights)
   st  <- .constraints_gaussian_stats(X, resp)
   upd <- .constraints_mstep_gaussian(st$n, st$S1, st$S2,
                                      model_state$parameters$covariances,
@@ -328,7 +328,7 @@ m_step.gaussian_diag_nan <- function(model_state, X, resp, weights = NULL,
   # prior calibrated to the tenth that saw it rather than to the whole.
   alpha     <- .bayes_alpha(model_state, "variances")
   prior_obs <- prior_scale * alpha / model_state$n_components
-  s2        <- .marginal_var(X, weights)
+  s2        <- model_state$prior_marginals$s2 %||% .marginal_var(X, weights)
 
   K <- model_state$n_components
   means <- matrix(0, nrow = K, ncol = ncol(X),

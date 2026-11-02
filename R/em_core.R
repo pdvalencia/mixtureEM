@@ -349,6 +349,9 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   # Nor has a fixed or tied item parameter (R/constraints.R); the Newton-type
   # finish packs those as the constraints they are.
   if (!is.null(view$mm$constraints)) return(FALSE)
+  # Nor a prior centred off this fit's data (.group_prior_centre()): the
+  # polish computes its own centre.
+  if (!is.null(view$mm$prior_marginals)) return(FALSE)
   class(view$mm)[1] %in% .refine_supported
 }
 
@@ -435,6 +438,8 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 .em_prior_marginals <- function(model_state, X) {
   mm  <- model_state$mm
   if (inherits(mm, "blocks") || inherits(mm, "nested")) return(NULL)
+  # A centre fixed from outside this fit's data (.group_prior_centre()).
+  if (!is.null(mm$prior_marginals)) return(mm$prior_marginals)
   fam <- class(mm)[1]
   w   <- model_state$sample_weights
   wt  <- .em_trivial_wt(w, nrow(X))
@@ -963,6 +968,7 @@ refine_lbfgs <- function(model_state, X, Y = NULL, max_iter = 500,
   if (!mm_type %in% .refine_supported) return(model_state)
   if (isTRUE(view$mm$variances_equal)) return(model_state)   # see .is_refinable()
   if (!is.null(view$mm$constraints)) return(model_state)     # likewise
+  if (!is.null(view$mm$prior_marginals)) return(model_state) # likewise
   if (inherits(view$mm, "nested")) return(model_state)
   # The parameterisation below packs the *pooled* class weights (K-1 log-ratios)
   # and has no slot for a class-membership regression. Where one is active the

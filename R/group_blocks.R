@@ -299,3 +299,36 @@ group_blocks_model <- function(n_components, n_items, n_groups,
   }
 }
 
+
+# One group's warm-start fit, under the prior its block carries in the
+# configural model. A group block whose items take the group-spread prior
+# (.em_group_pooled_prior(), R/em_core.R) holds 1 / G of each measurement
+# constant, centred on the item's marginal over every case. The per-group fit
+# used to carry the whole constant centred on its own group's marginal, so its
+# optimum was not the configural model's restricted to that group, and the
+# joint EM started from it climbed a neighbouring peak: on janousch (K = 4,
+# variances = 5) -5190.64 against -5177.82 (0.8-A11, RECORDS). With the same
+# prior the configural model is separable by group and the groups' optima
+# side by side are its optimum.
+#
+# `pc` holds the full data `X`, its `weights` and the share `scale`. Families
+# outside the ones the M-steps read a fixed centre for, and a multinoulli
+# block whose category count is not yet settled, keep the old prior: a start
+# is all this is.
+.group_prior_centre <- function(mm, pc) {
+  if (inherits(mm, c("blocks", "nested"))) return(mm)
+  fam <- sub("_nan$", "", class(mm)[1])
+  if (!fam %in% c("bernoulli", "gaussian_diag", "multinoulli")) return(mm)
+  if (fam == "multinoulli" && is.null(mm$max_val)) return(mm)
+  # The _nan form of each family's marginal, since the other groups' cases may
+  # carry gaps this group's do not.
+  proxy <- mm
+  class(proxy)[1] <- paste0(fam, "_nan")
+  mg <- tryCatch(.em_prior_marginals(list(mm = proxy, sample_weights = pc$weights),
+                                     as.matrix(pc$X)), error = function(e) NULL)
+  if (is.null(mg)) return(mm)
+  mm$prior_marginals <- mg
+  for (nm in c("categorical", "variances"))
+    mm$bayes_constants[[nm]] <- .bayes_alpha(mm, nm) * pc$scale
+  mm
+}

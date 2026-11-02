@@ -93,6 +93,8 @@ m_step.bernoulli <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   } else {
     marginal_prob <- colMeans(X, na.rm = TRUE)
   }
+  # A centre fixed from outside this fit's data (.group_prior_centre()).
+  marginal_prob <- model_state$prior_marginals$m %||% marginal_prob
 
   K <- model_state$n_components
   # `prior_scale` is the number of equations this one update stands in for. It
@@ -162,7 +164,8 @@ m_step.bernoulli_nan <- function(model_state, X, resp, weights = NULL, alpha = N
     X0 <- X; X0[is.na(X0)] <- 0
     w  <- weights %||% rep(1, nrow(X))
     seen <- colSums(M * w) > 0
-    marg <- ifelse(seen, colSums(X0 * w) / colSums(M * w), 0)
+    marg <- model_state$prior_marginals$m %||%
+      ifelse(seen, colSums(X0 * w) / colSums(M * w), 0)
     num <- crossprod(resp, X0) + rep(prior_obs * marg, each = K)
     den <- crossprod(resp, M) + prior_obs
     num[, !seen] <- 0; den[, !seen] <- 1
@@ -176,7 +179,9 @@ m_step.bernoulli_nan <- function(model_state, X, resp, weights = NULL, alpha = N
     if (any(valid)) {
       resp_valid <- resp[valid, , drop = FALSE]
 
-      if (!is.null(weights)) {
+      if (!is.null(model_state$prior_marginals)) {
+        marg_prob <- model_state$prior_marginals$m[j]
+      } else if (!is.null(weights)) {
         marg_prob <- sum(X[valid, j] * weights[valid]) / sum(weights[valid])
       } else {
         marg_prob <- mean(X[valid, j])
@@ -415,6 +420,7 @@ m_step.multinoulli <- function(model_state, X, resp, weights = NULL, alpha = NUL
     }
     mp
   })
+  marginal_prob <- model_state$prior_marginals$m %||% marginal_prob
 
   pis <- t(resp) %*% X_oh
   pis <- pis + rep(prior_obs * marginal_prob, each = nrow(pis))
