@@ -180,10 +180,20 @@
   emis
 }
 
-.qn_pack_multinoulli <- function(emis, items = NULL)
-  .qn_pack_cat(emis, items %||% seq_len(.step1_n_items(emis)))
-.qn_unpack_multinoulli <- function(emis, par, items = NULL)
-  .qn_unpack_cat(emis, par, items %||% seq_len(.step1_n_items(emis)))
+# A constrained item block packs its groups' free categories
+# (R/constraints.R), the same layout the step-3 packing uses.
+.qn_pack_multinoulli <- function(emis, items = NULL) {
+  items <- items %||% seq_len(.step1_n_items(emis))
+  if (!is.null(.constraints_pack_grids(emis, items)))
+    return(.qn_part(.constraints_pack_cat(emis), "logit"))
+  .qn_pack_cat(emis, items)
+}
+.qn_unpack_multinoulli <- function(emis, par, items = NULL) {
+  items <- items %||% seq_len(.step1_n_items(emis))
+  if (!is.null(.constraints_pack_grids(emis, items)))
+    return(.constraints_unpack_cat(emis, par))
+  .qn_unpack_cat(emis, par, items)
+}
 .qn_pack_ordinal <- function(emis, items = NULL)
   .qn_pack_cat(emis, items %||% seq_along(emis$cats))
 .qn_unpack_ordinal <- function(emis, par, items = NULL)

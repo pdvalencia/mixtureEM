@@ -359,8 +359,14 @@ For a continuous item the parameters are \code{"mean"} and
 a constraint on a variance needs \code{variances_equal = FALSE}, since
 the default already holds every variance equal across the classes.
 
-Available for binary and continuous items, on single-group models
-without \code{predictors_items}; other item types follow.}
+For a polytomous (nominal) item a fixed value names its
+\code{category}, and the item's other categories in that class share
+what is left; a \code{label} with \code{category = NA} holds the item's
+whole vector of category probabilities equal across classes.
+
+Available for binary, continuous and nominal items, on single-group
+models without \code{predictors_items}; ordinal and count items
+follow.}
 
 \item{n_steps}{Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 (bias-adjusted three-step; recommended when a structural model is

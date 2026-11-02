@@ -374,6 +374,10 @@ init_params.multinoulli <- function(model_state, X, resp, random_state = NULL, .
     pis[, cols] <- sweep(pis[, cols, drop=FALSE], 1, rowSums(pis[, cols, drop=FALSE]), "/")
   }
   model_state$parameters$pis <- pis
+  # A constrained fit starts on its constraint surface (R/constraints.R): the
+  # draw, read as counts, through the constrained update.
+  if (!is.null(model_state$constraints))
+    model_state$parameters$pis <- .constraints_mstep_cat(model_state, pis)
   return(model_state)
 }
 
@@ -414,6 +418,11 @@ m_step.multinoulli <- function(model_state, X, resp, weights = NULL, alpha = NUL
 
   pis <- t(resp) %*% X_oh
   pis <- pis + rep(prior_obs * marginal_prob, each = nrow(pis))
+  # Fixed categories and tied vectors (R/constraints.R).
+  if (!is.null(model_state$constraints)) {
+    model_state$parameters$pis <- .constraints_mstep_cat(model_state, pis)
+    return(model_state)
+  }
 
   sum_resp <- colSums(resp) + prior_obs
   pis <- pis / sum_resp
@@ -438,6 +447,8 @@ log_likelihood.multinoulli <- function(model_state, X, ...) {
 
 #' @exportS3Method
 n_parameters.multinoulli <- function(model_state, ...) {
+  if (!is.null(model_state$constraints))
+    return(.constraints_cat_n(model_state))
   # Each item is charged for its own categories, not the block's widest item's:
   # the padding above cats[j] is fixed at 0 and is not a parameter.
   model_state$n_components * sum(.multinoulli_cats(model_state) - 1L)

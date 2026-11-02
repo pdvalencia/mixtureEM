@@ -12,7 +12,11 @@ item that does not separate two classes. For a continuous item the
 parameters are `"mean"` and `"variance"`: a mean can be fixed (a reference
 class at 0) or held equal across classes, in which case it is the
 precision-weighted pooled mean, and a variance can be fixed or tied once
-`variances_equal = FALSE`.
+`variances_equal = FALSE`. For a nominal polytomous item a fixed value
+names its `category` (a class that never gives an answer), and the item's
+other categories in that class share what is left in proportion to their
+counts; a `label` with `category = NA` holds the item's whole vector of
+category probabilities equal across classes.
 
 A fixed parameter is not estimated: it has no standard error, no prior, and
 does not count towards the number of parameters, BIC or the degrees of
@@ -23,17 +27,17 @@ under the default prior it pools every member's pseudo-counts.
 boundary estimate. A constrained fit keeps the class numbers the table
 gives (`order_by_size` has no effect), and `blrt()` refuses it.
 
-On simulated binary and continuous sets, including one of 50,000 cases
-with missing responses, the fits reach the constrained maximum with the
-observed-information and sandwich standard errors of the usual
-definitions. On small, weakly
-separated samples (200 cases) the default search can stop at a lower
-maximum with probabilities at the boundary, as unconstrained fits can.
+On simulated binary, continuous and nominal sets, including one of 50,000
+cases with missing responses, the fits reach the constrained maximum with
+the observed-information and sandwich standard errors of the usual
+definitions. On small, weakly separated samples (200 cases) the default
+search can stop at a lower maximum with probabilities at the boundary, as
+unconstrained fits can.
 
-**Covered so far: binary and continuous items** on single-group models.
-Polytomous, ordinal and count items, `group`, `predictors_items`,
-mixed measurement models and the longitudinal and growth wrappers are not
-yet; they are refused by name. Fits without `constraints` are unchanged.
+**Covered so far: binary, continuous and nominal items** on single-group
+models. Ordinal and count items, `group`, `predictors_items`, mixed
+measurement models and the longitudinal and growth wrappers are not yet;
+they are refused by name. Fits without `constraints` are unchanged.
 
 ## Multiple-group continuous indicators: one variance prior per item
 

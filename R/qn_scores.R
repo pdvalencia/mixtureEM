@@ -100,6 +100,8 @@
     ordinal <- fam == "ordinal"
     Xo <- if (ordinal) one_hot_ragged(as.matrix(X), emis$cats) else
       one_hot(as.matrix(X), emis$max_val, emis$cats)
+    if (!ordinal && !is.null(emis$constraints))
+      return(.constraints_cat_scores(emis, Xo, R))
     J  <- if (ordinal) length(emis$cats) else .step1_n_items(emis)
     P  <- p$pis
     cols <- list(); item <- integer(0)
@@ -836,6 +838,8 @@
   }
   if (fam %in% c("multinoulli", "ordinal")) {
     A <- scale * .bayes_alpha(sub, "categorical") / K
+    if (fam == "multinoulli" && !is.null(sub$constraints))
+      return(.constraints_cat_prior_gh(sub, mg$m, A))
     J <- if (fam == "ordinal") length(sub$cats) else .step1_n_items(sub)
     g <- h <- numeric(0); item <- integer(0)
     for (j in seq_len(J)) {

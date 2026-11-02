@@ -618,7 +618,11 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     if (a > 0) {
       p <- pmax(mm$parameters$pis, 1e-300)
       m <- matrix(marginals$m, nrow = K, ncol = ncol(p), byrow = TRUE)
-      val <- val + (a / K) * sum(m * log(p))
+      term <- m * log(p)
+      # A fixed category carries no prior (R/constraints.R).
+      g <- mm$constraints$grids$pis
+      if (!is.null(g)) term[!is.na(g$fixed)] <- 0
+      val <- val + (a / K) * sum(term)
     }
   } else if (fam %in% c("poisson", "poisson_nan", "zip", "zip_nan",
                         "negbin", "negbin_nan")) {

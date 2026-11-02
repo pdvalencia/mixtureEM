@@ -72,7 +72,7 @@ test_that("the pooled update is the ratio of the tie's summed counts", {
                     item = c("u1", "u1", "u3", "u4"), class = c(3, 4, 2, 2),
                     value = NA, label = c("a", "a", "p", "p"))
   mm <- .constraints_attach(build_emission("binary", n_components = K), tab,
-                            colnames(X), K)
+                            X, K)
   mm <- m_step(mm, X, R, alpha = 0)
   P  <- mm$parameters$pis
   expect_equal(unname(P[3, "u1"]), mean(X[cl %in% 3:4, "u1"]))
@@ -89,7 +89,7 @@ test_that("missing responses pool over the cases that answered", {
   tab <- data.frame(parameter = "probability", item = "u1", class = 3:4,
                     label = "a")
   mm <- .constraints_attach(build_emission("binary_nan", n_components = K), tab,
-                            colnames(X), K)
+                            X, K)
   mm <- m_step(mm, X, R, alpha = 0)
   expect_equal(unname(mm$parameters$pis[3, "u1"]),
                mean(X[cl %in% 3:4, "u1"], na.rm = TRUE))
@@ -173,7 +173,7 @@ test_that("the table is checked before anything is fitted", {
   expect_error(suppressMessages(fit_mixture(
     matrix(rpois(200, 2), 100), n_classes = 2, measurement = "count",
     constraints = data.frame(parameter = "rate", item = "V1", class = 1,
-                             value = 1), n_cores = 1)), "binary and continuous items so far")
+                             value = 1), n_cores = 1)), "items so far")
 })
 
 test_that("blrt() refuses a constrained fit", {
@@ -231,7 +231,7 @@ test_that("a tied mean is the precision-weighted pooled mean", {
   R <- outer(cl, 1:3, "==") * 1
   tab <- data.frame(parameter = "mean", item = "y3", class = 1:3, label = "m")
   mm <- build_emission("gaussian_diag", n_components = 3, variances_equal = FALSE)
-  mm <- .constraints_attach(mm, tab, colnames(X), 3)
+  mm <- .constraints_attach(mm, tab, X, 3)
   mm$bayes_constants <- list(variances = 0)
   v <- c(1, 2, 4)
   mm$parameters$covariances <- matrix(v, 3, 3)
@@ -273,4 +273,103 @@ test_that("a mean constraint rides along with variances_equal", {
                        measurement = "continuous"), "variances_equal = FALSE")
   expect_error(.cn_lpa_fit(.cn_lpa(), data.frame(parameter = "variance",
     item = "y1", class = 1, value = 0)), "must be positive")
+})
+
+# Polytomous items: three categories, three classes. u1's category 3 fixed at
+# 0 in class 1; u4's whole vector equal across the classes.
+.cn_cat <- function(n = 450, na = FALSE, seed = 13) {
+  set.seed(seed)
+  pr <- list(c(.7, .3, 0), c(.15, .25, .6), c(.1, .7, .2))
+  cl <- sample(3, n, TRUE, c(.4, .35, .25))
+  X <- t(vapply(cl, function(k) c(
+    vapply(1:3, function(j) sample.int(3, 1, prob = pr[[(k + j - 2) %% 3 + 1]] + .02), 1L),
+    sample.int(3, 1, prob = c(.5, .3, .2))), integer(4)))
+  X[cl == 1, 1] <- pmin(X[cl == 1, 1], 2L)
+  if (na) X[sample(length(X), 40)] <- NA
+  colnames(X) <- paste0("u", 1:4)
+  X
+}
+.cn_cat_table <- function()
+  data.frame(parameter = "probability", item = c("u1", "u4", "u4", "u4"),
+             category = c(3, NA, NA, NA), class = c(1, 1, 2, 3),
+             value = c(0, NA, NA, NA), label = c(NA, "v", "v", "v"))
+.cn_cat_fit <- function(X, cons = .cn_cat_table(), ...)
+  .cn_fit(X, cons, K = 3, measurement = "categorical", ...)
+
+test_that("polytomous items: a fixed category and a tied vector hold", {
+  fit <- .cn_cat_fit(.cn_cat())
+  P <- fit$mm$parameters$pis
+  M <- fit$mm$max_val
+  expect_identical(P[1, 3], 0)
+  expect_equal(sum(P[1, 1:3]), 1)
+  c4 <- 3 * M + 1:3
+  expect_equal(P[2, c4], P[1, c4]); expect_equal(P[3, c4], P[1, c4])
+  # 3 classes x 4 items x 2 free = 24; minus 1 (u1 class 1 has one free
+  # ratio), minus 4 (u4's three vectors are one): 19, plus 2 class logits.
+  expect_equal(fit$metrics$n_params, 21)
+  expect_length(.qn_mixture_problem(fit, fit$data, NULL)$par, 21)
+  me <- suppressMessages(measurement_estimates(fit, "hessian"))
+  expect_equal(sum(me$constrained %in% "fixed"), 1)
+  expect_equal(sum(me$constrained %in% "v"), 9)
+  v <- me[me$constrained %in% "v" & me$category == 1, "se"]
+  expect_equal(v[2], v[1]); expect_equal(v[3], v[1])
+})
+
+test_that("free categories share what a fixed one leaves, by their counts", {
+  X <- .cn_cat(n = 90)
+  cl <- rep_len(1:3, nrow(X))
+  R <- outer(cl, 1:3, "==") * 1
+  tab <- data.frame(parameter = "probability", item = "u2", category = 1,
+                    class = 2, value = 0.5)
+  mm <- .constraints_attach(build_emission("categorical", n_components = 3), tab, X, 3)
+  mm <- init_params(mm, X, NULL)
+  mm <- m_step(mm, X, R, alpha = 0)
+  M <- mm$max_val
+  n <- tabulate(X[cl == 2, "u2"], 3)
+  expect_equal(unname(mm$parameters$pis[2, M + 1:3]),
+               c(0.5, 0.5 * n[2:3] / sum(n[2:3])))
+  # A tied vector is its classes' pooled proportions.
+  tab <- data.frame(parameter = "probability", item = "u3", class = 1:2, label = "t")
+  mm <- .constraints_attach(build_emission("categorical", n_components = 3), tab, X, 3)
+  mm <- m_step(init_params(mm, X, NULL), X, R, alpha = 0)
+  expect_equal(unname(mm$parameters$pis[1, 2 * M + 1:3]),
+               tabulate(X[cl %in% 1:2, "u3"], 3) / sum(cl %in% 1:2))
+})
+
+test_that("polytomous constrained scores and prior gradient match central differences", {
+  for (na in c(FALSE, TRUE)) {
+    fit <- .cn_cat_fit(.cn_cat(na = na))
+    pr <- .qn_mixture_problem(fit, fit$data, NULL)
+    free <- setdiff(seq_along(pr$par), pr$fixed)
+    set.seed(5)
+    par <- pr$par + rnorm(length(pr$par), sd = 0.05)
+    an <- .qn_mixture_scores(pr$unpack(par), pr$lay, fit$data, pr$Yp)
+    fd <- .qn_fd_scores(pr$case_ll, par, free)
+    expect_lt(max(abs(an$S[, free, drop = FALSE] - fd)), 1e-5)
+    pg <- .qn_mixture_prior_grad(fit, pr$lay, fit$data, NULL, pr$wt)
+    a  <- pg(pr$unpack(par))
+    nd <- .qn_fd_grad2(pr$prior, par)
+    expect_lt(max(abs(a$g[free] - nd$g[free])), 1e-5)
+    # The step-3 packing is the same layout.
+    expect_equal(.step1_pack_sub(fit$mm), .qn_pack_flat(fit$mm)$par)
+    back <- .step1_unpack_sub(fit$mm, .step1_pack_sub(fit$mm))
+    expect_equal(back$parameters$pis, fit$mm$parameters$pis, tolerance = 1e-10)
+  }
+})
+
+test_that("the polytomous table is checked", {
+  X <- .cn_cat()
+  bad <- function(tab, msg) expect_error(.cn_cat_fit(X, tab), msg)
+  row <- function(...) data.frame(parameter = "probability", ...)
+  bad(row(item = "u1", class = 1, value = 0), "names its `category`")
+  bad(row(item = "u1", category = 1, class = 1:2, label = "a"), "whole vector")
+  bad(row(item = "u1", category = 4, class = 1, value = 0), "outside its item")
+  bad(row(item = c("u1", "u2"), class = 1, label = "a"), "cannot span items")
+  bad(rbind(row(item = "u1", category = 1, class = 1, value = 0.2, label = NA),
+            row(item = "u1", category = NA, class = 1:2, value = NA, label = "a")),
+      "not both")
+  bad(row(item = "u1", category = 1:2, class = 1, value = c(.6, .4)),
+      "leave nothing")
+  bad(row(item = "u1", category = 1:3, class = 1, value = c(.5, .3, .1)),
+      "must sum to 1")
 })

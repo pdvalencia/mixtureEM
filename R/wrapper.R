@@ -2686,9 +2686,8 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   model_state$mm <- .attach_bayes_constants(model_state$mm, bayes_constants)
   model_state$sm <- .attach_bayes_constants(model_state$sm, bayes_constants)
   # Fixed values and equalities on the item parameters (R/constraints.R).
-  model_state$mm <- .constraints_attach(
-    model_state$mm, constraints,
-    colnames(X) %||% paste0("Item_", seq_len(ncol(X))), n_components)
+  model_state$mm <- .constraints_attach(model_state$mm, constraints, X,
+                                        n_components)
 
   # Mirror the survey design onto the structural sub-model (see
   # .mirror_design_onto_sm in R/stepwise.R).
@@ -3462,8 +3461,14 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   a constraint on a variance needs \code{variances_equal = FALSE}, since
 #'   the default already holds every variance equal across the classes.
 #'
-#'   Available for binary and continuous items, on single-group models
-#'   without \code{predictors_items}; other item types follow.
+#'   For a polytomous (nominal) item a fixed value names its
+#'   \code{category}, and the item's other categories in that class share
+#'   what is left; a \code{label} with \code{category = NA} holds the item's
+#'   whole vector of category probabilities equal across classes.
+#'
+#'   Available for binary, continuous and nominal items, on single-group
+#'   models without \code{predictors_items}; ordinal and count items
+#'   follow.
 #' @param n_steps Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 #'   (bias-adjusted three-step; recommended when a structural model is
 #'   present). Defaults to 3 when \code{predictors} or \code{outcome} is
