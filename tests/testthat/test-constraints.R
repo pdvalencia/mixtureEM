@@ -17,8 +17,8 @@
 .cn_table <- function(items = paste0("u", 1:6))
   rbind(data.frame(parameter = "probability", item = items, class = 1, value = 0),
         data.frame(parameter = "probability", item = items, class = 2, value = 1))
-.cn_fit <- function(X, cons, K = 4, ...)
-  suppressMessages(fit_mixture(X, n_classes = K, measurement = "binary",
+.cn_fit <- function(X, cons, K = 4, measurement = "binary", ...)
+  suppressMessages(fit_mixture(X, n_classes = K, measurement = measurement,
                                constraints = cons, n_init = 5, random_state = 1,
                                n_cores = 1, ...))
 
@@ -171,9 +171,9 @@ test_that("the table is checked before anything is fitted", {
   bad(.cn_table(), "not available yet together with `group`",
       group = rep(1:2, length.out = nrow(X)))
   expect_error(suppressMessages(fit_mixture(
-    matrix(rnorm(200), 100), n_classes = 2, measurement = "continuous",
-    constraints = data.frame(parameter = "probability", item = "V1", class = 1,
-                             value = 0), n_cores = 1)), "binary items so far")
+    matrix(rpois(200, 2), 100), n_classes = 2, measurement = "count",
+    constraints = data.frame(parameter = "rate", item = "V1", class = 1,
+                             value = 1), n_cores = 1)), "binary and continuous items so far")
 })
 
 test_that("blrt() refuses a constrained fit", {
@@ -182,4 +182,95 @@ test_that("blrt() refuses a constrained fit", {
   expect_error(blrt(X, k_small = 3, k_large = 4, measurement = "binary",
                     fits = list(.cn_fit(X, NULL, K = 3), fit), verbose = FALSE),
                "constraint table")
+})
+
+# Continuous items: three classes, class 1's means of y1-y2 fixed at 0, y3's
+# mean equal across the classes, class 1's variance of y1 fixed at 1.
+.cn_lpa <- function(n = 450, na = FALSE, seed = 9) {
+  set.seed(seed)
+  M  <- rbind(c(0, 0, 1), c(3, 2.5, 1), c(-2, 3, 1))
+  V  <- rbind(c(1, .7, 1), c(.6, 1, 1.5), c(1.4, .8, .8))
+  cl <- sample(3, n, TRUE, c(.4, .35, .25))
+  X  <- M[cl, ] + matrix(rnorm(n * 3), n) * sqrt(V[cl, ])
+  if (na) X[sample(length(X), 40)] <- NA
+  colnames(X) <- paste0("y", 1:3)
+  X
+}
+.cn_lpa_table <- function()
+  data.frame(parameter = c("mean", "mean", "mean", "mean", "mean", "variance"),
+             item = c("y1", "y2", "y3", "y3", "y3", "y1"),
+             class = c(1, 1, 1, 2, 3, 1), value = c(0, 0, NA, NA, NA, 1),
+             label = c(NA, NA, "m3", "m3", "m3", NA))
+.cn_lpa_fit <- function(X, cons, ...)
+  .cn_fit(X, cons, K = 3, measurement = "continuous", variances_equal = FALSE, ...)
+
+test_that("continuous items: fixed and tied means and variances hold", {
+  fit <- suppressWarnings(fit_mixture(.cn_lpa(), n_classes = 3,
+    measurement = "continuous", variances_equal = FALSE,
+    constraints = .cn_lpa_table(), n_init = 5, random_state = 1, n_cores = 1))
+  p <- fit$mm$parameters
+  expect_identical(unname(p$means[1, 1:2]), c(0, 0))
+  expect_identical(unname(p$covariances[1, 1]), 1)
+  expect_equal(p$means[2, "y3"], p$means[1, "y3"])
+  expect_equal(p$means[3, "y3"], p$means[1, "y3"])
+  # 9 means - 2 fixed - 2 tied away, 9 variances - 1 fixed, 2 class logits.
+  expect_equal(fit$metrics$n_params, 5 + 8 + 2)
+  me <- suppressMessages(measurement_estimates(fit, "hessian"))
+  expect_equal(sum(me$constrained %in% "fixed"), 3)
+  expect_true(all(is.na(me$se[me$constrained %in% "fixed"])))
+  m3 <- me$se[me$constrained %in% "m3"]
+  expect_length(m3, 3)
+  expect_equal(m3[2], m3[1]); expect_equal(m3[3], m3[1])
+})
+
+test_that("a tied mean is the precision-weighted pooled mean", {
+  # Hard memberships, priors off, variances fixed at known values: the tied
+  # mean is sum(S1 / v) / sum(n / v), and a free one is the class mean.
+  X <- .cn_lpa(n = 90)
+  cl <- rep_len(1:3, nrow(X))
+  R <- outer(cl, 1:3, "==") * 1
+  tab <- data.frame(parameter = "mean", item = "y3", class = 1:3, label = "m")
+  mm <- build_emission("gaussian_diag", n_components = 3, variances_equal = FALSE)
+  mm <- .constraints_attach(mm, tab, colnames(X), 3)
+  mm$bayes_constants <- list(variances = 0)
+  v <- c(1, 2, 4)
+  mm$parameters$covariances <- matrix(v, 3, 3)
+  mm <- m_step(mm, X, R)
+  num <- sum(tapply(X[, "y3"], cl, sum) / v)
+  den <- sum(tabulate(cl) / v)
+  expect_equal(unname(mm$parameters$means[, "y3"]), rep(num / den, 3))
+  expect_equal(unname(mm$parameters$means[2, "y1"]), mean(X[cl == 2, "y1"]))
+})
+
+test_that("continuous constrained scores and prior gradient match central differences", {
+  for (na in c(FALSE, TRUE)) {
+    fit <- suppressWarnings(.cn_lpa_fit(.cn_lpa(na = na), .cn_lpa_table()))
+    pr <- .qn_mixture_problem(fit, fit$data, NULL)
+    free <- setdiff(seq_along(pr$par), pr$fixed)
+    set.seed(4)
+    par <- pr$par + rnorm(length(pr$par), sd = 0.05)
+    an <- .qn_mixture_scores(pr$unpack(par), pr$lay, fit$data, pr$Yp)
+    fd <- .qn_fd_scores(pr$case_ll, par, free)
+    expect_lt(max(abs(an$S[, free, drop = FALSE] - fd)), 1e-5)
+    pg <- .qn_mixture_prior_grad(fit, pr$lay, fit$data, NULL, pr$wt)
+    a  <- pg(pr$unpack(par))
+    nd <- .qn_fd_grad2(pr$prior, par)
+    expect_lt(max(abs(a$g[free] - nd$g[free])), 1e-5)
+  }
+})
+
+test_that("a mean constraint rides along with variances_equal", {
+  tab <- .cn_lpa_table()
+  tab <- tab[tab$parameter == "mean", ]
+  fit <- .cn_fit(.cn_lpa(), tab, K = 3, measurement = "continuous")
+  v <- fit$mm$parameters$covariances
+  expect_equal(unname(v[2, ]), unname(v[1, ]))
+  expect_equal(fit$metrics$n_params, 5 + 3 + 2)
+  pr <- .qn_mixture_problem(fit, fit$data, NULL)
+  expect_length(pr$par, 5 + 3 + 2)
+  # A variance constraint is refused there: variances_equal already sets them.
+  expect_error(.cn_fit(.cn_lpa(), .cn_lpa_table(), K = 3,
+                       measurement = "continuous"), "variances_equal = FALSE")
+  expect_error(.cn_lpa_fit(.cn_lpa(), data.frame(parameter = "variance",
+    item = "y1", class = 1, value = 0)), "must be positive")
 })

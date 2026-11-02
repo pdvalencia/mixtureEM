@@ -77,9 +77,9 @@ init_params.bernoulli <- function(model_state, X, resp, random_state = NULL, ...
     runif(model_state$n_components * ncol(X), 0.25, 0.75),
     nrow = model_state$n_components
   )
-  # A constrained fit holds its fixed cells from the first E-step of every
-  # start (R/constraints.R). The draw above is taken whole first, so the random
-  # stream a start consumes does not depend on the table.
+  # A constrained fit starts on its constraint surface (R/constraints.R). The
+  # draw above is taken whole first, so the random stream a start consumes
+  # does not depend on the table.
   return(.constraints_enforce(model_state))
 }
 

@@ -3457,8 +3457,13 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   constrained fit, since nothing says which class keeps the constraints
 #'   with one class fewer.
 #'
-#'   Available for binary items, on single-group models without
-#'   \code{predictors_items}; other item types follow.
+#'   For a continuous item the parameters are \code{"mean"} and
+#'   \code{"variance"}; a tied mean is the precision-weighted pooled mean, and
+#'   a constraint on a variance needs \code{variances_equal = FALSE}, since
+#'   the default already holds every variance equal across the classes.
+#'
+#'   Available for binary and continuous items, on single-group models
+#'   without \code{predictors_items}; other item types follow.
 #' @param n_steps Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 #'   (bias-adjusted three-step; recommended when a structural model is
 #'   present). Defaults to 3 when \code{predictors} or \code{outcome} is

@@ -72,6 +72,18 @@
       return(list(S = .constraints_collapse(Rk * D, g), item = it,
                   part = rep("p", length(it))))
     }
+    gs <- if (fam == "gaussian_diag") emis$constraints$grids
+    if (!is.null(gs)) {
+      v   <- p$covariances[cbind(ix$kk, ix$jj)]
+      Smu <- Rk * sweep(D, 2, v, "/")
+      Ssd <- Rk * (sweep(D * D, 2, v, "/") - o$M[, ix$jj, drop = FALSE])
+      im  <- .constraints_slot_items(gs$means)
+      iv  <- .constraints_slot_items(gs$covariances)
+      return(list(S = cbind(.constraints_collapse(Smu, gs$means),
+                            .constraints_collapse(Ssd, gs$covariances)),
+                  item = c(im, iv),
+                  part = c(rep("mean", length(im)), rep("var", length(iv)))))
+    }
     if (fam != "gaussian_diag")
       return(list(S = Rk * D, item = ix$jj, part = rep("p", K * J)))
     v    <- p$covariances[cbind(ix$kk, ix$jj)]
@@ -804,6 +816,16 @@
     A  <- scale * .bayes_alpha(sub, "variances") / K
     r  <- mg$s2[jj] / p$covariances[cbind(kk, jj)]
     gs <- A * (r - 1); hs <- -2 * A * r
+    cgs <- sub$constraints$grids
+    if (!is.null(cgs)) {
+      # Onto the constrained coordinates; a fixed variance carries no prior.
+      im <- .constraints_slot_items(cgs$means)
+      iv <- .constraints_slot_items(cgs$covariances)
+      return(list(g = c(numeric(length(im)), .constraints_collapse(gs, cgs$covariances)),
+                  h = c(numeric(length(im)), .constraints_collapse(hs, cgs$covariances)),
+                  item = c(im, iv),
+                  part = c(rep("mean", length(im)), rep("var", length(iv)))))
+    }
     vj <- jj
     if (isTRUE(sub$variances_equal)) {
       gs <- as.vector(rowsum(gs, jj)); hs <- as.vector(rowsum(hs, jj))

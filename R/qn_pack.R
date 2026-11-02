@@ -117,7 +117,7 @@
     if (is.null(par)) return(NULL)
     if (fam == "gaussian_diag") {
       nc <- length(.item_param_cols(emis, items %||% seq_len(.step1_n_items(emis))))
-      nm <- emis$n_components * nc
+      nm <- emis$constraints$grids$means$n_slot %||% (emis$n_components * nc)
       return(list(par = par,
                   kind = c(rep("free", nm), rep("scale", length(par) - nm))))
     }

@@ -634,7 +634,11 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     if (a > 0) {
       v  <- pmax(mm$parameters$covariances, 1e-300)
       s2 <- matrix(marginals$s2, nrow = K, ncol = ncol(v), byrow = TRUE)
-      val <- val - 0.5 * (a / K) * sum(log(v) + s2 / v)
+      term <- log(v) + s2 / v
+      # A fixed variance carries no prior (R/constraints.R).
+      g <- mm$constraints$grids$covariances
+      if (!is.null(g)) term[!is.na(g$fixed)] <- 0
+      val <- val - 0.5 * (a / K) * sum(term)
     }
   } else if (fam %in% c("lcga", "binary_growth")) {
     val <- val + .lcga_log_prior(mm, marginals)

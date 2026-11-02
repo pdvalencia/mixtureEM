@@ -133,7 +133,8 @@ n_parameters.gaussian_unit_nan <- n_parameters.gaussian_unit
 init_params.gaussian_diag <- function(model_state, X, resp, random_state = NULL, ...) {
   model_state <- init_params.gaussian_unit(model_state, X, resp, random_state)
   model_state$parameters$covariances <- matrix(1, nrow = model_state$n_components, ncol = ncol(X))
-  return(model_state)
+  # A constrained fit starts on its constraint surface (R/constraints.R).
+  return(.constraints_enforce(model_state))
 }
 
 # Weighted marginal variance of each column, over that column's observed cells.
@@ -208,6 +209,9 @@ init_params.gaussian_diag <- function(model_state, X, resp, random_state = NULL,
 m_step.gaussian_diag <- function(model_state, X, resp, weights = NULL,
                                  prior_scale = 1, ...) {
   if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
+  if (!is.null(model_state$constraints))
+    return(.m_step_gaussian_constrained(model_state, X, resp, weights,
+                                        prior_scale))
 
   # 1. Update Means
   means <- t(resp) %*% X
@@ -268,6 +272,8 @@ log_likelihood.gaussian_diag <- function(model_state, X, ...) {
 
 #' @exportS3Method
 n_parameters.gaussian_diag <- function(model_state, ...) {
+  gs <- model_state$constraints$grids
+  if (!is.null(gs)) return(gs$means$n_slot + gs$covariances$n_slot)
   n_var <- length(model_state$parameters$covariances)
   # Stored per class even when shared by them; only the free ones are counted.
   if (isTRUE(model_state$variances_equal))
@@ -283,7 +289,25 @@ n_parameters.gaussian_diag <- function(model_state, ...) {
 init_params.gaussian_diag_nan <- function(model_state, X, resp, random_state = NULL, ...) {
   model_state <- init_params.gaussian_unit_nan(model_state, X, resp, random_state)
   model_state$parameters$covariances <- matrix(1, nrow = model_state$n_components, ncol = ncol(X))
-  return(model_state)
+  return(.constraints_enforce(model_state))
+}
+
+# Both diagonal-Gaussian M-steps under a constraint table (R/constraints.R):
+# the same prior, on each column's observed cells, through the constrained
+# conditional maximisation.
+.m_step_gaussian_constrained <- function(model_state, X, resp, weights,
+                                         prior_scale) {
+  alpha     <- .bayes_alpha(model_state, "variances")
+  prior_obs <- prior_scale * alpha / model_state$n_components
+  s2        <- .marginal_var(X, weights)
+  st  <- .constraints_gaussian_stats(X, resp)
+  upd <- .constraints_mstep_gaussian(st$n, st$S1, st$S2,
+                                     model_state$parameters$covariances,
+                                     prior_obs, s2, model_state$constraints)
+  dimnames(upd$means) <- list(NULL, colnames(X))
+  model_state$parameters$means       <- upd$means
+  model_state$parameters$covariances <- upd$covariances
+  model_state
 }
 
 #' @exportS3Method n_parameters gaussian_diag_nan
@@ -293,6 +317,9 @@ n_parameters.gaussian_diag_nan <- n_parameters.gaussian_diag
 m_step.gaussian_diag_nan <- function(model_state, X, resp, weights = NULL,
                                      prior_scale = 1, ...) {
   if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
+  if (!is.null(model_state$constraints))
+    return(.m_step_gaussian_constrained(model_state, X, resp, weights,
+                                        prior_scale))
 
   # Same prior as the complete-data M-step above; see the comment there for the
   # form and for why alpha = 0 recovers ML. Under FIML both the prior centre and

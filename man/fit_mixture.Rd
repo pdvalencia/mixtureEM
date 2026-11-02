@@ -354,8 +354,13 @@ a constrained fit keeps the class numbering the table gives them and
 constrained fit, since nothing says which class keeps the constraints
 with one class fewer.
 
-Available for binary items, on single-group models without
-\code{predictors_items}; other item types follow.}
+For a continuous item the parameters are \code{"mean"} and
+\code{"variance"}; a tied mean is the precision-weighted pooled mean, and
+a constraint on a variance needs \code{variances_equal = FALSE}, since
+the default already holds every variance equal across the classes.
+
+Available for binary and continuous items, on single-group models
+without \code{predictors_items}; other item types follow.}
 
 \item{n_steps}{Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 (bias-adjusted three-step; recommended when a structural model is
