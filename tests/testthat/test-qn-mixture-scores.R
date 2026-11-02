@@ -140,6 +140,10 @@ test_that("multiple-group measurement scores equal central differences", {
                    measurement = list(binary = 1:3, continuous = 4:5),
                    group_effects = "measurement", group_invariant_items = c(2, 4),
                    variances_equal = FALSE), label = "mixed, invariant items")
+  for (ve in c(TRUE, FALSE))
+    .sc_check(.sc_fm(.sc_cont(), measurement = "continuous", group = g,
+                     group_effects = "measurement", variances_equal = ve),
+              label = paste("gaussian free by group, equal variances", ve))
   for (ip in list("means", "covariances", c("means", "covariances")))
     for (ve in c(TRUE, FALSE))
       .sc_check(.sc_fm(.sc_cont(), measurement = "continuous", group = g,

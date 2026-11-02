@@ -1,5 +1,27 @@
 # mixtureEM (development version)
 
+## Multiple-group continuous indicators: one variance prior per item
+
+A multiple-group model whose continuous indicators are free by group
+(`group_effects = "both"` or `"measurement"`, without
+`group_invariant_params`) now gives each item's class variances the same
+prior as categorical and count items already had. The `variances` constant's
+`alpha / K` pseudo-cases per class are spread over the groups, `alpha / (K *
+G)` in each, and centred on the item's observed variance over every case.
+Before, every group carried the full `alpha / K` at its own group's variance,
+so the prior grew with the number of groups, and freeing a variance across
+groups added prior information as well as freedom.
+
+**Estimates move** for these models under the default prior. With a few
+hundred cases per group the change is in the third decimal of a variance;
+with small groups, many classes or many items it is larger, and the
+log-likelihood of a free-by-group fit can rise by several units (about 11 on
+a three-group, four-class, seven-item model with `variances = 5`), because
+each group's prior is now a third as strong. Fits with
+`bayes_constants = list(variances = 0)`, with `group_invariant_params`, with
+`group_effects = "prevalence"` or `"none"`, and every single-group fit are
+unchanged.
+
 # mixtureEM 0.7.1
 
 A follow-up to 0.7.0: the joint model's latent variables get names of

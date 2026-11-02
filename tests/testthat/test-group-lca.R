@@ -589,6 +589,53 @@ test_that("EM climbs the group-spread prior on group blocks", {
   }
 })
 
+# Continuous items free by group: two groups whose variances differ, so a
+# prior centred on each group's own variance and one centred on the pooled
+# variance are different objectives.
+.make_group_gauss <- function(n = 600, na = FALSE) {
+  set.seed(11)
+  g <- rep(1:2, length.out = n)
+  z <- sample(2, n, TRUE, prob = c(.6, .4))
+  X <- matrix(rnorm(n * 3, 2 * (z - 1) + .5 * (g - 1), c(1, 1.4)[g]), n, 3)
+  if (na) X[sample(length(X), 120)] <- NA
+  list(X = X, g = factor(g))
+}
+
+test_that("a group-varying continuous item's variance prior is spread over the groups", {
+  d   <- .make_group_gauss(na = TRUE)
+  fit <- fit_mixture(d$X, n_classes = 2, measurement = "continuous",
+                     group = d$g, group_effects = "both", variances_equal = FALSE,
+                     n_steps = 1, n_init = 3, random_state = 1)
+  mm <- fit$mm; K <- 2; G <- mm$n_blocks
+  # By hand: alpha / (K * G) pseudo-cases per class in every group, at the
+  # item's observed variance over every case (divisor n).
+  s2   <- apply(d$X, 2, function(x) { x <- x[!is.na(x)]; mean((x - mean(x))^2) })
+  kern <- function(v) sum(log(v) + sweep(1 / v, 2, s2, "*"))
+  hand <- -0.5 * sum(vapply(mm$models, function(s) kern(s$parameters$covariances),
+                            numeric(1))) / (K * G)
+  expect_equal(.em_blocks_family_log_prior(mm, fit$data, K, NULL), hand,
+               tolerance = 1e-12)
+})
+
+test_that("EM and the polish climb the group-spread variance prior", {
+  for (na in c(FALSE, TRUE)) {
+    d   <- .make_group_gauss(na = na)
+    fit <- fit_mixture(d$X, n_classes = 2, measurement = "continuous",
+                       group = d$g, group_effects = "both", variances_equal = FALSE,
+                       n_steps = 1, n_init = 3, random_state = 1)
+    obj <- function(s) sum(e_step(s, fit$data, fit$Y)$log_prob_norm) +
+      .em_log_prior(s, fit$data, fit$Y) + .em_sm_prior(s, fit$Y)(s$sm)
+    st <- fit
+    for (b in seq_len(st$mm$n_blocks))
+      st$mm$models[[b]]$parameters$covariances <-
+        st$mm$models[[b]]$parameters$covariances * 1.3
+    nxt <- m_step_core(st, fit$data, fit$Y, e_step(st, fit$data, fit$Y)$log_resp)
+    expect_gt(obj(nxt), obj(st))
+    again <- m_step_core(fit, fit$data, fit$Y, e_step(fit, fit$data, fit$Y)$log_resp)
+    expect_lt(abs(obj(again) - obj(fit)), 1e-6)
+  }
+})
+
 test_that("the profile plot keeps a pooled-share note and long labels on the device", {
   d <- .make_group_data()
   fit <- fit_mixture(d$X, n_classes = d$K, measurement = "binary",

@@ -741,13 +741,18 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 
 # Whether a group-blocks model's free items take the pooled, group-spread prior
 # described above: the Dirichlet (categorical, ordinal) and gamma (Poisson)
-# priors, which are centred on a marginal distribution. The variance prior of
-# the Gaussian families is centred on each block's own observed variance and
-# stays per block.
+# priors, centred on a marginal distribution, and the variance prior of the
+# Gaussian family, centred on the item's observed variance over every case.
+# The reason is the same for all of them: the item carries one prior whether
+# its parameters are free by group or not, so freeing a variance across groups
+# moves the likelihood and never the amount of prior information. A Gaussian
+# block with `invariant_params` takes the ECM path below, whose prior stays
+# per block.
 .em_group_pooled_families <- c("bernoulli", "bernoulli_nan",
                                "multinoulli", "multinoulli_nan",
                                "ordinal", "ordinal_nan",
-                               "poisson", "poisson_nan")
+                               "poisson", "poisson_nan",
+                               "gaussian_diag", "gaussian_diag_nan")
 .em_group_pooled_prior <- function(mm)
   inherits(mm, "group_blocks") &&
     all(vapply(mm$models, function(s) class(s)[1] %in% .em_group_pooled_families,
@@ -1068,14 +1073,22 @@ refine_lbfgs <- function(model_state, X, Y = NULL, max_iter = 500,
   # on the item's pooled marginal, a free item's with 1 / Bn of the prior mass
   # in each group and an item held equal across groups with all of it once.
   prior_mult <- rep(1, P)
-  if (fam == "bernoulli" && .em_group_pooled_prior(model_state$mm)) {
+  if (fam %in% c("bernoulli", "gaussian_diag") &&
+      .em_group_pooled_prior(model_state$mm)) {
     Jb      <- model_state$mm$n_items
     item_of <- (seq_len(J) - 1L) %% Jb + 1L
-    s1 <- colSums(X0 * sw)
-    s0 <- colSums(obs_w)
-    m_item   <- vapply(seq_len(Jb), function(j)
-      sum(s1[item_of == j]) / max(sum(s0[item_of == j]), 1e-12), numeric(1))
-    marginal <- pmax(pmin(m_item[item_of[free_cols]], 1 - 1e-7), 1e-7)
+    if (fam == "bernoulli") {
+      s1 <- colSums(X0 * sw)
+      s0 <- colSums(obs_w)
+      m_item   <- vapply(seq_len(Jb), function(j)
+        sum(s1[item_of == j]) / max(sum(s0[item_of == j]), 1e-12), numeric(1))
+      marginal <- pmax(pmin(m_item[item_of[free_cols]], 1 - 1e-7), 1e-7)
+    } else {
+      # Each item's variance over all its group columns, i.e. over every case.
+      s2_item <- vapply(seq_len(Jb), function(j) pool(which(item_of == j)),
+                        numeric(1))
+      s2_free <- s2_item[item_of[free_cols]]
+    }
     col_tied <- if (tied) lengths(map_groups) > 1L else rep(FALSE, P)
     prior_mult <- ifelse(col_tied, 1, 1 / model_state$mm$n_blocks)
   }
@@ -1190,7 +1203,8 @@ refine_lbfgs <- function(model_state, X, Y = NULL, max_iter = 500,
     log_prior_var <- if (fam == "gaussian_diag" && alpha_var > 0) {
       var_free <- sds_free^2
       -0.5 * (alpha_var / K) *
-        sum(log(var_free) + sweep(1 / var_free, 2, s2_free, "*")) / n_obs
+        sum(sweep(log(var_free) + sweep(1 / var_free, 2, s2_free, "*"), 2,
+                  prior_mult, "*")) / n_obs
     } else 0
 
     val <- -(obs_ll + log_prior_w + log_prior_pis + log_prior_var)
@@ -1239,7 +1253,7 @@ refine_lbfgs <- function(model_state, X, Y = NULL, max_iter = 500,
       #   ∂/∂log σ_kj of −(α/2K)[log σ²_kj + s²_j/σ²_kj] = (α/K)(s²_j/σ²_kj − 1)
       if (alpha_var > 0)
         g_lsd <- g_lsd + (alpha_var / K) *
-          (sweep(1 / sds_free^2, 2, s2_free, "*") - 1)
+          sweep(sweep(1 / sds_free^2, 2, s2_free, "*") - 1, 2, prior_mult, "*")
       grad[seq_len(K * P)]  <- as.vector(-g_mu)  / n_obs
       grad[(K*P+1):(2*K*P)] <- as.vector(-g_lsd) / n_obs
 
