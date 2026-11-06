@@ -3022,7 +3022,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
         !is.null(fitted_mm$cats)) list(cats = fitted_mm$cats),
     # A constrained model is refitted under the same table (R/constraints.R).
     if (!is.null(fitted_mm$constraints))
-      list(constraints = fitted_mm$constraints$table))
+      list(constraints = fitted_mm$constraints$table),
+    # A profile model with residual covariances is refitted with them.
+    .lpa_cov_refit_args(fitted_mm))
 
 # Level labels for every column of the user's indicators, so a recoded item can
 # say which of the original categories is the one whose probability is reported.
@@ -4685,6 +4687,27 @@ print.mixture_model <- function(x, ...) {
 #'   distributional grounds -- is the scale bounded, are the counts zero-heavy,
 #'   are there outliers -- not a fit-index decision, and the block says so
 #'   when its family differs. Returned as `alongside` in the result.
+#' @param covariance_types Optional, for continuous indicators: which of the
+#'   four within-class covariance structures of a latent profile model to
+#'   enumerate the classes under (Masyn, 2013), as numbers from 1 to 4. Type 1
+#'   holds each item's variance equal across classes and the items
+#'   uncorrelated within a class (the default model); Type 2 lets the
+#'   variances differ by class; Type 3 adds every within-class covariance,
+#'   equal across classes; Type 4 lets the variances and covariances all
+#'   differ by class. The structure is a modelling choice that can change the
+#'   number of classes the criteria prefer, which is why applied guides
+#'   enumerate under several (Johnson, 2021). With `covariance_types` the sweep
+#'   runs once per type and returns a `mixture_type_comparison`: `types`, one
+#'   ordinary comparison per type (its own table, `BF`, `cmP` and VLMR test,
+#'   all of which compare K with K + 1 under that structure only); `summary`,
+#'   one row per type holding the number of classes `BIC` prefers under it;
+#'   and `best`, the type and number of classes with the lowest `BIC` in that
+#'   summary. The structures themselves are compared by the information
+#'   criteria only. Not combined with `variances_equal`,
+#'   `residual_covariances` or `covariances_equal`, which it sets for each
+#'   type, nor with `group` or `alongside`. A single structure with named pairs
+#'   is swept by passing `residual_covariances` (and `covariances_equal`)
+#'   through `...` instead, as [fit_mixture()] takes them.
 #' @param ... Additional arguments passed to \code{\link{fit_mixture}}.
 #'
 #' @return An object of class `mixture_comparison`: a named list with three
@@ -4767,6 +4790,11 @@ print.mixture_model <- function(x, ...) {
 #' T. D. Little (Ed.), \emph{The Oxford Handbook of Quantitative Methods}
 #' (Vol. 2, pp. 551-611). Oxford University Press.
 #'
+#' Johnson, S. K. (2021). Latent profile transition analyses and growth
+#' mixture models: A very non-technical guide for researchers in child and
+#' adolescent development. \emph{New Directions for Child and Adolescent
+#' Development}, \emph{2021}, 111-139. \doi{10.1002/cad.20398}
+#'
 #' Banfield, J. D., & Raftery, A. E. (1993). Model-based Gaussian and
 #' non-Gaussian clustering. \emph{Biometrics}, \emph{49}(3), 803-821.
 #' \doi{10.2307/2532201}
@@ -4807,7 +4835,7 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
                              n_init = 10, n_steps = 1,
                              vlmr = c("none", "standard", "robust", "both"),
                              n_cores = .default_n_cores(),
-                             alongside = NULL, ...) {
+                             alongside = NULL, covariance_types = NULL, ...) {
   if (missing(measurement)) .require_measurement(X)
   vlmr <- match.arg(vlmr)
   # Checked before any K is fitted, so a mistyped argument fails at once.
@@ -4823,9 +4851,111 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
     stop("`predictors` enters the classes only in a one-step fit: a ",
          "stepwise step 1 is fitted without them, so the table would be ",
          "the one without `predictors`. Use `n_steps = 1`.", call. = FALSE)
-  cat(sprintf("Running Model Selection across K = %d to %d...\n\n",
-              min(k_range), max(k_range)))
+  dots <- list(...)
+  if (!is.null(covariance_types))
+    covariance_types <- .check_covariance_types(covariance_types, measurement,
+                                                dots, alongside)
 
+  if (is.null(covariance_types)) {
+    cat(sprintf("Running Model Selection across K = %d to %d...\n\n",
+                min(k_range), max(k_range)))
+    out <- .compare_sweep(X, k_range, measurement, predictors, n_init,
+                          n_steps, vlmr, n_cores, dots)
+    if (!is.null(alongside)) {
+      out$alongside <- alongside
+      attr(out, "family") <- .emission_family(out$models[[1L]])
+    }
+    out$call <- match.call()
+    print(out)
+    .warn_sweep_negative_df(out)
+    # Already printed above; returned invisibly so an unassigned call does not
+    # print it a second time.
+    return(invisible(out))
+  }
+
+  # One ordinary sweep per covariance type (Masyn, 2013; Johnson, 2021), each
+  # its own table with its own BF, cmP and VLMR: those compare K with K + 1
+  # under one structure. The types meet only in the summary, on the
+  # information criteria.
+  types <- list()
+  for (t in covariance_types) {
+    cat(sprintf("Type %d (%s): K = %d to %d...\n", t, .covariance_type_words(t),
+                min(k_range), max(k_range)))
+    sub <- .compare_sweep(X, k_range, measurement, predictors, n_init,
+                          n_steps, vlmr, n_cores,
+                          utils::modifyList(dots, .covariance_type_args(t)))
+    attr(sub, "type") <- t
+    types[[paste("Type", t)]] <- sub
+  }
+  summ <- do.call(rbind, lapply(names(types), function(nm) {
+    s   <- types[[nm]]
+    row <- s$fit_table[s$fit_table$Classes == s$best_k, , drop = FALSE]
+    data.frame(Type = attr(s, "type"),
+               Structure = .covariance_type_words(attr(s, "type")),
+               Classes = row$Classes, LL = row$LL, Params = row$Params,
+               BIC = row$BIC, SABIC = row$SABIC, AIC3 = row$AIC3,
+               Entropy = row$Entropy, Unreplicated = row$Unreplicated,
+               check.names = FALSE, stringsAsFactors = FALSE)
+  }))
+  rownames(summ) <- NULL
+  b <- which.min(summ$BIC)
+  out <- list(types = types, summary = summ,
+              best = list(type = summ$Type[b], k = summ$Classes[b]),
+              call = match.call())
+  class(out) <- "mixture_type_comparison"
+  print(out)
+  invisible(out)
+}
+
+# The four within-class covariance structures of a latent profile model
+# (Masyn, 2013, Table 2 of Johnson, 2021), as the arguments that fit them.
+.covariance_type_args <- function(t)
+  switch(t,
+    list(variances_equal = TRUE),
+    list(variances_equal = FALSE),
+    list(variances_equal = TRUE,  residual_covariances = "all"),
+    list(variances_equal = FALSE, residual_covariances = "all",
+         covariances_equal = FALSE))
+
+.covariance_type_words <- function(t)
+  c("variances equal across classes, no covariances",
+    "variances class-varying, no covariances",
+    "variances and covariances equal across classes",
+    "variances and covariances class-varying")[t]
+
+# `covariance_types` names the structures, so it cannot be combined with the
+# arguments that set one by hand.
+.check_covariance_types <- function(types, measurement, dots, alongside) {
+  if (!is.numeric(types) || !length(types) || anyNA(types) ||
+      any(types != round(types)) || any(!types %in% 1:4))
+    stop("`covariance_types` takes Masyn's types as numbers from 1 to 4, ",
+         "such as 1:4 or c(1, 3).", call. = FALSE)
+  if (!(is.character(measurement) && length(measurement) == 1L &&
+        measurement %in% c("continuous", "continuous_nan", "gaussian_diag",
+                           "gaussian_diag_nan")))
+    stop("`covariance_types` sweeps the within-class covariance structure of ",
+         "continuous indicators, so it needs `measurement = \"continuous\"`.",
+         call. = FALSE)
+  set <- intersect(c("variances_equal", "residual_covariances",
+                     "covariances_equal"), names(dots))
+  if (length(set))
+    stop(sprintf(paste0("`covariance_types` sets %s for each type itself; ",
+                        "drop %s."),
+                 paste(sprintf("`%s`", set), collapse = " and "),
+                 if (length(set) > 1L) "them" else "it"), call. = FALSE)
+  if (!is.null(dots$group))
+    stop("`covariance_types` is not available yet together with `group`.",
+         call. = FALSE)
+  if (!is.null(alongside))
+    stop("`alongside` is not available together with `covariance_types`: ",
+         "the four types are already compared side by side.", call. = FALSE)
+  sort(unique(as.integer(types)))
+}
+
+# One sweep over K under one specification: the fits, the table and its best
+# K. compare_mixtures() prints it and adds what belongs to the call.
+.compare_sweep <- function(X, k_range, measurement, predictors, n_init,
+                           n_steps, vlmr, n_cores, dots) {
   # Resolve a single-type string or a mixed-type named list once, up front, so
   # every K is fit on the same (possibly re-grouped) indicators and descriptor.
   mm          <- .normalize_measurement(measurement, X)
@@ -4835,7 +4965,6 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
   # The same homoscedastic default fit_mixture() resolves, for the same reason
   # (Day 1969; Hathaway 1985). Without it the sweep would compare a different
   # model family than the one a subsequent fit_mixture() call would estimate.
-  dots <- list(...)
   dots <- c(.categorical_engine_args(mm, dots), dots)
   .warn_empty_categories(mm$empty, colnames(X))
   if (!"variances_equal" %in% names(dots))
@@ -4843,6 +4972,11 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
       length(measurement) == 1L &&
       measurement %in% c("continuous", "continuous_nan",
                          "gaussian_diag", "gaussian_diag_nan")
+  # Residual covariances are resolved here as fit_mixture() resolves them;
+  # the engine itself would ignore them.
+  rc          <- .lpa_cov_dots(dots, measurement, X)
+  dots        <- rc$dots
+  measurement <- rc$measurement
 
   # A class-membership regression at every K above one. The cases missing a
   # predictor are dropped here, once, rather than by each fit: the one-class
@@ -4875,6 +5009,8 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
                           measurement = measurement,
                           n_steps = n_steps, n_init = n_init,
                           n_cores = n_cores), dots))
+    if (!is.null(rc$spec))
+      fit$residual_covariances <- .lpa_cov_report(fit$mm, rc$spec)
     models[[paste0("K", k)]] <- fit
     results[[k]] <- data.frame(
       Classes = k, LL = fit$metrics$ll, Params = fit$metrics$n_params,
@@ -4914,20 +5050,18 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
     out$vlmr <- attr(fit_table, "vlmr_detail")
     attr(out$fit_table, "vlmr_detail") <- NULL
   }
-  if (!is.null(alongside)) {
-    out$alongside <- alongside
-    attr(out, "family") <- .emission_family(models[[1L]])
-  }
-  out$call <- match.call()
   class(out) <- "mixture_comparison"
-  print(out)
-  # A sweep over K crosses the identification boundary without anyone
-  # looking, and the models past it still report a log-likelihood and a BIC.
+  out
+}
+
+# A sweep over K crosses the identification boundary without anyone looking,
+# and the models past it still report a log-likelihood and a BIC.
+.warn_sweep_negative_df <- function(out) {
   neg_df <- Filter(function(k) {
-    pd <- tryCatch(.pattern_df(models[[paste0("K", k)]]),
+    pd <- tryCatch(.pattern_df(out$models[[paste0("K", k)]]),
                    error = function(e) NULL)
     !is.null(pd) && pd$df < 0
-  }, fit_table$Classes)
+  }, out$fit_table$Classes)
   if (length(neg_df))
     warning(sprintf(paste(
       "The %s-class %s more free parameters than the table of response",
@@ -4938,9 +5072,65 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
       if (length(neg_df) > 1L) "models have" else "model has",
       if (length(neg_df) > 1L) "they" else "it",
       if (length(neg_df) > 1L) "their" else "its"), call. = FALSE)
-  # Already printed above; returned invisibly so an unassigned call does not
-  # print it a second time.
-  invisible(out)
+  invisible(NULL)
+}
+
+#' Print an Enumeration Across Covariance Structures
+#'
+#' Prints the result of [compare_mixtures()] with `covariance_types`, in the
+#' two phases of the enumeration it carries out (Masyn, 2013; Johnson, 2021).
+#' First each structure's own table over the number of classes, with the
+#' number of classes `BIC` prefers under that structure; then those winners
+#' side by side, one row per structure, and the one with the lowest `BIC`.
+#' Likelihood-ratio tests (VLMR) compare a number of classes with the next
+#' one under the same structure only; the structures are compared by the
+#' information criteria.
+#'
+#' @param x A `mixture_type_comparison` object.
+#' @param columns `"default"` or `"all"`, passed to each structure's table
+#'   ([print.mixture_comparison()]).
+#' @param ... Ignored.
+#' @return `x`, invisibly.
+#' @references
+#' Johnson, S. K. (2021). Latent profile transition analyses and growth
+#' mixture models: A very non-technical guide for researchers in child and
+#' adolescent development. \emph{New Directions for Child and Adolescent
+#' Development}, \emph{2021}, 111-139. \doi{10.1002/cad.20398}
+#'
+#' Masyn, K. E. (2013). Latent class analysis and finite mixture modeling. In
+#' T. D. Little (Ed.), \emph{The Oxford Handbook of Quantitative Methods}
+#' (Vol. 2, pp. 551-611). Oxford University Press.
+#' @export
+print.mixture_type_comparison <- function(x, columns = c("default", "all"), ...) {
+  columns <- match.arg(columns)
+  num <- function(v, d = 3) ifelse(is.na(v), "", formatC(v, format = "f", digits = d))
+  cat("\n=== Phase 1: the number of classes under each covariance structure ===\n")
+  for (nm in names(x$types)) {
+    s <- x$types[[nm]]
+    attr(s, "title") <- sprintf("%s: %s", nm,
+                                .covariance_type_words(attr(s, "type")))
+    attr(s, "within") <- nm
+    print(s, columns = columns)
+  }
+  sm  <- x$summary
+  out <- data.frame(Type = sm$Type, Structure = sm$Structure,
+                    Classes = sm$Classes,
+                    LL = paste0(num(sm$LL), ifelse(sm$Unreplicated %in% TRUE, "*", " ")),
+                    Params = sm$Params, BIC = num(sm$BIC), SABIC = num(sm$SABIC),
+                    AIC3 = num(sm$AIC3), Entropy = num(sm$Entropy),
+                    check.names = FALSE, stringsAsFactors = FALSE)
+  cat("\n=== Phase 2: each structure's best model, side by side ===\n")
+  print(out, row.names = FALSE, right = TRUE)
+  cat(sprintf("\n-> Best model according to BIC: Type %d, %d %s\n",
+              x$best$type, x$best$k, if (x$best$k == 1L) "class" else "classes"))
+  cat(strwrap(paste(
+    "Each structure's number of classes is chosen within its own table;",
+    "the VLMR test, where requested, compares K with K + 1 under one",
+    "structure only. The structures are compared by the information",
+    "criteria."), prefix = "   ", initial = "   "), sep = "\n")
+  if (columns == "default")
+    cat("   print(x, columns = \"all\") adds AIC, CAIC, AWE, ICL, BF and cmP.\n")
+  invisible(x)
 }
 
 # Appends the two enumeration columns that are properties of the table rather
@@ -5091,7 +5281,10 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
   for (nm in grep("^VLMR", names(tab), value = TRUE))
     out[[nm]] <- num(tab[[nm]])
 
-  cat("\n=== Model Selection Summary ===\n")
+  # One structure's table inside a sweep across covariance types carries its
+  # own title, and its best-model line says it is the best under that type.
+  within <- attr(x, "within")
+  cat(sprintf("\n=== %s ===\n", attr(x, "title") %||% "Model Selection Summary"))
   print(out, row.names = FALSE, right = TRUE)
 
   if (any(unrep)) {
@@ -5104,9 +5297,10 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
                 paste(flagged, collapse = ", "),
                 .replication_advice(m1$n_requested %||% m1$n_starts)))
   }
-  cat(sprintf("\n-> Best model according to BIC: %d %s\n", x$best_k,
+  cat(sprintf("\n-> Best model according to BIC%s: %d %s\n",
+              if (is.null(within)) "" else paste(" under", within), x$best_k,
               attr(x, "unit") %||% "classes"))
-  if (columns == "default")
+  if (columns == "default" && is.null(within))
     cat("   print(x, columns = \"all\") adds AIC, CAIC, AWE, ICL, BF and cmP.\n")
 
   # Fits passed in through `alongside` print in a block of their own, with no

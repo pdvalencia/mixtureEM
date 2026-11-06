@@ -92,6 +92,43 @@
                    theta_prior = TRUE))
 }
 
+# compare_mixtures() and blrt() call the engine directly, not fit_mixture(),
+# so the two residual-covariance arguments have to be resolved here too: left
+# in `...`, the engine has no use for them and would fit the diagonal model
+# without a word. Returns the engine's arguments, the measurement to give it
+# and the specification the fits report (`spec`, NULL when no covariance was
+# asked for). `dots$variances_equal` must already hold its resolved default.
+.lpa_cov_dots <- function(dots, measurement, X) {
+  if (is.null(dots$residual_covariances)) {
+    if (!is.null(dots$covariances_equal))
+      stop("`covariances_equal` says how the residual covariances are shared ",
+           "by the classes; name them with `residual_covariances` first.",
+           call. = FALSE)
+    return(list(dots = dots, measurement = measurement, spec = NULL))
+  }
+  spec <- .lpa_cov_setup(
+    dots$residual_covariances, dots$covariances_equal, dots$variances_equal,
+    measurement, X,
+    list(group = !is.null(dots$group), constraints = !is.null(dots$constraints),
+         predictors_items = !is.null(dots$predictors_items)))
+  dots[c("residual_covariances", "covariances_equal")] <- NULL
+  dots <- utils::modifyList(dots, spec$args)
+  dots$variances_equal <- FALSE
+  list(dots = dots, measurement = "structured_normal", spec = spec)
+}
+
+# The engine arguments that rebuild a fitted latent profile model with
+# residual covariances, for the routes that refit a model from its object
+# (bootstrap replicates) rather than from fit_mixture()'s arguments. NULL for
+# any other model.
+.lpa_cov_refit_args <- function(mm) {
+  if (!.is_lpa_cov(mm)) return(NULL)
+  list(design = mm$design, random_effects = "none", residual = "occasion",
+       residual_equal = isTRUE(mm$theta_equal),
+       theta_cov_equal = isTRUE(mm$theta_cov_equal),
+       theta_pairs = mm$theta_pairs, theta_prior = TRUE)
+}
+
 # What the fitted model reports: the class means, variances, free residual
 # covariances and the within-class correlations they imply, named.
 .lpa_cov_report <- function(mm, spec) {

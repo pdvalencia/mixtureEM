@@ -793,3 +793,63 @@ plot.mixture_comparison <- function(x, indices = "BIC", entropy = FALSE,
 
   invisible(x)
 }
+
+#' Plot an Enumeration Across Covariance Structures
+#'
+#' Draws one information criterion against the number of classes with one
+#' line per within-class covariance structure, from [compare_mixtures()] with
+#' `covariance_types`: the two phases of the enumeration in one picture. Each
+#' line's minimum is that structure's preferred number of classes; the lowest
+#' point overall is the model the summary names. Symbols are hollow where the
+#' maximum was found by a single start.
+#'
+#' @param x A `mixture_type_comparison` object.
+#' @param index `"BIC"` (the default), `"SABIC"` or `"AIC"`.
+#' @param main Optional title.
+#' @param ... Currently unused. Present for S3 method compatibility.
+#' @return `x`, invisibly. Called for the plot.
+#' @seealso [`compare_mixtures()`], [`plot.mixture_comparison()`]
+#' @export
+plot.mixture_type_comparison <- function(x, index = c("BIC", "SABIC", "AIC"),
+                                         main = NULL, ...) {
+  index <- match.arg(index)
+  tabs  <- lapply(x$types, `[[`, "fit_table")
+  types <- vapply(x$types, function(s) attr(s, "type"), integer(1))
+  n     <- length(tabs)
+  cols  <- rep(.okabe_ito, length.out = n)
+  ltys  <- rep(c(1, 2, 4, 5), length.out = n)
+  pchs  <- rep(c(16, 17, 15, 18), length.out = n)
+  open  <- rep(c(1, 2, 0, 5), length.out = n)
+  K     <- sort(unique(unlist(lapply(tabs, `[[`, "Classes"))))
+  y_all <- unlist(lapply(tabs, `[[`, index))
+
+  old_par <- par(no.readonly = TRUE)
+  on.exit(par(old_par), add = TRUE)
+  par(mar = c(5.4, 4.2, 3, 1))
+  plot(range(K), range(y_all[is.finite(y_all)]), type = "n", xaxt = "n",
+       xlab = "Number of classes", ylab = index,
+       main = main %||% sprintf("%s by number of classes and covariance type",
+                                index))
+  axis(1, at = K)
+  best <- c(Inf, NA, NA)
+  for (j in seq_len(n)) {
+    tb <- tabs[[j]]
+    unrep <- if (is.null(tb$Unreplicated)) rep(FALSE, nrow(tb))
+             else tb$Unreplicated %in% TRUE
+    y <- tb[[index]]
+    lines(tb$Classes, y, col = cols[j], lty = ltys[j], lwd = 1.8)
+    points(tb$Classes, y, col = cols[j], pch = ifelse(unrep, open[j], pchs[j]),
+           cex = 1.2, lwd = 1.5)
+    i <- which.min(y)
+    if (length(i) && y[i] < best[1L]) best <- c(y[i], tb$Classes[i], j)
+  }
+  if (is.finite(best[1L]))
+    points(best[2L], best[1L], col = cols[best[3L]], pch = pchs[best[3L]],
+           cex = 2.3, lwd = 1.8)
+  legend("topright", legend = paste("Type", types), col = cols, lty = ltys,
+         pch = pchs, lwd = 1.8, bty = "n", cex = 0.85)
+  mtext(paste("Larger symbol marks the lowest value of all; each line's",
+              "minimum is that type's number of classes."),
+        side = 1, line = 3.9, cex = 0.72, col = "grey30")
+  invisible(x)
+}

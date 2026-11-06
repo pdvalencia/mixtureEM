@@ -91,7 +91,11 @@ session; an argument given here overrides it.}
 \item{verbose}{Logical; print progress while bootstrapping. Default
 \code{TRUE}.}
 
-\item{...}{Additional arguments passed to the fitting engine.}
+\item{...}{Additional arguments passed to the fitting engine. For
+continuous items these include \code{variances_equal} (default \code{TRUE}, as in
+\code{\link[=fit_mixture]{fit_mixture()}}, or the value the \code{fits} were estimated with) and
+\code{residual_covariances} / \code{covariances_equal}, which \code{\link[=fit_mixture]{fit_mixture()}}
+documents.}
 
 \item{from_fit}{A model fitted by \code{\link{fit_gmm}} or
 \code{\link{fit_lcga}}, whose data and specification are used for both

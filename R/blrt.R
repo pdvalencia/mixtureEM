@@ -311,7 +311,11 @@ generate_synthetic_data <- function(mm, classes, N) {
 #'   session; an argument given here overrides it.
 #' @param verbose Logical; print progress while bootstrapping. Default
 #'   \code{TRUE}.
-#' @param ... Additional arguments passed to the fitting engine.
+#' @param ... Additional arguments passed to the fitting engine. For
+#'   continuous items these include `variances_equal` (default `TRUE`, as in
+#'   [fit_mixture()], or the value the `fits` were estimated with) and
+#'   `residual_covariances` / `covariances_equal`, which [fit_mixture()]
+#'   documents.
 #' @param X Deprecated alias for \code{indicators}.
 #'
 #' @return An object of class \code{blrt_test}: a list with \code{p_value},
@@ -447,6 +451,29 @@ blrt <- function(indicators, k_small, k_large, measurement,
   # The replicates are fitted over the observed data's response space, so a
   # draw that misses an item's top category still has it.
   extra       <- c(.categorical_engine_args(mm, extra), extra)
+  # The class variances of continuous items are held equal or not as the
+  # fits in hand were, and otherwise by fit_mixture()'s default (equal).
+  # Left unset, the engine's own default (class-varying) applied, so the
+  # replicates were fitted under a different model from the observed fits
+  # and from the sweep's.
+  if (is.null(extra$variances_equal) && is.null(from_fit))
+    extra$variances_equal <- if (!is.null(fits))
+      isTRUE(fits[[2L]]$mm$variances_equal) else
+      is.character(measurement) && length(measurement) == 1L &&
+        measurement %in% c("continuous", "continuous_nan",
+                           "gaussian_diag", "gaussian_diag_nan")
+  # Residual covariances, named in `...` or carried by fits already in hand,
+  # reach the engine in the form fit_mixture() gives them (R/lpa_covariances.R);
+  # otherwise the replicates would be fitted without them.
+  if (!is.null(extra$residual_covariances) || !is.null(extra$covariances_equal)) {
+    rc          <- .lpa_cov_dots(extra, measurement, Xd)
+    extra       <- rc$dots
+    measurement <- rc$measurement
+  } else if (!is.null(fits) && .is_lpa_cov(fits[[2L]]$mm)) {
+    extra <- utils::modifyList(extra, .lpa_cov_refit_args(fits[[2L]]$mm))
+    extra$variances_equal <- FALSE
+    measurement <- "structured_normal"
+  }
 
   # One place that calls the engine, so the observed fits and the replicates
   # cannot drift apart in what they were given.

@@ -14,6 +14,7 @@ compare_mixtures(
   vlmr = c("none", "standard", "robust", "both"),
   n_cores = .default_n_cores(),
   alongside = NULL,
+  covariance_types = NULL,
   ...
 )
 }
@@ -73,6 +74,28 @@ choice of distribution is a modelling decision made on substantive and
 distributional grounds -- is the scale bounded, are the counts zero-heavy,
 are there outliers -- not a fit-index decision, and the block says so
 when its family differs. Returned as \code{alongside} in the result.}
+
+\item{covariance_types}{Optional, for continuous indicators: which of the
+four within-class covariance structures of a latent profile model to
+enumerate the classes under (Masyn, 2013), as numbers from 1 to 4. Type 1
+holds each item's variance equal across classes and the items
+uncorrelated within a class (the default model); Type 2 lets the
+variances differ by class; Type 3 adds every within-class covariance,
+equal across classes; Type 4 lets the variances and covariances all
+differ by class. The structure is a modelling choice that can change the
+number of classes the criteria prefer, which is why applied guides
+enumerate under several (Johnson, 2021). With \code{covariance_types} the sweep
+runs once per type and returns a \code{mixture_type_comparison}: \code{types}, one
+ordinary comparison per type (its own table, \code{BF}, \code{cmP} and VLMR test,
+all of which compare K with K + 1 under that structure only); \code{summary},
+one row per type holding the number of classes \code{BIC} prefers under it;
+and \code{best}, the type and number of classes with the lowest \code{BIC} in that
+summary. The structures themselves are compared by the information
+criteria only. Not combined with \code{variances_equal},
+\code{residual_covariances} or \code{covariances_equal}, which it sets for each
+type, nor with \code{group} or \code{alongside}. A single structure with named pairs
+is swept by passing \code{residual_covariances} (and \code{covariances_equal})
+through \code{...} instead, as \code{\link[=fit_mixture]{fit_mixture()}} takes them.}
 
 \item{...}{Additional arguments passed to \code{\link{fit_mixture}}.}
 }
@@ -231,6 +254,11 @@ identifying differences in longitudinal change among unobserved groups.
 Masyn, K. E. (2013). Latent class analysis and finite mixture modeling. In
 T. D. Little (Ed.), \emph{The Oxford Handbook of Quantitative Methods}
 (Vol. 2, pp. 551-611). Oxford University Press.
+
+Johnson, S. K. (2021). Latent profile transition analyses and growth
+mixture models: A very non-technical guide for researchers in child and
+adolescent development. \emph{New Directions for Child and Adolescent
+Development}, \emph{2021}, 111-139. \doi{10.1002/cad.20398}
 
 Banfield, J. D., & Raftery, A. E. (1993). Model-based Gaussian and
 non-Gaussian clustering. \emph{Biometrics}, \emph{49}(3), 803-821.

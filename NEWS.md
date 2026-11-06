@@ -53,10 +53,69 @@ three-step default, `add_covariates()` and `add_outcome()` with BCH or ML
 correction. On three simulated sets (one with missing items, one of 30,000
 cases) the one-step coefficients and standard errors, the three-step ones
 under modal assignment, and the BCH and ML class means of a distal outcome
-reproduce the usual definitions to three decimals. **Covered so far:
+reproduce the usual definitions to three decimals. Sampling weights,
+strata and clusters work on such a fit as on any profile model, with
+design-based standard errors: on five simulated survey designs (clusters
+that share a class, weights that depend on it; one set with missing items,
+one of 30,000 cases) the estimates match the weighted maximum to four
+decimals and the standard errors agree with the linearisation estimator
+to three. **Covered so far:
 single-group models.** `group`, `constraints`, `predictors_items`,
 `start_from` and `refine_from` are refused by name. Nothing changes for a
 fit without `residual_covariances`.
+
+### Enumerating the classes under all four structures: `compare_mixtures(covariance_types = )`
+
+`compare_mixtures(..., covariance_types = 1:4)` runs the sweep over the
+number of classes once under each of Masyn's four structures and prints
+the two phases of the enumeration applied guides describe (Johnson, 2021):
+each structure's own table, with the number of classes `BIC` prefers under
+it, then those winners side by side and the one with the lowest `BIC`.
+Each structure keeps its own `BF`, `cmP` and VLMR columns, which compare a
+number of classes with the next one under that structure only; the
+structures are compared on the information criteria. `plot()` draws `BIC`
+against the number of classes with one line per structure. The result is a
+`mixture_type_comparison` holding one ordinary comparison per structure
+(`types`), the side-by-side `summary` and the `best` type and number of
+classes.
+
+On five simulated sets (each true structure, 15% missing items, weak
+separation, and 30,000 cases), swept at one to four classes under all four
+structures (80 models), the number of classes chosen under each structure
+is the same as the penalised and the plain maximum-likelihood answers in
+all twenty set-by-structure sweeps, and wherever two fits share a maximum
+their log-likelihoods and VLMR p-values agree to four decimals. The models
+that stop short of their best point are ones several classes past the
+preferred number, where the maximum is found by few starts: at 40 starts,
+two plain fits and nine penalised ones; at 400, all but three, one of them
+a four-class model on weakly separated data whose maximum very few starts
+reach. `n_init` raises the search. With class-varying variances
+and many classes the plain likelihood has no maximum, and the sweep sets
+the collapsed solutions aside as `fit_mixture()` does, so there its
+plain-likelihood values are lower by design. The 16 models on 30,000 cases
+take 82 seconds on eight cores.
+
+`compare_mixtures()` and `blrt()` now act on `residual_covariances` and
+`covariances_equal` passed through `...`. Before, both called the fitting
+engine directly and dropped them without a word, fitting the model with
+uncorrelated items instead; `blrt()` given fits with residual covariances
+now also bootstraps the model those fits describe.
+
+**`blrt()` on continuous items now holds the class variances equal by
+default**, as `fit_mixture()` and `compare_mixtures()` do, and given
+`fits =` it follows theirs. Before, it let the variances differ by class
+unless `variances_equal` was passed, so its p-value tested a different
+model from the one in the sweep's row, and with `fits =` its replicates
+were refitted under a model different from the fits themselves. Its
+p-values on continuous items move; categorical and growth models are
+unchanged.
+
+**The VLMR p-value is zero, rather than a small spurious number, for a
+likelihood-ratio statistic far beyond its reference distribution.** A
+statistic of 21,849 against a reference with mean 18 was reported with
+p = 0.0014: Imhof's integral oscillates too fast there for the numerical
+quadrature. Where a chi-square bound on the tail is below 1e-12, the
+p-value is now 0. No p-value above that bound changes.
 
 The observed information of a profile or growth mixture estimated in one
 step with class predictors is now computed in closed form, as it already

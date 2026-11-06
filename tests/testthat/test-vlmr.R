@@ -21,6 +21,17 @@ test_that("Imhof's integral handles negative weights", {
   }
 })
 
+test_that("Imhof's integral is zero far in the upper tail, not its rounding error", {
+  # A statistic in the tens of thousands, as a sweep over 30,000 cases gives,
+  # once came back as 0.0014: the integrand oscillated faster than the
+  # quadrature window could follow.
+  lam <- c(9, 4, 2, 1, .5, .3, .2, .1, -.1, .05, .02)
+  expect_equal(.imhof(21849, lam), 0)
+  expect_equal(.imhof(15130, c(6, 3, 1, 1, .5, .2)), 0)
+  for (q in c(20, 40)) expect_lt(abs(.imhof(q, c(1, 1, 1)) -
+                                     pchisq(q, 3, lower.tail = FALSE)), 1e-8)
+})
+
 test_that("compare_mixtures() adds finite VLMR columns and leaves the last NA", {
   set.seed(4)
   n <- 200

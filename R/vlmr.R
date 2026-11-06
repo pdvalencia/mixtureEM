@@ -38,6 +38,17 @@
   lam <- lam[lam != 0]
   if (!length(lam)) return(if (q < 0) 1 else 0)
 
+  # Far in the upper tail the integrand oscillates faster than any window the
+  # quadrature below can resolve (period 4 pi / q), and the answer it returns
+  # is its own rounding error: 0.0014 for a statistic of 21,849 against a
+  # distribution of mean 18. Negative weights only lower Q, so Q never
+  # exceeds max(lam) times a chi-square on the number of positive weights;
+  # where that bound's tail is already negligible, so is P(Q > q).
+  pos <- lam[lam > 0]
+  if (length(pos) && q > 0 &&
+      stats::pchisq(q / max(pos), df = length(pos), lower.tail = FALSE) < 1e-12)
+    return(0)
+
   integrand <- function(u) {
     out <- numeric(length(u))
     at0 <- u == 0
