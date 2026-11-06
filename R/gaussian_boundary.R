@@ -79,9 +79,23 @@
   hits <- .one_score_cells(mm, X, post, weights)
   if (is.null(hits)) return(NULL)
 
+  # A class collapsed along a direction (.one_score_directions()) has no
+  # single item or value; it is reported by the direction and its spread.
+  dir <- if (is.null(hits$direction)) rep(FALSE, nrow(hits))
+         else !is.na(hits$direction)
+  dir_rows <- if (any(dir)) {
+    d <- hits[dir, , drop = FALSE]
+    data.frame(class = d$class, col = NA_integer_, item = d$direction,
+               value = NA_real_, share = NA_real_, variance = NA_real_,
+               marginal = NA_real_, ratio = d$ratio, mean = NA_real_,
+               pinned = FALSE, kind = "direction", stringsAsFactors = FALSE)
+  }
+  hits <- hits[!dir, c("class", "col", "value", "share"), drop = FALSE]
+  if (!nrow(hits)) return(dir_rows)
+
   # The same weighted marginal the prior is centred on.
   s2 <- .marginal_var(X, weights)
-  cells <- .gaussian_variance_cells(mm)
+  cells <- .gaussian_variance_cells(.lpa_cov_view(mm) %||% mm)
   m <- if (is.null(cells)) rep(NA_integer_, nrow(hits))
        else match(paste(hits$class, hits$col), paste(cells$class, cells$col))
   hits$variance <- if (inherits(mm, "lcga")) mm$parameters$dispersion[hits$class]
@@ -99,8 +113,8 @@
   nms <- colnames(X) %||% paste0("column ", seq_len(ncol(X)))
   hits$item <- if (inherits(mm, "lcga")) "the outcome" else nms[hits$col]
   hits$kind <- "variance"
-  hits[, c("class", "col", "item", "value", "share", "variance",
-           "marginal", "ratio", "mean", "pinned", "kind")]
+  rbind(hits[, c("class", "col", "item", "value", "share", "variance",
+                 "marginal", "ratio", "mean", "pinned", "kind")], dir_rows)
 }
 
 # Dispatches each flagged row to its own formatter by `kind`. Only collapsed
@@ -110,7 +124,12 @@
 .degeneracy_lines <- function(flagged, max_show = 5L) {
   var_rows  <- flagged[flagged$kind == "variance", , drop = FALSE]
   prob_rows <- flagged[flagged$kind == "probability", , drop = FALSE]
-  c(if (nrow(var_rows))  .gaussian_boundary_lines(var_rows, max_show),
+  dir_rows  <- flagged[flagged$kind == "direction", , drop = FALSE]
+  c(if (nrow(dir_rows))
+      sprintf(paste0("class %d is flat along %s (its spread there is %.1f%% ",
+                     "of the sample's)"), dir_rows$class, dir_rows$item,
+              100 * sqrt(dir_rows$ratio))[seq_len(min(nrow(dir_rows), max_show))],
+    if (nrow(var_rows))  .gaussian_boundary_lines(var_rows, max_show),
     if (nrow(prob_rows)) .categorical_boundary_lines(prob_rows, max_show))
 }
 
@@ -137,9 +156,11 @@
 .print_degenerate_note <- function(x) {
   flagged <- x$degenerate
   if (is.null(flagged) || !nrow(flagged)) return(invisible(NULL))
-  has_var  <- any(flagged$kind == "variance")
+  has_var  <- any(flagged$kind %in% c("variance", "direction"))
   has_prob <- any(flagged$kind == "probability")   # saved by an older version
-  header <- if (has_var && has_prob)
+  header <- if (any(flagged$kind == "direction") && !has_prob)
+    "WARNING - collapsed class covariance:"
+  else if (has_var && has_prob)
     "WARNING - collapsed class variance and boundary response probability:"
   else if (has_prob) "WARNING - boundary response probability:"
   else "WARNING - collapsed class variance:"
@@ -184,7 +205,8 @@
   w <- fit$sample_weights %||% fit$weights_vec
   post <- if (inherits(fit, "lta_model") || is.list(fit$gamma)) fit$gamma
           else if (!is.null(fit$log_resp)) exp(fit$log_resp)
-  flagged <- if (inherits(fit$mm, "structured_normal")) NULL
+  flagged <- if (inherits(fit$mm, "structured_normal") &&
+                  !.is_lpa_cov(fit$mm)) NULL
              else tryCatch(.gaussian_boundary(fit$mm, X, post, weights = w),
                            error = function(e) NULL)
   fit$ri_boundary <- tryCatch(.categorical_boundary(fit, X),
@@ -200,7 +222,10 @@
   K <- .degeneracy_n_classes(fit)
   var_hint <- if (is.na(K)) "bayes_constants = list(variances = <n_classes>)"
               else sprintf("bayes_constants = list(variances = %d)", K)
-  remedies <- c(if (!inherits(fit$mm, "lcga")) "variances_equal = TRUE",
+  remedies <- c(if (.is_lpa_cov(fit$mm))
+                  c("variances_equal = TRUE, covariances_equal = TRUE",
+                    "fewer residual covariances")
+                else if (!inherits(fit$mm, "lcga")) "variances_equal = TRUE",
                 "fewer classes",
                 sprintf("a stronger variance prior, %s", var_hint))
   remedies <- sprintf("(%d) %s", seq_along(remedies), remedies)
@@ -218,13 +243,16 @@
   # one. The flagged cells come first because they are the only content the user
   # cannot get anywhere else, and so must never be what gets cut.
   warning(sprintf(
-    paste0("A class variance has collapsed towards the boundary: %s. ",
-           "Every start ended on a class sitting on one value, so there was ",
+    paste0("A class %s has collapsed towards the boundary: %s. ",
+           "Every start ended on a class sitting on one value%s, so there was ",
            "no other solution to report. These estimates are not ",
            "interpretable, and this fit's BIC cannot be compared with a clean ",
            "fit's. Ways out, to choose between on substantive grounds: %s. ",
            "See ?fit_mixture for why, and what to check afterwards."),
-    paste(.degeneracy_lines(flagged, max_show = 3L), collapse = "; "), remedies),
+    if (any(flagged$kind == "direction")) "covariance" else "variance",
+    paste(.degeneracy_lines(flagged, max_show = 3L), collapse = "; "),
+    if (any(flagged$kind == "direction")) " or on a flat slice of the data" else "",
+    remedies),
     call. = FALSE)
   fit
 }

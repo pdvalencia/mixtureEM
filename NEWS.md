@@ -28,6 +28,21 @@ covariances (`parameter = "covariance"`, `item = "y1 with y2"`) with
 standard errors. `bivariate_residuals()` on continuous items now says how to free a
 flagged pair.
 
+The loop closes on such a fit too. `bivariate_residuals()` gives the
+class-specific modification index for every pair the model still holds at
+zero, computed on the full-information likelihood, so it works with missing
+items, and lists the pairs already estimated rather than testing them; on
+the simulated sets its index tracked the likelihood-ratio statistic of
+actually freeing the pair. A class collapsing onto a tilted plane of the
+data, which no single item shows, now counts as a collapsed class: one
+whose spread along some direction is under a tenth of the sample's. The
+search sets such starts aside as it does a class sitting on one value, and
+the warning names the direction in the items' terms ("class 3 is flat along
+y1 - 0.63 y2"). `plot()` (all three types) draws the class means,
+`report_methods()` adds a sentence naming the freed pairs, their class
+equality and Masyn's type, and `simulate()` and `predict()` use each
+class's full covariance matrix.
+
 On eight simulated sets (each of the four types, named pairs, a covariance
 that reverses sign across classes, 15% missing items, weak separation, a
 6% class at n = 250, and 30,000 cases) the fits reach the penalised and

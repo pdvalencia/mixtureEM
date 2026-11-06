@@ -1001,7 +1001,8 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
 
   items <- .fit_item_probs(object$mm, ncol(X), colnames(X))
   if (is.null(items)) {
-    if (identical(class(object$mm)[1], "gaussian_diag")) {
+    if (identical(class(object$mm)[1], "gaussian_diag") ||
+        .is_lpa_cov(object$mm)) {
       # The continuous branch returns a modification index, which already has a
       # usable reference distribution and needs no bootstrap.
       if (n_reps > 0L)

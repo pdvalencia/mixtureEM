@@ -1988,7 +1988,8 @@ fit_em <- function(model_state, X, Y, ...) {
 # over all cases.
 .em_spike_every <- 10L
 .em_spike_check <- function(state, X) {
-  if (!length(.dispersion_groups(state$mm))) return(NULL)
+  if (!length(.dispersion_groups(state$mm)) &&
+      !.one_score_has_directions(state$mm)) return(NULL)
   function(st, log_resp) isTRUE(tryCatch(
     !is.null(.one_score_cells(st$mm, X, exp(log_resp), st$sample_weights)),
     error = function(e) FALSE))

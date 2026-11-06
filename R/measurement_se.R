@@ -177,8 +177,7 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # A latent profile model with residual covariances (R/lpa_covariances.R):
   # the class means, variances and free covariances of the structured-normal
   # emission with an identity design.
-  if (inherits(emis, "structured_normal") && isTRUE(emis$theta_prior) &&
-      !length(emis$r_cols)) {
+  if (.is_lpa_cov(emis)) {
     nm <- rownames(emis$design) %||%
       paste0("Cont_", seq_len(nrow(emis$design)))
     out$means <- rows(p$alpha, "mean", nm)

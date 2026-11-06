@@ -3479,8 +3479,12 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   pseudo-cases per class at the items' observed variances and zero
 #'   covariance. It is what keeps a class with free variances and covariances
 #'   from collapsing onto a flat direction of the data; \code{bayes_constants =
-#'   list(variances = 0, latent = 0)} gives plain maximum likelihood.
-#'   \code{\link{measurement_estimates}} reports the covariances (parameter
+#'   list(variances = 0, latent = 0)} gives plain maximum likelihood. With
+#'   the prior off, a start whose class closes in on a tilted plane of the
+#'   data (spread along some direction under a tenth of the sample's) is
+#'   treated as collapsed and set aside, as a class sitting on one value is.
+#'   \code{\link{bivariate_residuals}} then tests the pairs still held at
+#'   zero. \code{\link{measurement_estimates}} reports the covariances (parameter
 #'   \code{"covariance"}, item \code{"y1 with y2"}) with standard errors, and
 #'   \code{\link{measurement_summary}} adds the implied within-class
 #'   correlations. Not available yet with \code{group}, \code{constraints},

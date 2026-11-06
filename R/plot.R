@@ -57,6 +57,9 @@
 # Column names carry a trailing "*" for any item that was rescaled. For nested
 # (mixed-type) models the blocks are concatenated in submodel order.
 .prepare_profile_data <- function(mm, indicators = NULL) {
+  # A profile model with residual covariances plots its class means as any
+  # profile model does.
+  mm <- .lpa_cov_view(mm) %||% mm
 
   if (inherits(mm, c("nested", "blocks"))) {
     blocks <- lapply(mm$models, .prepare_profile_data, indicators = indicators)
@@ -171,7 +174,7 @@
 .profile_bar_heights <- function(x, scale = "total", type = "bar",
                                  se = FALSE) {
 
-  mm <- x$mm
+  mm <- .lpa_cov_view(x$mm) %||% x$mm
   if (!(class(mm)[1] %in% c("gaussian_diag", "gaussian_diag_nan",
                             "gaussian_unit", "gaussian_unit_nan")))
     stop("plot(type = \"", type, "\") standardizes conditional means, so it ",

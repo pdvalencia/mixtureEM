@@ -37,6 +37,24 @@
 
 .one_score_share <- 0.9
 
+# The same condition when a class owns a full covariance matrix (a latent
+# profile model with free residual covariances, R/lpa_covariances.R). There a
+# class can collapse without sitting on one value of any one item: J cases
+# always lie on a tilted plane, and a class that closes in on them drives its
+# covariance towards a singular one along the plane's normal (the unbounded
+# likelihood of Day, 1969, in matrix form). Exact ties no longer mark it, since
+# no rounding makes a tilted projection of the data take one value, so the
+# rule reads the class's own spread in its thinnest direction instead: a class
+# is collapsed when, along some direction, its variance is below
+# `.one_score_ratio` of the data's (the smallest eigenvalue of its covariance,
+# with each item scaled by its marginal variance) -- a spread under a tenth of
+# the sample's. The cut sits in a wide empty gap: on simulated profile data
+# (Types 2 to 4, named pairs, missing items, a 6% class at n = 250), every
+# admissible start measured kept at least 0.03 of the sample's variance in
+# every direction and every collapsing one at most 0.004. A covariance matrix
+# the classes share is never tested, for the reason a shared variance is not.
+.one_score_ratio <- 0.01
+
 # The class-specific variance parameters of an emission, each as the class and
 # the (column, block) pairs of the data it governs. `offset` and `block` place
 # a sub-model inside a blocks or nested model. Families with no class-specific
@@ -133,7 +151,9 @@
 .one_score_cells <- function(mm, X, post, weights = NULL,
                              share = .one_score_share) {
   gs <- .dispersion_groups(mm)
-  if (!length(gs) || is.null(post) || is.null(X)) return(NULL)
+  dirs <- if (!is.null(X)) .one_score_directions(mm, X, weights)
+  if ((!length(gs) && is.null(dirs)) || is.null(post) || is.null(X))
+    return(dirs)
   n <- nrow(X)
   w <- if (is.null(weights) || length(weights) != n) rep(1, n) else weights
   post_of <- function(b) if (is.list(post)) post[[b]] else post
@@ -182,7 +202,61 @@
                share = s)
   })
   rows <- Filter(Negate(is.null), rows)
-  if (!length(rows)) return(NULL)
+  if (!length(rows)) return(dirs)
   out <- do.call(rbind, rows)
-  out[order(-out$share), , drop = FALSE]
+  out <- out[order(-out$share), , drop = FALSE]
+  if (is.null(dirs)) return(out)
+  out$ratio <- NA_real_
+  out$direction <- NA_character_
+  rbind(out, dirs)
+}
+
+# Whether `mm` is a model .one_score_directions() can flag: a latent profile
+# model with residual covariances, some part of whose class covariance is the
+# class's own.
+.one_score_has_directions <- function(mm)
+  .is_lpa_cov(mm) && !(isTRUE(mm$theta_equal) && .sn_cov_equal(mm))
+
+# The classes of a latent profile model with residual covariances that are
+# collapsed along a direction (see `.one_score_ratio`), in .one_score_cells()'s
+# layout with no column or value: `ratio` is the class's variance along the
+# direction as a share of the data's, `direction` the direction in words. NULL
+# for every other model and when no class is collapsed.
+.one_score_directions <- function(mm, X, weights = NULL,
+                                  ratio = .one_score_ratio) {
+  if (!.one_score_has_directions(mm) || is.null(mm$parameters$theta))
+    return(NULL)
+  J  <- nrow(mm$design)
+  if (ncol(X) < J) return(NULL)
+  sd <- sqrt(.marginal_var(X[, seq_len(J), drop = FALSE], weights))
+  nm <- rownames(mm$design) %||% colnames(X)[seq_len(J)] %||%
+    paste0("column ", seq_len(J))
+  rows <- lapply(seq_len(mm$n_components), function(k) {
+    A  <- .sn_sigma(mm, k) / tcrossprod(sd)
+    if (!all(is.finite(A))) return(NULL)
+    ev <- eigen((A + t(A)) / 2, symmetric = TRUE)
+    lam <- ev$values[J]
+    if (!is.finite(lam) || lam >= ratio) return(NULL)
+    data.frame(class = k, col = NA_integer_, value = NA_real_,
+               share = NA_real_, ratio = max(lam, 0),
+               direction = .one_score_direction_label(ev$vectors[, J] / sd, nm),
+               stringsAsFactors = FALSE)
+  })
+  rows <- Filter(Negate(is.null), rows)
+  if (!length(rows)) return(NULL)
+  do.call(rbind, rows)
+}
+
+# A direction in the data as a readable combination of the items, scaled so
+# its largest coefficient is 1, dropping terms under a tenth of that: "y1 -
+# 0.82 y3".
+.one_score_direction_label <- function(v, nm) {
+  v <- v / v[which.max(abs(v))]
+  keep <- which(abs(v) >= 0.1)
+  co <- round(v[keep], 2)
+  terms <- ifelse(abs(co) == 1, nm[keep], paste(as.character(abs(co)), nm[keep]))
+  txt <- if (co[1L] < 0) paste0("-", terms[1L]) else terms[1L]
+  for (i in seq_along(terms)[-1L])
+    txt <- paste(txt, if (co[i] < 0) "-" else "+", terms[i])
+  txt
 }

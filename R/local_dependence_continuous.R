@@ -38,6 +38,21 @@
 # as the fitted model has it. Returns one log-likelihood value per case.
 .local_dep_ll_case <- function(model_state, X, par, theta, a, b, k) {
   ms <- .step1_unpack(model_state, par)
+  if (.is_lpa_cov(ms$mm)) {
+    # A latent profile model with residual covariances: the pair joins the
+    # model's own free cells, in class k only, and the emission's full-
+    # information likelihood (missing items marginalised) does the rest.
+    mm <- ms$mm
+    K  <- mm$n_components
+    mm$theta_pairs <- rbind(mm$theta_pairs, c(a, b))
+    mm$parameters$theta_cov <- cbind(
+      matrix(mm$parameters$theta_cov, K), replace(numeric(K), k, theta))
+    mm$theta_equal <- FALSE
+    mm$theta_cov_equal <- FALSE
+    ll <- log_likelihood(mm, X)
+    return(logsumexp(sweep(ll, 2, log(pmax(ms$weights, 1e-300)), "+"),
+                     MARGIN = 1))
+  }
   ll <- log_likelihood(ms$mm, X)
 
   mu  <- ms$mm$parameters$means[k, ]
@@ -156,13 +171,16 @@
 # The residual covariance matrix (Part 7.3)
 # ------------------------------------------------------------------------------
 
-.local_dep_residual_cov <- function(X, mu, s2, pi_k) {
+.local_dep_residual_cov <- function(X, mu, s2, pi_k, sigma = NULL) {
   mbar <- colSums(pi_k * mu)
   J <- ncol(mu)
   implied <- matrix(0, J, J)
   for (k in seq_along(pi_k))
     implied <- implied + pi_k[k] * outer(mu[k, ] - mbar, mu[k, ] - mbar)
-  diag(implied) <- diag(implied) + colSums(pi_k * s2)
+  # Within-class covariances: diagonal, unless the model frees some (`sigma`,
+  # one matrix per class).
+  if (is.null(sigma)) diag(implied) <- diag(implied) + colSums(pi_k * s2)
+  else for (k in seq_along(pi_k)) implied <- implied + pi_k[k] * sigma[[k]]
 
   observed <- stats::cov(X, use = "pairwise.complete.obs")
   observed - implied
@@ -186,9 +204,20 @@
   mm <- object$mm
   K  <- object$n_components
   J  <- ncol(X)
-  mu <- mm$parameters$means
-  s2 <- mm$parameters$covariances
   pi_k <- object$weights
+  if (is.null(w)) w <- rep(1, nrow(X))
+  # A model with residual covariances tests only the pairs it leaves at zero.
+  if (.is_lpa_cov(mm)) {
+    mu    <- matrix(mm$parameters$alpha, K)
+    s2    <- matrix(mm$parameters$theta, K)
+    sigma <- lapply(seq_len(K), function(k) .sn_sigma(mm, k))
+    freed <- mm$theta_pairs
+  } else {
+    mu    <- mm$parameters$means
+    s2    <- mm$parameters$covariances
+    sigma <- NULL
+    freed <- NULL
+  }
 
   ll0_case <- .step1_ll_case(object, X, par)
   ll0 <- sum(w * ll0_case)
@@ -215,6 +244,7 @@
   # residual covariance is bounded in magnitude by the geometric mean of the
   # two items' own variances, so that is what "order one" means for it.
   for (k in seq_len(K)) for (b in seq_len(J)) for (a in seq_len(b - 1L)) {
+    if (!is.null(freed) && any(freed[, 1L] == a & freed[, 2L] == b)) next
     h_th <- .fd_hessian_step * sqrt(s2[k, a] * s2[k, b])
     st <- .local_dep_statistic(object, X, par, w, ll0, ll0_case,
                                a, b, k, h_th, Hpsipsi_inv, S1)
@@ -225,7 +255,7 @@
 
   p_value  <- stats::pchisq(mi, df = 1, lower.tail = FALSE)
   obs_cov  <- stats::cov(X, use = "pairwise.complete.obs")
-  res_cov  <- .local_dep_residual_cov(X, mu, s2, pi_k)
+  res_cov  <- .local_dep_residual_cov(X, mu, s2, pi_k, sigma)
   implied_cov <- obs_cov - res_cov
   res_cor  <- stats::cov2cor(obs_cov) - stats::cov2cor(implied_cov)
 
@@ -233,7 +263,9 @@
     list(mi = mi, epc = epc, p_value = p_value, opg = opg,
          residual_cov = res_cov, residual_cor = res_cor, item_names = nms,
          class_labels = paste("Class", seq_len(K)),
-         n_opg = sum(opg, na.rm = TRUE)),
+         n_opg = sum(opg, na.rm = TRUE),
+         freed = if (!is.null(freed))
+           paste(nms[freed[, 1L]], nms[freed[, 2L]], sep = " with ")),
     class = c("bivariate_residuals_gaussian", "bivariate_residuals"))
 }
 
@@ -273,9 +305,15 @@ print.bivariate_residuals_gaussian <- function(x, digits = 3, ...) {
                 x$n_opg),
         "the observed-Hessian Schur complement was not positive there.\n")
 
-  cat(paste0("\nTo model a flagged pair rather than add a class, refit with ",
-             "fit_mixture(..., residual_covariances = c(\"a\", \"b\")); ",
-             "covariances_equal = FALSE lets it differ by class.\n"))
+  if (length(x$freed))
+    cat(sprintf(paste0("\nPairs the model already estimates (not tested): ",
+                       "%s.\nTo model a flagged pair as well, add it to ",
+                       "`residual_covariances` and refit.\n"),
+                paste(x$freed, collapse = ", ")))
+  else
+    cat(paste0("\nTo model a flagged pair rather than add a class, refit with ",
+               "fit_mixture(..., residual_covariances = c(\"a\", \"b\")); ",
+               "covariances_equal = FALSE lets it differ by class.\n"))
   cat("\nResidual covariance (observed - model-implied):\n")
   print(round(x$residual_cov, digits))
   cat("=========================================================\n")

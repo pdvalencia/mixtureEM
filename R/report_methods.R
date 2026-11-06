@@ -206,6 +206,7 @@
     separation  = separation,
     shift       = shift,
     growth      = x$growth,
+    within      = x$residual_covariances,
     lta         = if (lta) list(
                     invariance = x$longitudinal$time_invariance,
                     homogeneous = isTRUE(x$tau_homogeneous),
@@ -310,7 +311,8 @@
               else "class proportions",
               categorical = "item-response probabilities",
               poisson = "count rates",
-              variances = "class-specific variances")
+              variances = if (is.null(f$within)) "class-specific variances"
+                          else "within-class covariance matrices")
     on  <- p[p != 0]
     src <- c(if (any(names(on) != "variances")) "Galindo Garre & Vermunt, 2006",
              if ("variances" %in% names(on)) "Chen, Tan, & Zhang, 2008")
@@ -330,6 +332,10 @@
                                            paste(what[off], collapse = " or the "))
                    else ". ")
   } else s <- paste0(s, ". ")
+  if (!is.null(f$within)) {
+    s <- paste0(s, .lpa_cov_sentence(f$within), " ")
+    if (!is.na(f$within$type)) refs <- c(refs, "masyn2013")
+  }
   list(text = paste0(s, .starts_sentence(f)), refs = refs)
 }
 

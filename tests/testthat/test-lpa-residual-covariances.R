@@ -144,3 +144,78 @@ test_that("what the route does not cover yet is refused by name", {
                            group = rep(1:2, 30)),
                "`group`")
 })
+
+test_that("a class flat along a direction is the one-score rule's collapse", {
+  X <- lpa_cov_sim()
+  fit <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                     residual_covariances = "all", variances_equal = FALSE,
+                     covariances_equal = FALSE, n_init = 3, random_state = 6,
+                     n_cores = 1)
+  post <- exp(fit$log_resp)
+  expect_null(.one_score_directions(fit$mm, X))
+  expect_null(.one_score_cells(fit$mm, X, post))
+  expect_null(fit$degenerate)
+
+  # Class 1 squeezed onto y1 - y2 = const: its y1-y2 correlation set to .9999.
+  mm <- fit$mm
+  pr <- mm$theta_pairs
+  v  <- mm$parameters$theta[1, 1:2]
+  p12 <- which(pr[, 1] == 1 & pr[, 2] == 2)
+  mm$parameters$theta_cov[1, ] <- 0
+  mm$parameters$theta_cov[1, p12] <- 0.9999 * sqrt(prod(v))
+  hit <- .one_score_cells(mm, X, post)
+  expect_equal(nrow(hit), 1L)
+  expect_equal(hit$class, 1L)
+  expect_lt(hit$ratio, .one_score_ratio)
+  expect_match(hit$direction, "^(-[0-9.]+ y1 [+] y2|y1 - [0-9.]+ y2)$")
+  flagged <- .gaussian_boundary(mm, X, post)
+  expect_equal(flagged$kind, "direction")
+  expect_match(.degeneracy_lines(flagged), "class 1 is flat along")
+
+  # A covariance matrix the classes share is never tested.
+  mm$theta_equal <- TRUE; mm$theta_cov_equal <- TRUE
+  expect_null(.one_score_directions(mm, X))
+})
+
+test_that("plot() and report_methods() read a fit with covariances", {
+  X <- lpa_cov_sim()
+  fit <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                     residual_covariances = list(c("y1", "y2"), c("y3", "y4")),
+                     variances_equal = FALSE, covariances_equal = TRUE,
+                     n_init = 3, random_state = 6, n_cores = 1)
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_silent(plot(fit))
+  expect_silent(plot(fit, type = "bar", scale = "within"))
+  txt <- paste(format(report_methods(fit)), collapse = " ")
+  expect_match(txt, paste0("residuals of y1 with y2 and y3 with y4 were ",
+                           "allowed to covary, with covariances equal across ",
+                           "classes and class-specific variances"))
+  expect_match(txt, "within-class covariance matrices")
+  sim <- simulate(fit, seed = 1, n = 20000)[[1]]
+  cl  <- attr(sim, "classes")
+  S1  <- stats::cov(sim[cl == 1, ])
+  S1f <- lpa_cov_matrices(fit)[[1]]
+  expect_equal(S1[1, 2], S1f[1, 2], tolerance = 0.1)
+  expect_equal(S1[1, 3], 0, tolerance = 0.05)
+})
+
+test_that("the modification index tests only the pairs a fit leaves at zero", {
+  X <- lpa_cov_sim(n = 400, seed = 8, miss = .05)
+  fit <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                     residual_covariances = "y3 with y4",
+                     variances_equal = FALSE, covariances_equal = TRUE,
+                     bayes_constants = list(variances = 0, latent = 0),
+                     n_init = 3, random_state = 2, n_cores = 1)
+  br <- suppressMessages(bivariate_residuals(fit))
+  expect_s3_class(br, "bivariate_residuals_gaussian")
+  expect_true(all(is.na(br$mi[4, 3, ])))
+  expect_equal(sum(!is.na(br$mi)), 5L * 2L)
+  expect_true(all(br$mi[!is.na(br$mi)] >= 0))
+  # The planted dependence (y1 with y2, opposite signs by class) is the pair
+  # flagged in both classes, with EPCs of opposite sign.
+  expect_true(all(br$mi[2, 1, ] > 10))
+  expect_lt(prod(br$epc[2, 1, ]), 0)
+  out <- paste(capture.output(print(br)), collapse = "\n")
+  expect_match(out, "already estimates [(]not tested[)]: y3 with y4")
+})

@@ -125,3 +125,50 @@
   sprintf("%s; %d residual covariance%s %s (%s)", v, n,
           if (n == 1L) "" else "s", c_, shown)
 }
+
+# Is `mm` a latent profile model with residual covariances, i.e. the
+# structured-normal emission on fit_mixture()'s route: an identity design, no
+# random effect, the covariance prior's flag set?
+.is_lpa_cov <- function(mm)
+  inherits(mm, "structured_normal") && isTRUE(mm$theta_prior) &&
+    !length(mm$r_cols)
+
+# The same model seen as a diagonal latent profile model: its class means and
+# variances, named by item, in the slots a `gaussian_diag` emission keeps them.
+# For the methods that read only those (the profile plots); NULL for any other
+# emission.
+.lpa_cov_view <- function(mm) {
+  if (!.is_lpa_cov(mm)) return(NULL)
+  K  <- mm$n_components
+  nm <- rownames(mm$design) %||% paste0("Cont_", seq_len(nrow(mm$design)))
+  J  <- length(nm)
+  structure(list(n_components = K, variances_equal = isTRUE(mm$theta_equal),
+                 parameters = list(
+                   means = matrix(mm$parameters$alpha, K, J,
+                                  dimnames = list(NULL, nm)),
+                   covariances = matrix(mm$parameters$theta, K, J,
+                                        dimnames = list(NULL, nm)))),
+            class = "gaussian_diag")
+}
+
+# One sentence for report_methods(): which residuals covary and how the
+# classes share them.
+.lpa_cov_sentence <- function(rc) {
+  n <- length(rc$pairs)
+  who <- if (!is.na(rc$type)) sprintf("all %d pairs of indicators", n) else {
+    shown <- rc$pairs[seq_len(min(n, 6L))]
+    txt <- if (length(shown) > 1L)
+      paste(paste(shown[-length(shown)], collapse = ", "), "and",
+            shown[length(shown)]) else shown
+    if (n > 6L) paste0(txt, sprintf(" (and %d more pairs)", n - 6L)) else txt
+  }
+  sprintf(paste0("Within each class, the residuals of %s were allowed to ",
+                 "covary, with %s and %s%s."),
+          who,
+          if (rc$covariances_equal) "covariances equal across classes"
+          else "class-specific covariances",
+          if (rc$variances_equal) "variances equal across classes"
+          else "class-specific variances",
+          if (!is.na(rc$type)) sprintf(" (Masyn's, 2013, Type %d)", rc$type)
+          else "")
+}
