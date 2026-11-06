@@ -299,7 +299,15 @@
 # rows summed, so it is returned too (`S`, in .qn_mixture_score_matrix()'s
 # order) and the finish needs no second pass for it. Without growth
 # covariates only; NULL otherwise. `w` is the case weights.
-.qn_sn_hessian <- function(ms, X, R, w, weights) {
+#
+# With a class regression in place of the pooled class sizes (a one-step
+# model with class predictors), `sm_rows` holds each class's score rows on
+# the regression's coordinates, case by case (n x m, one matrix per class:
+# (1[k] - pi_i) times the case's predictors), and `sm_curv` the regression's
+# own curvature, sum_i w_i d2 log pi_ik, the same for every class. They take
+# the place of the class-size logits' constant rows and curvature above.
+.qn_sn_hessian <- function(ms, X, R, w, weights, sm_rows = NULL,
+                           sm_curv = NULL) {
   if (.sn_m(ms) > 0L) return(NULL)
   X  <- as.matrix(X)
   K  <- ms$n_components
@@ -307,9 +315,10 @@
   L  <- ms$design; p <- ncol(L)
   q  <- length(ms$r_cols); Lr <- L[, ms$r_cols, drop = FALSE]
   lo <- .qn_sn_layout(ms)
-  np <- lo$np; nt <- np + K - 1L
+  reg <- !is.null(sm_rows)
+  np <- lo$np; nt <- np + if (reg) ncol(sm_rows[[1L]]) else K - 1L
   one_col <- length(lo$th$cols) == 1L
-  iw <- np + seq_len(K - 1L)
+  iw <- np + seq_len(nt - np)
   pats <- .sn_patterns(X)
   H  <- matrix(0, nt, nt)
   S  <- matrix(0, nrow(X), nt)
@@ -320,7 +329,7 @@
     th  <- ms$parameters$theta[k, ]
     rk  <- R[, k] * w
     im  <- (seq_len(p) - 1L) * K + k
-    ek  <- -weights[-K]; if (k < K) ek[k] <- ek[k] + 1
+    if (!reg) { ek <- -weights[-K]; if (k < K) ek[k] <- ek[k] + 1 }
     for (pat in pats) {
       cols <- pat$cols; rows <- pat$rows
       if (!length(cols)) next
@@ -397,18 +406,31 @@
       G  <- cbind(A %*% Lo, (qf - rep(vapply(D, function(Db) sum(Si * Db),
                                               numeric(1)), each = nrow(qf))) / 2)
       ix <- c(im, id)
-      cw <- colSums(rw * G)
       H[ix, ix] <- H[ix, ix] + crossprod(G, rw * G)
-      H[ix, iw] <- H[ix, iw] + outer(cw, ek)
-      H[iw, ix] <- H[iw, ix] + outer(ek, cw)
-      H[iw, iw] <- H[iw, iw] + N * tcrossprod(ek)
+      if (reg) {
+        Ek <- sm_rows[[k]][rows, , drop = FALSE]
+        GE <- crossprod(G, rw * Ek)
+        H[ix, iw] <- H[ix, iw] + GE
+        H[iw, ix] <- H[iw, ix] + t(GE)
+        H[iw, iw] <- H[iw, iw] + crossprod(Ek, rw * Ek)
+        S[rows, iw] <- S[rows, iw] + R[rows, k] * Ek
+      } else {
+        cw <- colSums(rw * G)
+        H[ix, iw] <- H[ix, iw] + outer(cw, ek)
+        H[iw, ix] <- H[iw, ix] + outer(ek, cw)
+        H[iw, iw] <- H[iw, iw] + N * tcrossprod(ek)
+      }
       S[rows, ix] <- S[rows, ix] + R[rows, k] * G
     }
   }
-  S[, iw] <- sweep(R[, -K, drop = FALSE], 2, weights[-K], "-")
-  # log pi_k in the logits: -(diag(pi) - pi pi'), the same for every class.
-  pw <- weights[-K]
-  H[iw, iw] <- H[iw, iw] - sum(w) * (diag(pw, K - 1L) - tcrossprod(pw))
+  if (reg) {
+    H[iw, iw] <- H[iw, iw] + sm_curv
+  } else {
+    S[, iw] <- sweep(R[, -K, drop = FALSE], 2, weights[-K], "-")
+    # log pi_k in the logits: -(diag(pi) - pi pi'), the same for every class.
+    pw <- weights[-K]
+    H[iw, iw] <- H[iw, iw] - sum(w) * (diag(pw, K - 1L) - tcrossprod(pw))
+  }
   list(H = H - crossprod(S, w * S), S = S)
 }
 

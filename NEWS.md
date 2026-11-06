@@ -47,10 +47,22 @@ On eight simulated sets (each of the four types, named pairs, a covariance
 that reverses sign across classes, 15% missing items, weak separation, a
 6% class at n = 250, and 30,000 cases) the fits reach the penalised and
 the plain maximum, and the observed-information standard errors, of the
-usual definitions. **Covered so far: single-group models without
-predictors or a distal outcome.** `group`, `constraints`, `predictors`,
-`outcome`, `predictors_items`, `start_from` and `refine_from` are refused by
-name. Nothing changes for a fit without `residual_covariances`.
+usual definitions. Class predictors and a distal outcome work on such a fit
+as on any profile model: `fit_mixture(predictors = , n_steps = 1)`, the
+three-step default, `add_covariates()` and `add_outcome()` with BCH or ML
+correction. On three simulated sets (one with missing items, one of 30,000
+cases) the one-step coefficients and standard errors, the three-step ones
+under modal assignment, and the BCH and ML class means of a distal outcome
+reproduce the usual definitions to three decimals. **Covered so far:
+single-group models.** `group`, `constraints`, `predictors_items`,
+`start_from` and `refine_from` are refused by name. Nothing changes for a
+fit without `residual_covariances`.
+
+The observed information of a profile or growth mixture estimated in one
+step with class predictors is now computed in closed form, as it already
+was without them, instead of by differencing the case scores once per
+parameter. The standard errors are the same to six digits; the fit is
+faster, most on large samples (30,000 cases: 16.9 s to 9.2 s in all).
 
 ## Confirmatory latent class models: `fit_mixture(constraints = )`
 

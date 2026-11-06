@@ -3487,9 +3487,11 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   zero. \code{\link{measurement_estimates}} reports the covariances (parameter
 #'   \code{"covariance"}, item \code{"y1 with y2"}) with standard errors, and
 #'   \code{\link{measurement_summary}} adds the implied within-class
-#'   correlations. Not available yet with \code{group}, \code{constraints},
-#'   \code{predictors}, \code{outcome}, \code{predictors_items},
-#'   \code{start_from} or \code{refine_from}.
+#'   correlations. Class predictors and a distal outcome work as for any
+#'   profile model, in one step or three (and through
+#'   \code{\link{add_covariates}} and \code{\link{add_outcome}}). Not
+#'   available yet with \code{group}, \code{constraints},
+#'   \code{predictors_items}, \code{start_from} or \code{refine_from}.
 #' @param covariances_equal Logical: hold the residual covariances equal across
 #'   classes. Defaults to \code{variances_equal}, so the variances and
 #'   covariances are shared or class-varying together (Types 3 and 4); set it
@@ -4026,7 +4028,6 @@ fit_mixture <- function(indicators = NULL,
       indicators,
       list(`the legacy X/n_components interface` = legacy,
            group = !is.null(group), constraints = !is.null(constraints),
-           predictors = !is.null(predictors), outcome = !is.null(outcome),
            predictors_items = !is.null(predictors_items),
            start_from = !is.null(start_from),
            refine_from = !is.null(refine_from)))

@@ -403,15 +403,47 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
 
 # The case scores and observed information of a growth mixture fitted alone,
 # in closed form at the packed point, or NULL where .qn_sn_hessian() does not
-# cover the model (growth covariates, an outcome or class regression
-# estimated with it) and the caller differences instead.
+# cover the model (growth covariates, or a distal outcome estimated with it)
+# and the caller differences instead.
+#
+# A class regression estimated with it (one-step class predictors) is
+# covered: each class's score rows on the regression are the covariate
+# scores at a posterior that puts every case in that class, which keeps
+# .qn_sm_scores()'s packing whatever it is, and the regression's own
+# curvature is the derivative of its weighted score sum at the fitted
+# posteriors, 2m passes over the predictors alone (m coefficients), never
+# over the indicators.
 .gmm_closed_information <- function(pr, X, w) {
   st <- pr$unpack(pr$par)
-  if (!inherits(st$mm, "structured_normal") || pr$lay$has_sm ||
-      is.null(pr$lay$idx$weights))
-    return(NULL)
-  e  <- .qn_mixture_estep(st, pr$lay, X, NULL)
-  hs <- .qn_sn_hessian(st$mm, X, e$R, w, st$weights)
+  if (!inherits(st$mm, "structured_normal")) return(NULL)
+  reg <- pr$lay$has_sm
+  if (reg) {
+    if (!isTRUE(pr$lay$sm_probs) || !inherits(st$sm, "covariate") ||
+        !is.null(pr$lay$idx$weights))
+      return(NULL)
+  } else if (is.null(pr$lay$idx$weights)) return(NULL)
+  e <- .qn_mixture_estep(st, pr$lay, X, if (reg) pr$Yp)
+  sm_rows <- sm_curv <- NULL
+  if (reg) {
+    K  <- st$n_components; n <- nrow(e$R)
+    is <- pr$lay$idx$sm
+    sm_rows <- lapply(seq_len(K), function(k) {
+      Rk <- matrix(0, n, K); Rk[, k] <- 1
+      .qn_sm_scores(st$sm, pr$Yp, Rk)
+    })
+    if (ncol(sm_rows[[1L]]) != length(is) ||
+        !identical(is, max(pr$lay$idx$mm) + seq_along(is)))
+      return(NULL)
+    gs <- function(x) colSums(w * .qn_sm_scores(pr$unpack(x)$sm, pr$Yp, e$R))
+    h  <- 1e-4 * pmax(1, abs(pr$par[is]))
+    sm_curv <- vapply(seq_along(is), function(j) {
+      a <- pr$par; a[is[j]] <- a[is[j]] + h[j]
+      b <- pr$par; b[is[j]] <- b[is[j]] - h[j]
+      (gs(a) - gs(b)) / (2 * h[j])
+    }, numeric(length(is)))
+    sm_curv <- (sm_curv + t(sm_curv)) / 2
+  }
+  hs <- .qn_sn_hessian(st$mm, X, e$R, w, st$weights, sm_rows, sm_curv)
   if (is.null(hs) || ncol(hs$H) != length(pr$par)) return(NULL)
   list(S = hs$S, info = -(hs$H + t(hs$H)) / 2)
 }

@@ -690,9 +690,11 @@ treated as collapsed and set aside, as a class sitting on one value is.
 zero. \code{\link{measurement_estimates}} reports the covariances (parameter
 \code{"covariance"}, item \code{"y1 with y2"}) with standard errors, and
 \code{\link{measurement_summary}} adds the implied within-class
-correlations. Not available yet with \code{group}, \code{constraints},
-\code{predictors}, \code{outcome}, \code{predictors_items},
-\code{start_from} or \code{refine_from}.}
+correlations. Class predictors and a distal outcome work as for any
+profile model, in one step or three (and through
+\code{\link{add_covariates}} and \code{\link{add_outcome}}). Not
+available yet with \code{group}, \code{constraints},
+\code{predictors_items}, \code{start_from} or \code{refine_from}.}
 
 \item{covariances_equal}{Logical: hold the residual covariances equal across
 classes. Defaults to \code{variances_equal}, so the variances and

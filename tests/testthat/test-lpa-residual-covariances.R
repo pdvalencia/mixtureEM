@@ -219,3 +219,43 @@ test_that("the modification index tests only the pairs a fit leaves at zero", {
   out <- paste(capture.output(print(br)), collapse = "\n")
   expect_match(out, "already estimates [(]not tested[)]: y3 with y4")
 })
+
+test_that("class predictors and a distal outcome ride a fit with covariances", {
+  X  <- lpa_cov_sim(n = 400, seed = 11, miss = .05)
+  set.seed(12)
+  hi <- rowMeans(X, na.rm = TRUE) > 1
+  x  <- rnorm(400, ifelse(hi, 0.7, -0.5))
+  z  <- rnorm(400, ifelse(hi, 1, 0))
+  args <- list(X, n_classes = 2, measurement = "continuous",
+               residual_covariances = "y1 with y2", variances_equal = FALSE,
+               covariances_equal = FALSE, n_init = 3, random_state = 4,
+               n_cores = 1)
+  one <- suppressMessages(do.call(fit_mixture, c(args, list(
+    predictors = data.frame(x = x), n_steps = 1))))
+  # The one-step log-likelihood written out: class shares from the logit.
+  B  <- one$sm$parameters$beta
+  eta <- cbind(1, x) %*% t(B)
+  P  <- exp(eta - apply(eta, 1, max)); P <- P / rowSums(P)
+  rc <- one$residual_covariances
+  S  <- lpa_cov_matrices(one)
+  ll <- sum(vapply(seq_len(nrow(X)), function(i) {
+    o <- !is.na(X[i, ])
+    f <- vapply(1:2, function(k) {
+      r <- X[i, o] - rc$means[k, o]; Sk <- S[[k]][o, o, drop = FALSE]
+      log(P[i, k]) - 0.5 * (sum(o) * log(2 * pi) +
+        as.numeric(determinant(Sk)$modulus) + sum(r * solve(Sk, r)))
+    }, 0)
+    max(f) + log(sum(exp(f - max(f))))
+  }, 0))
+  expect_equal(ll, one$metrics$ll, tolerance = 1e-8)
+  expect_true(all(is.finite(confint(one)$x$Upper)))
+
+  fit <- do.call(fit_mixture, args)
+  three <- suppressMessages(add_covariates(fit, predictors = data.frame(x = x)))
+  expect_equal(sign(coef(three, exponentiate = FALSE)[, "x"]),
+               sign(coef(one, exponentiate = FALSE)[, "x"]))
+  dist <- suppressMessages(add_outcome(fit, outcome = z, correction = "BCH"))
+  hi_class <- which.max(fit$residual_covariances$means[, "y1"])
+  expect_gt(dist$sm$parameters$means[hi_class, 1],
+            dist$sm$parameters$means[-hi_class, 1])
+})
