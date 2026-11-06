@@ -1,5 +1,42 @@
 # mixtureEM (development version)
 
+## Correlated residuals in latent profile models: `fit_mixture(residual_covariances = )`
+
+A latent profile model can now let pairs of continuous indicators covary
+within a class instead of holding every class's items independent.
+`residual_covariances` takes `"all"`, one pair (`c("y1", "y2")` or
+`"y1 with y2"`) or a list of pairs, and `covariances_equal` (default: the
+value of `variances_equal`) says whether the covariances are shared by the
+classes. Together with `variances_equal` this gives the four within-class
+structures over which Masyn (2013) recommends enumerating the classes
+(Type 1, the default; Type 2, `variances_equal = FALSE`; Type 3,
+`residual_covariances = "all"`; Type 4, both class-varying) and the mixed
+ones in between, such as a single association whose sign differs between
+classes. Missing items are handled by full-information maximum likelihood.
+
+The variance prior that bounds the diagonal model is carried to the
+covariance matrix: alpha / K pseudo-cases per class at the items' observed
+variances and zero covariance. On a matrix with no free covariance it is the
+diagonal model's prior exactly, so a fit asking for none is unchanged; with
+free class-varying covariances it is what keeps a small class from
+collapsing onto a flat direction of the data, where the plain likelihood
+has no maximum. `bayes_constants = list(variances = 0, latent = 0)` gives
+plain maximum likelihood. `print()` names the structure,
+`measurement_summary()` adds tables of within-class variances, covariances
+and implied correlations, and `measurement_estimates()` reports the
+covariances (`parameter = "covariance"`, `item = "y1 with y2"`) with
+standard errors. `bivariate_residuals()` on continuous items now says how to free a
+flagged pair.
+
+On eight simulated sets (each of the four types, named pairs, a covariance
+that reverses sign across classes, 15% missing items, weak separation, a
+6% class at n = 250, and 30,000 cases) the fits reach the penalised and
+the plain maximum, and the observed-information standard errors, of the
+usual definitions. **Covered so far: single-group models without
+predictors or a distal outcome.** `group`, `constraints`, `predictors`,
+`outcome`, `predictors_items`, `start_from` and `refine_from` are refused by
+name. Nothing changes for a fit without `residual_covariances`.
+
 ## Confirmatory latent class models: `fit_mixture(constraints = )`
 
 A new argument fixes item parameters at chosen values or holds several of

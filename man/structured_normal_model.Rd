@@ -15,6 +15,8 @@ structured_normal_model(
   growth_covariates_equal = TRUE,
   psi_fixed = NULL,
   theta_pairs = NULL,
+  theta_cov_equal = NULL,
+  theta_prior = FALSE,
   ...
 )
 }
@@ -55,6 +57,15 @@ columns of the outcome whose residuals covary, each pair once. The
 residual covariance is then \eqn{\Theta} with those cells free, shared by
 the classes or not as \code{residual_equal} says. Built by \code{\link[=fit_gmm]{fit_gmm()}} from
 its \code{residual_covariances} argument.}
+
+\item{theta_cov_equal}{Logical or \code{NULL}. Hold the free residual
+covariances equal across classes; \code{NULL} follows \code{residual_equal}. Set
+apart from it by \code{\link[=fit_mixture]{fit_mixture()}}'s \code{covariances_equal}.}
+
+\item{theta_prior}{Logical. Put the variance prior on the residual
+covariance matrix (see Details of \code{\link[=fit_mixture]{fit_mixture()}}'s
+\code{residual_covariances}). Set by \code{fit_mixture()} for a latent profile model
+with residual covariances; the growth models leave it off.}
 
 \item{...}{Additional arguments, ignored.}
 }

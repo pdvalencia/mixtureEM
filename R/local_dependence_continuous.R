@@ -273,6 +273,9 @@ print.bivariate_residuals_gaussian <- function(x, digits = 3, ...) {
                 x$n_opg),
         "the observed-Hessian Schur complement was not positive there.\n")
 
+  cat(paste0("\nTo model a flagged pair rather than add a class, refit with ",
+             "fit_mixture(..., residual_covariances = c(\"a\", \"b\")); ",
+             "covariances_equal = FALSE lets it differ by class.\n"))
   cat("\nResidual covariance (observed - model-implied):\n")
   print(round(x$residual_cov, digits))
   cat("=========================================================\n")

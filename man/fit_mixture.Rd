@@ -46,7 +46,9 @@ fit_mixture(
   Y = NULL,
   n_components = NULL,
   structural = NULL,
-  ...
+  ...,
+  residual_covariances = NULL,
+  covariances_equal = NULL
 )
 }
 \arguments{
@@ -655,6 +657,45 @@ backward compatibility; prefer \code{indicators}, \code{n_classes},
 \code{predictors}, and \code{outcome}.}
 
 \item{...}{Passed through to the measurement-model constructors.}
+
+\item{residual_covariances}{Within-class residual covariances to estimate
+between continuous indicators, the latent profile model's "correlated
+residuals": \code{"all"} for every pair, one pair as two indicator names
+(\code{c("y1", "y2")}) or one string (\code{"y1 with y2"}), or a list of
+pairs. \code{NULL} (the default) keeps every class's items independent.
+Each class's covariance matrix is then the diagonal of variances plus the
+named cells, positive definite, with missing values handled by
+full-information maximum likelihood.
+
+With \code{variances_equal} and \code{covariances_equal} this gives the
+four within-class structures over which Masyn (2013) recommends
+enumerating the classes: Type 1, variances equal and no covariances (the
+default); Type 2, \code{variances_equal = FALSE}; Type 3,
+\code{residual_covariances = "all"}; Type 4, the same with
+\code{variances_equal = FALSE}. Freeing a pair is the remedy for the
+within-class dependence \code{\link{bivariate_residuals}} flags for
+continuous items;
+the other remedy, another class, tends to overstate the number of classes.
+
+The variance prior that bounds the diagonal model's likelihood
+(\code{bayes_constants$variances}) is carried to the matrix: alpha / K
+pseudo-cases per class at the items' observed variances and zero
+covariance. It is what keeps a class with free variances and covariances
+from collapsing onto a flat direction of the data; \code{bayes_constants =
+  list(variances = 0, latent = 0)} gives plain maximum likelihood.
+\code{\link{measurement_estimates}} reports the covariances (parameter
+\code{"covariance"}, item \code{"y1 with y2"}) with standard errors, and
+\code{\link{measurement_summary}} adds the implied within-class
+correlations. Not available yet with \code{group}, \code{constraints},
+\code{predictors}, \code{outcome}, \code{predictors_items},
+\code{start_from} or \code{refine_from}.}
+
+\item{covariances_equal}{Logical: hold the residual covariances equal across
+classes. Defaults to \code{variances_equal}, so the variances and
+covariances are shared or class-varying together (Types 3 and 4); set it
+apart for the mixed structures, such as class-varying variances with one
+covariance shared by the classes, or one association that differs in
+sign between classes.}
 }
 \value{
 A fitted \code{mixture_model} object.

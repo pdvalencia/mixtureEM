@@ -843,10 +843,22 @@
   w  <- rep_len(pr$w %||% 1, nrow(as.matrix(X)))
   al <- .bayes_alpha(model_state$mm, "latent")
   iw <- lay$idx$weights
+  # A latent profile model's covariance prior (.sn_theta_prior_gh()) is not
+  # separable across its variances and covariances, so its whole Hessian is
+  # added, over the emission's coordinates.
+  s2 <- if (isTRUE(model_state$mm$theta_prior))
+    tryCatch(.em_prior_marginals(model_state, X)$s2, error = function(e) NULL)
+  if (isTRUE(model_state$mm$theta_prior) && is.null(s2)) return(NULL)
+  im <- lay$idx$mm
   list(
     pass = function(c0) .qn_sn_hessian(c0$st$mm, X, c0$R, w, c0$st$weights),
     info = function(c0, free) {
       H <- c0$H
+      if (!is.null(s2)) {
+        tp <- .sn_theta_prior_gh(c0$st$mm, s2)
+        if (is.null(tp)) return(NULL)
+        H[im, im] <- H[im, im] + tp$H
+      }
       if (al > 0) {
         q <- c0$st$weights[-c0$st$n_components]
         H[iw, iw] <- H[iw, iw] - al * (diag(q, length(q)) - tcrossprod(q))

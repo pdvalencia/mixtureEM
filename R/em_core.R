@@ -471,7 +471,8 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     gaussian_diag_nan = list(s2 = .marginal_var(X, wt)),
     lcga              = ,
     binary_growth     = .lcga_marginal(X, wt),
-    structured_normal = list(),
+    structured_normal = if (isTRUE(mm$theta_prior))
+      list(s2 = .marginal_var(X, wt)) else list(),
     NULL)
 }
 
@@ -652,9 +653,13 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   } else if (fam %in% c("lcga", "binary_growth")) {
     val <- val + .lcga_log_prior(mm, marginals)
     if (fam == "binary_growth") val <- val + .bg_var_log_prior(mm)
+  } else if (fam == "structured_normal") {
+    # A latent profile model with residual covariances carries the variance
+    # prior on its covariance matrix (.sn_theta_prior()); the growth models
+    # carry none, and their objective is the likelihood plus the class-weight
+    # term .em_log_prior() adds.
+    val <- val + .sn_theta_log_prior(mm, marginals$s2)
   }
-  # structured_normal: no measurement prior; its objective is the likelihood
-  # plus the class-weight term .em_log_prior() adds.
   val
 }
 

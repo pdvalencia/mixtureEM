@@ -137,7 +137,8 @@
 # the smallest eigenvalue.
 .gmm_theta_inadmissible <- function(mm) {
   if (is.null(mm$theta_pairs)) return(character(0))
-  rows <- if (isTRUE(mm$theta_equal)) 1L else mm$n_components
+  rows <- if (isTRUE(mm$theta_equal) && .sn_cov_equal(mm)) 1L else
+    mm$n_components
   out <- character(0)
   for (k in seq_len(rows)) {
     ev <- min(eigen(.sn_theta_matrix(mm, k), symmetric = TRUE,

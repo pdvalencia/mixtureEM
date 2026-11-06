@@ -174,6 +174,21 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   names_or <- function(mat, prefix)
     colnames(mat) %||% paste0(prefix, seq_len(ncol(mat)))
   out <- list()
+  # A latent profile model with residual covariances (R/lpa_covariances.R):
+  # the class means, variances and free covariances of the structured-normal
+  # emission with an identity design.
+  if (inherits(emis, "structured_normal") && isTRUE(emis$theta_prior) &&
+      !length(emis$r_cols)) {
+    nm <- rownames(emis$design) %||%
+      paste0("Cont_", seq_len(nrow(emis$design)))
+    out$means <- rows(p$alpha, "mean", nm)
+    out$var   <- rows(p$theta, "variance", nm)
+    pr <- emis$theta_pairs
+    if (!is.null(pr))
+      out$cov <- rows(p$theta_cov, "covariance",
+                      paste(nm[pr[, 1L]], nm[pr[, 2L]], sep = " with "))
+    return(do.call(rbind, out))
+  }
   if (!is.null(p$pis)) {
     if (!is.null(emis$max_val)) {
       cats <- .multinoulli_cats(emis)

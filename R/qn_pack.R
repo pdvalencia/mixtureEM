@@ -209,7 +209,9 @@
 .qn_sn_theta_dims <- function(ms)
   list(rows = if (isTRUE(ms$theta_equal)) 1L else seq_len(ms$n_components),
        cols = if (isTRUE(ms$theta_shared_occasions)) 1L else
-         seq_len(nrow(ms$design)))
+         seq_len(nrow(ms$design)),
+       # The free residual covariances' rows, shared or by class on their own.
+       crows = if (.sn_cov_equal(ms)) 1L else seq_len(ms$n_components))
 
 .qn_pack_sn <- function(ms) {
   p <- ms$parameters
@@ -248,7 +250,7 @@
   # Free residual covariances last, on their own scale.
   if (!is.null(ms$theta_pairs))
     parts <- c(parts, list(.qn_part(
-      p$theta_cov[th$rows, , drop = FALSE], "free")))
+      p$theta_cov[th$crows, , drop = FALSE], "free")))
   .qn_join(parts)
 }
 
@@ -303,9 +305,9 @@
                            drop = FALSE]
   if (!is.null(ms$theta_pairs)) {
     np <- nrow(ms$theta_pairs)
-    v  <- matrix(take(length(th$rows) * np), length(th$rows), np)
+    v  <- matrix(take(length(th$crows) * np), length(th$crows), np)
     ms$parameters$theta_cov <-
-      v[if (length(th$rows) == 1L) rep(1L, K) else seq_len(K), , drop = FALSE]
+      v[if (length(th$crows) == 1L) rep(1L, K) else seq_len(K), , drop = FALSE]
   }
   ms
 }

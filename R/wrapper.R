@@ -464,6 +464,20 @@ measurement_summary.default <- function(object,
                           paste("Count Rates:", toupper(name)),
                           sub_mm, "rate", name)
     }
+  } else if (!is.null(object$residual_covariances)) {
+    rc <- object$residual_covariances
+    print_item_matrix(rc$means, "CONTINUOUS MEANS", mm, "mean")
+    print_item_matrix(rc$variances, sprintf("WITHIN-CLASS VARIANCES (%s)",
+      if (rc$variances_equal) "equal across classes" else "class-varying"),
+      mm, "variance", show_overall = FALSE)
+    print_item_matrix(rc$covariances,
+      sprintf("WITHIN-CLASS RESIDUAL COVARIANCES (%s)",
+              if (rc$covariances_equal) "equal across classes" else
+                "class-varying"),
+      mm, "covariance", show_overall = FALSE)
+    print_item_matrix(rc$correlations,
+                      "WITHIN-CLASS RESIDUAL CORRELATIONS (implied)",
+                      mm, "correlation", show_overall = FALSE)
   } else {
     if (!is.null(mm$parameters$pis)) {
       tr <- .scale_categorical_block(mm$parameters$pis, scale)
@@ -3441,6 +3455,43 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   into two, and the comparison against the free model says so. When the free
 #'   model is wrong it fails silently, as a boundary solution that gets written
 #'   up as a finding.
+#' @param residual_covariances Within-class residual covariances to estimate
+#'   between continuous indicators, the latent profile model's "correlated
+#'   residuals": \code{"all"} for every pair, one pair as two indicator names
+#'   (\code{c("y1", "y2")}) or one string (\code{"y1 with y2"}), or a list of
+#'   pairs. \code{NULL} (the default) keeps every class's items independent.
+#'   Each class's covariance matrix is then the diagonal of variances plus the
+#'   named cells, positive definite, with missing values handled by
+#'   full-information maximum likelihood.
+#'
+#'   With \code{variances_equal} and \code{covariances_equal} this gives the
+#'   four within-class structures over which Masyn (2013) recommends
+#'   enumerating the classes: Type 1, variances equal and no covariances (the
+#'   default); Type 2, \code{variances_equal = FALSE}; Type 3,
+#'   \code{residual_covariances = "all"}; Type 4, the same with
+#'   \code{variances_equal = FALSE}. Freeing a pair is the remedy for the
+#'   within-class dependence \code{\link{bivariate_residuals}} flags for
+#'   continuous items;
+#'   the other remedy, another class, tends to overstate the number of classes.
+#'
+#'   The variance prior that bounds the diagonal model's likelihood
+#'   (\code{bayes_constants$variances}) is carried to the matrix: alpha / K
+#'   pseudo-cases per class at the items' observed variances and zero
+#'   covariance. It is what keeps a class with free variances and covariances
+#'   from collapsing onto a flat direction of the data; \code{bayes_constants =
+#'   list(variances = 0, latent = 0)} gives plain maximum likelihood.
+#'   \code{\link{measurement_estimates}} reports the covariances (parameter
+#'   \code{"covariance"}, item \code{"y1 with y2"}) with standard errors, and
+#'   \code{\link{measurement_summary}} adds the implied within-class
+#'   correlations. Not available yet with \code{group}, \code{constraints},
+#'   \code{predictors}, \code{outcome}, \code{predictors_items},
+#'   \code{start_from} or \code{refine_from}.
+#' @param covariances_equal Logical: hold the residual covariances equal across
+#'   classes. Defaults to \code{variances_equal}, so the variances and
+#'   covariances are shared or class-varying together (Types 3 and 4); set it
+#'   apart for the mixed structures, such as class-varying variances with one
+#'   covariance shared by the classes, or one association that differs in
+#'   sign between classes.
 #' @param constraints Optional data frame of fixed values and equalities on the
 #'   item parameters, one row per constrained parameter, named the way
 #'   \code{\link{measurement_estimates}} reports it: \code{parameter}
@@ -3887,7 +3938,12 @@ fit_mixture <- function(indicators = NULL,
                         n_cores = .default_n_cores(),
                         missing_predictors = c("listwise", "mean"),
                         X = NULL, Y = NULL, n_components = NULL, structural = NULL,
-                        ...) {
+                        ...,
+                        # After `...`, so they match by full name only: the
+                        # growth wrappers pass `residual =` through here,
+                        # which would otherwise partially match.
+                        residual_covariances = NULL,
+                        covariances_equal = NULL) {
 
   se            <- match.arg(se)
   missing_predictors <- match.arg(missing_predictors)
@@ -3952,6 +4008,27 @@ fit_mixture <- function(indicators = NULL,
          paste(deparse(measurement), collapse = " "),
          "`. For a mixed measurement model, pass the ",
          "constraint in the measurement descriptor itself.", call. = FALSE)
+
+  # A latent profile model with residual covariances is the structured-normal
+  # emission with an identity design and no random effect (R/lpa_covariances.R).
+  lpa_cov <- NULL
+  if (!is.null(covariances_equal) && is.null(residual_covariances))
+    stop("`covariances_equal` says how the residual covariances are shared ",
+         "by the classes; name them with `residual_covariances` first.",
+         call. = FALSE)
+  if (!is.null(residual_covariances)) {
+    lpa_cov <- .lpa_cov_setup(
+      residual_covariances, covariances_equal, variances_equal, measurement,
+      indicators,
+      list(`the legacy X/n_components interface` = legacy,
+           group = !is.null(group), constraints = !is.null(constraints),
+           predictors = !is.null(predictors), outcome = !is.null(outcome),
+           predictors_items = !is.null(predictors_items),
+           start_from = !is.null(start_from),
+           refine_from = !is.null(refine_from)))
+    measurement     <- "structured_normal"
+    variances_equal <- FALSE
+  }
 
   if (!is.null(constraints) && (!is.null(group) || !is.null(predictors_items) ||
                                  !is.null(start_from) || !is.null(refine_from)))
@@ -4306,6 +4383,7 @@ fit_mixture <- function(indicators = NULL,
                  moderated = structural_moderated,
                  outcome_variances = outcome_variances))
   if (length(group_extra_args)) dots <- utils::modifyList(dots, group_extra_args)
+  if (!is.null(lpa_cov)) dots <- utils::modifyList(dots, lpa_cov$args)
 
   fit <- do.call(fit_mixture_internal, c(list(
     X = X_use, Y = Y_use, n_components = n_classes,
@@ -4364,7 +4442,9 @@ fit_mixture <- function(indicators = NULL,
   # once it is. A hand-written fit_mixture(measurement = "structured_normal")
   # therefore does not get it; that is the accepted cost of not having two
   # warnings contradict each other.
-  if (!(identical(measurement, "structured_normal") ||
+  if (!is.null(lpa_cov))
+    fit$residual_covariances <- .lpa_cov_report(fit$mm, lpa_cov)
+  if (!((identical(measurement, "structured_normal") && is.null(lpa_cov)) ||
         identical(measurement, "binary_growth")))
     .check_replication(fit)
 
@@ -4414,6 +4494,8 @@ print.mixture_model <- function(x, ...) {
                 if (!is.null(x$assignment) && x$correction != "none")
                   sprintf(" (%s assignment)", x$assignment) else ""))
   cat(sprintf("Converged          : %s (in %d iterations)\n", x$converged, x$n_iter))
+  if (!is.null(x$residual_covariances))
+    cat(sprintf("Within-class       : %s\n", .lpa_cov_label(x$residual_covariances)))
   # Deleted cases are reported on their own line, ahead of the FIML summary, so
   # the printed sample size can always be reconciled with the input data.
   if (.is_dif(x$mm))

@@ -192,7 +192,7 @@
       if (!is.null(pr)) {
         ps <- match(pr[, 1L], cols); pt <- match(pr[, 2L], cols)
         for (j in which(!is.na(ps) & !is.na(pt))) {
-          ci <- lo$off_pc + (j - 1L) * nr + tr
+          ci <- lo$off_pc + (j - 1L) * lo$ncr + (if (lo$ncr == 1L) 1L else k)
           S[rows, ci] <- S[rows, ci] +
             w * (A[, ps[j]] * A[, pt[j]] - Si[ps[j], pt[j]])
         }
@@ -246,8 +246,9 @@
   th <- .qn_sn_theta_dims(ms); nr <- length(th$rows)
   np <- length(.qn_pack_sn(ms)$par)
   # Free residual covariances, when there are any, are packed after Theta.
-  npc <- if (is.null(ms$theta_pairs)) 0L else nr * nrow(ms$theta_pairs)
-  out <- list(th = th, nr = nr, np = np,
+  ncr <- length(th$crows)
+  npc <- if (is.null(ms$theta_pairs)) 0L else ncr * nrow(ms$theta_pairs)
+  out <- list(th = th, nr = nr, ncr = ncr, np = np,
               off_th = np - npc - nr * length(th$cols), off_pc = np - npc,
               off_psi = K * p + if (m > 0L)
                 (if (isTRUE(ms$gamma_equal)) 1L else K) * p * m else 0L)
@@ -360,7 +361,8 @@
       if (!is.null(pr)) {
         ps <- match(pr[, 1L], cols); pt <- match(pr[, 2L], cols)
         for (j in which(!is.na(ps) & !is.na(pt))) {
-          id <- c(id, lo$off_pc + (j - 1L) * lo$nr + tr)
+          id <- c(id, lo$off_pc + (j - 1L) * lo$ncr +
+                    (if (lo$ncr == 1L) 1L else k))
           E  <- matrix(0, To, To); E[ps[j], pt[j]] <- E[pt[j], ps[j]] <- 1
           D[[length(D) + 1L]] <- E
           D2[[length(D)]]     <- matrix(0, To, To)
@@ -773,11 +775,16 @@
   fam <- .step1_family(sub)
   K   <- sub$n_components
   p   <- sub$parameters
-  # The growth mixture has no measurement prior (.em_family_log_prior()).
+  # The growth mixture has no measurement prior (.em_family_log_prior()); a
+  # latent profile model with residual covariances carries the variance prior
+  # on its covariance matrix (.sn_theta_prior_gh(), R/structured_normal.R).
   if (fam == "structured_normal") {
     np <- length(.qn_pack_sn(sub)$par)
-    return(list(g = numeric(np), h = numeric(np), item = rep(NA_integer_, np),
-                part = rep("p", np)))
+    tp <- if (isTRUE(sub$theta_prior)) .sn_theta_prior_gh(sub, mg$s2)
+    if (isTRUE(sub$theta_prior) && is.null(tp)) return(NULL)
+    return(list(g = if (is.null(tp)) numeric(np) else scale * tp$g,
+                h = if (is.null(tp)) numeric(np) else scale * diag(tp$H),
+                item = rep(NA_integer_, np), part = rep("p", np)))
   }
   if (fam %in% c("bernoulli", "bernoulli_dif", "poisson", "gaussian_unit",
                  "gaussian_diag")) {

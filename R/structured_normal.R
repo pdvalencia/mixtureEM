@@ -96,6 +96,13 @@
 #'   residual covariance is then \eqn{\Theta} with those cells free, shared by
 #'   the classes or not as `residual_equal` says. Built by [`fit_gmm()`] from
 #'   its `residual_covariances` argument.
+#' @param theta_cov_equal Logical or `NULL`. Hold the free residual
+#'   covariances equal across classes; `NULL` follows `residual_equal`. Set
+#'   apart from it by [`fit_mixture()`]'s `covariances_equal`.
+#' @param theta_prior Logical. Put the variance prior on the residual
+#'   covariance matrix (see Details of [`fit_mixture()`]'s
+#'   `residual_covariances`). Set by `fit_mixture()` for a latent profile model
+#'   with residual covariances; the growth models leave it off.
 #' @param ... Additional arguments, ignored.
 #'
 #' @return A list object of class \code{c("structured_normal", "emission")}.
@@ -108,6 +115,8 @@ structured_normal_model <- function(n_components, design,
                                     growth_covariates = NULL,
                                     growth_covariates_equal = TRUE,
                                     psi_fixed = NULL, theta_pairs = NULL,
+                                    theta_cov_equal = NULL,
+                                    theta_prior = FALSE,
                                     ...) {
   p <- ncol(design)
   if (!psi %in% c("equal", "variances", "free"))
@@ -160,6 +169,13 @@ structured_normal_model <- function(n_components, design,
     theta_pairs            = theta_pairs,
     theta_shared_occasions = identical(residual, "constant"),
     theta_equal            = isTRUE(residual_equal),
+    # The free residual covariances' own class equality (Masyn's Types 3 and 4
+    # and the two mixed settings): by default the variances' one.
+    theta_cov_equal        = if (is.null(theta_cov_equal))
+      isTRUE(residual_equal) else isTRUE(theta_cov_equal),
+    # The latent profile model's variance prior, carried to the residual
+    # covariance matrix (.sn_theta_prior()); the growth models have none.
+    theta_prior            = isTRUE(theta_prior),
 
     # The covariate matrix lives in the emission state rather than being passed
     # to each method, because the E-step contract hands an emission nothing but
@@ -223,6 +239,8 @@ structured_normal_model <- function(n_components, design,
                                   !plain) &&
                                  identical(psi, "equal") && is.null(psi_fixed) &&
                                  isTRUE(residual_equal) &&
+                                 (is.null(theta_cov_equal) ||
+                                    isTRUE(theta_cov_equal)) &&
                                  identical(residual, "occasion") &&
                                  is.null(growth_covariates)) "unconditional",
     # With Psi free by class the same crawl runs to 2,000-4,600 iterations a
@@ -265,7 +283,23 @@ structured_normal_model <- function(n_components, design,
                                  is.null(growth_covariates))
       list(analytic = TRUE, em_finish_after = 50L, start_maxit = 25L,
            after = 1L, hessians = 500L, refresh = TRUE, radius = 4)
+    # A latent profile model with residual covariances (fit_mixture()'s
+    # `residual_covariances`) finishes its leading starts the same way, with
+    # the covariance prior's curvature added (.sn_theta_prior_gh()). The
+    # generic finish rebuilt an n x p score matrix at every point and was 92%
+    # of a 30,000-case Type 4 fit (RECORDS.md, "0.8-A23 slice 1").
+    else if (isTRUE(theta_prior) && !length(r_cols) &&
+             is.null(growth_covariates))
+      list(analytic = TRUE, after = 1L, hessians = 500L, refresh = TRUE,
+           radius = 4)
   )
+  # And it searches in two stages, every start for 20 iterations and the best
+  # fifth to convergence: on the eight stress sets the same maximum and
+  # estimates as running every start through (and as handing starts to the
+  # finish after 50 iterations), the 30,000-case Type 4 fit 3x faster
+  # (RECORDS.md, "0.8-A23 slice 1").
+  if (isTRUE(theta_prior) && !length(r_cols))
+    state$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L)
   class(state) <- c("structured_normal", "emission")
   state
 }
@@ -347,6 +381,108 @@ structured_normal_model <- function(n_components, design,
 # Sigma is positive definite by construction and this normally returns on the
 # first try. The ridge exists so that a numerically borderline class degrades
 # into a slightly over-dispersed one rather than aborting the whole fit.
+# Whether the free residual covariances are shared by the classes. A state
+# built before the flag existed follows its variances.
+.sn_cov_equal <- function(ms)
+  if (is.null(ms$theta_cov_equal)) isTRUE(ms$theta_equal) else
+    isTRUE(ms$theta_cov_equal)
+
+# The variance prior of the latent profile model (m_step.gaussian_diag(),
+# R/gaussian.R) carried to a full residual covariance matrix: alpha / K
+# pseudo-cases per class, at the items' observed marginal variances and zero
+# covariance -- a truncated inverse-Wishart, without the -((K + 1) / 2) log|Sigma|
+# normalising term, so that alpha = 0 is plain maximum likelihood. On a
+# diagonal matrix it is the diagonal model's prior exactly, so a model with no
+# free covariance reproduces gaussian_diag; on a full one it bounds the
+# likelihood a class with free variances and covariances would otherwise
+# climb without limit, onto a flat direction of its data. NULL when the state
+# does not ask for it or the constant is zero.
+.sn_theta_prior <- function(ms, X, weights) {
+  if (!isTRUE(ms$theta_prior)) return(NULL)
+  a <- .bayes_alpha(ms, "variances")
+  if (!(a > 0)) return(NULL)
+  list(c = a / ms$n_components,
+       s2 = ms$prior_marginals$s2 %||% .marginal_var(X, weights))
+}
+
+# Its log-prior kernel at the state's parameters (no normalising constant).
+.sn_theta_log_prior <- function(ms, s2) {
+  if (!isTRUE(ms$theta_prior)) return(0)
+  a <- .bayes_alpha(ms, "variances")
+  if (!(a > 0)) return(0)
+  K <- ms$n_components
+  val <- 0
+  for (k in seq_len(K)) {
+    S  <- .sn_sigma(ms, k)
+    ch <- tryCatch(chol(S), error = function(e) NULL)
+    if (is.null(ch)) return(-Inf)
+    val <- val - 0.5 * (a / K) *
+      (2 * sum(log(diag(ch))) + sum(diag(chol2inv(ch)) * s2))
+  }
+  val
+}
+
+# Its gradient and Hessian over .qn_pack_sn()'s coordinates, for the finish
+# (.qn_flat_prior_gh(), .qn_sn_hessian_hook(), R/qn_*.R). Per class, with
+# Si = Sigma^-1, D = diag(s2), c = alpha / K and H = c (Si D Si - Si) / 2, a
+# coordinate moving Sigma by D_a has gradient tr(H D_a), and two of them
+#
+#   c tr(Si D_a Si D_b) / 2 - c tr(Si D_a Si D_b Si D) + [a = b] tr(H D_aa)
+#
+# -- the normal Hessian of .qn_sn_hessian() with c pseudo-cases whose cross-
+# product is c D about the class mean, so with no mean terms. A log standard
+# deviation moves Sigma by 2 theta_t e_t e_t' (and by 4 theta_t e_t e_t' in its
+# own second derivative), a residual covariance by e_s e_t' + e_t e_s'.
+# Coordinates a constraint shares collect every class's terms. NULL when the
+# state carries no prior.
+.sn_theta_prior_gh <- function(ms, s2) {
+  if (!isTRUE(ms$theta_prior)) return(NULL)
+  a <- .bayes_alpha(ms, "variances")
+  np <- length(.qn_pack_sn(ms)$par)
+  g <- numeric(np); H <- matrix(0, np, np)
+  if (!(a > 0)) return(list(g = g, H = H))
+  K <- ms$n_components; c <- a / K
+  Tn <- nrow(ms$design); D <- diag(s2, Tn)
+  lo <- .qn_sn_layout(ms); pr <- ms$theta_pairs
+  one_col <- length(lo$th$cols) == 1L
+  for (k in seq_len(K)) {
+    Sig <- .sn_sigma(ms, k)
+    ch  <- tryCatch(chol(Sig), error = function(e) NULL)
+    if (is.null(ch)) return(NULL)
+    Si <- chol2inv(ch)
+    th <- ms$parameters$theta[k, ]
+    tr <- if (lo$nr == 1L) 1L else k
+    id <- integer(0); Dl <- list(); D2 <- list()
+    if (one_col) {
+      id <- lo$off_th + tr; Dl <- list(diag(2 * th, Tn)); D2 <- list(diag(4 * th, Tn))
+    } else for (t in seq_len(Tn)) {
+      E <- matrix(0, Tn, Tn); E[t, t] <- 1
+      id <- c(id, lo$off_th + (t - 1L) * lo$nr + tr)
+      Dl[[length(Dl) + 1L]] <- 2 * th[t] * E
+      D2[[length(Dl)]] <- 4 * th[t] * E
+    }
+    if (!is.null(pr)) for (j in seq_len(nrow(pr))) {
+      E <- matrix(0, Tn, Tn); E[pr[j, 1L], pr[j, 2L]] <- E[pr[j, 2L], pr[j, 1L]] <- 1
+      id <- c(id, lo$off_pc + (j - 1L) * lo$ncr + (if (lo$ncr == 1L) 1L else k))
+      Dl[[length(Dl) + 1L]] <- E
+      D2[[length(Dl)]] <- matrix(0, Tn, Tn)
+    }
+    Hk  <- c * (Si %*% D %*% Si - Si) / 2
+    SD  <- lapply(Dl, function(M) Si %*% M)
+    SDD <- lapply(SD, function(M) M %*% Si %*% D)
+    for (i in seq_along(Dl)) {
+      g[id[i]] <- g[id[i]] + sum(Hk * Dl[[i]])
+      for (j in i:length(Dl)) {
+        v <- c / 2 * sum(SD[[i]] * t(SD[[j]])) - c * sum(SD[[i]] * t(SDD[[j]]))
+        if (i == j) v <- v + sum(Hk * D2[[i]])
+        H[id[i], id[j]] <- H[id[i], id[j]] + v
+        if (i != j) H[id[j], id[i]] <- H[id[j], id[i]] + v
+      }
+    }
+  }
+  list(g = g, H = H)
+}
+
 .sn_chol <- function(S) {
   ch <- tryCatch(chol(S), error = function(e) NULL)
   if (!is.null(ch)) return(ch)
@@ -522,6 +658,9 @@ structured_normal_model <- function(n_components, design,
 # The K matrices a vector of free values describes, `scale` multiplying each
 # slot (the finish's units; 1 on the natural scale).
 .sn_psi_build <- function(sl, v, scale = 1) {
+  # No random effect (a latent profile model with residual covariances): K
+  # empty matrices, which every reader multiplies by an empty Lambda_r.
+  if (!nrow(sl$li)) return(rep(list(matrix(0, 0, 0)), nrow(sl$id)))
   q <- max(sl$li); scale <- rep_len(scale, nrow(sl$li))
   lapply(seq_len(nrow(sl$id)), function(k) {
     x <- v[sl$id[k, ]] * scale
@@ -703,7 +842,14 @@ structured_normal_model <- function(n_components, design,
 }
 
 # The M-step at the edge (see above). `resp` already carries any case weights.
-.sn_cov_step <- function(model_state, X, resp, pats, impute = FALSE) {
+#
+# `prior` (.sn_theta_prior()) adds the variance prior to Q: c pseudo-cases per
+# class with cross-product c diag(s2) about the class mean, one more entry in
+# each class's list of cross-products, so Q gains
+# (c log|Sigma_k| + tr(Sigma_k^-1 c diag(s2))) / 2 per class -- minus the
+# log-prior .em_flat_family_log_prior() prices -- and is climbed as before.
+.sn_cov_step <- function(model_state, X, resp, pats, impute = FALSE,
+                         prior = NULL) {
   K  <- model_state$n_components
   L  <- model_state$design
   Tn <- nrow(L); p <- ncol(L)
@@ -715,7 +861,8 @@ structured_normal_model <- function(n_components, design,
   # so each pattern's factor is taken once, and below the classes' residual
   # cross-products are pooled into one term of Q: the same value and
   # gradient, from a K-th of the work.
-  shared <- isTRUE(model_state$psi_equal) && isTRUE(model_state$theta_equal)
+  shared <- isTRUE(model_state$psi_equal) && isTRUE(model_state$theta_equal) &&
+    (is.null(model_state$theta_pairs) || .sn_cov_equal(model_state))
   LSi_at <- list()
 
   if (impute && d == 1L) {
@@ -768,6 +915,10 @@ structured_normal_model <- function(n_components, design,
     })
   })
   }
+  if (!is.null(prior))
+    for (k in live)
+      SS[[k]] <- c(SS[[k]], list(list(cols = seq_len(Tn), n = prior$c,
+                                      S = diag(prior$c * prior$s2, Tn))))
   # The classes Q is evaluated over: under a shared Sigma one pooled term,
   # carried in class 1's slot (its Psi and Theta are every class's).
   qk <- live
@@ -797,8 +948,9 @@ structured_normal_model <- function(n_components, design,
   # shared by the classes under residual_equal, one per class otherwise.
   pr  <- model_state$theta_pairs
   npr <- if (is.null(pr)) 0L else nrow(pr)
+  ce  <- .sn_cov_equal(model_state)
   nth <- if (te && so) 1L else if (te) Tn else if (so) K else K * Tn
-  cid <- function(k) npsi + nth + (if (te) 0L else (k - 1L) * npr) + seq_len(npr)
+  cid <- function(k) npsi + nth + (if (ce) 0L else (k - 1L) * npr) + seq_len(npr)
 
   build <- function(v) {
     psi <- .sn_psi_build(sl, v, Ul)
@@ -857,7 +1009,7 @@ structured_normal_model <- function(n_components, design,
   }
 
   # Start from the current values, averaged where a constraint shares them.
-  v0  <- numeric(npsi + nth + npr * (if (te) 1L else K))
+  v0  <- numeric(npsi + nth + npr * (if (ce) 1L else K))
   cnt <- numeric(length(v0))
   th  <- model_state$parameters$theta
   for (k in seq_len(K)) {
@@ -1395,6 +1547,7 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
   Z  <- .sn_z(model_state, nrow(X))
 
   pats  <- .sn_patterns(X)
+  prior <- .sn_theta_prior(model_state, X, weights)
 
   # Free residual covariances have no closed-form update: the update below
   # takes Theta from the diagonal of the expected residual cross-products,
@@ -1408,12 +1561,12 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
   # pattern of missingness: on stress sets with 9 and 264 patterns it reached
   # the same maximum in as many iterations, 1.3x and 4x faster.
   if (!is.null(model_state$theta_pairs))
-    return(.sn_cov_step(model_state, X, resp, pats, impute = TRUE) %||%
-             model_state)
+    return(.sn_cov_step(model_state, X, resp, pats, impute = TRUE,
+                        prior = prior) %||% model_state)
 
   # At or past the edge of the cone the update below cannot move Psi outward.
   if (q && .sn_psi_at_edge(model_state)) {
-    out <- .sn_cov_step(model_state, X, resp, pats)
+    out <- .sn_cov_step(model_state, X, resp, pats, prior = prior)
     if (!is.null(out)) return(out)
   }
 
@@ -1621,6 +1774,14 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
     }
   }
 
+  # The variance prior (.sn_theta_prior()): c pseudo-cases per class at the
+  # marginal variance, before any pooling, as .pool_variances_over_classes()
+  # adds them (R/gaussian.R).
+  if (!is.null(prior)) {
+    th_num <- th_num + prior$c * rep(prior$s2, each = K)
+    th_den <- th_den + prior$c
+  }
+
   if (model_state$theta_shared_occasions) {
     th_num[] <- rowSums(th_num)
     th_den[] <- rowSums(th_den)
@@ -1661,7 +1822,7 @@ n_parameters.structured_normal <- function(model_state, ...) {
     (if (model_state$theta_equal) 1L else K)
   n_gamma <- p * m * (if (model_state$gamma_equal) 1L else K)
   n_pairs <- if (is.null(model_state$theta_pairs)) 0L else
-    nrow(model_state$theta_pairs) * (if (model_state$theta_equal) 1L else K)
+    nrow(model_state$theta_pairs) * (if (.sn_cov_equal(model_state)) 1L else K)
 
   K * p + n_gamma + n_psi + n_theta + n_pairs
 }
