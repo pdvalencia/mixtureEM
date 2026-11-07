@@ -93,6 +93,14 @@ sort_model_classes <- function(model_state) {
     if (!is.null(model_state$mm$parameters[["lambda"]]))
       model_state$mm$parameters$lambda <-
         model_state$mm$parameters$lambda[new_order]
+    # A second-order growth model's class growth means and covariances
+    # (R/second_order.R).
+    if (!is.null(model_state$mm$parameters[["sog_alpha"]])) {
+      model_state$mm$parameters$sog_alpha <-
+        model_state$mm$parameters$sog_alpha[new_order, , drop = FALSE]
+      model_state$mm$parameters$sog_psi <-
+        model_state$mm$parameters$sog_psi[new_order]
+    }
     # A factor mixture's reference class is the first (R/factor_mixture.R).
     model_state$mm <- .fmm_reanchor(model_state$mm, new_order)
   }

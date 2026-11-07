@@ -21,6 +21,7 @@ structured_normal_model(
   prior_s2 = NULL,
   prior_scale = 1,
   factor_spec = NULL,
+  sog_spec = NULL,
   ...
 )
 }
@@ -82,6 +83,11 @@ on; \code{prior_scale} the share of the prior each group carries.}
 (its \code{factors} argument): \code{lambda_free}, an indicators-by-factors logical
 matrix of the loadings estimated (the design's factor columns hold the
 fixed ones), and \code{intercepts_equal}.}
+
+\item{sog_spec}{Set by \code{\link[=fit_gmm]{fit_gmm()}} for a second-order growth model (its
+\code{second_order} argument): the first-order loadings, intercepts and
+second-order loadings, fixed and estimated, and how the shared growth
+factors' covariance is held across classes.}
 
 \item{...}{Additional arguments, ignored.}
 }

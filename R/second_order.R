@@ -1,0 +1,856 @@
+# ==============================================================================
+# Second-order growth mixtures (fit_gmm(second_order = ))
+# ==============================================================================
+#
+# Several outcomes measured at the same occasions, with growth described one
+# level up. Within class k
+#
+#     y   = nu + Lambda1 eta1 + e,           e    ~ N(0, Theta)
+#     eta1 = kappa + Gamma eta2 + zeta,      zeta ~ N(0, Psi1)
+#     eta2 ~ N(alpha_k, Psi2_k)
+#
+# so the class is multivariate normal with
+#
+#     mu_k    = nu + Lambda1 (kappa + Gamma alpha_k)
+#     Sigma_k = Lambda1 (Gamma Psi2_k Gamma' + Psi1) Lambda1' + Theta.
+#
+# Two arrangements are the ones in use (Wickrama, Lee, O'Neal & Lorenz 2022,
+# ch. 9; Hancock, Kuo & Lawrence 2001; McArdle 1988):
+#
+#   "curve_of_factors"  eta1 holds one factor per occasion, measured by the
+#                       outcomes at that occasion (the first outcome its
+#                       marker: loading 1, intercept 0; every other outcome's
+#                       loading and intercept the same at every occasion), and
+#                       eta2 is the growth curve of those factors: Gamma is
+#                       the polynomial in the time scores, kappa = 0, Psi1 the
+#                       occasion-specific residual variances of the factors.
+#   "factor_of_curves"  eta1 holds each outcome's own growth factors (Lambda1
+#                       the per-outcome polynomial, nu = 0), and eta2 the
+#                       growth factors they share: growth factor c of outcome
+#                       d loads gamma_d on shared factor c (gamma = 1 for the
+#                       first outcome, and one gamma per outcome for all of
+#                       its growth factors), with intercepts kappa (0 for the
+#                       first outcome) and residual covariances Psi1 among each
+#                       outcome's own growth factors.
+#
+# The model is the structured-normal emission (R/structured_normal.R) with
+# design [I | Lambda1], the first-order factors as its random effects and
+# Psi_k = Gamma Psi2_k Gamma' + Psi1 as their covariance: the likelihood, the
+# E-step, full-information missing data, predict() and simulate() are the
+# emission's own. What is new here is the parametrisation: the M-step climbs
+# the expected complete-data log-likelihood in the second-order parameters
+# (as R/factor_mixture.R climbs it in the loadings), and the packing behind
+# the Newton finish and the standard errors is those parameters.
+#
+# The class moments are polynomial in the parameters, so their derivatives
+# are taken by complex step (Squire & Trapp 1998): exact to rounding, with no
+# derivative written out by hand.
+
+.sog_types <- c("curve_of_factors", "factor_of_curves")
+
+# ------------------------------------------------------------------------------
+# Specification
+# ------------------------------------------------------------------------------
+
+# The specification from fit_gmm()'s arguments. `poly` is the occasions-by-
+# growth-factors polynomial (.lcga_design()), J the number of outcomes, the
+# rows of the data are occasion-major ((t - 1) J + j). `r2` the second-order
+# growth factors that vary within a class, `psi` how their covariance is
+# shared ("equal", "variances", "free").
+.sog_spec <- function(type, poly, item_names, J, r2, psi) {
+  Tn <- nrow(poly); m2 <- ncol(poly); Jt <- J * Tn
+  row <- function(t, j) (t - 1L) * J + j
+  if (type == "curve_of_factors") {
+    m1 <- Tn
+    L1f <- matrix(0, Jt, m1); L1p <- matrix(0L, Jt, m1)
+    nuf <- numeric(Jt); nup <- integer(Jt)
+    for (t in seq_len(Tn)) for (j in seq_len(J)) {
+      if (j == 1L) L1f[row(t, j), t] <- 1 else L1p[row(t, j), t] <- j - 1L
+      if (j > 1L) nup[row(t, j)] <- j - 1L
+    }
+    kapf <- numeric(m1); kapp <- integer(m1)
+    Gf <- poly; Gp <- matrix(0L, m1, m2)
+    p1 <- cbind(seq_len(m1), seq_len(m1))
+    f1 <- paste0("F", seq_len(Tn))
+    n_lam <- J - 1L; n_nu <- J - 1L; n_kap <- 0L; n_gam <- 0L
+  } else {
+    m1 <- J * m2
+    L1f <- .gmm_design(poly, item_names, J); L1p <- matrix(0L, Jt, m1)
+    nuf <- numeric(Jt); nup <- integer(Jt)
+    kapf <- numeric(m1); kapp <- integer(m1)
+    Gf <- matrix(0, m1, m2); Gp <- matrix(0L, m1, m2)
+    for (j in seq_len(J)) for (c in seq_len(m2)) {
+      f <- (j - 1L) * m2 + c
+      if (j == 1L) Gf[f, c] <- 1 else {
+        Gp[f, c] <- j - 1L
+        kapp[f] <- (j - 2L) * m2 + c
+      }
+    }
+    # Each outcome's own growth factors covary with each other.
+    p1 <- do.call(rbind, lapply(seq_len(J), function(j) {
+      ix <- (j - 1L) * m2 + seq_len(m2)
+      li <- which(lower.tri(diag(m2), diag = TRUE), arr.ind = TRUE)
+      cbind(ix[li[, 1L]], ix[li[, 2L]])
+    }))
+    f1 <- colnames(L1f)
+    n_lam <- 0L; n_nu <- 0L; n_kap <- (J - 1L) * m2; n_gam <- J - 1L
+  }
+  li2 <- if (length(r2)) {
+    li <- which(lower.tri(diag(length(r2)), diag = TRUE), arr.ind = TRUE)
+    cbind(r2[li[, 1L]], r2[li[, 2L]])
+  } else matrix(0L, 0, 2)
+  list(type = type, J = J, Tn = Tn, Jt = Jt, m1 = m1, m2 = m2,
+       item_names = item_names, factor1 = f1, factor2 = colnames(poly),
+       poly = poly, L1f = L1f, L1p = L1p, nuf = nuf, nup = nup,
+       kapf = kapf, kapp = kapp, Gf = Gf, Gp = Gp, p1 = p1, li2 = li2,
+       r2 = r2, psi = psi,
+       n = c(lam = n_lam, nu = n_nu, kap = n_kap, gam = n_gam))
+}
+
+# Where each block of the parameter vector sits, for K classes: the shared
+# loadings, intercepts, factor intercepts and second-order loadings, the class
+# growth means (class by class), Psi2's slots (shared or by class as `psi`
+# says), Psi1's slots, the residual log standard deviations and the free
+# residual covariances (`P` of them).
+.sog_layout <- function(sp, K, P) {
+  n2 <- nrow(sp$li2)
+  dg <- if (n2) sp$li2[, 1L] == sp$li2[, 2L] else logical(0)
+  by_class <- switch(sp$psi, equal = rep(FALSE, n2), free = rep(TRUE, n2),
+                     variances = dg)
+  ps2 <- matrix(0L, K, n2); at <- 0L
+  for (s in seq_len(n2)) {
+    if (by_class[s]) { ps2[, s] <- at + seq_len(K); at <- at + K }
+    else { ps2[, s] <- at + 1L; at <- at + 1L }
+  }
+  sz <- c(sp$n, alpha = K * sp$m2, psi2 = at, psi1 = nrow(sp$p1),
+          theta = sp$Jt, cov = P)
+  off <- c(0L, cumsum(sz))[seq_along(sz)]
+  names(off) <- names(sz)
+  list(size = sz, off = off, ps2 = ps2, n = sum(sz),
+       kind = rep(c("free", "scale", "free"),
+                  c(sum(sz) - sz[["theta"]] - P, sz[["theta"]], P)))
+}
+
+# The model's matrices at `u` (real or complex): nu, Lambda1, kappa, Gamma,
+# Psi1, Theta, and each class's alpha and Psi2.
+.sog_parts <- function(sp, lay, u, K, pairs) {
+  z <- u[1L] * 0
+  g <- function(b) u[lay$off[[b]] + seq_len(lay$size[[b]])]
+  ul <- g("lam"); un <- g("nu"); uk <- g("kap"); ug <- g("gam")
+  L1 <- sp$L1f + z; ix <- sp$L1p > 0L; L1[ix] <- ul[sp$L1p[ix]]
+  nu <- sp$nuf + z; ix <- sp$nup > 0L; nu[ix] <- un[sp$nup[ix]]
+  ka <- sp$kapf + z; ix <- sp$kapp > 0L; ka[ix] <- uk[sp$kapp[ix]]
+  G  <- sp$Gf + z; ix <- sp$Gp > 0L; G[ix] <- ug[sp$Gp[ix]]
+  P1 <- matrix(z, sp$m1, sp$m1)
+  v1 <- g("psi1")
+  P1[sp$p1] <- v1; P1[sp$p1[, 2:1, drop = FALSE]] <- v1
+  Th <- diag(exp(2 * g("theta")), sp$Jt) + z
+  if (!is.null(pairs) && nrow(pairs)) {
+    cv <- g("cov"); Th[pairs] <- cv; Th[pairs[, 2:1, drop = FALSE]] <- cv
+  }
+  A  <- matrix(g("alpha"), K, sp$m2, byrow = TRUE)
+  v2 <- u[lay$off[["psi2"]] + seq_len(lay$size[["psi2"]])]
+  P2 <- lapply(seq_len(K), function(k) {
+    M <- matrix(z, sp$m2, sp$m2)
+    if (nrow(sp$li2)) {
+      M[sp$li2] <- v2[lay$ps2[k, ]]
+      M[sp$li2[, 2:1, drop = FALSE]] <- v2[lay$ps2[k, ]]
+    }
+    M
+  })
+  list(nu = nu, L1 = L1, kappa = ka, G = G, P1 = P1, Th = Th, A = A, P2 = P2)
+}
+
+# Each class's mean and covariance from the parts.
+.sog_moments <- function(pt, k) {
+  m   <- pt$kappa + as.vector(pt$G %*% pt$A[k, ])
+  Phi <- pt$G %*% pt$P2[[k]] %*% t(pt$G) + pt$P1
+  list(mu = pt$nu + as.vector(pt$L1 %*% m), m = m, Phi = Phi,
+       Sig = pt$L1 %*% Phi %*% t(pt$L1) + pt$Th)
+}
+
+# ------------------------------------------------------------------------------
+# The emission state
+# ------------------------------------------------------------------------------
+
+# Attach the specification to a freshly built emission (structured_normal_model()).
+.sog_state <- function(state, sog_spec) {
+  sp <- sog_spec
+  if (ncol(state$design) != sp$Jt + sp$m1 ||
+      !identical(as.integer(state$r_cols), sp$Jt + seq_len(sp$m1)))
+    stop("A second-order growth model's design is [I | Lambda1] with the ",
+         "first-order factors random.", call. = FALSE)
+  state$sog <- sp
+  # The factor mixture's search (R/factor_mixture.R): every start for 20 EM
+  # iterations, the best fifth to convergence, the leaders finished by
+  # Newton-type steps on the analytic scores.
+  state$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L)
+  state$em_squarem <- NULL
+  state$em_finish_after <- NULL
+  state$qn_curvature <- list(analytic = TRUE, em_finish_after = 50L,
+                             start_maxit = 25L, after = 1L, hessians = 500L,
+                             refresh = TRUE, radius = 4)
+  state
+}
+
+.sog_lay <- function(ms)
+  .sog_layout(ms$sog, ms$n_components, NROW(ms$theta_pairs))
+
+# Write the parameters at `u` into the state: the emission's own (design,
+# alpha, psi, theta, theta_cov), which the likelihood reads, and the second-
+# order ones, which the M-step and the reports read.
+.sog_set <- function(ms, u, lay = .sog_lay(ms)) {
+  sp <- ms$sog; K <- ms$n_components
+  pt <- .sog_parts(sp, lay, u, K, ms$theta_pairs)
+  ms$design[, sp$Jt + seq_len(sp$m1)] <- pt$L1
+  A <- matrix(0, K, sp$Jt + sp$m1); P <- vector("list", K)
+  for (k in seq_len(K)) {
+    mo <- .sog_moments(pt, k)
+    A[k, ] <- c(pt$nu, mo$m)
+    P[[k]] <- (mo$Phi + t(mo$Phi)) / 2
+  }
+  ms$parameters$alpha <- A
+  ms$parameters$psi <- P
+  ms$parameters$gamma <- rep(list(matrix(0, sp$Jt + sp$m1, 0)), K)
+  ms$parameters$theta <- matrix(diag(pt$Th), K, sp$Jt, byrow = TRUE)
+  if (!is.null(ms$theta_pairs))
+    ms$parameters$theta_cov <- matrix(pt$Th[ms$theta_pairs], K,
+                                      nrow(ms$theta_pairs), byrow = TRUE)
+  sh <- c("lam", "nu", "kap", "gam", "psi1", "theta", "cov")
+  ms$parameters$sog_shared <- unlist(lapply(sh, function(b)
+    u[lay$off[[b]] + seq_len(lay$size[[b]])]))
+  ms$parameters$sog_alpha <- pt$A
+  ms$parameters$sog_psi <- pt$P2
+  ms
+}
+
+# The parameter vector of a state (the inverse of .sog_set()).
+.sog_get <- function(ms, lay = .sog_lay(ms)) {
+  sp <- ms$sog; K <- ms$n_components
+  u <- numeric(lay$n)
+  sh <- c("lam", "nu", "kap", "gam", "psi1", "theta", "cov")
+  v <- ms$parameters$sog_shared; at <- 0L
+  for (b in sh) {
+    n <- lay$size[[b]]
+    u[lay$off[[b]] + seq_len(n)] <- v[at + seq_len(n)]
+    at <- at + n
+  }
+  u[lay$off[["alpha"]] + seq_len(K * sp$m2)] <- as.vector(t(ms$parameters$sog_alpha))
+  for (k in rev(seq_len(K))) if (nrow(sp$li2))
+    u[lay$off[["psi2"]] + lay$ps2[k, ]] <- ms$parameters$sog_psi[[k]][sp$li2]
+  u
+}
+
+# ------------------------------------------------------------------------------
+# Derivatives of the class moments
+# ------------------------------------------------------------------------------
+
+# Every class's mean and covariance at `u`, with their Jacobians in `u` taken
+# by complex step: Jm[[k]] (Jt x n) and JS[[k]] (Jt^2 x n, vec of Sigma_k).
+.sog_jacobians <- function(ms, u, lay = .sog_lay(ms)) {
+  sp <- ms$sog; K <- ms$n_components; Jt <- sp$Jt
+  pt <- .sog_parts(sp, lay, u, K, ms$theta_pairs)
+  mo <- lapply(seq_len(K), function(k) .sog_moments(pt, k))
+  Jm <- rep(list(matrix(0, Jt, lay$n)), K)
+  JS <- rep(list(matrix(0, Jt * Jt, lay$n)), K)
+  h  <- 1e-30
+  for (i in seq_len(lay$n)) {
+    uc <- complex(real = u, imaginary = 0)
+    uc[i] <- complex(real = u[i], imaginary = h)
+    pc <- .sog_parts(sp, lay, uc, K, ms$theta_pairs)
+    # A class reads its own growth means and Psi2 slots and every shared block.
+    ks <- if (i > lay$off[["alpha"]] && i <= lay$off[["alpha"]] + lay$size[["alpha"]])
+      (i - lay$off[["alpha"]] - 1L) %/% sp$m2 + 1L
+    else if (i > lay$off[["psi2"]] && i <= lay$off[["psi2"]] + lay$size[["psi2"]])
+      which(rowSums(lay$ps2 == i - lay$off[["psi2"]]) > 0)
+    else seq_len(K)
+    for (k in ks) {
+      mc <- .sog_moments(pc, k)
+      Jm[[k]][, i] <- Im(mc$mu) / h
+      JS[[k]][, i] <- as.vector(Im(mc$Sig)) / h
+    }
+  }
+  list(mo = mo, Jm = Jm, JS = JS)
+}
+
+# ------------------------------------------------------------------------------
+# M-step
+# ------------------------------------------------------------------------------
+
+# Q, the expected complete-data log-likelihood of the class moments (the
+# filled-in moments of .sn_complete_moments()), and with `deriv` its gradient
+# and Fisher information in `u`, as .fmm_q() takes them:
+#
+#   Q_k  = -(n log|Sigma| + tr(Sigma^-1 S)) / 2,  S about mu
+#   dQ_k = Jm' n Sigma^-1 r + JS' vec(Sigma^-1 S Sigma^-1 - n Sigma^-1) / 2
+#   I_k  = n Jm' Sigma^-1 Jm + n JS' (Sigma^-1 x Sigma^-1) JS / 2.
+#
+# NULL where some Sigma_k is not positive definite.
+.sog_q <- function(ms, u, lay, cm, live, deriv = FALSE) {
+  sp <- ms$sog; K <- ms$n_components
+  if (deriv) {
+    jb <- .sog_jacobians(ms, u, lay)
+    mo <- jb$mo
+    g <- numeric(lay$n); I <- matrix(0, lay$n, lay$n)
+  } else {
+    pt <- .sog_parts(sp, lay, u, K, ms$theta_pairs)
+    mo <- lapply(seq_len(K), function(k) .sog_moments(pt, k))
+  }
+  val <- 0
+  for (k in live) {
+    Sig <- (mo[[k]]$Sig + t(mo[[k]]$Sig)) / 2; mu <- mo[[k]]$mu
+    ch  <- tryCatch(chol(Sig), error = function(e) NULL)
+    if (is.null(ch)) return(NULL)
+    Si  <- chol2inv(ch)
+    n   <- cm$n[k]; yb <- cm$yb[, k]
+    S   <- cm$M2[[k]] - n * (outer(yb, mu) + outer(mu, yb) - outer(mu, mu))
+    val <- val - 0.5 * (n * 2 * sum(log(diag(ch))) + sum(Si * S))
+    if (!deriv) next
+    Jm <- jb$Jm[[k]]; JS <- jb$JS[[k]]
+    act <- which(colSums(Jm != 0) > 0 | colSums(JS != 0) > 0)
+    if (!length(act)) next
+    Jm <- Jm[, act, drop = FALSE]; JS <- JS[, act, drop = FALSE]
+    SiS <- Si %*% S %*% Si
+    g[act] <- g[act] + n * as.vector(crossprod(Jm, Si %*% (yb - mu))) +
+      0.5 * as.vector(crossprod(JS, as.vector(SiS - n * Si)))
+    KS <- kronecker(Si, Si) %*% JS
+    I[act, act] <- I[act, act] + n * crossprod(Jm, Si %*% Jm) +
+      0.5 * n * crossprod(JS, KS)
+  }
+  if (!deriv) return(val)
+  list(value = val, g = g, I = I)
+}
+
+# The generalised M-step: one Fisher-scoring step on Q, halved until Q rises;
+# the state moves only if Q does, so EM stays monotone.
+.sog_m_step <- function(ms, X, resp, weights = NULL) {
+  pats <- .sn_patterns(X)
+  cm <- .sn_complete_moments(ms, X, resp, pats, shared = FALSE, means = FALSE)
+  if (is.null(cm)) return(ms)
+  live <- which(cm$n > 1e-8)
+  if (!length(live)) return(ms)
+  lay <- .sog_lay(ms)
+  u <- .sog_get(ms, lay)
+  e <- .sog_q(ms, u, lay, cm, live, deriv = TRUE)
+  if (is.null(e)) return(ms)
+  dead <- diag(e$I) <= 1e-12
+  I <- e$I; gr <- e$g
+  if (any(dead)) { I[dead, ] <- 0; I[, dead] <- 0; diag(I)[dead] <- 1; gr[dead] <- 0 }
+  step <- tryCatch(solve(I, gr), error = function(err) NULL)
+  if (is.null(step) || !all(is.finite(step))) return(ms)
+  if (sum(gr * step) < 1e-10) return(ms)
+  t <- 1
+  repeat {
+    fn <- .sog_q(ms, u + t * step, lay, cm, live)
+    if (!is.null(fn) && fn > e$value) break
+    t <- t / 2
+    if (t < 1e-4) return(ms)
+  }
+  .sog_set(ms, u + t * step, lay)
+}
+
+# ------------------------------------------------------------------------------
+# Starting values
+# ------------------------------------------------------------------------------
+
+# Curve of factors: the outcomes' loadings and intercepts from their
+# regressions on the first outcome at the same occasion, pooled over the
+# occasions; the occasion factors scored as the loading-weighted mean of the
+# outcomes; then the growth of those scores as the growth model's own start
+# (.sn_case_factors()): K random cases' growth factors as the class means,
+# half their sampling-corrected covariance as Psi2.
+# Factor of curves: each outcome's own growth factors per case; the second-
+# order loadings from the covariances of each outcome's intercepts with the
+# first outcome's; then the same.
+.sog_init <- function(ms, X, random_state = NULL) {
+  if (!is.null(random_state)) set.seed(random_state)
+  sp <- ms$sog; K <- ms$n_components; J <- sp$J; Tn <- sp$Tn
+  lay <- .sog_lay(ms)
+  u <- numeric(lay$n)
+  put <- function(b, v) u[lay$off[[b]] + seq_along(v)] <<- v
+  vv <- apply(X, 2, stats::var, na.rm = TRUE)
+  vv[!is.finite(vv) | vv <= 0] <- 1
+  if (sp$type == "curve_of_factors") {
+    lam <- nu <- numeric(J - 1L)
+    for (j in 2:J) {
+      x <- unlist(lapply(seq_len(Tn), function(t) X[, (t - 1L) * J + 1L]))
+      y <- unlist(lapply(seq_len(Tn), function(t) X[, (t - 1L) * J + j]))
+      ok <- is.finite(x) & is.finite(y)
+      b <- stats::cov(x[ok], y[ok]) / max(stats::var(x[ok]), 1e-8)
+      # The regression's slope is attenuated by the marker's own error;
+      # half again of the way to the ratio of standard deviations.
+      b <- (b + sign(b) * stats::sd(y[ok]) / max(stats::sd(x[ok]), 1e-8)) / 2
+      if (!is.finite(b) || abs(b) < 0.05) b <- 1
+      lam[j - 1L] <- b
+      nu[j - 1L] <- mean(y[ok]) - b * mean(x[ok])
+    }
+    put("lam", lam); put("nu", nu)
+    lj <- c(1, lam); nj <- c(0, nu)
+    W <- sapply(seq_len(Tn), function(t) {
+      Y <- X[, (t - 1L) * J + seq_len(J), drop = FALSE]
+      Z <- sweep(sweep(Y, 2, nj), 2, lj, "/")
+      rowMeans(Z, na.rm = TRUE)
+    })
+    W[!is.finite(W)] <- NA
+    cf <- .sn_case_factors(sp$poly, W)
+    fac <- cf$fac
+    wv <- apply(W, 2, stats::var, na.rm = TRUE)
+    put("psi1", pmax(wv * 0.3, 1e-3))
+    th <- numeric(sp$Jt)
+    for (t in seq_len(Tn)) for (j in seq_len(J)) {
+      r <- (t - 1L) * J + j
+      th[r] <- max(vv[r] - lj[j]^2 * wv[t] * 0.7, 0.2 * vv[r])
+    }
+    put("theta", 0.5 * log(th))
+  } else {
+    cf <- .sn_case_factors(sp$L1f, X)
+    fac <- cf$fac                                            # n x m1
+    m2 <- sp$m2
+    ok <- stats::complete.cases(fac)
+    if (sum(ok) < 3L) { ok <- rep(TRUE, nrow(fac)); fac[is.na(fac)] <- 0 }
+    F1 <- fac[ok, , drop = FALSE]
+    gam <- numeric(J - 1L); kap <- numeric((J - 1L) * m2)
+    for (j in 2:J) {
+      b <- stats::cov(F1[, 1L], F1[, (j - 1L) * m2 + 1L]) / max(stats::var(F1[, 1L]), 1e-8)
+      if (!is.finite(b) || abs(b) < 0.05) b <- 1
+      gam[j - 1L] <- b
+      for (c in seq_len(m2))
+        kap[(j - 2L) * m2 + c] <- mean(F1[, (j - 1L) * m2 + c]) - b * mean(F1[, c])
+    }
+    put("gam", gam); put("kap", kap)
+    fv <- apply(F1, 2, stats::var)
+    p1 <- numeric(nrow(sp$p1))
+    dg <- sp$p1[, 1L] == sp$p1[, 2L]
+    p1[dg] <- pmax(fv[sp$p1[dg, 1L]] * 0.25, 1e-4)
+    put("psi1", p1)
+    put("theta", rep(0.5 * log(max(cf$theta0, 1e-3)), sp$Jt))
+    fac <- fac[, seq_len(m2), drop = FALSE]       # the first outcome's own
+  }
+  okc <- which(stats::complete.cases(fac))
+  pooled <- if (length(okc)) colMeans(fac[okc, , drop = FALSE]) else numeric(sp$m2)
+  seeds <- if (length(okc) >= K) sample(okc, K) else rep(NA_integer_, K)
+  A <- t(vapply(seq_len(K), function(k)
+    if (!is.na(seeds[k])) fac[seeds[k], ] else pooled, numeric(sp$m2)))
+  put("alpha", as.vector(t(A)))
+  if (nrow(sp$li2)) {
+    S <- if (length(okc) > sp$m2) stats::cov(fac[okc, , drop = FALSE]) else diag(1, sp$m2)
+    S <- .sn_psi_pd(S / 4)
+    v <- S[sp$li2]
+    for (k in seq_len(K)) u[lay$off[["psi2"]] + lay$ps2[k, ]] <- v
+  }
+  .sog_set(ms, u, lay)
+}
+
+# ------------------------------------------------------------------------------
+# Packing, scores and the parameter count
+# ------------------------------------------------------------------------------
+
+.sog_pack <- function(ms) {
+  lay <- .sog_lay(ms)
+  list(par = .sog_get(ms, lay), kind = lay$kind)
+}
+
+.sog_unpack <- function(ms, par) .sog_set(ms, par)
+
+# Class k's score rows for the cases of one pattern of observed columns O,
+# on the coordinates the class reads (`act`): with a = Sigma_O^-1 (y_O - mu_O)
+# the log-density moves by a' dmu_O + (a' dSigma_O a - tr(Sigma_O^-1
+# dSigma_O)) / 2. Each dSigma is symmetric, so the quadratic forms take the
+# upper triangle of a a' only, an off-diagonal cell counted twice. NULL where
+# Sigma_O is not positive definite.
+.sog_rows <- function(jb, k, X, pat, Jt, act) {
+  cols <- pat$cols; rows <- pat$rows
+  Sig <- (jb$mo[[k]]$Sig + t(jb$mo[[k]]$Sig)) / 2
+  ch <- .sn_chol(Sig[cols, cols, drop = FALSE])
+  if (is.null(ch)) return(NULL)
+  Si <- chol2inv(ch)
+  A  <- .sn_resid(X, jb$mo[[k]]$mu, rows, cols, pat$Y) %*% Si
+  o  <- length(cols)
+  ut <- which(upper.tri(diag(o), diag = TRUE), arr.ind = TRUE)
+  cell <- cols[ut[, 1L]] + (cols[ut[, 2L]] - 1L) * Jt
+  JSo <- jb$JS[[k]][cell, act, drop = FALSE] * (2 - (ut[, 1L] == ut[, 2L]))
+  tr <- as.vector(crossprod(Si[ut], JSo))
+  G <- A %*% jb$Jm[[k]][cols, act, drop = FALSE]
+  for (b in split(seq_along(rows), ceiling(seq_along(rows) / 5000))) {
+    Ab <- A[b, , drop = FALSE]
+    G[b, ] <- G[b, ] + 0.5 * sweep(
+      (Ab[, ut[, 1L], drop = FALSE] * Ab[, ut[, 2L], drop = FALSE]) %*% JSo, 2, tr)
+  }
+  list(G = G, Si = Si, A = A)
+}
+
+# The coordinates class k reads: its own growth means and Psi2 slots and
+# every shared block.
+.sog_active <- function(jb, k)
+  which(colSums(jb$Jm[[k]] != 0) > 0 | colSums(jb$JS[[k]] != 0) > 0)
+
+# Each case's score in the packed parameters, at posteriors R.
+.sog_scores <- function(ms, X, R) {
+  X <- as.matrix(X); n <- nrow(X); K <- ms$n_components
+  lay <- .sog_lay(ms); Jt <- ms$sog$Jt
+  jb <- .sog_jacobians(ms, .sog_get(ms, lay), lay)
+  S <- matrix(0, n, lay$n)
+  for (k in seq_len(K)) {
+    act <- .sog_active(jb, k)
+    for (pat in .sn_patterns(X)) {
+      if (!length(pat$cols)) next
+      r <- .sog_rows(jb, k, X, pat, Jt, act)
+      if (is.null(r)) next
+      S[pat$rows, act] <- S[pat$rows, act] + R[pat$rows, k] * r$G
+    }
+  }
+  S
+}
+
+# The observed information's Hessian and the score matrix in one pass over
+# the data, in .qn_sn_hessian()'s contract (R/qn_scores.R): the packed
+# coordinates and then the class-size logits (or a class regression's
+# coordinates, `sm_rows` and `sm_curv`). By Louis's identity,
+#
+#   d2 l_i = sum_k r_ik (d2 l_ik + g_ik g_ik') - s_i s_i'.
+#
+# The g_ik g_ik' part takes each class's own score rows (.sog_rows()). The
+# d2 l_ik part, summed over a pattern's cases with weights r_ik w_i, depends
+# on the data only through the pattern's weighted count, total and cross-
+# product, so its gradient is cheap at any point and it is differenced there
+# (the moments' own derivatives exact by complex step), with no further pass
+# over the cases.
+.sog_hessian <- function(ms, X, R, w, weights, sm_rows = NULL, sm_curv = NULL) {
+  X <- as.matrix(X); K <- ms$n_components
+  lay <- .sog_lay(ms); Jt <- ms$sog$Jt; np <- lay$n
+  reg <- !is.null(sm_rows)
+  nt <- np + if (reg) ncol(sm_rows[[1L]]) else K - 1L
+  iw <- np + seq_len(nt - np)
+  u <- .sog_get(ms, lay)
+  jb <- .sog_jacobians(ms, u, lay)
+  pats <- .sn_patterns(X)
+  H <- matrix(0, nt, nt); S <- matrix(0, nrow(X), nt)
+  stats <- list()
+  for (k in seq_len(K)) {
+    act <- .sog_active(jb, k)
+    rk <- R[, k] * w
+    if (!reg) { ek <- -weights[-K]; if (k < K) ek[k] <- ek[k] + 1 }
+    for (pat in pats) {
+      cols <- pat$cols; rows <- pat$rows
+      if (!length(cols)) next
+      rw <- rk[rows]; N <- sum(rw)
+      Y <- pat$Y %||% X[rows, cols, drop = FALSE]
+      stats[[length(stats) + 1L]] <- list(k = k, cols = cols, N = N,
+                                         s1 = colSums(rw * Y), S2 = crossprod(Y, rw * Y))
+      r <- .sog_rows(jb, k, X, pat, Jt, act)
+      if (is.null(r)) return(NULL)
+      G <- r$G
+      H[act, act] <- H[act, act] + crossprod(G, rw * G)
+      if (reg) {
+        Ek <- sm_rows[[k]][rows, , drop = FALSE]
+        GE <- crossprod(G, rw * Ek)
+        H[act, iw] <- H[act, iw] + GE
+        H[iw, act] <- H[iw, act] + t(GE)
+        H[iw, iw] <- H[iw, iw] + crossprod(Ek, rw * Ek)
+        S[rows, iw] <- S[rows, iw] + R[rows, k] * Ek
+      } else {
+        cw <- colSums(rw * G)
+        H[act, iw] <- H[act, iw] + outer(cw, ek)
+        H[iw, act] <- H[iw, act] + outer(ek, cw)
+        H[iw, iw] <- H[iw, iw] + N * tcrossprod(ek)
+      }
+      S[rows, act] <- S[rows, act] + R[rows, k] * G
+    }
+  }
+  # The classes' own curvature: central differences of the summed gradient.
+  grad <- function(x) {
+    j <- .sog_jacobians(ms, x, lay)
+    g <- numeric(np)
+    for (st in stats) {
+      k <- st$k; cols <- st$cols
+      Sig <- j$mo[[k]]$Sig[cols, cols, drop = FALSE]; Sig <- (Sig + t(Sig)) / 2
+      ch <- tryCatch(chol(Sig), error = function(e) NULL)
+      if (is.null(ch)) return(NULL)
+      Si <- chol2inv(ch); mu <- j$mo[[k]]$mu[cols]
+      C <- st$S2 - outer(st$s1, mu) - outer(mu, st$s1) + st$N * outer(mu, mu)
+      cell <- as.vector(outer(cols, (cols - 1L) * Jt, "+"))
+      g <- g + as.vector(crossprod(j$Jm[[k]][cols, , drop = FALSE],
+                                   Si %*% (st$s1 - st$N * mu))) +
+        0.5 * as.vector(crossprod(j$JS[[k]][cell, , drop = FALSE],
+                                  as.vector(Si %*% C %*% Si - st$N * Si)))
+    }
+    g
+  }
+  # Near the edge of the parameter space a step can leave some Sigma_O not
+  # positive definite: the step is shrunk, then taken on one side, and where
+  # neither side has a value the column is the classes' expected curvature,
+  # minus their Fisher information on the moments (.sog_fisher()), which
+  # always exists.
+  h <- 1e-5 * pmax(1, abs(u))
+  g0 <- NULL
+  D2 <- matrix(0, np, np)
+  for (a in seq_len(np)) {
+    col <- NULL
+    for (s in c(1, 1e-2)) {
+      ha <- h[a] * s
+      up <- u; up[a] <- up[a] + ha; dn <- u; dn[a] <- dn[a] - ha
+      gp <- grad(up); gm <- grad(dn)
+      if (!is.null(gp) && !is.null(gm)) { col <- (gp - gm) / (2 * ha); break }
+      if (is.null(g0)) g0 <- grad(u)
+      if (is.null(g0)) break
+      if (!is.null(gp)) { col <- (gp - g0) / ha; break }
+      if (!is.null(gm)) { col <- (g0 - gm) / ha; break }
+    }
+    if (is.null(col)) {
+      fi <- .sog_fisher(ms, jb, stats, np)
+      if (is.null(fi)) return(NULL)
+      col <- -fi[, a]
+    }
+    D2[, a] <- col
+  }
+  H[seq_len(np), seq_len(np)] <- H[seq_len(np), seq_len(np)] + (D2 + t(D2)) / 2
+  if (reg) {
+    H[iw, iw] <- H[iw, iw] + sm_curv
+  } else {
+    S[, iw] <- sweep(R[, -K, drop = FALSE], 2, weights[-K], "-")
+    pw <- weights[-K]
+    H[iw, iw] <- H[iw, iw] - sum(w) * (diag(pw, K - 1L) - tcrossprod(pw))
+  }
+  list(H = H - crossprod(S, w * S), S = S)
+}
+
+# The classes' Fisher information on the moments at the current point, summed
+# over the patterns' weighted counts (`stats` from .sog_hessian()):
+# N Jm' Sigma^-1 Jm + N JS' (Sigma^-1 x Sigma^-1) JS / 2 on the observed
+# columns. NULL where some Sigma_O is not positive definite.
+.sog_fisher <- function(ms, jb, stats, np) {
+  Jt <- ms$sog$Jt
+  I <- matrix(0, np, np)
+  for (st in stats) {
+    k <- st$k; cols <- st$cols
+    Sig <- jb$mo[[k]]$Sig[cols, cols, drop = FALSE]; Sig <- (Sig + t(Sig)) / 2
+    ch <- tryCatch(chol(Sig), error = function(e) NULL)
+    if (is.null(ch)) return(NULL)
+    Si <- chol2inv(ch)
+    cell <- as.vector(outer(cols, (cols - 1L) * Jt, "+"))
+    Jm <- jb$Jm[[k]][cols, , drop = FALSE]; JS <- jb$JS[[k]][cell, , drop = FALSE]
+    I <- I + st$N * crossprod(Jm, Si %*% Jm) +
+      0.5 * st$N * crossprod(JS, kronecker(Si, Si) %*% JS)
+  }
+  I
+}
+
+.sog_n_parameters <- function(ms) .sog_lay(ms)$n
+
+# ------------------------------------------------------------------------------
+# fit_gmm(second_order = )
+# ------------------------------------------------------------------------------
+
+# Check the arguments, fit, and attach the report. Called by fit_gmm() once
+# the data are prepared (`prep`, .prepare_longitudinal()).
+.fit_gmm_second_order <- function(prep, type, n_classes, degree, time_scores,
+                                  random_effects, random_named, psi, residual,
+                                  residual_equal, residual_covariances,
+                                  predictors, growth_predictors, fix, ...) {
+  if (!is.character(type) || length(type) != 1L || !type %in% .sog_types)
+    stop(paste0("`second_order` must be \"curve_of_factors\" (a factor at each ",
+                "occasion, measured by the outcomes, and growth in those ",
+                "factors) or \"factor_of_curves\" (a growth curve for each ",
+                "outcome, and growth factors they share)."), call. = FALSE)
+  J <- prep$n_items; Tn <- prep$n_times
+  if (J < 2L)
+    stop(paste0("A second-order growth model needs several outcomes measured at ",
+                "the same occasions; with one outcome, fit the growth model ",
+                "itself."), call. = FALSE)
+  if (random_named)
+    stop(paste0("With `second_order`, `random_effects` takes a keyword (\"none\", ",
+                "\"intercept\", \"intercept_slope\", \"all\"), which picks the ",
+                "shared growth factors that vary within a class."), call. = FALSE)
+  if (!is.null(growth_predictors) || !is.null(fix))
+    stop("`growth_predictors` and `fix` are not available yet with `second_order`.",
+         call. = FALSE)
+  if (!identical(residual, "occasion") || !isTRUE(residual_equal))
+    stop(paste0("With `second_order` the residual variances are one per outcome ",
+                "and occasion, held equal across classes: use residual = ",
+                "\"occasion\" and residual_equal = TRUE."), call. = FALSE)
+  poly <- .lcga_design(time_scores, degree)
+  m2 <- ncol(poly)
+  r2 <- switch(random_effects, none = integer(0), intercept = 1L,
+               intercept_slope = seq_len(min(2L, m2)), all = seq_len(m2))
+  if (identical(type, "curve_of_factors") && Tn < m2 + 1L)
+    stop(sprintf(paste0("A degree-%d curve of the occasion factors needs at ",
+                        "least %d occasions."), degree, m2 + 1L), call. = FALSE)
+  pairs <- .gmm_residual_pairs(residual_covariances, colnames(prep$X),
+                               prep$item_names, prep$time_labels)
+  sp <- .sog_spec(type, poly, prep$item_names, J, r2, psi)
+  if (identical(type, "curve_of_factors"))
+    sp$factor1 <- paste0("factor@", prep$time_labels)
+  Jt <- sp$Jt
+  design <- cbind(diag(Jt), sp$L1f)
+  dimnames(design) <- list(colnames(prep$X), c(colnames(prep$X), sp$factor1))
+  fit <- fit_mixture(
+    indicators     = prep$X,
+    n_classes      = n_classes,
+    measurement    = "structured_normal",
+    predictors     = predictors,
+    design         = design,
+    random_effects = Jt + seq_len(sp$m1),
+    psi            = "free",
+    residual       = "occasion",
+    residual_equal = TRUE,
+    theta_pairs    = pairs,
+    sog_spec       = sp,
+    ...
+  )
+  mm <- fit$mm
+  fit$growth <- list(
+    model          = "gmm",
+    family         = "gaussian",
+    degree         = degree,
+    random_effects = random_effects,
+    time_scores    = time_scores,
+    time_labels    = prep$time_labels,
+    n_items        = J,
+    items          = prep$item_names,
+    columns        = colnames(prep$X),
+    design         = design,
+    factor_names   = sp$factor2,
+    random_names   = sp$factor2[r2],
+    psi_type       = psi,
+    psi_equal      = identical(psi, "equal"),
+    residual_equal = TRUE,
+    residual_pairs = pairs,
+    fitted         = .sn_fitted(mm),
+    second_order   = .sog_report(mm, colnames(prep$X)),
+    wave_missing   = prep$wave_missing
+  )
+  fit$growth$inadmissible <- .sog_inadmissible(mm)
+  if (length(fit$growth$inadmissible))
+    warning(paste0(paste(fit$growth$inadmissible, collapse = "; "),
+                   ". The likelihood depends on these only through each ",
+                   "class's covariance of the outcomes, which is positive ",
+                   "definite, so the fit is a valid maximum; but a variance ",
+                   "below zero has no reading as a variance. Fewer classes, or ",
+                   "fewer random or class-specific variances (random_effects, ",
+                   "psi), are usually what the data support."), call. = FALSE)
+  .check_replication(fit)
+  class(fit) <- c("gmm", class(fit))
+  fit
+}
+
+# Which estimated covariance matrices are outside the positive semi-definite
+# cone, as words for the warning.
+.sog_inadmissible <- function(mm) {
+  sp <- mm$sog; K <- mm$n_components
+  neg <- function(M) length(M) && min(eigen((M + t(M)) / 2, symmetric = TRUE,
+                                            only.values = TRUE)$values) < -1e-8
+  out <- character(0)
+  if (length(sp$r2)) {
+    bad <- which(vapply(mm$parameters$sog_psi, function(P)
+      neg(P[sp$r2, sp$r2, drop = FALSE]), NA))
+    if (length(bad))
+      out <- c(out, sprintf(paste0("The covariance of the shared growth factors ",
+                                   "in %s is not positive semi-definite"),
+                            if (identical(sp$psi, "equal")) "every class" else
+                              paste("class", paste(bad, collapse = ", "))))
+  }
+  lay <- .sog_lay(mm)
+  pt <- .sog_parts(sp, lay, .sog_get(mm, lay), K, mm$theta_pairs)
+  if (neg(pt$P1))
+    out <- c(out, if (identical(sp$type, "curve_of_factors"))
+      "The residual variances of the occasion factors include one below zero" else
+        "The residual covariance of the outcomes' own growth factors is not positive semi-definite")
+  out
+}
+
+# The second-order parameters as K-row matrices, one per kind, named: what
+# print(), measurement_summary() and growth_estimates() report.
+.sog_report <- function(mm, columns) {
+  sp <- mm$sog; K <- mm$n_components
+  lay <- .sog_lay(mm)
+  pt <- .sog_parts(sp, lay, .sog_get(mm, lay), K, mm$theta_pairs)
+  rep_k <- function(v, nm) matrix(v, K, length(v), byrow = TRUE,
+                                  dimnames = list(NULL, nm))
+  out <- list(type = sp$type)
+  if (identical(sp$type, "curve_of_factors")) {
+    out$loading <- rep_k(pt$L1[seq_len(sp$J), 1L], sp$item_names)
+    out$intercept <- rep_k(pt$nu[seq_len(sp$J)], sp$item_names)
+  } else {
+    out$loading <- rep_k(pt$G[(seq_len(sp$J) - 1L) * sp$m2 + 1L, 1L], sp$item_names)
+    out$intercept <- rep_k(pt$kappa, sp$factor1)
+  }
+  A <- pt$A; colnames(A) <- sp$factor2
+  out$means <- A
+  nm <- sp$factor2
+  if (length(sp$r2)) {
+    li <- sp$li2
+    lab <- ifelse(li[, 1L] == li[, 2L], nm[li[, 1L]],
+                  paste(nm[li[, 2L]], nm[li[, 1L]], sep = " with "))
+    V <- t(vapply(pt$P2, function(P) P[li], numeric(nrow(li))))
+    V <- matrix(V, K, dimnames = list(NULL, lab))
+    dg <- li[, 1L] == li[, 2L]
+    out$psi2_var <- V[, dg, drop = FALSE]
+    if (any(!dg)) out$psi2_cov <- V[, !dg, drop = FALSE]
+  }
+  f1 <- sp$factor1; li <- sp$p1
+  dg <- li[, 1L] == li[, 2L]
+  v1 <- pt$P1[li]
+  out$psi1_var <- rep_k(v1[dg], f1[li[dg, 1L]])
+  if (any(!dg)) out$psi1_cov <- rep_k(v1[!dg], paste(f1[li[!dg, 2L]], f1[li[!dg, 1L]],
+                                                     sep = " with "))
+  out$residual_variance <- rep_k(diag(pt$Th), columns)
+  if (!is.null(mm$theta_pairs))
+    out$residual_covariance <- rep_k(pt$Th[mm$theta_pairs],
+      paste(columns[mm$theta_pairs[, 1L]], columns[mm$theta_pairs[, 2L]], sep = " with "))
+  out
+}
+
+# The report as the growth table's blocks (.growth_blocks(), R/gmm.R).
+.sog_blocks <- function(g, add) {
+  so <- g$second_order
+  cf <- identical(so$type, "curve_of_factors")
+  if (cf) {
+    add("LOADINGS ON THE OCCASION FACTORS (equal at every occasion and in every class)",
+        "loading", so$loading)
+    add("INTERCEPTS OF THE OUTCOMES (equal at every occasion and in every class)",
+        "intercept", so$intercept)
+  } else {
+    add("SECOND-ORDER LOADINGS (each outcome's growth factors on the shared ones)",
+        "loading", so$loading)
+    add("INTERCEPTS OF EACH OUTCOME'S GROWTH FACTORS (held equal across classes)",
+        "intercept", so$intercept)
+  }
+  add("SHARED GROWTH FACTOR MEANS", "growth_mean", so$means)
+  if (!is.null(so$psi2_var))
+    add(sprintf("SHARED GROWTH FACTOR VARIANCES%s",
+                if (identical(g$psi_type, "equal")) " (held equal across classes)" else ""),
+        "growth_variance", so$psi2_var)
+  if (!is.null(so$psi2_cov))
+    add(sprintf("SHARED GROWTH FACTOR COVARIANCES%s",
+                if (identical(g$psi_type, "free")) "" else " (held equal across classes)"),
+        "growth_covariance", so$psi2_cov)
+  add(if (cf) "RESIDUAL VARIANCES OF THE OCCASION FACTORS (held equal across classes)"
+      else "RESIDUAL VARIANCES OF EACH OUTCOME'S GROWTH FACTORS (held equal across classes)",
+      "factor_residual_variance", so$psi1_var)
+  if (!is.null(so$psi1_cov))
+    add("RESIDUAL COVARIANCES OF EACH OUTCOME'S GROWTH FACTORS (held equal across classes)",
+        "factor_residual_covariance", so$psi1_cov)
+  add("RESIDUAL VARIANCE (held equal across classes)", "residual_variance",
+      so$residual_variance)
+  if (!is.null(so$residual_covariance))
+    add("RESIDUAL COVARIANCE (held equal across classes)", "residual_covariance",
+        so$residual_covariance)
+  ft <- g$fitted
+  colnames(ft) <- g$columns
+  add("FITTED TRAJECTORY", "fitted", ft)
+}
+
+# print.gmm()'s header lines for a second-order model.
+.sog_print_header <- function(g) {
+  if (identical(g$second_order$type, "curve_of_factors")) {
+    cat("Second order       : curve of factors -- one factor per occasion,\n")
+    cat(sprintf("                     measured by %s (%s sets its scale),\n",
+                paste(g$items, collapse = ", "), g$items[1L]))
+    cat("                     and growth in those factors\n")
+  } else {
+    cat("Second order       : factor of curves -- a growth curve for each of\n")
+    cat(sprintf("                     %s, and growth factors they share\n",
+                paste(g$items, collapse = ", ")))
+    cat(sprintf("                     (%s sets their scale)\n", g$items[1L]))
+  }
+}

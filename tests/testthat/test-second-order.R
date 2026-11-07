@@ -1,0 +1,107 @@
+# fit_gmm(second_order = ): curve-of-factors and factor-of-curves growth
+# mixtures (R/second_order.R).
+
+.sog_sim <- function(type, n, seed, miss = 0) {
+  set.seed(seed)
+  ts <- c(0, 1, 3, 4, 6); J <- 3; Tn <- 5
+  cl <- sample(2, n, TRUE, c(.6, .4))
+  A  <- rbind(c(2, 0), c(3, .3))
+  P2 <- matrix(c(.3, .02, .02, .02), 2)
+  X  <- matrix(0, n, J * Tn)
+  eta <- A[cl, ] + matrix(rnorm(2 * n), n) %*% chol(P2)
+  if (type == "cf") {
+    lam <- c(1, .8, .6); nu <- c(0, .5, 1)
+    for (t in seq_len(Tn)) {
+      f <- eta[, 1] + ts[t] * eta[, 2] + rnorm(n, 0, .45)
+      for (j in seq_len(J))
+        X[, (t - 1) * J + j] <- nu[j] + lam[j] * f + rnorm(n, 0, .6)
+    }
+  } else {
+    g <- c(1, .8, .6); k <- rbind(c(0, 0), c(.3, .05), c(.5, -.02))
+    for (j in seq_len(J)) {
+      i <- k[j, 1] + g[j] * eta[, 1] + rnorm(n, 0, .3)
+      s <- k[j, 2] + g[j] * eta[, 2] + rnorm(n, 0, .15)
+      for (t in seq_len(Tn)) X[, (t - 1) * J + j] <- i + ts[t] * s + rnorm(n, 0, .6)
+    }
+  }
+  if (miss > 0) X[cbind(seq_len(n), sample(4:15, n, TRUE))][runif(n) < miss] <- NA
+  colnames(X) <- as.vector(t(outer(1:5, c("DEP", "ANX", "HOS"),
+                                   function(t, d) paste0(d, "_", t))))
+  X
+}
+
+.sog_fit <- function(X, type, ...)
+  fit_gmm(X, n_classes = 2, times = 5, time_scores = c(0, 1, 3, 4, 6),
+          second_order = type,
+          bayes_constants = list(categorical = 0, latent = 0, variances = 0),
+          n_init = 4, random_state = 3, n_cores = 1, ...)
+
+# The log-likelihood rebuilt from the second-order parameters alone.
+.sog_manual_ll <- function(fit) {
+  mm <- fit$mm; K <- mm$n_components
+  lay <- .sog_lay(mm)
+  pt <- .sog_parts(mm$sog, lay, .sog_get(mm, lay), K, mm$theta_pairs)
+  X <- as.matrix(fit$data)
+  d <- vapply(seq_len(K), function(k) {
+    mo <- .sog_moments(pt, k)
+    vapply(seq_len(nrow(X)), function(i) {
+      o <- which(!is.na(X[i, ]))
+      ch <- chol(mo$Sig[o, o])
+      z <- backsolve(ch, X[i, o] - mo$mu[o], transpose = TRUE)
+      log(fit$weights[k]) - sum(log(diag(ch))) - sum(z^2) / 2 - length(o) * log(2 * pi) / 2
+    }, 0)
+  }, numeric(nrow(X)))
+  m <- apply(d, 1, max)
+  sum(m + log(rowSums(exp(d - m))))
+}
+
+test_that("a curve of factors reproduces its own likelihood and counts its parameters", {
+  X <- .sog_sim("cf", 300, 11)
+  fit <- .sog_fit(X, "curve_of_factors")
+  expect_s3_class(fit, "gmm")
+  # 2 loadings, 2 intercepts, 2 x 2 growth means, Psi2's 3, 5 occasion-factor
+  # residual variances, 15 residual variances, 1 class logit.
+  expect_equal(as.integer(fit$metrics$n_params), 32L)
+  expect_lt(abs(.sog_manual_ll(fit) - fit$metrics$ll), 1e-6)
+  so <- fit$growth$second_order
+  expect_equal(unname(so$loading[1, "DEP"]), 1)
+  expect_equal(unname(so$intercept[1, "DEP"]), 0)
+  # Sorted by size, and the growth means travelled with their classes.
+  expect_true(fit$weights[1] >= fit$weights[2])
+  expect_lt(abs(so$means[1, "intercept"] - 2), 0.3)
+})
+
+test_that("a factor of curves with missing items reproduces its own likelihood", {
+  X <- .sog_sim("fc", 300, 12, miss = 0.5)
+  expect_true(anyNA(X))
+  # A boundary estimate on so small a sample is not what this test is about.
+  fit <- suppressWarnings(.sog_fit(X, "factor_of_curves"))
+  # 2 second-order loadings, 4 factor intercepts, 4 growth means, Psi2's 3,
+  # Psi1's 6 variances and 3 covariances, 15 residual variances, 1 logit.
+  expect_equal(as.integer(fit$metrics$n_params), 38L)
+  expect_lt(abs(.sog_manual_ll(fit) - fit$metrics$ll), 1e-6)
+})
+
+test_that("growth_estimates() leaves only the fixed marker values without a standard error", {
+  X <- .sog_sim("cf", 300, 13)
+  fit <- .sog_fit(X, "curve_of_factors",
+                  residual_covariances = list(c("DEP@T1", "DEP@T2")))
+  ge <- growth_estimates(fit, "hessian")
+  fixed <- ge$parameter %in% c("loading", "intercept") & ge$item == "DEP"
+  expect_true(all(is.na(ge$se[fixed])))
+  est <- !fixed & ge$parameter != "fitted"
+  expect_true(all(is.finite(ge$se[est]) & ge$se[est] > 0))
+  expect_true("residual_covariance" %in% ge$parameter)
+  expect_output(print(fit), "curve of factors")
+})
+
+test_that("second_order refuses what it does not cover, in words", {
+  X <- .sog_sim("cf", 60, 14)
+  expect_error(fit_gmm(X[, 3 * (0:4) + 1, drop = FALSE], times = 5,
+                       second_order = "curve_of_factors"), "several outcomes")
+  expect_error(fit_gmm(X, times = 5, second_order = "curves"), "curve_of_factors")
+  expect_error(fit_gmm(X, times = 5, second_order = "curve_of_factors",
+                       residual_equal = FALSE), "residual_equal = TRUE")
+  expect_error(fit_gmm(X, times = 5, second_order = "curve_of_factors",
+                       random_effects = "intercept_DEP"), "keyword")
+})

@@ -204,6 +204,11 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     g$fitted <- .bg_fitted(mm, marginal = TRUE)
     return(.growth_reported_table(g, K, st, logits))
   }
+  if (!is.null(mm$sog)) {
+    g$second_order <- .sog_report(mm, colnames(fit$data))
+    g$fitted <- .sn_fitted(mm)
+    return(.growth_reported_table(g, K, st, logits))
+  }
   g$means <- mm$parameters$alpha
   if (!is.null(g$coefficients))
     g$coefficients <- .gmm_name_coefficients(mm, g$covariate_names)

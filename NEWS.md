@@ -1,5 +1,37 @@
 # mixtureEM (development version)
 
+## Second-order growth mixtures: `fit_gmm(second_order = )`
+
+When several outcomes are measured at the same occasions, `fit_gmm()` can
+now describe their growth one level up. `second_order = "curve_of_factors"`
+measures a factor at each occasion by the outcomes (the first outcome sets
+its scale, with loading 1 and intercept 0; every other outcome's loading
+and intercept are the same at every occasion, the invariance that makes the
+occasion factors comparable over time) and lets the classes differ in the
+growth of those factors. `second_order = "factor_of_curves"` gives each
+outcome its own growth curve and lets the classes differ in growth factors
+the outcomes share: each outcome's intercept and slope load on the shared
+intercept and slope with one loading per outcome (1 for the first), with
+their own intercepts and residual covariances. `psi` (`"equal"`,
+`"variances"`, `"free"`) says how the shared growth factors' covariance is
+held across classes, `random_effects = "none"` gives the latent class growth
+version, and `residual_covariances` frees residual covariances between the
+data's columns, as for several outcomes without `second_order`.
+
+The class's distribution stays multivariate normal in closed form, so
+missing outcomes are handled by full-information maximum likelihood.
+`print()`, `measurement_summary()` and `growth_estimates()` report the
+loadings, intercepts, shared growth factor means and (co)variances, the
+first-order factors' residual (co)variances and the residual variances and
+covariances; the standard errors come from the observed information in
+closed form, one pass over the data. A covariance matrix estimated outside
+the positive semi-definite cone is reported with a warning that names it.
+
+The search runs every start for 20 iterations, takes the best fifth on, and
+finishes the leaders by Newton steps on the exact curvature. These models
+have many local maxima, so the printed replication count matters: when the
+best solution was found once, refit with more starts.
+
 ## Factor mixture models: `fit_mixture(factors = )`
 
 `fit_mixture()` can now fit a factor mixture model (mixture confirmatory

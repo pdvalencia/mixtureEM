@@ -179,6 +179,8 @@
 }
 
 .qn_pack_sn <- function(ms) {
+  # A second-order growth model packs its own parameters (R/second_order.R).
+  if (!is.null(ms$sog)) return(.sog_pack(ms))
   f  <- .qn_pack_sn_full(ms)
   mp <- .sn_cons_map(ms)
   if (is.null(mp)) return(f)
@@ -190,6 +192,7 @@
 }
 
 .qn_unpack_sn <- function(ms, par) {
+  if (!is.null(ms$sog)) return(.sog_unpack(ms, par))
   mp <- .sn_cons_map(ms)
   if (is.null(mp)) return(.qn_unpack_sn_full(ms, par))
   base <- mp$fixed
@@ -199,6 +202,7 @@
 }
 
 .qn_sn_scores <- function(ms, X, R) {
+  if (!is.null(ms$sog)) return(.sog_scores(ms, X, R))
   S  <- .qn_sn_scores_full(ms, X, R)
   mp <- .sn_cons_map(ms)
   if (is.null(mp)) S else S %*% .sn_cons_E(mp)
@@ -206,6 +210,7 @@
 
 .qn_sn_hessian <- function(ms, X, R, w, weights, sm_rows = NULL,
                            sm_curv = NULL) {
+  if (!is.null(ms$sog)) return(.sog_hessian(ms, X, R, w, weights, sm_rows, sm_curv))
   out <- .qn_sn_hessian_full(ms, X, R, w, weights, sm_rows, sm_curv)
   mp  <- .sn_cons_map(ms)
   if (is.null(mp) || is.null(out)) return(out)

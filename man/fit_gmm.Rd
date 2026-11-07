@@ -24,6 +24,7 @@ fit_gmm(
   growth_predictors = NULL,
   growth_predictors_equal = TRUE,
   fix = NULL,
+  second_order = NULL,
   family = c("gaussian", "binomial"),
   n_quadrature = 30,
   ...
@@ -169,6 +170,33 @@ classes where it is free. Classes are numbered by size after fitting, as
 always, and the fixed values move with their class; \code{fit$growth$fix}
 shows where they ended. Fixed values have no standard error, and
 \code{\link[=blrt]{blrt()}} refuses such a fit.}
+
+\item{second_order}{\code{NULL} (the default) for a growth model of the
+outcomes themselves, or, with several outcomes measured at the same
+occasions, a second-order growth mixture:
+\itemize{
+\item \code{"curve_of_factors"}: a factor at each occasion, measured by the
+outcomes, and the classes' growth in those factors. The first outcome
+sets the factor's scale (loading 1, intercept 0); every other
+outcome's loading and intercept are the same at every occasion, so the
+factor means the same thing at each one. Each occasion factor has its
+own residual variance.
+\item \code{"factor_of_curves"}: a growth curve for each outcome, and growth
+factors the outcomes share. Each outcome's intercept and slope load on
+the shared intercept and slope with one loading per outcome (1 for the
+first), have their own intercepts (0 for the first outcome) and covary
+with each other within the outcome.
+}
+
+The shared growth factors' means differ by class; \code{psi} says how their
+covariance is held across classes (\code{"variances"} frees only the
+variances by class), and \code{random_effects} which of them vary within a
+class (\code{"none"} gives the latent class growth version). Everything else
+is shared by the classes. \code{residual_covariances} frees residual
+covariances between the data's columns as usual. Not available yet with
+\code{growth_predictors}, \code{fix}, \code{residual_equal = FALSE},
+\code{residual = "constant"} or \code{family = "binomial"}. See Hancock, Kuo and
+Lawrence (2001) and Wickrama, Lee, O'Neal and Lorenz (2022, ch. 9).}
 
 \item{family}{Distribution of the outcome given class and random effects:
 \code{"gaussian"} (the default) for a continuous outcome, \code{"binomial"} for a
@@ -345,6 +373,10 @@ analysis and growth mixture models. \emph{Journal of Pediatric Psychology},
 
 Day, N. E. (1969). Estimating the components of a mixture of normal
 distributions. \emph{Biometrika}, \emph{56}(3), 463-474.
+
+Hancock, G. R., Kuo, W.-L., & Lawrence, F. R. (2001). An illustration of
+second-order latent growth models. \emph{Structural Equation Modeling}, \emph{8}(3),
+470-489. \doi{10.1207/S15328007SEM0803_7}
 
 Kiefer, J., & Wolfowitz, J. (1956). Consistency of the maximum likelihood
 estimator in the presence of infinitely many incidental parameters. \emph{The

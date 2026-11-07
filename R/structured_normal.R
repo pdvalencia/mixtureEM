@@ -107,6 +107,10 @@
 #'   (its `factors` argument): `lambda_free`, an indicators-by-factors logical
 #'   matrix of the loadings estimated (the design's factor columns hold the
 #'   fixed ones), and `intercepts_equal`.
+#' @param sog_spec Set by [`fit_gmm()`] for a second-order growth model (its
+#'   `second_order` argument): the first-order loadings, intercepts and
+#'   second-order loadings, fixed and estimated, and how the shared growth
+#'   factors' covariance is held across classes.
 #' @param ties,prior_s2,prior_scale Set by `fit_mixture()` for a
 #'   multiple-group latent profile model with residual covariances, fitted on
 #'   the group-padded data: `ties` holds label matrices (the shapes of the
@@ -130,6 +134,7 @@ structured_normal_model <- function(n_components, design,
                                     ties = NULL, prior_s2 = NULL,
                                     prior_scale = 1,
                                     factor_spec = NULL,
+                                    sog_spec = NULL,
                                     ...) {
   p <- ncol(design)
   if (!psi %in% c("equal", "variances", "free"))
@@ -326,6 +331,10 @@ structured_normal_model <- function(n_components, design,
   # A factor mixture (fit_mixture(factors = ), R/factor_mixture.R): the
   # factors' columns of the design are estimated loadings.
   if (!is.null(factor_spec)) state <- .fmm_state(state, factor_spec)
+  # A second-order growth model (fit_gmm(second_order = ),
+  # R/second_order.R): the first-order factors' means and covariance follow
+  # the second-order growth.
+  if (!is.null(sog_spec)) state <- .sog_state(state, sog_spec)
   state
 }
 
@@ -1411,6 +1420,8 @@ init_params.structured_normal <- function(model_state, X, resp,
                                           random_state = NULL, ...) {
   if (!is.null(model_state$fmm))
     return(.fmm_init(model_state, X, random_state))
+  if (!is.null(model_state$sog))
+    return(.sog_init(model_state, X, random_state))
   if (!is.null(random_state)) set.seed(random_state)
 
   K  <- model_state$n_components
@@ -1614,6 +1625,8 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
   if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
   if (!is.null(model_state$fmm))
     return(.fmm_m_step(model_state, X, resp, weights))
+  if (!is.null(model_state$sog))
+    return(.sog_m_step(model_state, X, resp, weights))
 
   K  <- model_state$n_components
   L  <- model_state$design
@@ -1886,6 +1899,7 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
 
 #' @exportS3Method
 n_parameters.structured_normal <- function(model_state, ...) {
+  if (!is.null(model_state$sog)) return(.sog_n_parameters(model_state))
   K  <- model_state$n_components
   p  <- ncol(model_state$design)
   Tn <- nrow(model_state$design)

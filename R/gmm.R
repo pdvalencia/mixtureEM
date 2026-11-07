@@ -470,6 +470,30 @@
 #'   always, and the fixed values move with their class; `fit$growth$fix`
 #'   shows where they ended. Fixed values have no standard error, and
 #'   [`blrt()`] refuses such a fit.
+#' @param second_order `NULL` (the default) for a growth model of the
+#'   outcomes themselves, or, with several outcomes measured at the same
+#'   occasions, a second-order growth mixture:
+#'   * `"curve_of_factors"`: a factor at each occasion, measured by the
+#'     outcomes, and the classes' growth in those factors. The first outcome
+#'     sets the factor's scale (loading 1, intercept 0); every other
+#'     outcome's loading and intercept are the same at every occasion, so the
+#'     factor means the same thing at each one. Each occasion factor has its
+#'     own residual variance.
+#'   * `"factor_of_curves"`: a growth curve for each outcome, and growth
+#'     factors the outcomes share. Each outcome's intercept and slope load on
+#'     the shared intercept and slope with one loading per outcome (1 for the
+#'     first), have their own intercepts (0 for the first outcome) and covary
+#'     with each other within the outcome.
+#'
+#'   The shared growth factors' means differ by class; `psi` says how their
+#'   covariance is held across classes (`"variances"` frees only the
+#'   variances by class), and `random_effects` which of them vary within a
+#'   class (`"none"` gives the latent class growth version). Everything else
+#'   is shared by the classes. `residual_covariances` frees residual
+#'   covariances between the data's columns as usual. Not available yet with
+#'   `growth_predictors`, `fix`, `residual_equal = FALSE`,
+#'   `residual = "constant"` or `family = "binomial"`. See Hancock, Kuo and
+#'   Lawrence (2001) and Wickrama, Lee, O'Neal and Lorenz (2022, ch. 9).
 #' @param family Distribution of the outcome given class and random effects:
 #'   `"gaussian"` (the default) for a continuous outcome, `"binomial"` for a
 #'   binary one in `{0, 1}`, modelled on the logit scale (see Details).
@@ -517,6 +541,10 @@
 #'
 #' Day, N. E. (1969). Estimating the components of a mixture of normal
 #' distributions. *Biometrika*, *56*(3), 463-474.
+#'
+#' Hancock, G. R., Kuo, W.-L., & Lawrence, F. R. (2001). An illustration of
+#' second-order latent growth models. *Structural Equation Modeling*, *8*(3),
+#' 470-489. \doi{10.1207/S15328007SEM0803_7}
 #'
 #' Kiefer, J., & Wolfowitz, J. (1956). Consistency of the maximum likelihood
 #' estimator in the presence of infinitely many incidental parameters. *The
@@ -575,6 +603,7 @@ fit_gmm <- function(indicator,
                     growth_predictors = NULL,
                     growth_predictors_equal = TRUE,
                     fix = NULL,
+                    second_order = NULL,
                     family = c("gaussian", "binomial"),
                     n_quadrature = 30,
                     ...) {
@@ -614,6 +643,23 @@ fit_gmm <- function(indicator,
              "given. With degree + 1 = %d coefficients per class the curve ",
              "would reproduce the occasion means exactly."),
       degree, degree + 2L, Tn, degree + 1L), call. = FALSE)
+
+  if (!is.null(second_order)) {
+    if (identical(family, "binomial"))
+      stop(paste0("`second_order` is available for family = \"gaussian\" ",
+                  "only."), call. = FALSE)
+    .lcga_check_outcome(prep$X, "gaussian")
+    if (!is.null(predictors))
+      predictors <- .as_named_covariates(predictors, substitute(predictors),
+                                         "predictor")
+    fit <- .fit_gmm_second_order(prep, second_order, n_classes, degree,
+                                 time_scores, random_effects, random_named,
+                                 psi, residual, residual_equal,
+                                 residual_covariances, predictors,
+                                 growth_predictors, fix, ...)
+    fit$call <- match.call()
+    return(fit)
+  }
 
   if (identical(family, "binomial")) {
     if (residual_given)
@@ -1276,7 +1322,8 @@ print.gmm <- function(x, ...) {
   cat(sprintf("Occasions          : %d (time scores %s)\n",
               length(g$time_scores),
               paste(format(g$time_scores, trim = TRUE), collapse = ", ")))
-  if (isTRUE(g$n_items > 1L))
+  if (!is.null(g$second_order)) .sog_print_header(g)
+  else if (isTRUE(g$n_items > 1L))
     cat(sprintf("Outcomes           : %s, one growth curve each\n",
                 paste(g$items, collapse = ", ")))
   cat(sprintf("Trajectory         : %s%s\n", shape,
@@ -1291,6 +1338,14 @@ print.gmm <- function(x, ...) {
   if (any(g$wave_missing))
     cat(sprintf("Wave attrition     : %d case-occasions unobserved\n",
                 sum(g$wave_missing)))
+
+  if (!is.null(g$second_order)) {
+    for (b in .growth_blocks(x))
+      if (!identical(b$parameter, "fitted"))
+        .growth_print_block(b$title, b$mat, K)
+    .print_gmm_boundary_note(x)
+    return(NextMethod())
+  }
 
   cat(sprintf("\nGROWTH FACTOR %s\n",
               if (is.null(g$coefficients)) "MEANS" else "INTERCEPTS"))
@@ -1420,6 +1475,12 @@ print.gmm <- function(x, ...) {
     if (is.null(mat) || !length(mat)) return(invisible(NULL))
     out[[length(out) + 1L]] <<- list(title = title, parameter = parameter,
                                      mat = .growth_expand(mat, K))
+  }
+
+  # A second-order growth model (R/second_order.R) has blocks of its own.
+  if (!is.null(g$second_order)) {
+    .sog_blocks(g, add)
+    return(out)
   }
 
   if (identical(g$model, "lcga")) {
