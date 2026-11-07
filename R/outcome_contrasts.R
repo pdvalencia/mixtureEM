@@ -417,6 +417,11 @@ outcome_contrasts <- function(fit, ref = NULL,
       ses    <- as.vector(cont$parameters$ses)
       Sigma  <- diag(ses^2, nrow = K)
       method <- "independent class means (no cross-class covariance stored)"
+    } else if (startsWith(cont$parameters$V_method %||% "",
+                          "Observed information (one step)")) {
+      method <- "observed information of the one-step model"
+    } else if (startsWith(cont$parameters$V_method %||% "", "Sandwich (one step")) {
+      method <- "robust sandwich covariance of the one-step model"
     } else {
       method <- "sandwich covariance of the class means"
     }

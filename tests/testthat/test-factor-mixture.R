@@ -109,12 +109,8 @@ test_that("what a factor mixture cannot do yet is refused by name", {
   expect_error(fit_mixture(X, 2, measurement = "continuous", factors = list(A = c("y1", "zz"))),
                "not among the indicators")
   expect_error(fit_mixture(X, 2, measurement = "continuous", factors = .fmm_one,
-                           predictors = data.frame(z = rnorm(100))),
-               "not available yet together with `predictors`")
-  expect_error(compare_mixtures(X, k_range = 1:2, measurement = "continuous",
-                                factors = .fmm_one, n_cores = 1,
-                                predictors = data.frame(z = rnorm(100))),
-               "not available yet together with `factors`")
+                           group = rep(1:2, 50)),
+               "not available yet together with `group`")
   expect_error(compare_mixtures(X, k_range = 1:2, measurement = "continuous",
                                 intercepts_equal = FALSE, n_cores = 1),
                "name its factors")
@@ -122,9 +118,64 @@ test_that("what a factor mixture cannot do yet is refused by name", {
                                 factors = .fmm_one, residual_covariances = "all",
                                 n_cores = 1),
                "together with `residual_covariances`")
-  expect_error(blrt(X, 1, 2, measurement = "continuous", factors = .fmm_one,
-                    weights = rep(1, 100), n_reps = 2, verbose = FALSE),
-               "not available yet together with `weights`")
+})
+
+test_that("class predictors, a distal outcome and a survey design on a factor mixture", {
+  set.seed(11)
+  n  <- 400
+  cl <- sample(2, n, TRUE, c(.6, .4))
+  eta <- rnorm(n, c(0, 1.8)[cl], 1)
+  X <- outer(eta, c(1, .8, 1.2, .9, .7, 1.1)) +
+    rep(c(0, .5, -.3, .2, 0, .4), each = n) + matrix(rnorm(n * 6, sd = .7), n)
+  colnames(X) <- paste0("y", 1:6)
+  x <- data.frame(x = rnorm(n, c(-.6, .3)[cl]))
+  z <- rnorm(n, c(0, 1)[cl])
+  args <- list(X, n_classes = 2, measurement = "continuous", factors = .fmm_one,
+               bayes_constants = .fmm_ml, n_init = 2, random_state = 1, n_cores = 1)
+
+  # One step: the class regression's SEs from the whole model's information.
+  f1 <- do.call(fit_mixture, c(args, list(predictors = x, n_steps = 1)))
+  expect_equal(f1$metrics$n_params, 21)
+  expect_match(f1$sm$parameters$V_method, "^Observed information \\(one step\\)")
+  expect_true(all(is.finite(confint(f1)$x$Upper)))
+
+  # Two steps: the same estimate fit_mixture() and add_covariates() give.
+  f0 <- do.call(fit_mixture, args)
+  f2 <- suppressMessages(do.call(fit_mixture, c(args, list(predictors = x, n_steps = 2))))
+  a2 <- suppressMessages(add_covariates(f0, x, steps = 2))
+  expect_equal(coef(f2, exponentiate = FALSE), coef(a2, exponentiate = FALSE),
+               tolerance = 1e-6)
+
+  # One-step distal: the class means' covariance is the whole model's (not
+  # the M-step's, which treats each case's class as known), and the stored
+  # SEs and the contrasts read it.
+  fd <- suppressMessages(do.call(fit_mixture, c(args, list(outcome = z, n_steps = 1))))
+  p  <- fd$sm$parameters
+  expect_match(p$V_method, "^Observed information \\(one step\\)")
+  expect_equal(as.vector(p$ses), sqrt(diag(p$Sigma_mu)), tolerance = 1e-10)
+  oc <- outcome_contrasts(fd)
+  expect_equal(attr(oc, "method"), "observed information of the one-step model")
+  expect_equal(oc$se, sqrt(sum(diag(p$Sigma_mu)) - 2 * p$Sigma_mu[1, 2]),
+               tolerance = 1e-8)
+
+  # A survey design: design-based SEs at the default `se`, for the class
+  # regression of any family, not only the factor mixture.
+  w  <- runif(n, .5, 2); st <- rep(1:4, length.out = n)
+  psu <- rep(seq_len(n / 8), each = 8)
+  fs <- do.call(fit_mixture, c(args, list(predictors = x, n_steps = 1, weights = w,
+                                          strata = st, cluster = psu)))
+  expect_match(fs$sm$parameters$V_method, "survey-linearized")
+  fl <- fit_mixture(X, n_classes = 2, measurement = "continuous", predictors = x,
+                    n_steps = 1, weights = w, strata = st, cluster = psu,
+                    bayes_constants = .fmm_ml, n_init = 2, random_state = 1, n_cores = 1)
+  expect_match(fl$sm$parameters$V_method, "survey-linearized")
+
+  # The sweep with class predictors fits the same one-step model per K.
+  cm <- suppressMessages(capture.output(cmp <- compare_mixtures(
+    X, k_range = 1:2, measurement = "continuous", factors = .fmm_one,
+    predictors = x, bayes_constants = .fmm_ml, n_init = 2, random_state = 1,
+    n_cores = 1)))
+  expect_equal(cmp$models[[2]]$metrics$ll, f1$metrics$ll, tolerance = 1e-4)
 })
 
 test_that("the enumeration: factor mixtures over K, and beside the profile types", {

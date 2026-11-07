@@ -771,9 +771,14 @@ factor means, factor variances and covariances and residual variances
 with standard errors, and \code{\link{measurement_summary}} prints them,
 always stating what was held equal and fixed. \code{\link{compare_mixtures}}
 enumerates factor mixtures and sets them beside the profile models, and
-\code{\link{blrt}} bootstraps them. Not yet available together with
-\code{residual_covariances}, \code{predictors}, \code{outcome},
-\code{group}, \code{constraints} or survey designs.}
+\code{\link{blrt}} bootstraps them. Class predictors
+(\code{predictors}), a distal \code{outcome} (in one, two or three
+steps, or added later with \code{\link{add_covariates}} and
+\code{\link{add_outcome}}) and survey designs (\code{weights},
+\code{strata}, \code{cluster}) work as for any other model. Not yet
+available together with \code{residual_covariances}, \code{group},
+\code{constraints}, \code{predictors_items}, \code{start_from} or
+\code{refine_from}.}
 
 \item{intercepts_equal}{Logical, for a factor mixture: hold the item
 intercepts equal across classes (the default), so that the classes differ

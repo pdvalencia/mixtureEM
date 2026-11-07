@@ -335,26 +335,22 @@ compute_survey_B <- function(score_mat, strata, cluster) {
   # Combined key so PSUs are unique within (and only within) their stratum.
   psu_key <- paste(strata, cluster, sep = "\r")
 
+  # Every PSU's summed score in one pass (rowsum(), in order of first
+  # appearance), and the stratum each PSU belongs to. Looking each PSU's rows
+  # up with which() instead cost a pass over the data per PSU: with 3,750
+  # PSUs on 30,000 cases, 86% of a one-step survey fit, which forms this meat
+  # at every M-step.
+  g_all_psu <- rowsum(score_mat, psu_key, reorder = FALSE)
+  psu_str   <- strata[match(rownames(g_all_psu), psu_key)]
+  dimnames(g_all_psu) <- NULL
+
   # Grand mean of PSU-aggregated scores, used to center singleton strata.
-  unique_psu <- unique(psu_key)
-  g_all_psu  <- matrix(0, nrow = length(unique_psu), ncol = P)
-  for (i in seq_along(unique_psu)) {
-    rows <- which(psu_key == unique_psu[i])
-    g_all_psu[i, ] <- colSums(score_mat[rows, , drop = FALSE])
-  }
   g_bar_grand <- colMeans(g_all_psu)
 
   for (o in unique(strata)) {
-    in_stratum     <- which(strata == o)
-    psu_in_stratum <- unique(psu_key[in_stratum])
-    C_o            <- length(psu_in_stratum)
-
     # Aggregate individual scores to the PSU level within this stratum.
-    g_oc <- matrix(0, nrow = C_o, ncol = P)
-    for (c_idx in seq_len(C_o)) {
-      rows         <- in_stratum[psu_key[in_stratum] == psu_in_stratum[c_idx]]
-      g_oc[c_idx, ] <- colSums(score_mat[rows, , drop = FALSE])
-    }
+    g_oc <- g_all_psu[which(psu_str == o), , drop = FALSE]
+    C_o  <- nrow(g_oc)
 
     if (C_o == 1L) {
       # Singleton stratum: center on the grand mean, multiplier = 1.

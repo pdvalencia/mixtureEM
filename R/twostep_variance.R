@@ -381,7 +381,8 @@
 # data curvature with the posteriors held fixed, which leaves out what the
 # classes' uncertainty costs and understates the standard errors (0.60-0.97
 # of the observed-information ones on simulated sets). `se = "robust"` takes
-# the sandwich on the same information; anything else the observed
+# the sandwich on the same information, and so does any fit with a survey
+# design (design-based, whatever `se` says); anything else the observed
 # information. Same K*D layout as the two-step's, anchored on row K before
 # sort_model_classes(). Where it cannot be computed the M-step's Hessian
 # stays, with its label.
@@ -398,7 +399,9 @@
          .reported_vcov(st, coefs, "class regression", drop_walls = TRUE,
                         prior = TRUE)),
        error = function(e) NULL)
-  robust <- identical(se, "robust")
+  # A survey design is always given the design-based sandwich: the observed
+  # information treats the weighted, clustered sample as independent draws.
+  robust <- identical(se, "robust") || .fit_has_design(model_state)
   V <- if (robust) v$robust else v$hessian
   if (is.null(V) || anyNA(V)) return(model_state)
   out <- matrix(0, K * D, K * D)
@@ -408,6 +411,50 @@
     "Observed information (one step)"
   else if (isTRUE(model_state$has_survey_design))
     "Sandwich (one step, survey-linearized)" else "Sandwich (one step)"
+  model_state
+}
+
+# The one-step continuous distal outcome's variance, by the same route: the
+# class means are estimated jointly with the measurement model, so their
+# covariance is read off the whole model's observed information (sandwich
+# under `se = "robust"` or a survey design). The M-step's standard errors,
+# which the means kept before, treat each case's class as known and
+# understate them (0.15-0.81 of the observed-information ones on the factor
+# mixture stress sets, 0.67-0.81 on a latent class model of survey items).
+# Written by
+# .store_twostep_distal(), so `Sigma_mu`, `ses` and the effect-size matrix
+# `V_pmv` sit where the step-3 readers look. The growth models keep their own
+# route (.onestep_growth_vcov(), R/outcome_contrasts.R), and a distal outcome
+# with covariates or beside a class regression keeps the M-step's.
+.attach_onestep_distal_vcov <- function(model_state, X, Y, se = "corrected") {
+  sm <- model_state$sm
+  mm <- model_state$mm
+  K  <- model_state$n_components
+  if (!inherits(sm, "distal_continuous") || K < 2L) return(model_state)
+  growth <- inherits(mm, c("lcga", "binary_growth")) ||
+    (inherits(mm, "structured_normal") && is.null(mm$fmm) && !.is_lpa_cov(mm))
+  if (growth) return(model_state)
+  st <- model_state
+  st$data <- X; st$Y <- Y; st$n_steps <- 1L
+  reported <- function(fit, s, logits) {
+    pk <- pmax(s$weights, 1e-12)
+    data.frame(estimate = c(log(pk[-K] / pk[K]), .qn_pack_sm(s$sm)$par))
+  }
+  v <- tryCatch(suppressWarnings(
+         .reported_vcov(st, reported, "distal outcome model", drop_walls = TRUE,
+                        prior = TRUE)),
+       error = function(e) NULL)
+  robust <- identical(se, "robust") || .fit_has_design(model_state)
+  Vq <- if (robust) v$robust else v$hessian
+  if (is.null(Vq) || anyNA(Vq)) return(model_state)
+  Vq <- (Vq + t(Vq)) / 2
+  ism <- -seq_len(K - 1L)
+  res <- list(V = Vq[ism, ism, drop = FALSE], Vq = Vq,
+              method = if (!robust) "Observed information (one step)"
+                       else if (isTRUE(model_state$has_survey_design))
+                         "Sandwich (one step, survey-linearized)"
+                       else "Sandwich (one step)")
+  model_state$sm <- .store_twostep_distal(sm, res, model_state$weights)
   model_state
 }
 

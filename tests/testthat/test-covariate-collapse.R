@@ -247,3 +247,25 @@ test_that("a saturated class regression takes its maximum in closed form", {
   expect_null(.mnl_saturated(Z[pz$u, ], rowsum(r0 * w, pz$idx) /
                 as.vector(rowsum(w, pz$idx)), as.vector(rowsum(w, pz$idx)), 0))
 })
+
+test_that("the prior's pseudo-rows folded into continuous-covariate rows fit the stacked objective", {
+  # On the full-data path (a continuous covariate) the Dirichlet prior's
+  # pseudo-rows sit on data rows and are folded into them. The stacked
+  # objective -- the data plus one row per class per pattern of weight
+  # alpha / (K U0) -- fitted as plain ML gives the same coefficients and
+  # curvature. A zero-weight row (a listwise-deleted case) places no prior row.
+  set.seed(5)
+  n <- 300; K <- 3; alpha <- 1
+  Z <- cbind(1, stats::rnorm(n), stats::runif(n))
+  resp <- matrix(stats::rexp(n * K), n); resp <- resp / rowSums(resp)
+  w <- stats::runif(n, 0.5, 2); w[c(3, 70)] <- 0
+  f <- .fit_mnl(Z, resp, w, augment = TRUE, alpha = alpha, newton = TRUE)
+  Zu <- Z[w > 0, ]; U0 <- nrow(Zu)
+  Zs <- rbind(Z, Zu[rep(seq_len(U0), times = K), ])
+  Rs <- rbind(resp, diag(K)[rep(seq_len(K), each = U0), ])
+  ws <- c(w, rep(alpha / (K * U0), K * U0))
+  s <- .fit_mnl(Zs, Rs, ws, augment = FALSE, newton = TRUE)
+  expect_equal(f$beta, s$beta, tolerance = 1e-8)
+  expect_equal(f$hessian, s$hessian, tolerance = 1e-8)
+  expect_equal(f$prob, s$prob[seq_len(n), ], tolerance = 1e-8)
+})

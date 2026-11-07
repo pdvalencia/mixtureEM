@@ -64,9 +64,20 @@ found it in stays the reference after the classes are sorted by size, and
 `measurement_estimates()` reports each class's loadings with standard
 errors.
 
+**Class predictors, distal outcomes and survey designs.** A factor mixture
+now takes `predictors` and `outcome` in one, two or three steps, and
+`weights`, `strata` and `cluster`, as any other `fit_mixture()` model does;
+`add_covariates()` and `add_outcome()` work on it, and `compare_mixtures()`
+sweeps it with class predictors or a survey design. On eight simulated sets
+(a small class at weak separation, two factors, class-varying intercepts or
+loadings, 20% missing items, 30,000 cases) the one-step, two-step and
+three-step estimates, the one-step distal means and the design-based
+standard errors equal the textbook maximum-likelihood values to the third
+decimal.
+
 Not available yet together with a factor mixture: `residual_covariances`,
-`predictors`, `outcome`, `group`, `constraints` and survey designs. Each is
-refused by name.
+`group`, `constraints`, `predictors_items`, `start_from` and `refine_from`.
+Each is refused by name.
 
 `blrt()` no longer counts a bootstrap draw a few thousandths below zero as a
 failed replicate search: a draw is counted, and warned about, when it is more
@@ -319,6 +330,39 @@ sandwich on it. On simulated binary sets these equal the standard errors of
 the textbook definition to 3e-4, with and without the prior and under a
 survey design. **Every one-step class-predictor standard error moves**;
 the coefficients do not.
+
+Under a survey design (sampling weights that are not all equal, strata or
+clusters) these standard errors are now the design-based sandwich whatever
+`se` says. Before, the default `se` gave the observed information, which
+treats a weighted, clustered sample as independent draws: on simulated
+designs with clustering in class, 0.67 to 1.00 of the design-based value.
+
+## One-step distal outcomes: standard errors from the observed information
+
+The same correction for a continuous distal outcome fitted in one step
+(`fit_mixture(outcome = , n_steps = 1)`) on a latent class, profile or
+factor mixture model: the class means' standard errors were the M-step's,
+which treat each case's class as known, and understated: 0.15 to 0.81 of
+the correct value on simulated sets (the smallest for a small class at weak
+separation), 0.67 to 0.81 on a latent class model of survey items. `summary()`,
+`outcome_contrasts()` and the omnibus Wald test now use the whole model's
+observed information, or the sandwich under `se = "robust"` or a survey
+design, and `outcome_contrasts()` gives effect sizes for these fits too. On
+simulated sets they equal the textbook definition to the third decimal.
+**Every such standard error moves**; the means do not. A distal outcome with
+covariates, beside class predictors, or categorical keeps the M-step's for
+now, and the growth models are unchanged.
+
+**Faster one-step class predictors on large samples.** With a continuous
+predictor, the prior on the class sizes entered the class regression as
+extra pseudo-rows, three or four times the data; they are now folded into
+the data rows (the same objective), and the prior's curvature behind the
+standard errors is no longer recomputed over every case for every pair of
+parameters. The survey design's sandwich, formed at every iteration of a
+fit with sampling strata and clusters, now sums each cluster's scores in
+one pass. On a 30,000-case factor mixture with one predictor the fit went
+from 40 to 17 seconds, and from 136 to 18 seconds under a survey design.
+The estimates do not change.
 
 ## `growth_estimates()` counts the prior in the information
 

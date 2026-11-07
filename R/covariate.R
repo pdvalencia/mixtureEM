@@ -119,7 +119,24 @@ covariate_model <- function(n_components, tol = 1e-6, max_iter = 500, intercept 
   # row and do not move the ghost.
   Z_pos <- if (all(w_vec > 0)) Z else Z[w_vec > 0, , drop = FALSE]
 
-  if (prior_rows) {
+  if (prior_rows && !agg) {
+    # On the full-data path each pattern's prior rows sit on a data row with
+    # the same covariates, so they are folded into it: a row of weight w and
+    # responsibilities r plus a weight a in every class is one row of weight
+    # w + K a and responsibilities (w r + a) / (w + K a). The objective, its
+    # gradient and its Hessian are the same sums, over n rows instead of
+    # n + K U0 (four times n for a continuous covariate and three classes).
+    pos   <- w_vec > 0
+    key   <- pz$idx; key[!pos] <- NA
+    first <- pos & !duplicated(key)
+    U0       <- sum(first)
+    w_prior  <- alpha / (K * U0)
+    Z_aug    <- Z_d
+    w_aug    <- w_d + first * (K * w_prior)
+    resp_aug <- resp_d
+    resp_aug[first, ] <- (resp_d[first, , drop = FALSE] * w_d[first] + w_prior) /
+      w_aug[first]
+  } else if (prior_rows) {
     Zu      <- if (agg) Z_d else unique(Z_pos)
     U0      <- nrow(Zu)
     w_prior <- alpha / (K * U0)

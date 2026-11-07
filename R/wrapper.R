@@ -2788,6 +2788,7 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
                           n_cores = n_cores)
     model_state <- .expand_patterns(model_state, coll, X, Y)
     model_state <- .attach_onestep_covariate_vcov(model_state, X, Y, se)
+    model_state <- .attach_onestep_distal_vcov(model_state, X, Y, se)
 
   } else {
     model_state <- fit_em(model_state, X_em, NULL, n_init, max_iter, random_state,
@@ -3609,9 +3610,14 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   with standard errors, and \code{\link{measurement_summary}} prints them,
 #'   always stating what was held equal and fixed. \code{\link{compare_mixtures}}
 #'   enumerates factor mixtures and sets them beside the profile models, and
-#'   \code{\link{blrt}} bootstraps them. Not yet available together with
-#'   \code{residual_covariances}, \code{predictors}, \code{outcome},
-#'   \code{group}, \code{constraints} or survey designs.
+#'   \code{\link{blrt}} bootstraps them. Class predictors
+#'   (\code{predictors}), a distal \code{outcome} (in one, two or three
+#'   steps, or added later with \code{\link{add_covariates}} and
+#'   \code{\link{add_outcome}}) and survey designs (\code{weights},
+#'   \code{strata}, \code{cluster}) work as for any other model. Not yet
+#'   available together with \code{residual_covariances}, \code{group},
+#'   \code{constraints}, \code{predictors_items}, \code{start_from} or
+#'   \code{refine_from}.
 #' @param intercepts_equal Logical, for a factor mixture: hold the item
 #'   intercepts equal across classes (the default), so that the classes differ
 #'   in where they sit on the factors, their factor means, with Class 1 the
@@ -4206,13 +4212,10 @@ fit_mixture <- function(indicators = NULL,
       factors, intercepts_equal, factor_variances_equal, variances_equal,
       measurement, indicators,
       list(`the legacy X/n_components interface` = legacy,
-           predictors = !is.null(predictors), outcome = !is.null(outcome),
            group = !is.null(group), constraints = !is.null(constraints),
            predictors_items = !is.null(predictors_items),
            start_from = !is.null(start_from),
-           refine_from = !is.null(refine_from),
-           weights = !is.null(weights), strata = !is.null(strata),
-           cluster = !is.null(cluster)),
+           refine_from = !is.null(refine_from)),
       loadings_equal = loadings_equal)
     measurement <- "structured_normal"
     variances_equal <- FALSE
@@ -5138,9 +5141,6 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
          "stepwise step 1 is fitted without them, so the table would be ",
          "the one without `predictors`. Use `n_steps = 1`.", call. = FALSE)
   dots <- list(...)
-  if (!is.null(predictors) && !is.null(dots$factors))
-    stop("`predictors` is not available yet together with `factors`.",
-         call. = FALSE)
   # With `covariance_types`, a factor mixture named in `...` is one more
   # within-class structure beside the profile types (Lubke & Muthen, 2005):
   # its own sweep, whose one-class row is the factor model. The profile types

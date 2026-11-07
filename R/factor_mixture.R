@@ -144,9 +144,7 @@
     list(group = !is.null(dots$group), constraints = !is.null(dots$constraints),
          predictors_items = !is.null(dots$predictors_items),
          start_from = !is.null(dots$start_from),
-         refine_from = !is.null(dots$refine_from),
-         weights = !is.null(dots$weights), strata = !is.null(dots$strata),
-         cluster = !is.null(dots$cluster)),
+         refine_from = !is.null(dots$refine_from)),
     loadings_equal = dots$loadings_equal %||% TRUE)
   dots[fa] <- NULL
   dots[names(fmm$args)] <- fmm$args

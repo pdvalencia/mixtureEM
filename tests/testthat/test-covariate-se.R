@@ -523,3 +523,27 @@ test_that("vcov() gives the standard errors and coef() the log-scale estimates",
   expect_equal(coef(fit), exp(coef(fit, exponentiate = FALSE)),
                tolerance = 1e-12)
 })
+
+test_that("the survey meat is the stratified PSU formula, singleton strata on the grand mean", {
+  # B = sum_o C_o / (C_o - 1) sum_c (g_oc - gbar_o)(g_oc - gbar_o)', a PSU
+  # label repeated in two strata being two PSUs, and a one-PSU stratum
+  # centred on the mean of every PSU total with multiplier 1.
+  set.seed(9)
+  n <- 240
+  S <- matrix(stats::rnorm(n * 3), n)
+  st <- rep(1:4, each = 60)
+  cl <- c(rep(1:6, each = 10), rep(1:6, each = 10), rep(1:12, each = 5), rep(1, 60))
+  key <- paste(st, cl)
+  G <- t(vapply(unique(key), function(k) colSums(S[key == k, , drop = FALSE]), numeric(3)))
+  gs <- st[match(unique(key), key)]
+  B <- matrix(0, 3, 3)
+  for (o in unique(gs)) {
+    g <- G[gs == o, , drop = FALSE]
+    if (nrow(g) == 1L) {
+      B <- B + crossprod(sweep(g, 2, colMeans(G)))
+    } else {
+      B <- B + nrow(g) / (nrow(g) - 1) * crossprod(sweep(g, 2, colMeans(g)))
+    }
+  }
+  expect_equal(compute_survey_B(S, st, cl), unname(B), tolerance = 1e-12)
+})

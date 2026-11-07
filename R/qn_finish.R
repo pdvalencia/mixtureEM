@@ -674,8 +674,14 @@
     lp <- .em_log_prior(st, X, Yp, marg)
     if (is.na(lp)) NA_real_ else lp + smp(st$sm)
   }
+  # The two terms apart: the class regression's prior is a sum over the
+  # covariate rows and moves with the regression's coordinates alone, so a
+  # caller differencing the prior differences it over those only.
+  prior_em <- function(par) .em_log_prior(unpack(par), X, Yp, marg)
+  prior_sm <- if (lay$has_sm) function(par) smp(unpack(par)$sm)
   list(lay = lay, par = lay$par, kind = lay$kind, fixed = fixed, w = w,
        wt = wt, Yp = Yp, unpack = unpack, case_ll = case_ll, prior = prior,
+       prior_em = prior_em, prior_sm = prior_sm,
        value = function(par) sum(w * case_ll(par)) + prior(par))
 }
 
@@ -748,9 +754,27 @@
   }
   # The prior's gradient likewise, where every block has one: differencing it
   # re-derives the data marginals 2p + 1 times an iteration.
-  pg <- .qn_mixture_prior_grad(model_state, lay, X, Y, wt)
-  if (!is.null(pg) && is.null(pg(pr$unpack(par0)))) pg <- NULL
-  prior_grad <- if (!is.null(pg)) function(p) pg(pr$unpack(p))
+  # An emission without an analytic prior gradient (a factor mixture's
+  # covariance prior) has its own term differenced over its own coordinates;
+  # the class sizes and the class regression keep theirs. Differencing the
+  # whole prior instead re-evaluates the class regression's prior, a sum over
+  # every covariate row, 2p times an iteration: on a 30,000-case factor
+  # mixture with one predictor that was most of the finish.
+  im <- lay$idx$mm
+  mm_fd <- function(p) {
+    h  <- 1e-4 * pmax(1, abs(p[im]))
+    f0 <- pr$prior_em(p)
+    fd <- vapply(seq_along(im), function(j) {
+      a <- p; a[im[j]] <- a[im[j]] + h[j]
+      b <- p; b[im[j]] <- b[im[j]] - h[j]
+      c(pr$prior_em(a), pr$prior_em(b))
+    }, numeric(2))
+    list(g = (fd[1L, ] - fd[2L, ]) / (2 * h), h = (fd[1L, ] - 2 * f0 + fd[2L, ]) / h^2)
+  }
+  pg <- .qn_mixture_prior_grad(model_state, lay, X, Y, wt,
+                               mm_fd = if (.is_fmm(model_state$mm)) mm_fd)
+  if (!is.null(pg) && is.null(pg(pr$unpack(par0), par0))) pg <- NULL
+  prior_grad <- if (!is.null(pg)) function(p) pg(pr$unpack(p), p)
   # A prior that is zero everywhere (every constant at zero: plain maximum
   # likelihood) has nothing to difference. Zero at the start and at two
   # points off it is that case; any prior with a positive constant is a sum

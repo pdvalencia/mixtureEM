@@ -1090,14 +1090,18 @@
 # The whole objective's prior as a function of the model: its gradient and
 # diagonal curvature in `lay`'s packed order, or NULL where some block is not
 # covered, and the finish then differences the prior as before.
-.qn_mixture_prior_grad <- function(model_state, lay, X, Y, wt) {
+.qn_mixture_prior_grad <- function(model_state, lay, X, Y, wt, mm_fd = NULL) {
   w    <- model_state$sample_weights
   marg <- tryCatch(.em_prior_marginals(model_state, X), error = function(e) NULL)
   mmf  <- .qn_mm_prior_builder(model_state$mm, X, w, marg)
-  if (is.null(mmf)) return(NULL)
+  # `mm_fd(par)`, where given, is the emission's own term differenced over its
+  # coordinates, for an emission with no analytic prior gradient.
+  if (is.null(mmf) && is.null(mm_fd)) return(NULL)
   smf  <- if (lay$has_sm) .qn_sm_prior_builder(model_state$sm, Y, wt)
-  function(st) {
-    parts <- list(mmf(st$mm))
+  function(st, par = NULL) {
+    g_mm <- if (!is.null(mmf)) mmf(st$mm)
+    if (is.null(g_mm) && !is.null(mm_fd) && !is.null(par)) g_mm <- mm_fd(par)
+    parts <- list(g_mm)
     if (is.null(parts[[1L]])) return(NULL)
     if (!is.null(lay$idx$weights)) {
       K <- st$n_components

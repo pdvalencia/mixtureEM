@@ -319,7 +319,17 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # coordinate. Logits and log rates are natural already.
   if (prior && is.finite(pr$prior(par))) {
     hp  <- 1e-4 * pmax(1, abs(par))
-    Ipo <- -.step1_fd_hessian(pr$prior, par, step = 1e-4)
+    # The class regression's prior is a sum over the covariate rows and
+    # moves with its own coordinates alone: differenced over those, the rest
+    # of the prior over everything (p^2 evaluations of a cheap term instead
+    # of an expensive one; the sum is the same matrix).
+    is <- pr$lay$idx$sm
+    Ipo <- if (!is.null(pr$prior_sm) && length(is)) {
+      H <- .step1_fd_hessian(pr$prior_em, par, step = 1e-4)
+      H[is, is] <- H[is, is] + .step1_fd_hessian(function(v) {
+        a <- par; a[is] <- v; pr$prior_sm(a) }, par[is], step = 1e-4)
+      -H
+    } else -.step1_fd_hessian(pr$prior, par, step = 1e-4)
     Ipo <- (Ipo + t(Ipo)) / 2
     Ipn <- Ipo
     for (j in which(pr$kind == "scale")) {
