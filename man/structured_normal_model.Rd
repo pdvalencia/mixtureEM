@@ -17,6 +17,9 @@ structured_normal_model(
   theta_pairs = NULL,
   theta_cov_equal = NULL,
   theta_prior = FALSE,
+  ties = NULL,
+  prior_s2 = NULL,
+  prior_scale = 1,
   ...
 )
 }
@@ -66,6 +69,13 @@ apart from it by \code{\link[=fit_mixture]{fit_mixture()}}'s \code{covariances_e
 covariance matrix (see Details of \code{\link[=fit_mixture]{fit_mixture()}}'s
 \code{residual_covariances}). Set by \code{fit_mixture()} for a latent profile model
 with residual covariances; the growth models leave it off.}
+
+\item{ties, prior_s2, prior_scale}{Set by \code{fit_mixture()} for a
+multiple-group latent profile model with residual covariances, fitted on
+the group-padded data: \code{ties} holds label matrices (the shapes of the
+class means, variances and free covariances) whose equal labels are held
+equal; \code{prior_s2} the items' variances the covariance prior is centred
+on; \code{prior_scale} the share of the prior each group carries.}
 
 \item{...}{Additional arguments, ignored.}
 }

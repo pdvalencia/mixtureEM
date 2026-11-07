@@ -99,10 +99,15 @@ sort_model_classes <- function(model_state) {
   # A block can itself be nested -- a multiple-group model whose items are of
   # mixed types holds one nested model per group -- so the sort recurses.
   sort_sub <- function(sub) {
+    # `alpha`, `theta`, `theta_cov`: a continuous block with residual
+    # covariances (R/lpa_covariances.R), a structured-normal sub-model.
     for (nm in c("pis", "means", "covariances", "rates", "inflation",
-                 "overdispersion"))
+                 "overdispersion", "alpha", "theta", "theta_cov"))
       if (!is.null(sub$parameters[[nm]]))
         sub$parameters[[nm]] <- sub$parameters[[nm]][new_order, , drop = FALSE]
+    for (nm in c("psi", "gamma"))
+      if (!is.null(sub$parameters[[nm]]))
+        sub$parameters[[nm]] <- sub$parameters[[nm]][new_order]
     if (inherits(sub, c("nested", "blocks")))
       for (name in names(sub$models)) sub$models[[name]] <- sort_sub(sub$models[[name]])
     sub
@@ -459,11 +464,51 @@ measurement_summary.default <- function(object,
         print_item_matrix(sub_mm$parameters$means,
                           paste("Continuous Means:", toupper(name)),
                           sub_mm, "mean", name)
+      # A continuous block with residual covariances (R/lpa_covariances.R).
+      rc <- object$residual_covariances
+      if (.is_lpa_cov(sub_mm) && !is.null(rc)) {
+        hd <- paste0(": ", toupper(name))
+        print_item_matrix(rc$means, paste0("Continuous Means", hd), NULL,
+                          "mean", name, show_overall = FALSE)
+        print_item_matrix(rc$variances, sprintf("Within-class Variances (%s)%s",
+          if (rc$variances_equal) "equal across classes" else "class-varying",
+          hd), NULL, "variance", name, show_overall = FALSE)
+        print_item_matrix(rc$covariances,
+          sprintf("Within-class Residual Covariances (%s)%s",
+                  if (rc$covariances_equal) "equal across classes" else
+                    "class-varying", hd), NULL, "covariance", name,
+          show_overall = FALSE)
+        print_item_matrix(rc$correlations,
+                          paste0("Within-class Residual Correlations (implied)", hd),
+                          NULL, "correlation", name, show_overall = FALSE)
+      }
       if (!is.null(sub_mm$parameters$rates))
         print_item_matrix(sub_mm$parameters$rates,
                           paste("Count Rates:", toupper(name)),
                           sub_mm, "rate", name)
     }
+  } else if (!is.null(object$residual_covariances$groups)) {
+    # A multiple-group fit (R/lpa_covariances.R): each group's tables.
+    rc <- object$residual_covariances
+    for (g in names(rc$groups)) {
+      gr <- rc$groups[[g]]; hd <- paste0(" (GROUP ", g, ")")
+      print_item_matrix(gr$means, paste0("CONTINUOUS MEANS", hd), NULL, "mean",
+                        g, show_overall = FALSE)
+      print_item_matrix(gr$variances, sprintf("WITHIN-CLASS VARIANCES (%s)%s",
+        if (rc$variances_equal) "equal across classes" else "class-varying", hd),
+        NULL, "variance", g, show_overall = FALSE)
+      print_item_matrix(gr$covariances,
+        sprintf("WITHIN-CLASS RESIDUAL COVARIANCES (%s)%s",
+                if (rc$covariances_equal) "equal across classes" else
+                  "class-varying", hd), NULL, "covariance", g,
+        show_overall = FALSE)
+      print_item_matrix(gr$correlations,
+                        paste0("WITHIN-CLASS RESIDUAL CORRELATIONS (implied)", hd),
+                        NULL, "correlation", g, show_overall = FALSE)
+    }
+    if (length(rc$group_invariant))
+      cat(sprintf("\nHeld equal across groups: %s.\n",
+                  paste(rc$group_invariant, collapse = "; ")))
   } else if (!is.null(object$residual_covariances)) {
     rc <- object$residual_covariances
     print_item_matrix(rc$means, "CONTINUOUS MEANS", mm, "mean")
@@ -3493,8 +3538,31 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   profile model, in one step or three (and through
 #'   \code{\link{add_covariates}} and \code{\link{add_outcome}}). Fixed values
 #'   and equalities on the means, variances and covariances go in
-#'   \code{constraints}. Not available yet with \code{group},
-#'   \code{predictors_items}, \code{start_from} or \code{refine_from}.
+#'   \code{constraints}.
+#'
+#'   With \code{group} (and \code{group_effects = "both"} or
+#'   \code{"measurement"}) each group has its own class means and covariance
+#'   matrices, the switches above applying inside every group (the configural
+#'   model). \code{group_invariant_params = "means"} holds the class means
+#'   equal across groups, \code{"covariances"} each class's whole covariance
+#'   matrix, both together leave only the class sizes free by group, and
+#'   \code{group_invariant_items} holds named items equal (an item's mean and
+#'   variance, and every freed pair both of whose items are named). Each
+#'   group's matrix carries 1 / G of the covariance prior, centred on every
+#'   group's data, so the configural model is the groups' own fits side by
+#'   side and a model held equal across groups carries the single-group
+#'   prior. \code{measurement_estimates} names the group in its \code{block}
+#'   column and \code{measurement_summary} prints each group's tables.
+#'
+#'   In a mixed \code{measurement} (a named list), the covariances are freed
+#'   inside its one continuous block; \code{variances_equal} then applies to
+#'   that block (by default its variances are class-varying, as in any mixed
+#'   model). Not available yet with \code{group} together with a mixed
+#'   \code{measurement}, \code{group_prevalence_equal}, \code{constraints}
+#'   together with \code{group} or a mixed \code{measurement},
+#'   \code{predictors_items}, \code{start_from} or \code{refine_from}, nor
+#'   in \code{compare_mixtures} or \code{blrt} with a mixed
+#'   \code{measurement}.
 #' @param covariances_equal Logical: hold the residual covariances equal across
 #'   classes. Defaults to \code{variances_equal}, so the variances and
 #'   covariances are shared or class-varying together (Types 3 and 4); set it
@@ -4017,7 +4085,10 @@ fit_mixture <- function(indicators = NULL,
       measurement %in% c("continuous", "continuous_nan",
                          "gaussian_diag", "gaussian_diag_nan")
 
+  # A mixed model with residual covariances reads it for its continuous
+  # block (R/lpa_covariances.R).
   if (isTRUE(variances_equal) &&
+      !(is.list(measurement) && !is.null(residual_covariances)) &&
       !(is.character(measurement) && length(measurement) == 1L &&
         measurement %in% c("continuous", "continuous_nan",
                            "gaussian_diag", "gaussian_diag_nan")))
@@ -4039,11 +4110,13 @@ fit_mixture <- function(indicators = NULL,
       residual_covariances, covariances_equal, variances_equal, measurement,
       indicators,
       list(`the legacy X/n_components interface` = legacy,
-           group = !is.null(group),
+           group_prevalence_equal = !is.null(group_prevalence_equal),
            predictors_items = !is.null(predictors_items),
            start_from = !is.null(start_from),
-           refine_from = !is.null(refine_from)))
-    measurement     <- "structured_normal"
+           refine_from = !is.null(refine_from),
+           `\`group\` with a mixed measurement` = is.list(measurement) &&
+             !is.null(group)))
+    if (is.null(lpa_cov$block)) measurement <- "structured_normal"
     variances_equal <- FALSE
   }
 
@@ -4115,6 +4188,13 @@ fit_mixture <- function(indicators = NULL,
 
   # --- Measurement model (single-type or mixed) -------------------------------
   mm                 <- .normalize_measurement(measurement, indicators)
+  # Residual covariances in a mixed model: the continuous block becomes the
+  # structured-normal sub-model, over its own columns (R/lpa_covariances.R).
+  if (!is.null(lpa_cov$block))
+    mm$descriptor[[lpa_cov$block]] <- c(
+      list(model = "structured_normal",
+           n_columns = mm$descriptor[[lpa_cov$block]]$n_columns),
+      lpa_cov$args)
   X_use              <- mm$indicators
   measurement_engine <- mm$descriptor
   cat_args           <- .categorical_engine_args(mm, list(...))
@@ -4142,7 +4222,58 @@ fit_mixture <- function(indicators = NULL,
   if (!is.null(group)) {
     group_info <- .lta_group_design(group, nrow(X_use))
 
-    if (group_effects %in% c("both", "measurement")) {
+    if (group_effects %in% c("both", "measurement") && !is.null(lpa_cov)) {
+      # Residual covariances: one structured-normal emission on the padded
+      # data, the cells held equal across groups tied (R/lpa_covariances.R).
+      gs <- .lpa_cov_group_setup(lpa_cov, X_use, group_info$factor,
+                                 group_invariant_items, group_invariant_params,
+                                 weights, n_classes)
+      G  <- nlevels(group_info$factor)
+      .cov_sub_fit <- function(rows, args) {
+        out <- try(suppressWarnings(suppressMessages(do.call(
+          fit_mixture_internal, c(list(
+            X = if (is.null(rows)) X_use else X_use[rows, , drop = FALSE],
+            Y = NULL, n_components = n_classes,
+            measurement = "structured_normal", structural = NULL,
+            n_steps = 1, correction = "none", n_init = n_init,
+            max_iter = max_iter, random_state = random_state,
+            order_by_size = order_by_size,
+            weights = if (is.null(rows)) weights else weights[rows],
+            weight_type = weight_type,
+            strata  = if (is.null(rows)) strata  else strata[rows],
+            cluster = if (is.null(rows)) cluster else cluster[rows],
+            refine = refine, bayes_constants = bayes_constants, se = se,
+            n_cores = n_cores, variances_equal = FALSE), args)))),
+          silent = TRUE)
+        if (inherits(out, "try-error")) NULL else out
+      }
+      # In a configural model nothing is shared across groups, so the pooled
+      # fit would only be the reference the groups' classes are matched to;
+      # the first group's own fit serves, at a fraction of the cost (7 of a
+      # 30,000-case fit's 63 seconds, RECORDS "0.8-A23 slice 2, item 5").
+      configural <- is.null(group_invariant_params) &&
+        is.null(group_invariant_items)
+      g_idx <- as.integer(group_info$factor)
+      group_fit <- function(g) {
+        rows <- which(g_idx == g)
+        if (length(rows) < 2L * n_classes) return(NULL)
+        .cov_sub_fit(rows, gs$spec$group_args)
+      }
+      first <- if (is.null(start_from) && configural) group_fit(1L)
+      pooled_fit <- if (is.null(start_from))
+        (if (configural) first else .cov_sub_fit(NULL, lpa_cov$args))
+      if (!is.null(pooled_fit)) {
+        group_mms <- lapply(seq_len(G), function(g) {
+          one <- if (g == 1L && configural) first else group_fit(g)
+          if (is.null(one)) NULL else one$mm
+        })
+        group_warm_start <- .lpa_cov_group_warm(pooled_fit, group_mms, G,
+                                                gs$spec$groups$J,
+                                                gs$spec$groups$P)
+      }
+      X_use   <- gs$X
+      lpa_cov <- gs$spec
+    } else if (group_effects %in% c("both", "measurement")) {
       # Warm start (see R/group_blocks.R). The pooled measurement model is fitted
       # first, on the unpadded data, and replicated into every group block as one
       # extra restart of the group-varying search. It is the same model the
@@ -4400,7 +4531,8 @@ fit_mixture <- function(indicators = NULL,
                  moderated = structural_moderated,
                  outcome_variances = outcome_variances))
   if (length(group_extra_args)) dots <- utils::modifyList(dots, group_extra_args)
-  if (!is.null(lpa_cov)) dots <- utils::modifyList(dots, lpa_cov$args)
+  if (!is.null(lpa_cov) && is.null(lpa_cov$block))
+    dots <- utils::modifyList(dots, lpa_cov$args)
 
   fit <- do.call(fit_mixture_internal, c(list(
     X = X_use, Y = Y_use, n_components = n_classes,
@@ -4432,7 +4564,8 @@ fit_mixture <- function(indicators = NULL,
   if (!is.null(group)) {
     fit$group_info    <- group_info
     fit$group_effects <- group_effects
-    fit <- .fix_group_block_reporting(fit, X_unpadded, group_info)
+    fit <- .fix_group_block_reporting(fit, X_unpadded, group_info,
+                                      padded = !is.null(lpa_cov$groups))
     fit <- .add_knownclass_scale(fit, group_info)
   }
 
@@ -4459,8 +4592,14 @@ fit_mixture <- function(indicators = NULL,
   # once it is. A hand-written fit_mixture(measurement = "structured_normal")
   # therefore does not get it; that is the accepted cost of not having two
   # warnings contradict each other.
-  if (!is.null(lpa_cov))
-    fit$residual_covariances <- .lpa_cov_report(fit$mm, lpa_cov)
+  if (!is.null(lpa_cov)) {
+    fit$residual_covariances <- .lpa_cov_report(
+      if (is.null(lpa_cov$block)) fit$mm else fit$mm$models[[lpa_cov$block]],
+      lpa_cov)
+    if (!is.null(lpa_cov$groups))
+      fit$residual_covariances <- .lpa_cov_group_report(fit$residual_covariances,
+                                                        lpa_cov$groups)
+  }
   if (!((identical(measurement, "structured_normal") && is.null(lpa_cov)) ||
         identical(measurement, "binary_growth")))
     .check_replication(fit)

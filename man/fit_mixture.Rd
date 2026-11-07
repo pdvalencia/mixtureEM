@@ -703,8 +703,31 @@ correlations. Class predictors and a distal outcome work as for any
 profile model, in one step or three (and through
 \code{\link{add_covariates}} and \code{\link{add_outcome}}). Fixed values
 and equalities on the means, variances and covariances go in
-\code{constraints}. Not available yet with \code{group},
-\code{predictors_items}, \code{start_from} or \code{refine_from}.}
+\code{constraints}.
+
+With \code{group} (and \code{group_effects = "both"} or
+\code{"measurement"}) each group has its own class means and covariance
+matrices, the switches above applying inside every group (the configural
+model). \code{group_invariant_params = "means"} holds the class means
+equal across groups, \code{"covariances"} each class's whole covariance
+matrix, both together leave only the class sizes free by group, and
+\code{group_invariant_items} holds named items equal (an item's mean and
+variance, and every freed pair both of whose items are named). Each
+group's matrix carries 1 / G of the covariance prior, centred on every
+group's data, so the configural model is the groups' own fits side by
+side and a model held equal across groups carries the single-group
+prior. \code{measurement_estimates} names the group in its \code{block}
+column and \code{measurement_summary} prints each group's tables.
+
+In a mixed \code{measurement} (a named list), the covariances are freed
+inside its one continuous block; \code{variances_equal} then applies to
+that block (by default its variances are class-varying, as in any mixed
+model). Not available yet with \code{group} together with a mixed
+\code{measurement}, \code{group_prevalence_equal}, \code{constraints}
+together with \code{group} or a mixed \code{measurement},
+\code{predictors_items}, \code{start_from} or \code{refine_from}, nor
+in \code{compare_mixtures} or \code{blrt} with a mixed
+\code{measurement}.}
 
 \item{covariances_equal}{Logical: hold the residual covariances equal across
 classes. Defaults to \code{variances_equal}, so the variances and

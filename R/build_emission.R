@@ -42,6 +42,15 @@ build_emission <- function(descriptor, n_components = 2, ...) {
                                       c(list(descriptor = model_type), args))
       state$columns_per_model[name] <- n_cols
     }
+    # A continuous block with residual covariances (R/lpa_covariances.R) is
+    # slow per EM iteration, and its own search schedule -- every start for 20
+    # iterations, the best fifth to convergence, and its iteration ceiling --
+    # is read off the top-level emission, so the mixed model carries it.
+    for (sub in state$models)
+      if (inherits(sub, "structured_normal") && isTRUE(sub$theta_prior)) {
+        state$em_stage1   <- state$em_stage1 %||% sub$em_stage1
+        state$em_max_iter <- state$em_max_iter %||% sub$em_max_iter
+      }
     return(state)
   }
 

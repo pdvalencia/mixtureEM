@@ -59,10 +59,27 @@ design-based standard errors: on five simulated survey designs (clusters
 that share a class, weights that depend on it; one set with missing items,
 one of 30,000 cases) the estimates match the weighted maximum to four
 decimals and the standard errors agree with the linearisation estimator
-to three. **Covered so far:
-single-group models.** `group`, `predictors_items`, `start_from` and
-`refine_from` are refused by name. Nothing changes for a fit without
-`residual_covariances`.
+to three. `predictors_items`, `start_from`, `refine_from` and
+`group_prevalence_equal` are refused by name, as are `group` together with
+a mixed `measurement` and `constraints` together with `group` or a mixed
+`measurement`. Nothing changes for a fit without `residual_covariances`.
+
+Multiple groups work on such a fit: with `group` each group has its own
+class means and covariance matrices (the configural model), and
+`group_invariant_params = "means"`, `"covariances"` (each class's whole
+covariance matrix) or both, or `group_invariant_items`, hold them equal
+across groups. Each group's matrix carries 1 / G of the covariance prior,
+centred on every group's data, so a configural fit is the groups' own fits
+side by side. `measurement_estimates()` names the group in its `block`
+column and `measurement_summary()` prints each group's tables. A mixed
+`measurement` frees the covariances inside its continuous block, beside
+binary, nominal or other items; there `variances_equal` applies to that
+block. On four simulated multiple-group sets (configural; class matrices
+held equal with 12% missing items; everything held equal; 30,000 cases)
+and two mixed ones (binary items beside a block with two pairs; a nominal
+item beside class-varying matrices, with 10% missing values), the fits
+reach the plain and the penalised maximum, every estimate and both kinds of
+standard error to three decimals, and the parameter count.
 
 The constraint table reaches such a fit: `constraints` fixes or ties class
 means, variances and freed covariances (`parameter = "covariance"`,

@@ -141,8 +141,9 @@ test_that("what the route does not cover yet is refused by name", {
                "continuous")
   expect_error(fit_mixture(X, 2, measurement = "continuous",
                            residual_covariances = "all",
-                           group = rep(1:2, 30)),
-               "`group`")
+                           group = rep(1:2, 30), group_prevalence_equal = TRUE,
+                           group_effects = "both"),
+               "group_prevalence_equal")
 })
 
 test_that("a class flat along a direction is the one-score rule's collapse", {
@@ -352,4 +353,97 @@ test_that("constraint rows on a covariance fit are checked", {
                               class = 1, value = 0)), "covariances_equal")
   expect_error(fit(data.frame(parameter = "variance", item = "y1",
                               class = 1, value = 1)), "variances_equal")
+})
+
+lpa_cov_groups <- function(n = 160, seed = 7) {
+  set.seed(seed)
+  X <- rbind(lpa_cov_sim(n, seed), lpa_cov_sim(n, seed + 1) + 0.3)
+  list(X = X, g = rep(c("a", "b"), each = n))
+}
+
+test_that("a configural multiple-group fit is the groups' fits side by side", {
+  d <- lpa_cov_groups()
+  off <- list(categorical = 0, latent = 0, variances = 0)
+  fit <- fit_mixture(d$X, 2, measurement = "continuous",
+                     residual_covariances = list(c("y1", "y2")),
+                     variances_equal = FALSE, covariances_equal = FALSE,
+                     group = d$g, n_steps = 1, bayes_constants = off,
+                     n_init = 6, random_state = 1, n_cores = 1)
+  one <- vapply(c("a", "b"), function(l) fit_mixture(
+    d$X[d$g == l, ], 2, measurement = "continuous",
+    residual_covariances = list(c("y1", "y2")), variances_equal = FALSE,
+    covariances_equal = FALSE, bayes_constants = off, n_init = 6,
+    random_state = 1, n_cores = 1)$metrics$ll, 0)
+  expect_equal(fit$metrics$ll, sum(one), tolerance = 1e-6)
+  # Per group: 2 * (4 means + 4 variances + 1 covariance) + 1 class logit.
+  expect_equal(fit$metrics$n_params, 2 * 19)
+  est <- measurement_estimates(fit, se = "hessian")
+  expect_setequal(stats::na.omit(est$block), c("G1", "G2"))
+  expect_true(all(est$item[est$parameter == "covariance"] == "y1 with y2"))
+  expect_true(all(is.finite(est$se[est$parameter != "class_logit"])))
+  expect_lt(fit$missing_data$prop_missing, 0.01)
+  out <- paste(capture.output(measurement_summary(fit)), collapse = "\n")
+  expect_match(out, "GROUP a")
+  expect_match(out, "GROUP b")
+})
+
+test_that("held equal across groups, the model is one group's with group as a predictor", {
+  d <- lpa_cov_groups()
+  inv <- fit_mixture(d$X, 2, measurement = "continuous",
+                     residual_covariances = "all", group = d$g, n_steps = 1,
+                     group_invariant_params = c("means", "covariances"),
+                     n_init = 6, random_state = 2, n_cores = 1)
+  one <- fit_mixture(d$X, 2, measurement = "continuous",
+                     residual_covariances = "all",
+                     predictors = data.frame(b = as.numeric(d$g == "b")),
+                     n_steps = 1, n_init = 6, random_state = 2, n_cores = 1)
+  expect_equal(inv$metrics$ll, one$metrics$ll, tolerance = 1e-5)
+  expect_equal(inv$metrics$n_params, one$metrics$n_params)
+  rc <- inv$residual_covariances$groups
+  expect_equal(rc$a$covariances, rc$b$covariances)
+  expect_equal(rc$a$means, rc$b$means)
+})
+
+test_that("group invariance on a covariance fit is checked", {
+  d <- lpa_cov_groups(n = 40)
+  expect_error(fit_mixture(d$X, 2, measurement = "continuous",
+                           residual_covariances = "all", group = d$g,
+                           n_steps = 1, group_invariant_params = "variances"),
+               "group_invariant_params")
+  expect_error(fit_mixture(d$X, 2, measurement = "continuous",
+                           residual_covariances = "all", group = d$g,
+                           n_steps = 1, group_invariant_items = "y9"),
+               "group_invariant_items")
+})
+
+test_that("a mixed model frees covariances inside its continuous block", {
+  set.seed(9)
+  X <- lpa_cov_sim(n = 300, seed = 9)
+  cls <- as.integer(X[, 1] > 1)
+  d <- data.frame(u1 = rbinom(300, 1, ifelse(cls == 1, .8, .2)),
+                  u2 = rbinom(300, 1, ifelse(cls == 1, .7, .3)), X)
+  meas <- list(binary = c("u1", "u2"), continuous = paste0("y", 1:4))
+  fit <- fit_mixture(d, 2, measurement = meas,
+                     residual_covariances = list(c("y1", "y2")),
+                     variances_equal = TRUE, n_init = 6, random_state = 4,
+                     n_cores = 1)
+  expect_equal(fit$residual_covariances$pairs, "y1 with y2")
+  # 2 * 2 probabilities + 2 * 4 means + 4 variances + 1 covariance + 1 logit.
+  expect_equal(fit$metrics$n_params, 18)
+  # The fit reproduces its own log-likelihood from the parameters it reports,
+  # which holds only if the renumbering of the classes by size moved every
+  # block's parameters together.
+  Xm <- as.matrix(fit$data)
+  le <- log_likelihood(fit$mm, Xm) + rep(log(fit$weights), each = nrow(Xm))
+  mx <- apply(le, 1, max)
+  expect_equal(sum(mx + log(rowSums(exp(le - mx)))), fit$metrics$ll,
+               tolerance = 1e-6)
+  est <- measurement_estimates(fit, se = "hessian")
+  expect_true(all(is.finite(est$se)))
+  expect_true("covariance" %in% est$parameter)
+  out <- paste(capture.output(measurement_summary(fit)), collapse = "\n")
+  expect_match(out, "Residual Covariances")
+  expect_error(fit_mixture(d, 2, measurement = meas, residual_covariances = "all",
+                           group = rep(1:2, 150), n_steps = 1),
+               "mixed measurement")
 })

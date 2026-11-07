@@ -103,6 +103,12 @@
 #'   covariance matrix (see Details of [`fit_mixture()`]'s
 #'   `residual_covariances`). Set by `fit_mixture()` for a latent profile model
 #'   with residual covariances; the growth models leave it off.
+#' @param ties,prior_s2,prior_scale Set by `fit_mixture()` for a
+#'   multiple-group latent profile model with residual covariances, fitted on
+#'   the group-padded data: `ties` holds label matrices (the shapes of the
+#'   class means, variances and free covariances) whose equal labels are held
+#'   equal; `prior_s2` the items' variances the covariance prior is centred
+#'   on; `prior_scale` the share of the prior each group carries.
 #' @param ... Additional arguments, ignored.
 #'
 #' @return A list object of class \code{c("structured_normal", "emission")}.
@@ -117,6 +123,8 @@ structured_normal_model <- function(n_components, design,
                                     psi_fixed = NULL, theta_pairs = NULL,
                                     theta_cov_equal = NULL,
                                     theta_prior = FALSE,
+                                    ties = NULL, prior_s2 = NULL,
+                                    prior_scale = 1,
                                     ...) {
   p <- ncol(design)
   if (!psi %in% c("equal", "variances", "free"))
@@ -300,7 +308,16 @@ structured_normal_model <- function(n_components, design,
   # (RECORDS.md, "0.8-A23 slice 1").
   if (isTRUE(theta_prior) && !length(r_cols))
     state$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L)
+  # A multiple-group profile model fitted as one emission on the group-padded
+  # data (.lpa_cov_group_setup(), R/lpa_covariances.R): the covariance prior
+  # centred on every group's data (`prior_s2`) at 1 / G of its strength
+  # (`prior_scale`), and the cells held equal across groups (`ties`: label
+  # matrices of alpha, theta and theta_cov's shapes, R/sn_constraints.R).
+  state$theta_prior_s2    <- prior_s2
+  state$theta_prior_scale <- prior_scale
   class(state) <- c("structured_normal", "emission")
+  if (!is.null(ties) && any(vapply(ties, function(L) any(!is.na(L)), logical(1))))
+    state$sn_ties <- list(grids = .sn_cons_grids(state, list(), ties))
   state
 }
 
@@ -401,15 +418,17 @@ structured_normal_model <- function(n_components, design,
   if (!isTRUE(ms$theta_prior)) return(NULL)
   a <- .bayes_alpha(ms, "variances")
   if (!(a > 0)) return(NULL)
-  list(c = a / ms$n_components,
-       s2 = ms$prior_marginals$s2 %||% .marginal_var(X, weights))
+  list(c = a / ms$n_components * (ms$theta_prior_scale %||% 1),
+       s2 = ms$theta_prior_s2 %||% ms$prior_marginals$s2 %||%
+         .marginal_var(X, weights))
 }
 
 # Its log-prior kernel at the state's parameters (no normalising constant).
 .sn_theta_log_prior <- function(ms, s2) {
   if (!isTRUE(ms$theta_prior)) return(0)
-  a <- .bayes_alpha(ms, "variances")
+  a <- .bayes_alpha(ms, "variances") * (ms$theta_prior_scale %||% 1)
   if (!(a > 0)) return(0)
+  s2 <- ms$theta_prior_s2 %||% s2
   K <- ms$n_components
   val <- 0
   for (k in seq_len(K)) {
@@ -437,7 +456,8 @@ structured_normal_model <- function(n_components, design,
 # state carries no prior.
 .sn_theta_prior_gh_full <- function(ms, s2) {
   if (!isTRUE(ms$theta_prior)) return(NULL)
-  a <- .bayes_alpha(ms, "variances")
+  a <- .bayes_alpha(ms, "variances") * (ms$theta_prior_scale %||% 1)
+  s2 <- ms$theta_prior_s2 %||% s2
   np <- length(.qn_pack_sn_full(ms)$par)
   g <- numeric(np); H <- matrix(0, np, np)
   if (!(a > 0)) return(list(g = g, H = H))

@@ -81,8 +81,11 @@ group_blocks_model <- function(n_components, n_items, n_groups,
 # not missing data and MAR has nothing to say about it. Recomputed here from the
 # unpadded matrix, with the block structure reported separately as the design
 # fact it is.
-.fix_group_block_reporting <- function(fit, X_unpadded, group_info) {
-  if (!inherits(fit$mm, "blocks")) return(fit)
+.fix_group_block_reporting <- function(fit, X_unpadded, group_info,
+                                       padded = FALSE) {
+  # `padded`: a profile model with residual covariances fitted as one emission
+  # on the padded data (R/lpa_covariances.R), the same padding.
+  if (!inherits(fit$mm, "blocks") && !isTRUE(padded)) return(fit)
 
   keep <- setdiff(seq_len(nrow(X_unpadded)),
                   fit$missing_data$empty_rows %||% integer(0))

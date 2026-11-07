@@ -186,7 +186,16 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     if (!is.null(pr))
       out$cov <- rows(p$theta_cov, "covariance",
                       paste(nm[pr[, 1L]], nm[pr[, 2L]], sep = " with "))
-    return(do.call(rbind, out))
+    out <- do.call(rbind, out)
+    # A multiple-group fit on the padded data (R/lpa_covariances.R): the group
+    # goes in `block`, as a multiple-group model reports it, and leaves the
+    # item names.
+    if (!is.null(emis$theta_prior_s2)) {
+      gp <- grepl("^G[0-9]+\\.", out$item)
+      out$block[gp] <- sub("^(G[0-9]+)\\..*$", "\\1", out$item[gp])
+      out$item <- gsub("(^| )G[0-9]+\\.", "\\1", out$item)
+    }
+    return(out)
   }
   if (!is.null(p$pis)) {
     if (!is.null(emis$max_val)) {
