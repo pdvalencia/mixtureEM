@@ -75,9 +75,34 @@ three-step estimates, the one-step distal means and the design-based
 standard errors equal the textbook maximum-likelihood values to the third
 decimal.
 
+**Fixed and equal loadings, and known groups.** The constraint table
+(`constraints`) now reaches a factor mixture: rows with `parameter =
+"loading"`, `"mean"` (an item's intercept) or `"variance"` (a residual
+variance) fix a parameter at a value or hold several equal, including across
+items, which is how one item's loading and intercept are held equal across
+the factors of several waves. A row with `class = NA` stands for every
+class, as does any row on parameters the classes already share. `group`
+fits a multiple-group factor mixture with `n_steps = 1`: each group has its
+own factor model and its own class sizes (configural);
+`group_invariant_params = "loadings"` holds the loadings equal across groups
+(metric), and `c("loadings", "intercepts")` the intercepts too (scalar),
+which frees the groups' factor means so they can be compared. Partial
+invariance is a few rows of `constraints` with a `group` column. The first
+group's reference class has its factor means at zero, and it stays the
+reference wherever sorting the classes by size puts it. On nine simulated
+sets (fixed, tied and parallel loadings; loadings and intercepts tied across
+two wave factors with 15% missing items; loadings by class with one shared;
+configural, metric, scalar and partially metric models over two and three
+groups, one with 10% missing items and one of 30,000 cases) the
+log-likelihoods, estimates and standard errors (observed-information and
+robust) agree with the maximum-likelihood values to the third decimal, and
+with the default prior to the fourth. On the configural sets the maximum
+equals the sum of the groups' maxima fitted one at a time.
+
 Not available yet together with a factor mixture: `residual_covariances`,
-`group`, `constraints`, `predictors_items`, `start_from` and `refine_from`.
-Each is refused by name.
+`group_invariant_items`, `predictors_items`, `start_from` and
+`refine_from`; nor `group` in `compare_mixtures()` and `blrt()`. Each is
+refused by name.
 
 `blrt()` no longer counts a bootstrap draw a few thousandths below zero as a
 failed replicate search: a draw is counted, and warned about, when it is more

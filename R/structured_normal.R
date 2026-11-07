@@ -1906,7 +1906,9 @@ n_parameters.structured_normal <- function(model_state, ...) {
   # A fixed cell is no parameter and a tie is one (R/sn_constraints.R).
   n_lam   <- .fmm_n_loadings(model_state)
   gs <- .sn_cons(model_state)
-  if (!is.null(gs)) return(.sn_cons_n(gs) + n_gamma + n_psi + n_lam)
+  # A factor mixture's loadings are a grid of their own there.
+  if (!is.null(gs)) return(.sn_cons_n(gs) + n_gamma + n_psi +
+                             if (is.null(gs$lambda)) n_lam else 0L)
 
   K * p + n_gamma + n_psi + n_theta + n_pairs + n_lam
 }

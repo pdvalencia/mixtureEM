@@ -141,7 +141,7 @@
     dots$factors, dots$intercepts_equal %||% TRUE,
     dots$factor_variances_equal %||% TRUE, dots$variances_equal,
     if (is.list(measurement)) "mixed" else measurement, X,
-    list(group = !is.null(dots$group), constraints = !is.null(dots$constraints),
+    list(group = !is.null(dots$group),
          predictors_items = !is.null(dots$predictors_items),
          start_from = !is.null(dots$start_from),
          refine_from = !is.null(dots$refine_from)),
@@ -174,7 +174,7 @@
   state$fmm <- list(lambda_free = lf, n_items = J,
                     intercepts_equal = isTRUE(factor_spec$intercepts_equal),
                     loadings_equal = !isFALSE(factor_spec$loadings_equal),
-                    reference = 1L)
+                    reference = 1L, groups = factor_spec$groups)
   state$sn_ties <- list(grids = .fmm_grids(state, 1L))
   # The search: every start for 20 EM iterations, the best fifth (at least
   # four) to convergence, and the leaders finished by Newton-type steps on
@@ -194,18 +194,333 @@
 # under equal intercepts, one tie per item across the classes and the
 # reference class's factor means fixed at zero; otherwise every factor mean
 # fixed at zero.
-.fmm_grids <- function(state, ref) {
+#
+# A user's constraint table (`cn`, validated and expanded to one row per
+# class, .fmm_cons_expand()) adds its fixed cells and ties on the intercepts,
+# the residual variances and the loadings to the same grids, so one union-
+# find merges a user's tie with the identification's (an intercept tie
+# across items joins the items' class ties). Each grid's `label` is the
+# user's ("fixed" or the label) and NA elsewhere: the identification is not a
+# constraint the user wrote.
+.fmm_grids <- function(state, ref, cn = NULL) {
   K  <- state$n_components; p <- ncol(state$design)
   J  <- state$fmm$n_items; Fn <- p - J
-  fixed <- list(alpha = matrix(NA_real_, K, p))
-  lab   <- list(alpha = matrix(NA_character_, K, p))
+  nl0 <- sum(state$fmm$lambda_free)
+  shape <- c(alpha = p, theta = J, lambda = nl0)
+  fixed <- lapply(shape, function(m) matrix(NA_real_, K, m))
+  lab   <- lapply(shape, function(m) matrix(NA_character_, K, m))
+  show  <- lab
   if (isTRUE(state$fmm$intercepts_equal)) {
     for (j in seq_len(J)) lab$alpha[, j] <- paste0("nu", j)
     fixed$alpha[ref, J + seq_len(Fn)] <- 0
   } else {
     fixed$alpha[, J + seq_len(Fn)] <- 0
   }
-  .sn_cons_grids(state, fixed, lab)
+  # Known groups (.fmm_group_setup()): the cells held equal across groups.
+  gr <- state$fmm$groups
+  if (!is.null(gr)) for (nm in names(gr$lab)) {
+    L <- gr$lab[[nm]]; ok <- !is.na(L)
+    lab[[nm]][ok] <- paste0("g:", L[ok])
+  }
+  if (!is.null(cn) && nrow(cn)) {
+    items <- rownames(state$design) %||% paste0("Cont_", seq_len(J))
+    lc <- .fmm_lambda_cells(state)
+    for (i in seq_len(nrow(cn))) {
+      nm <- .sn_cons_kinds[[cn$parameter[i]]]
+      j  <- match(cn$item[i], items)
+      if (nm == "lambda") j <- which(lc[, 1L] == j)
+      k  <- cn$class[i]
+      if (!is.na(cn$value[i])) {
+        fixed[[nm]][k, j] <- cn$value[i]; show[[nm]][k, j] <- "fixed"
+      } else {
+        lab[[nm]][k, j] <- paste0("u:", cn$label[i]); show[[nm]][k, j] <- cn$label[i]
+      }
+    }
+  }
+  gs <- .sn_cons_grids(state, fixed, lab)
+  # With groups, each group's factors have their own reference-class mean at
+  # zero, except where the group's measurement is anchored to the first
+  # group's: a factor whose first indicator has its intercept held equal to
+  # the first group's (scalar invariance, at least on the marker, whose
+  # loading is 1 in every group) takes its mean from the data, so the groups
+  # can differ on the factor. That is the multiple-group factor model's
+  # identification.
+  if (!is.null(gr) && isTRUE(state$fmm$intercepts_equal) && gr$G > 1L) {
+    free <- integer(0)
+    for (g in 2:gr$G) for (f in seq_len(gr$Fn)) {
+      m1 <- gr$marker[f]; mg <- (g - 1L) * gr$J + gr$marker[f]
+      t1 <- gs$alpha$tie[ref, m1]; tg <- gs$alpha$tie[ref, mg]
+      if (!is.na(t1) && !is.na(tg) && t1 == tg)
+        free <- c(free, J + (g - 1L) * gr$Fn + f)
+    }
+    if (length(free)) {
+      fixed$alpha[ref, free] <- NA
+      gs <- .sn_cons_grids(state, fixed, lab)
+    }
+  }
+  for (nm in names(shape)) gs[[nm]]$label <- show[[nm]]
+  .fmm_cons_check(gs)
+  gs
+}
+
+# ------------------------------------------------------------------------------
+# Known groups
+# ------------------------------------------------------------------------------
+#
+# A multiple-group factor mixture is one emission on the group-padded data
+# (.pad_group_blocks(), R/group_blocks.R), as the multiple-group profile model
+# with residual covariances is (R/lpa_covariances.R): each group has its own
+# copy of the items and of the factors, the design is block diagonal ([I |
+# Lambda_g] per group), and a case observes only its own group's items, so
+# full-information ML integrates the other groups' factors away and the
+# likelihood is the groups' side by side. The factor covariances between two
+# groups' factors are never observed together and are fixed at zero
+# (`psi_fixed`). A parameter held equal across groups is a tie of the same
+# cell in every group's copy; the classes-equal switches keep their meaning
+# inside each group. With nothing held equal this is the configural model,
+# `"loadings"` the metric one and `"loadings"` with `"intercepts"` the scalar
+# one. Class sizes depend on the group through the class regression, as in
+# every multiple-group fit. The covariance prior is the multiple-group
+# profile model's: 1 / G of the constant on each group's block, centred on
+# the pooled items' variances.
+
+.fmm_group_params <- c("loadings", "intercepts", "variances")
+
+.fmm_group_setup <- function(fmm, X, gfac, inv_params, inv_items, weights, K) {
+  if (length(inv_items))
+    stop("`group_invariant_items` is not available for a factor mixture; hold ",
+         "kinds of parameters equal across groups with `group_invariant_params` ",
+         "(\"loadings\", \"intercepts\", \"variances\") and single parameters ",
+         "with rows of `constraints` that name a `group`.", call. = FALSE)
+  inv <- inv_params %||% character(0)
+  bad <- setdiff(inv, .fmm_group_params)
+  if (length(bad))
+    stop(sprintf(paste0("`group_invariant_params` on a factor mixture takes ",
+                        "\"loadings\", \"intercepts\" (the items' intercepts) and ",
+                        "\"variances\" (the residual variances); not %s."),
+                 paste0("\"", bad, "\"", collapse = ", ")), call. = FALSE)
+  G  <- nlevels(gfac)
+  sp <- fmm$spec; a <- fmm$args
+  J  <- length(sp$items); fn <- sp$factor_names; Fn <- length(fn)
+  lf <- a$factor_spec$lambda_free
+  L0 <- a$design[, J + seq_len(Fn), drop = FALSE]
+  Xp <- .pad_group_blocks(X, gfac)
+  it <- colnames(Xp)
+  fnp <- paste0("G", rep(seq_len(G), each = Fn), ".", rep(fn, G))
+  bd <- function(M) {
+    out <- matrix(0, G * nrow(M), G * ncol(M))
+    for (g in seq_len(G))
+      out[(g - 1L) * nrow(M) + seq_len(nrow(M)), (g - 1L) * ncol(M) + seq_len(ncol(M))] <- M
+    out
+  }
+  Lp <- bd(L0); lfp <- bd(lf * 1) > 0
+  dimnames(lfp) <- list(it, fnp)
+  D <- cbind(diag(G * J), Lp); dimnames(D) <- list(it, c(it, fnp))
+  pf <- matrix(0, G * Fn, G * Fn)
+  for (g in seq_len(G)) pf[(g - 1L) * Fn + seq_len(Fn), (g - 1L) * Fn + seq_len(Fn)] <- NA
+  # The ties across groups, as labels on the padded grids' cells.
+  nl0 <- sum(lf)
+  lab <- list(alpha = matrix(NA_character_, K, G * J + G * Fn),
+              theta = matrix(NA_character_, K, G * J),
+              lambda = matrix(NA_character_, K, G * nl0))
+  byk <- function(on, k) if (on) sprintf(".%d", k) else ""
+  for (g in seq_len(G)) for (k in seq_len(K)) {
+    if ("intercepts" %in% inv) for (j in seq_len(J))
+      lab$alpha[k, (g - 1L) * J + j] <- sprintf("n%d%s", j, byk(!sp$intercepts_equal, k))
+    if ("variances" %in% inv) for (j in seq_len(J))
+      lab$theta[k, (g - 1L) * J + j] <- sprintf("t%d%s", j, byk(!sp$variances_equal, k))
+    if ("loadings" %in% inv) for (i in seq_len(nl0))
+      lab$lambda[k, (g - 1L) * nl0 + i] <- sprintf("l%d%s", i, byk(isFALSE(sp$loadings_equal), k))
+  }
+  marker <- vapply(seq_len(Fn), function(f) which(L0[, f] != 0 & !lf[, f])[1L], 1L)
+  s2 <- .marginal_var(as.matrix(X), weights)
+  fs <- a$factor_spec
+  fs$lambda_free <- lfp
+  fs$groups <- list(G = G, J = J, Fn = Fn, levels = levels(gfac), items = sp$items,
+                    factor_names = fn, marker = marker, invariant = inv, lab = lab)
+  a$design <- D
+  a$random_effects <- G * J + seq_len(G * Fn)
+  a$psi_fixed <- rep(list(pf), K)
+  a$prior_s2 <- rep(s2, G)
+  a$prior_scale <- 1 / G
+  a$factor_spec <- fs
+  sp$groups <- fs$groups
+  sp$items <- it
+  sp$factor_names <- fnp
+  sp$factors <- unlist(lapply(seq_len(G), function(g)
+    lapply(sp$factors, function(j) (g - 1L) * J + j)), recursive = FALSE)
+  names(sp$factors) <- fnp
+  fmm$args <- a; fmm$spec <- sp
+  # One group's own fit, for the warm start: the single-group model under
+  # the configural model's prior (its share of the constant, centred on the
+  # pooled items).
+  fmm$group_args <- utils::modifyList(fmm$args0 %||% list(), list(
+    prior_s2 = s2, prior_scale = 1 / G))
+  list(X = Xp, fmm = fmm)
+}
+
+# The warm start (the reasoning is .lpa_cov_group_warm()'s): each group's own
+# fit put into its copy of the parameters, its classes matched to the first
+# group's by their implied item means, and the cells held equal across groups
+# levelled (.sn_cons_enforce()). The configural model is the groups' fits
+# side by side, so there this start is its maximum when each group's search
+# found its own. One restart among the random ones; NULL where a group could
+# not be fitted.
+.fmm_group_warm <- function(group_fits, G, J, Fn) {
+  force(group_fits)
+  function(model_state, X, Y) {
+    if (any(vapply(group_fits, is.null, NA))) return(NULL)
+    mm <- init_params(model_state$mm, X, NULL)
+    K  <- mm$n_components
+    ref <- .sn_fitted(group_fits[[1L]]$mm)
+    w <- 0
+    for (g in seq_len(G)) {
+      one <- group_fits[[g]]$mm
+      perm <- if (g == 1L) seq_len(K) else
+        tryCatch(align_classes(ref, .sn_fitted(one)), error = function(e) seq_len(K))
+      it <- (g - 1L) * J + seq_len(J); fc <- G * J + (g - 1L) * Fn + seq_len(Fn)
+      A <- one$parameters$alpha[perm, , drop = FALSE]
+      # The class now first is the reference: with shared loadings its factor
+      # means move into the intercepts exactly (.fmm_reanchor()'s shift).
+      if (!.fmm_by_class(one) && isTRUE(one$fmm$intercepts_equal)) {
+        a1 <- A[1L, J + seq_len(Fn)]
+        A[, J + seq_len(Fn)] <- sweep(A[, J + seq_len(Fn), drop = FALSE], 2, a1)
+        A[, seq_len(J)] <- sweep(A[, seq_len(J), drop = FALSE], 2,
+                                 as.vector(one$design[, J + seq_len(Fn), drop = FALSE] %*% a1), "+")
+      }
+      mm$parameters$alpha[, it] <- A[, seq_len(J)]
+      mm$parameters$alpha[, fc] <- A[, J + seq_len(Fn)]
+      mm$parameters$theta[, it] <- one$parameters$theta[perm, , drop = FALSE]
+      for (k in seq_len(K)) {
+        P <- mm$parameters$psi[[k]]
+        P[fc - G * J, fc - G * J] <- one$parameters$psi[[perm[k]]]
+        mm$parameters$psi[[k]] <- P
+      }
+      L1 <- if (.fmm_by_class(one)) lapply(one$parameters$lambda[perm], function(L) matrix(L, J))
+            else rep(list(one$design[, J + seq_len(Fn), drop = FALSE]), K)
+      if (.fmm_by_class(mm)) {
+        for (k in seq_len(K)) {
+          L <- matrix(mm$parameters$lambda[[k]], G * J)
+          L[it, fc - G * J] <- L1[[k]]
+          mm$parameters$lambda[[k]] <- L
+        }
+      } else mm$design[it, fc] <- L1[[1L]]
+      w <- w + group_fits[[g]]$weights[perm] / G
+    }
+    list(weights = w, mm = .sn_cons_enforce(.sn_psi_apply_fixed(mm)))
+  }
+}
+
+# A tie that reaches a fixed cell would hold free parameters at that value
+# without saying so; the table has to say it.
+.fmm_cons_check <- function(gs) {
+  for (nm in names(gs)) {
+    g <- gs[[nm]]
+    f <- !is.na(g$fixed) & !is.na(g$tie)
+    if (!any(f)) next
+    bad <- unique(g$tie[f])
+    if (any(is.na(g$fixed[!is.na(g$tie) & g$tie %in% bad])))
+      stop("`constraints` ties a parameter to one it fixes. Give every member ",
+           "of the tie the value instead.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+# The free loadings as a K x (free cells) matrix, one row per class (the
+# same row repeated when the classes share them), and back.
+.fmm_lam_mat <- function(ms) {
+  if (is.null(ms$fmm)) return(matrix(0, ms$n_components, 0))
+  lc <- .fmm_lambda_cells(ms); K <- ms$n_components; nl0 <- nrow(lc)
+  if (!nl0) return(matrix(0, K, 0))
+  if (.fmm_by_class(ms))
+    return(matrix(t(vapply(ms$parameters$lambda, function(L) matrix(L, nrow(ms$fmm$lambda_free))[lc],
+                           numeric(nl0))), K, nl0))
+  J <- ms$fmm$n_items
+  matrix(ms$design[cbind(lc[, 1L], J + lc[, 2L])], K, nl0, byrow = TRUE)
+}
+.fmm_lam_mat_set <- function(ms, M) {
+  if (is.null(ms$fmm)) return(ms)
+  lc <- .fmm_lambda_cells(ms)
+  if (!nrow(lc)) return(ms)
+  if (!.fmm_by_class(ms)) {
+    J <- ms$fmm$n_items
+    ms$design[cbind(lc[, 1L], J + lc[, 2L])] <- M[1L, ]
+    return(ms)
+  }
+  for (k in seq_len(ms$n_components)) {
+    L <- matrix(ms$parameters$lambda[[k]], nrow(ms$fmm$lambda_free))
+    L[lc] <- M[k, ]
+    ms$parameters$lambda[[k]] <- L
+  }
+  ms
+}
+
+# The rows of a factor mixture's table, one per class: a row whose `class`
+# is NA stands for every class, and so does any row on a kind of parameter
+# the classes share (loadings under `loadings_equal`, intercepts under
+# `intercepts_equal`, residual variances under `variances_equal`), whatever
+# class it names. Rows that become identical collapse into one.
+.fmm_cons_expand <- function(cn, mm, K) {
+  # With known groups a row names an item as the user knows it plus a
+  # `group` (a level of the grouping variable, or its number); NA stands for
+  # every group. The row is moved onto that group's copy of the item.
+  gr <- mm$fmm$groups
+  if (!is.null(gr)) {
+    g <- cn$group
+    num <- suppressWarnings(as.integer(g))
+    gi <- ifelse(is.na(g), NA_integer_,
+                 ifelse(g %in% gr$levels, match(g, gr$levels), num))
+    if (any(!is.na(g) & (is.na(gi) | gi < 1L | gi > gr$G)))
+      stop(sprintf("A `group` in `constraints` must be one of the groups (%s).",
+                   paste(gr$levels, collapse = ", ")), call. = FALSE)
+    all_g <- is.na(gi)
+    cn <- rbind(cn[!all_g, , drop = FALSE],
+                cn[rep(which(all_g), each = gr$G), , drop = FALSE])
+    gi <- c(gi[!all_g], rep(seq_len(gr$G), sum(all_g)))
+    known <- cn$item %in% gr$items
+    cn$item[known] <- paste0("G", gi[known], ".", cn$item[known])
+    cn$group <- as.character(gi)
+  }
+  shared <- c(loading = !.fmm_by_class(mm),
+              mean = isTRUE(mm$fmm$intercepts_equal),
+              variance = isTRUE(mm$theta_equal))
+  every <- is.na(cn$class) | (cn$parameter %in% names(shared) &
+                                shared[match(cn$parameter, names(shared))] %in% TRUE)
+  if (!any(every)) return(cn)
+  one  <- cn[!every, , drop = FALSE]
+  many <- cn[rep(which(every), each = K), , drop = FALSE]
+  many$class <- rep(seq_len(K), sum(every))
+  out <- unique(rbind(one, many))
+  rownames(out) <- NULL
+  out
+}
+
+# The rules a factor mixture adds: a loading row names an indicator whose
+# loading is estimated (not a factor's first indicator, whose loading of 1
+# sets the factor's scale); no residual covariance is freed beside factors.
+.fmm_cons_validate <- function(cn, items, mm) {
+  if (any(cn$parameter == "covariance"))
+    stop("`constraints` names a covariance, but a factor mixture frees none.",
+         call. = FALSE)
+  ld <- cn$parameter == "loading"
+  if (any(ld)) {
+    lf <- mm$fmm$lambda_free
+    j  <- match(cn$item[ld], items)
+    free <- rowSums(lf)[j] > 0
+    if (!all(free)) {
+      it <- unique(cn$item[ld][!free])
+      on <- vapply(it, function(y) {
+        f <- which(mm$design[match(y, items), -seq_along(items), drop = FALSE] != 0)
+        if (length(f)) colnames(mm$design)[length(items) + f[1L]] %||% "its factor" else NA_character_
+      }, "")
+      msg <- ifelse(is.na(on),
+        sprintf("%s loads on no factor", it),
+        sprintf("%s is the first indicator of %s, whose loading is fixed at 1 to set the factor's scale (list another indicator first in `factors` to fix or tie this one)", it, on))
+      stop(sprintf("`constraints` names the loading of %s.", paste(msg, collapse = "; ")),
+           call. = FALSE)
+    }
+  }
+  invisible(NULL)
 }
 
 # Free loadings, in .qn_pack_sn_full()'s order (column by column), the same
@@ -300,7 +615,7 @@
   ms$parameters$gamma <- rep(list(matrix(0, J + Fn, 0)), K)
   ms$parameters$psi   <- rep(list(psi / 2), K)
   ms$parameters$theta <- matrix(th, K, J, byrow = TRUE)
-  .sn_cons_enforce(ms)
+  .sn_cons_enforce(.sn_psi_apply_fixed(ms))
 }
 
 # ------------------------------------------------------------------------------
@@ -314,9 +629,9 @@
   gs <- .sn_cons(ms)
   sl <- .sn_psi_slots(ms)
   lc <- .fmm_lambda_cells(ms)
-  na <- gs$alpha$n_slot; nl <- .fmm_n_loadings(ms); np <- sl$n
+  na <- gs$alpha$n_slot; nl <- gs$lambda$n_slot; np <- sl$n
   nt <- gs$theta$n_slot
-  list(ga = gs$alpha, gt = gs$theta, sl = sl, lc = lc, nl = nl,
+  list(ga = gs$alpha, gt = gs$theta, gl = gs$lambda, sl = sl, lc = lc, nl = nl,
        by_class = .fmm_by_class(ms),
        off_l = na, off_p = na + nl, off_t = na + nl + np,
        n = na + nl + np + nt)
@@ -328,8 +643,11 @@
   ga <- lay$ga; gt <- lay$gt
   A <- ga$fixed; ok <- !is.na(ga$slot); A[ok] <- u[ga$slot[ok]]
   ms$parameters$alpha <- A
-  if (nrow(lay$lc))
-    ms <- .fmm_lam_set(ms, u[lay$off_l + seq_len(lay$nl)])
+  if (nrow(lay$lc)) {
+    gl <- lay$gl; M <- gl$fixed; ok <- !is.na(gl$slot)
+    M[ok] <- u[lay$off_l + gl$slot[ok]]
+    ms <- .fmm_lam_mat_set(ms, M)
+  }
   ms$parameters$psi <- .sn_psi_build(lay$sl, u[lay$off_p + seq_len(lay$sl$n)])
   Th <- gt$fixed; ok <- !is.na(gt$slot)
   Th[ok] <- exp(u[lay$off_t + gt$slot[ok]])
@@ -342,8 +660,10 @@
   u <- numeric(lay$n)
   ga <- lay$ga; ok <- !is.na(ga$slot)
   u[ga$slot[ok]] <- ms$parameters$alpha[ok]
-  if (nrow(lay$lc))
-    u[lay$off_l + seq_len(lay$nl)] <- .fmm_lam_vec(ms)
+  if (nrow(lay$lc)) {
+    gl <- lay$gl; ok <- !is.na(gl$slot)
+    u[lay$off_l + gl$slot[ok]] <- .fmm_lam_mat(ms)[ok]
+  }
   sl <- lay$sl
   for (k in rev(seq_len(ms$n_components))) {
     P <- ms$parameters$psi[[k]]
@@ -399,9 +719,10 @@
     for (c in which(!is.na(sa))) Jm[, sa[c]] <- Jm[, sa[c]] + L[, c]
     LP <- Lam %*% ms$parameters$psi[[k]]
     ak <- ms$parameters$alpha[k, J + seq_len(Fn)]
-    lo_k <- lay$off_l + if (lay$by_class) (k - 1L) * nrow(lay$lc) else 0L
     for (i in seq_len(nrow(lay$lc))) {
-      j <- lay$lc[i, 1L]; f <- lay$lc[i, 2L]; col <- lo_k + i
+      s <- lay$gl$slot[k, i]
+      if (is.na(s)) next                                   # a fixed loading
+      j <- lay$lc[i, 1L]; f <- lay$lc[i, 2L]; col <- lay$off_l + s
       Jm[j, col] <- Jm[j, col] + ak[f]
       D <- matrix(0, J, J); D[j, ] <- LP[, f]; D <- D + t(D)
       JS[, col] <- JS[, col] + as.vector(D)
@@ -494,15 +815,24 @@
 # part of the model rather than a labelling: the class whose factor means are
 # held at zero keeps them, wherever the sort put it, and the identification
 # grids follow it there.
-.fmm_reanchor <- function(mm) {
+#
+# The same holds with known groups: when a group's factor mean is anchored to
+# the first group's (scalar invariance), the reference class's mean in that
+# group is free, and shifting it into that group's intercepts would pull them
+# off the first group's. `new_order` is the sort's permutation (new class i
+# was class new_order[i]), so the reference is found where it went.
+.fmm_reanchor <- function(mm, new_order = NULL) {
   if (!.is_fmm(mm) || !isTRUE(mm$fmm$intercepts_equal)) return(mm)
   J <- mm$fmm$n_items; p <- ncol(mm$design); fc <- (J + 1L):p
   A <- mm$parameters$alpha
-  if (.fmm_by_class(mm)) {
-    ref <- which(apply(A[, fc, drop = FALSE] == 0, 1L, all))[1L]
+  if (.fmm_by_class(mm) || !is.null(mm$fmm$groups)) {
+    ref <- if (!is.null(new_order)) match(mm$fmm$reference %||% 1L, new_order) else
+      which(apply(A[, fc, drop = FALSE] == 0, 1L, all))[1L]
     if (!is.na(ref) && ref != mm$fmm$reference) {
       mm$fmm$reference <- ref
       mm$sn_ties$grids <- .fmm_grids(mm, ref)
+      if (!is.null(mm$constraints))
+        mm$constraints$grids <- .fmm_grids(mm, ref, mm$constraints$table)
     }
     return(mm)
   }
@@ -625,6 +955,31 @@
   }
   out$th <- rows(p$theta, "residual_variance", nm)
   do.call(rbind, unname(out))
+}
+
+# The `constrained` column for those rows (.constraints_row_labels()): the
+# user's "fixed" or label on a loading, intercept or residual variance, NA on
+# everything else (a marker's 1 and the reference class's zero factor means
+# identify the model; they are not constraints the user wrote).
+.fmm_row_labels <- function(mm, n_rows) {
+  gs <- mm$constraints$grids; K <- mm$n_components
+  J  <- mm$fmm$n_items; Fn <- ncol(mm$design) - J
+  lam <- mm$design[, J + seq_len(Fn), drop = FALSE]
+  on  <- which(lam != 0 | mm$fmm$lambda_free, arr.ind = TRUE)
+  on  <- on[order(on[, 2L], on[, 1L]), , drop = FALSE]
+  lc  <- .fmm_lambda_cells(mm)
+  L   <- matrix(NA_character_, K, nrow(on))
+  for (r in seq_len(nrow(on))) {
+    i <- which(lc[, 1L] == on[r, 1L] & lc[, 2L] == on[r, 2L])
+    if (length(i)) L[, r] <- gs$lambda$label[, i]
+  }
+  nfc <- if (Fn > 1L) Fn * (Fn - 1L) / 2L else 0L
+  lab <- c(as.vector(L), as.vector(gs$alpha$label[, seq_len(J), drop = FALSE]),
+           rep(NA_character_, K * (2L * Fn + nfc)), as.vector(gs$theta$label))
+  out <- rep(NA_character_, n_rows)
+  k <- seq_len(min(n_rows, length(lab)))
+  out[k] <- lab[k]
+  out
 }
 
 # measurement_summary()'s printout of a factor mixture.

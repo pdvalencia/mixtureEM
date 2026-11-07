@@ -233,7 +233,10 @@ indicator variances invariant, i.e.
 the fully heterogeneous one, that their invariance test compares against.
 The two are alternatives, not combinable. Categorical indicators have a
 single kind of parameter, so for them this constraint and
-\code{group_invariant_items} coincide and only the latter is offered.}
+\code{group_invariant_items} coincide and only the latter is offered.
+For a factor mixture (\code{factors}) the kinds are \code{"loadings"}
+(metric invariance), \code{"intercepts"} (with \code{"loadings"},
+scalar invariance) and \code{"variances"} (the residual variances).}
 
 \item{group_prevalence_equal}{Class indices (or \code{TRUE} for all
 classes) whose prevalence is held to one shared value across every group,
@@ -379,9 +382,24 @@ For a polytomous (nominal) item a fixed value names its
 what is left; a \code{label} with \code{category = NA} holds the item's
 whole vector of category probabilities equal across classes.
 
-Available for binary, continuous and nominal items, on single-group
-models without \code{predictors_items}; ordinal and count items
-follow.}
+On a factor mixture (\code{factors}) the parameters are
+\code{"loading"} (an indicator's loading on its factor; the first
+indicator of each factor loads 1 and cannot be named), \code{"mean"}
+(the item's intercept) and \code{"variance"} (its residual variance). A
+row whose \code{class} is \code{NA} stands for every class, and so does
+any row on a kind of parameter the classes already share (the loadings
+unless \code{loadings_equal = FALSE}, the intercepts unless
+\code{intercepts_equal = FALSE}, the residual variances under
+\code{variances_equal}); a \code{label} may tie different items, which
+is how a loading or intercept is held equal across waves. With
+\code{group}, a \code{group} column names the group (a level of the
+grouping variable or its number; \code{NA} for every group), so a label
+shared across groups is a cross-group equality and partial invariance is
+a few rows.
+
+Available for binary, continuous and nominal items and factor mixtures,
+on single-group models (multiple-group for a factor mixture) without
+\code{predictors_items}; ordinal and count items follow.}
 
 \item{n_steps}{Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 (bias-adjusted three-step; recommended when a structural model is
@@ -775,10 +793,27 @@ enumerates factor mixtures and sets them beside the profile models, and
 (\code{predictors}), a distal \code{outcome} (in one, two or three
 steps, or added later with \code{\link{add_covariates}} and
 \code{\link{add_outcome}}) and survey designs (\code{weights},
-\code{strata}, \code{cluster}) work as for any other model. Not yet
-available together with \code{residual_covariances}, \code{group},
-\code{constraints}, \code{predictors_items}, \code{start_from} or
-\code{refine_from}.}
+\code{strata}, \code{cluster}) work as for any other model.
+
+Loadings, intercepts and residual variances can be fixed or held equal
+with rows of \code{constraints} (\code{parameter = "loading"}), for
+instance the same item's loading and intercept tied across the factors
+of several waves.
+
+With \code{group} (and \code{n_steps = 1}) each group gets its own copy
+of the factor model and class sizes depend on the group: nothing shared
+across groups is the configural model; \code{group_invariant_params =
+  "loadings"} the metric one; \code{c("loadings", "intercepts")} the
+scalar one, in which the groups' factor means are compared in every
+class (the first group's reference class at zero). Partial invariance is
+written as rows of \code{constraints} with a \code{group} column. Each
+group's own fit serves as a starting point, as for the other
+multiple-group models.
+
+Not yet available together with \code{residual_covariances},
+\code{group_invariant_items}, \code{predictors_items},
+\code{start_from} or \code{refine_from}, nor with \code{group} in
+\code{\link{compare_mixtures}} and \code{\link{blrt}}.}
 
 \item{intercepts_equal}{Logical, for a factor mixture: hold the item
 intercepts equal across classes (the default), so that the classes differ

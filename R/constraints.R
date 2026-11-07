@@ -48,13 +48,15 @@
   multinoulli   = c(probability = "pis"),
   # A latent profile model with residual covariances (R/sn_constraints.R).
   structured_normal = c(mean = "alpha", variance = "theta",
-                        covariance = "theta_cov"))
+                        covariance = "theta_cov", loading = "lambda"))
 
 .constraints_family <- function(mm) {
   fam <- sub("_nan$", "", class(mm)[1])
   # The structured-normal emission only on the latent profile route; the
   # growth models take their own `fix`.
-  if (fam == "structured_normal" && !.is_lpa_cov(mm)) return(NA_character_)
+  # A factor mixture (R/factor_mixture.R) is the same emission with loadings.
+  if (fam == "structured_normal" && !.is_lpa_cov(mm) && !.is_fmm(mm))
+    return(NA_character_)
   if (fam %in% names(.constraints_params)) fam else NA_character_
 }
 
@@ -92,7 +94,15 @@
     class     = suppressWarnings(as.integer(constraints$class)),
     value     = suppressWarnings(as.numeric(col("value", NA_real_))),
     label     = as.character(col("label", NA_character_)),
+    group     = as.character(col("group", NA_character_)),
     stringsAsFactors = FALSE)
+  if (any(!is.na(cn$group)) && is.null(mm$fmm$groups))
+    stop("`constraints` names a `group`, but this model has no groups; a ",
+         "`group` column belongs to a factor mixture fitted with `group =`.",
+         call. = FALSE)
+  # On a factor mixture a row with no class, or on a kind of parameter the
+  # classes share, stands for every class (.fmm_cons_expand()).
+  if (.is_fmm(mm)) cn <- .fmm_cons_expand(cn, mm, K)
 
   if (any(!is.na(cn$block)))
     stop("`constraints` names a `block`, but this model has no blocks.",
@@ -109,8 +119,11 @@
                  switch(fam,
                    bernoulli = "only \"probability\" (the probability of a 1)",
                    multinoulli = "only \"probability\" (one per category)",
-                   structured_normal = paste0("\"mean\", \"variance\" and ",
-                                              "\"covariance\" (a freed pair)"),
+                   structured_normal = if (.is_fmm(mm))
+                     paste0("\"loading\", \"mean\" (an intercept) and ",
+                            "\"variance\" (a residual variance)") else
+                     paste0("\"mean\", \"variance\" and ",
+                            "\"covariance\" (a freed pair)"),
                    "\"mean\" and \"variance\"")), call. = FALSE)
   bad <- setdiff(unique(cn$item[cn$parameter != "covariance"]), item_names)
   if (length(bad))
@@ -369,6 +382,7 @@
 # "fixed", the tie's label, or NA. `n_rows` caps it, since
 # measurement_summary() shows a continuous item's means alone.
 .constraints_row_labels <- function(mm, n_rows) {
+  if (.is_fmm(mm)) return(.fmm_row_labels(mm, n_rows))
   out <- rep(NA_character_, n_rows)
   lab <- unlist(lapply(mm$constraints$grids, function(g)
     as.vector(if (is.null(mm$max_val)) g$label else

@@ -108,8 +108,9 @@ test_that("what a factor mixture cannot do yet is refused by name", {
                "at least two")
   expect_error(fit_mixture(X, 2, measurement = "continuous", factors = list(A = c("y1", "zz"))),
                "not among the indicators")
-  expect_error(fit_mixture(X, 2, measurement = "continuous", factors = .fmm_one,
-                           group = rep(1:2, 50)),
+  expect_error(compare_mixtures(X, k_range = 1:2, measurement = "continuous",
+                                factors = .fmm_one, group = rep(1:2, 50),
+                                n_cores = 1),
                "not available yet together with `group`")
   expect_error(compare_mixtures(X, k_range = 1:2, measurement = "continuous",
                                 intercepts_equal = FALSE, n_cores = 1),
@@ -301,4 +302,98 @@ test_that("loadings by class: count, scores, reference class, reporting", {
 
   expect_error(fit_mixture(X, 2, measurement = "continuous", loadings_equal = FALSE),
                "name its factors")
+})
+
+test_that("loading rows in the constraint table: fixed, tied, counted, labelled, scored", {
+  X <- .fmm_sim(n = 300, na = 30)
+  cn <- data.frame(parameter = "loading", item = c("y3", "y4", "y5"), class = NA,
+                   value = c(0.8, NA, NA), label = c(NA, "a", "a"))
+  fit <- fit_mixture(X, n_classes = 2, measurement = "continuous", factors = .fmm_one,
+                     constraints = cn, n_init = 2, random_state = 1, n_cores = 1)
+  L <- fit$factor_mixture$loadings
+  expect_equal(L["y3", 1], 0.8)
+  expect_equal(L["y4", 1], L["y5", 1])
+  expect_equal(fit$metrics$n_params, 18)          # 20 free, one fixed, one tie
+  me <- measurement_estimates(fit, se = "hessian")
+  ld <- me[me$parameter == "loading", ]
+  expect_equal(ld$constrained[ld$item == "F by y3"], c("fixed", "fixed"))
+  expect_equal(ld$constrained[ld$item == "F by y5"], c("a", "a"))
+  expect_true(all(is.na(ld$se[ld$item == "F by y3"])))
+  expect_equal(ld$se[ld$item == "F by y4"], ld$se[ld$item == "F by y5"])
+  expect_true(all(is.finite(ld$se[ld$item == "F by y2"])))
+  pr <- .qn_mixture_problem(fit, fit$data, fit$Y)
+  free <- setdiff(seq_along(pr$par), pr$fixed)
+  set.seed(3)
+  par <- pr$par + rnorm(length(pr$par), sd = 0.05)
+  an <- .qn_mixture_scores(pr$unpack(par), pr$lay, fit$data, pr$Yp)
+  fd <- .qn_fd_scores(pr$case_ll, par, free)
+  expect_lt(max(abs(an$S[, free, drop = FALSE] - fd)), 1e-5)
+
+  # Loadings by class, every one tied across the classes, is the shared model.
+  X <- .fmm_sim(n = 300)
+  eq <- fit_mixture(X, n_classes = 2, measurement = "continuous", factors = .fmm_one,
+                    bayes_constants = .fmm_ml, n_init = 4, random_state = 2, n_cores = 1)
+  tie <- data.frame(parameter = "loading", item = paste0("y", 2:6), class = NA,
+                    label = paste0("l", 2:6))
+  bc <- fit_mixture(X, n_classes = 2, measurement = "continuous", factors = .fmm_one,
+                    loadings_equal = FALSE, constraints = tie, bayes_constants = .fmm_ml,
+                    n_init = 4, random_state = 2, n_cores = 1)
+  expect_equal(bc$metrics$ll, eq$metrics$ll, tolerance = 1e-6)
+  expect_equal(bc$metrics$n_params, eq$metrics$n_params)
+
+  expect_error(fit_mixture(X, 2, measurement = "continuous", factors = .fmm_one,
+                           constraints = data.frame(parameter = "loading", item = "y1",
+                                                    class = 1, value = 2)),
+               "first indicator of F")
+  expect_error(fit_mixture(X, 2, measurement = "continuous", residual_covariances = "all",
+                           constraints = data.frame(parameter = "loading", item = "y2",
+                                                    class = 1, value = 2)),
+               "no factors")
+  expect_error(fit_mixture(X, 2, measurement = "continuous", factors = .fmm_one,
+                           constraints = data.frame(parameter = "loading", item = "y2",
+                                                    class = 1, group = 2, value = 2)),
+               "has no groups")
+})
+
+test_that("known groups: configural, metric through the table, scalar anchored", {
+  set.seed(11)
+  X <- rbind(.fmm_sim(n = 250, seed = 4), .fmm_sim(n = 250, seed = 5) * 1.2 + 0.3)
+  g <- rep(c("a", "b"), each = 250)
+  # Configural: nothing shared across groups, so the groups' own fits side by side.
+  conf <- fit_mixture(X, n_classes = 2, measurement = "continuous", factors = .fmm_one,
+                      group = g, n_steps = 1, bayes_constants = .fmm_ml,
+                      n_init = 4, random_state = 1, n_cores = 1)
+  one <- vapply(c("a", "b"), function(h)
+    fit_mixture(X[g == h, ], n_classes = 2, measurement = "continuous", factors = .fmm_one,
+                bayes_constants = .fmm_ml, n_init = 4, random_state = 1,
+                n_cores = 1)$metrics$ll, 1)
+  expect_equal(conf$metrics$ll, sum(one), tolerance = 1e-5)
+  expect_equal(conf$metrics$n_params, 2 * 19 + 2)
+  # Metric: the shortcut and the same ties written as table rows agree.
+  met <- fit_mixture(X, n_classes = 2, measurement = "continuous", factors = .fmm_one,
+                     group = g, group_invariant_params = "loadings", n_steps = 1,
+                     bayes_constants = .fmm_ml, n_init = 4, random_state = 1, n_cores = 1)
+  tab <- fit_mixture(X, n_classes = 2, measurement = "continuous", factors = .fmm_one,
+                     group = g, n_steps = 1, bayes_constants = .fmm_ml,
+                     constraints = data.frame(parameter = "loading", item = paste0("y", 2:6),
+                                              class = NA, group = NA,
+                                              label = paste0("l", 2:6)),
+                     n_init = 4, random_state = 1, n_cores = 1)
+  expect_equal(tab$metrics$ll, met$metrics$ll, tolerance = 1e-5)
+  expect_equal(met$metrics$n_params, conf$metrics$n_params - 5)
+  expect_equal(tab$metrics$n_params, met$metrics$n_params)
+  # Scalar: intercepts shared by the groups, the second group's factor mean free
+  # in every class. The intercepts must stay shared after the classes are sorted.
+  sca <- fit_mixture(X, n_classes = 2, measurement = "continuous", factors = .fmm_one,
+                     group = g, group_invariant_params = c("loadings", "intercepts"),
+                     n_steps = 1, bayes_constants = .fmm_ml, n_init = 4,
+                     random_state = 1, n_cores = 1)
+  nu <- sca$factor_mixture$intercepts
+  expect_equal(unname(nu[, 1:6]), unname(nu[, 7:12]))
+  expect_equal(sca$metrics$n_params, met$metrics$n_params - 6 + 1)
+  me <- measurement_estimates(sca, se = "hessian")
+  expect_true(all(is.finite(me$se[me$parameter == "residual_variance"])))
+  expect_error(fit_mixture(X, 2, measurement = "continuous", factors = .fmm_one,
+                           group = g, group_invariant_items = "y2"),
+               "not available for a factor mixture")
 })

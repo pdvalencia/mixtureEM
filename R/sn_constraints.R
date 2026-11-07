@@ -29,11 +29,14 @@
 #     constrained coordinates and back, sums the scores and curvature onto
 #     them, and gives a fixed cell its value. Nothing downstream needs to know.
 
-.sn_cons_kinds <- c(mean = "alpha", variance = "theta", covariance = "theta_cov")
+.sn_cons_kinds <- c(mean = "alpha", variance = "theta", covariance = "theta_cov",
+                    loading = "lambda")
 
 # The constraint grids of a structured-normal state, or NULL. A user's table
 # lives in `constraints`; the across-group ties of a multiple-group model in
-# `sn_ties`. The two are never combined.
+# `sn_ties`. On a factor mixture the table's grids already hold the
+# identification ties as well (.fmm_grids()); elsewhere the two are never
+# combined.
 .sn_cons <- function(ms) {
   g <- ms$constraints$grids %||% ms$sn_ties$grids
   if (is.null(g) || is.null(g$alpha)) NULL else g
@@ -46,8 +49,13 @@
 # overlap merge into one tie.
 .sn_cons_grids <- function(ms, fixed, lab) {
   K <- ms$n_components
+  # A factor mixture's free loadings (R/factor_mixture.R), one column per
+  # free cell of Lambda in .fmm_lambda_cells()'s order, one row per class even
+  # when the classes share them (`loadings_equal` is then a tie of each
+  # column, as `variances_equal` is of Theta's).
+  nl0 <- if (is.null(ms$fmm)) 0L else sum(ms$fmm$lambda_free)
   dims <- list(alpha = c(K, ncol(ms$design)), theta = c(K, nrow(ms$design)),
-               theta_cov = c(K, NROW(ms$theta_pairs)))
+               theta_cov = c(K, NROW(ms$theta_pairs)), lambda = c(K, nl0))
   sizes <- vapply(dims, prod, numeric(1))
   off <- c(0, cumsum(sizes))[seq_along(sizes)]
   names(off) <- names(dims)
@@ -64,6 +72,8 @@
     for (j in seq_len(dims$theta[2])) join(cell("theta", seq_len(K), j))
   if (dims$theta_cov[2] && .sn_cov_equal(ms))
     for (j in seq_len(dims$theta_cov[2])) join(cell("theta_cov", seq_len(K), j))
+  if (nl0 && !.fmm_by_class(ms))
+    for (j in seq_len(nl0)) join(cell("lambda", seq_len(K), j))
   for (nm in names(dims)) {
     L <- lab[[nm]]
     if (is.null(L)) next
@@ -96,14 +106,14 @@
   gs <- .sn_cons(ms)
   if (is.null(gs)) return(ms)
   for (nm in names(gs)) {
-    P <- ms$parameters[[nm]]
+    P <- if (nm == "lambda") .fmm_lam_mat(ms) else ms$parameters[[nm]]
     if (is.null(P) || !length(P)) next
     g <- gs[[nm]]
     ok <- !is.na(g$tie)
     if (any(ok)) P[ok] <- stats::ave(P[ok], g$tie[ok])
     f <- !is.na(g$fixed)
     P[f] <- g$fixed[f]
-    ms$parameters[[nm]] <- P
+    if (nm == "lambda") ms <- .fmm_lam_mat_set(ms, P) else ms$parameters[[nm]] <- P
   }
   ms
 }
@@ -125,18 +135,23 @@
     fixed = tf(as.vector(g$fixed[rows, , drop = FALSE])))
   pa <- pick(a, seq_len(nrow(a$slot)), 0L, identity)
   # A factor mixture (R/factor_mixture.R) packs its Psi between the means and
-  # the variances, and its loadings last; neither is constrained by the
-  # grids, so each passes through as coordinates of its own.
-  np <- .sn_cons_n_psi(ms); nl <- .fmm_n_loadings(ms)
+  # the variances, which passes through as coordinates of its own, and its
+  # loadings last: one row of the loading grid when the classes share them
+  # (.fmm_lam_vec()'s order), every class's row in turn when they do not.
+  np <- .sn_cons_n_psi(ms)
   pp <- list(slot = a$n_slot + seq_len(np), fixed = rep(NA_real_, np))
   pt <- pick(t, th$rows, a$n_slot + np, function(v) 0.5 * log(v))
   pc <- if (length(cv$slot)) pick(cv, th$crows, a$n_slot + np + t$n_slot, identity) else
     list(slot = integer(0), fixed = numeric(0))
   n0 <- a$n_slot + np + t$n_slot + cv$n_slot
-  pl <- list(slot = n0 + seq_len(nl), fixed = rep(NA_real_, nl))
+  gl <- gs$lambda
+  pl <- if (is.null(gl) || !length(gl$slot)) list(slot = integer(0), fixed = numeric(0))
+  else if (.fmm_by_class(ms))
+    list(slot = as.vector(t(gl$slot)) + n0, fixed = as.vector(t(gl$fixed)))
+  else list(slot = gl$slot[1L, ] + n0, fixed = gl$fixed[1L, ])
   list(slot = c(pa$slot, pp$slot, pt$slot, pc$slot, pl$slot),
        fixed = c(pa$fixed, pp$fixed, pt$fixed, pc$fixed, pl$fixed),
-       n = n0 + nl)
+       n = n0 + (gl$n_slot %||% 0L))
 }
 
 # How many entries .qn_pack_sn_full() gives Psi (none without random effects).
@@ -266,7 +281,8 @@
 }
 
 # n_parameters(): the coordinates.
-.sn_cons_n <- function(gs) gs$alpha$n_slot + gs$theta$n_slot + gs$theta_cov$n_slot
+.sn_cons_n <- function(gs) gs$alpha$n_slot + gs$theta$n_slot + gs$theta_cov$n_slot +
+  (gs$lambda$n_slot %||% 0L)
 
 # ------------------------------------------------------------------------------
 # The user's table
@@ -307,6 +323,10 @@
            "across the classes. Set `covariances_equal = FALSE` and say in ",
            "the table which covariances are equal.", call. = FALSE)
   }
+  if (.is_fmm(mm)) return(.fmm_cons_validate(cn, items, mm))
+  if (any(cn$parameter == "loading"))
+    stop("`constraints` names a loading, but this model has no factors. ",
+         "Loadings belong to a factor mixture (`factors =`).", call. = FALSE)
   if (any(cn$parameter == "variance") && isTRUE(mm$theta_equal))
     stop("`constraints` fixes or ties class variances, but `variances_equal` ",
          "already holds every item's variance equal across the classes. Set ",
@@ -317,6 +337,8 @@
 
 # The grids from a validated table.
 .sn_cons_build <- function(cn, items, K, mm) {
+  if (.is_fmm(mm))
+    return(list(table = cn, grids = .fmm_grids(mm, mm$fmm$reference %||% 1L, cn)))
   pr <- mm$theta_pairs
   P  <- NROW(pr)
   shape <- list(alpha = length(items), theta = length(items), theta_cov = P)
