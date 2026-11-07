@@ -103,6 +103,10 @@
 #'   covariance matrix (see Details of [`fit_mixture()`]'s
 #'   `residual_covariances`). Set by `fit_mixture()` for a latent profile model
 #'   with residual covariances; the growth models leave it off.
+#' @param factor_spec Set by `fit_mixture()` for a factor mixture
+#'   (its `factors` argument): `lambda_free`, an indicators-by-factors logical
+#'   matrix of the loadings estimated (the design's factor columns hold the
+#'   fixed ones), and `intercepts_equal`.
 #' @param ties,prior_s2,prior_scale Set by `fit_mixture()` for a
 #'   multiple-group latent profile model with residual covariances, fitted on
 #'   the group-padded data: `ties` holds label matrices (the shapes of the
@@ -125,6 +129,7 @@ structured_normal_model <- function(n_components, design,
                                     theta_prior = FALSE,
                                     ties = NULL, prior_s2 = NULL,
                                     prior_scale = 1,
+                                    factor_spec = NULL,
                                     ...) {
   p <- ncol(design)
   if (!psi %in% c("equal", "variances", "free"))
@@ -318,6 +323,9 @@ structured_normal_model <- function(n_components, design,
   class(state) <- c("structured_normal", "emission")
   if (!is.null(ties) && any(vapply(ties, function(L) any(!is.na(L)), logical(1))))
     state$sn_ties <- list(grids = .sn_cons_grids(state, list(), ties))
+  # A factor mixture (fit_mixture(factors = ), R/factor_mixture.R): the
+  # factors' columns of the design are estimated loadings.
+  if (!is.null(factor_spec)) state <- .fmm_state(state, factor_spec)
   state
 }
 
@@ -461,6 +469,9 @@ structured_normal_model <- function(n_components, design,
   np <- length(.qn_pack_sn_full(ms)$par)
   g <- numeric(np); H <- matrix(0, np, np)
   if (!(a > 0)) return(list(g = g, H = H))
+  # A factor mixture's Sigma moves with its loadings and Psi as well, which
+  # this walk does not cover: NULL, so the finish differences the prior.
+  if (!is.null(ms$fmm)) return(NULL)
   K <- ms$n_components; c <- a / K
   Tn <- nrow(ms$design); D <- diag(s2, Tn)
   lo <- .qn_sn_layout(ms); pr <- ms$theta_pairs
@@ -1207,7 +1218,8 @@ structured_normal_model <- function(n_components, design,
 # class's residual cross-products follow at those means. A pattern observing
 # everything contributes exactly what it did before. Without growth-factor
 # covariates only. NULL when a Sigma cannot be factored.
-.sn_complete_moments <- function(model_state, X, resp, pats, shared) {
+.sn_complete_moments <- function(model_state, X, resp, pats, shared,
+                                 means = TRUE) {
   K  <- model_state$n_components
   L  <- model_state$design
   Tn <- nrow(L)
@@ -1265,6 +1277,10 @@ structured_normal_model <- function(n_components, design,
   }
   alpha <- model_state$parameters$alpha
   Sm <- vector("list", K)
+  # A factor mixture climbs its means with everything else
+  # (.fmm_m_step(), R/factor_mixture.R) and needs only the moments.
+  if (!means)
+    return(list(n = n, yb = sweep(ysum, 2, pmax(n, 1e-300), "/"), M2 = M2))
   for (k in seq_len(K)) {
     if (n[k] <= 1e-8) next
     S  <- Sig[[if (shared) 1L else k]]
@@ -1379,6 +1395,8 @@ structured_normal_model <- function(n_components, design,
 #' @exportS3Method
 init_params.structured_normal <- function(model_state, X, resp,
                                           random_state = NULL, ...) {
+  if (!is.null(model_state$fmm))
+    return(.fmm_init(model_state, X, random_state))
   if (!is.null(random_state)) set.seed(random_state)
 
   K  <- model_state$n_components
@@ -1580,6 +1598,8 @@ log_likelihood.structured_normal <- function(model_state, X, ...) {
 #' @exportS3Method
 m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) {
   if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
+  if (!is.null(model_state$fmm))
+    return(.fmm_m_step(model_state, X, resp, weights))
 
   K  <- model_state$n_components
   L  <- model_state$design
@@ -1870,8 +1890,9 @@ n_parameters.structured_normal <- function(model_state, ...) {
     nrow(model_state$theta_pairs) * (if (.sn_cov_equal(model_state)) 1L else K)
 
   # A fixed cell is no parameter and a tie is one (R/sn_constraints.R).
+  n_lam   <- .fmm_n_loadings(model_state)
   gs <- .sn_cons(model_state)
-  if (!is.null(gs)) return(.sn_cons_n(gs) + n_gamma + n_psi)
+  if (!is.null(gs)) return(.sn_cons_n(gs) + n_gamma + n_psi + n_lam)
 
-  K * p + n_gamma + n_psi + n_theta + n_pairs
+  K * p + n_gamma + n_psi + n_theta + n_pairs + n_lam
 }

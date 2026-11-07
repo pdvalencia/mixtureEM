@@ -20,6 +20,7 @@ structured_normal_model(
   ties = NULL,
   prior_s2 = NULL,
   prior_scale = 1,
+  factor_spec = NULL,
   ...
 )
 }
@@ -76,6 +77,11 @@ the group-padded data: \code{ties} holds label matrices (the shapes of the
 class means, variances and free covariances) whose equal labels are held
 equal; \code{prior_s2} the items' variances the covariance prior is centred
 on; \code{prior_scale} the share of the prior each group carries.}
+
+\item{factor_spec}{Set by \code{fit_mixture()} for a factor mixture
+(its \code{factors} argument): \code{lambda_free}, an indicators-by-factors logical
+matrix of the loadings estimated (the design's factor columns hold the
+fixed ones), and \code{intercepts_equal}.}
 
 \item{...}{Additional arguments, ignored.}
 }

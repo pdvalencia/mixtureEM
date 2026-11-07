@@ -90,6 +90,8 @@ sort_model_classes <- function(model_state) {
     if (!is.null(model_state$mm$parameters[["gamma"]]))
       model_state$mm$parameters$gamma <-
         model_state$mm$parameters$gamma[new_order]
+    # A factor mixture's reference class is the first (R/factor_mixture.R).
+    model_state$mm <- .fmm_reanchor(model_state$mm)
   }
 
   # --- Sort nested measurement model sub-model parameters ---
@@ -509,6 +511,9 @@ measurement_summary.default <- function(object,
     if (length(rc$group_invariant))
       cat(sprintf("\nHeld equal across groups: %s.\n",
                   paste(rc$group_invariant, collapse = "; ")))
+  } else if (!is.null(object$factor_mixture)) {
+    # A factor mixture (R/factor_mixture.R).
+    .fmm_print_summary(object$factor_mixture)
   } else if (!is.null(object$residual_covariances)) {
     rc <- object$residual_covariances
     print_item_matrix(rc$means, "CONTINUOUS MEANS", mm, "mean")
@@ -3068,8 +3073,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
     # A constrained model is refitted under the same table (R/constraints.R).
     if (!is.null(fitted_mm$constraints))
       list(constraints = fitted_mm$constraints$table),
-    # A profile model with residual covariances is refitted with them.
-    .lpa_cov_refit_args(fitted_mm))
+    # A profile model with residual covariances is refitted with them, and a
+    # factor mixture with its factors.
+    .lpa_cov_refit_args(fitted_mm), .fmm_refit_args(fitted_mm))
 
 # Level labels for every column of the user's indicators, so a recoded item can
 # say which of the original categories is the one whose probability is reported.
@@ -3569,6 +3575,47 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   apart for the mixed structures, such as class-varying variances with one
 #'   covariance shared by the classes, or one association that differs in
 #'   sign between classes.
+#' @param factors A factor mixture model (mixture confirmatory factor
+#'   analysis): a named list with one element per factor, each naming the
+#'   continuous indicators that load on it, e.g. \code{list(F1 = c("y1",
+#'   "y2", "y3"), F2 = c("y4", "y5", "y6"))}. Within each class the
+#'   indicators then follow a confirmatory factor model, so the classes need
+#'   not account for the items' covariation on their own: an item's response
+#'   is its intercept plus its loading times the case's factor score plus a
+#'   residual, and the factors of a model with several are correlated. Each
+#'   indicator loads on one factor at most (an indicator left out of every
+#'   factor keeps only its intercept and residual variance), and the first
+#'   indicator of each factor loads 1, which sets the factor's scale. Loadings
+#'   are held equal across classes. \code{NULL} (the default) fits the latent
+#'   profile model. Needs \code{measurement = "continuous"}; missing values
+#'   are handled by full-information maximum likelihood.
+#'
+#'   The model is the latent profile model's natural rival when the question
+#'   is whether the classes are real groups or slices of a continuum (Lubke &
+#'   Muthen, 2005), and fitting it beside the profile model shows whether a
+#'   class count was inflated by forcing the items to be independent within a
+#'   class. Its likelihood has many local maxima: compare the reported
+#'   solution's replication, and raise \code{n_init} when it is low.
+#'
+#'   The covariance prior of \code{residual_covariances} applies to each
+#'   class's implied covariance matrix; \code{bayes_constants = list(variances
+#'   = 0, latent = 0)} gives plain maximum likelihood.
+#'   \code{\link{measurement_estimates}} reports the loadings, intercepts,
+#'   factor means, factor variances and covariances and residual variances
+#'   with standard errors, and \code{\link{measurement_summary}} prints them,
+#'   always stating what was held equal and fixed. Not yet available together
+#'   with \code{residual_covariances}, \code{predictors}, \code{outcome},
+#'   \code{group}, \code{constraints}, survey designs, nor in
+#'   \code{\link{compare_mixtures}} or \code{\link{blrt}}.
+#' @param intercepts_equal Logical, for a factor mixture: hold the item
+#'   intercepts equal across classes (the default), so that the classes differ
+#'   in where they sit on the factors, their factor means, with Class 1 the
+#'   reference at zero. \code{FALSE} gives every class its own intercepts and
+#'   fixes every factor mean at zero, so that the classes differ in their item
+#'   profiles and the factors carry the covariation within a class.
+#' @param factor_variances_equal Logical, for a factor mixture: hold the
+#'   factor variances (and, with several factors, their covariances) equal
+#'   across classes (the default), or let each class have its own.
 #' @param constraints Optional data frame of fixed values and equalities on the
 #'   item parameters, one row per constrained parameter, named the way
 #'   \code{\link{measurement_estimates}} reports it: \code{parameter}
@@ -3923,6 +3970,10 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #' T. D. Little (Ed.), \emph{The Oxford Handbook of Quantitative Methods}
 #' (Vol. 2, pp. 551-611). Oxford University Press.
 #'
+#' Lubke, G. H., & Muthen, B. (2005). Investigating population heterogeneity
+#' with factor mixture models. \emph{Psychological Methods}, \emph{10}(1),
+#' 21-39. \doi{10.1037/1082-989X.10.1.21} (the model behind \code{factors}).
+#'
 #' Vermunt, J. K., & Magidson, J. (2002). Latent class cluster analysis. In
 #' J. A. Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied Latent Class
 #' Analysis} (pp. 89-106). Cambridge University Press.
@@ -4029,7 +4080,10 @@ fit_mixture <- function(indicators = NULL,
                         # growth wrappers pass `residual =` through here,
                         # which would otherwise partially match.
                         residual_covariances = NULL,
-                        covariances_equal = NULL) {
+                        covariances_equal = NULL,
+                        factors = NULL,
+                        intercepts_equal = TRUE,
+                        factor_variances_equal = TRUE) {
 
   se            <- match.arg(se)
   missing_predictors <- match.arg(missing_predictors)
@@ -4117,6 +4171,32 @@ fit_mixture <- function(indicators = NULL,
            `\`group\` with a mixed measurement` = is.list(measurement) &&
              !is.null(group)))
     if (is.null(lpa_cov$block)) measurement <- "structured_normal"
+    variances_equal <- FALSE
+  }
+
+  # A factor mixture is the structured-normal emission with estimated
+  # loadings (R/factor_mixture.R).
+  fmm <- NULL
+  if (is.null(factors) && (!missing(intercepts_equal) ||
+                           !missing(factor_variances_equal)))
+    stop("`intercepts_equal` and `factor_variances_equal` describe a factor ",
+         "mixture; name its factors with `factors` first.", call. = FALSE)
+  if (!is.null(factors)) {
+    if (!is.null(residual_covariances))
+      stop("`factors` is not available yet together with ",
+           "`residual_covariances`.", call. = FALSE)
+    fmm <- .fmm_setup(
+      factors, intercepts_equal, factor_variances_equal, variances_equal,
+      measurement, indicators,
+      list(`the legacy X/n_components interface` = legacy,
+           predictors = !is.null(predictors), outcome = !is.null(outcome),
+           group = !is.null(group), constraints = !is.null(constraints),
+           predictors_items = !is.null(predictors_items),
+           start_from = !is.null(start_from),
+           refine_from = !is.null(refine_from),
+           weights = !is.null(weights), strata = !is.null(strata),
+           cluster = !is.null(cluster)))
+    measurement <- "structured_normal"
     variances_equal <- FALSE
   }
 
@@ -4533,6 +4613,7 @@ fit_mixture <- function(indicators = NULL,
   if (length(group_extra_args)) dots <- utils::modifyList(dots, group_extra_args)
   if (!is.null(lpa_cov) && is.null(lpa_cov$block))
     dots <- utils::modifyList(dots, lpa_cov$args)
+  if (!is.null(fmm)) dots[names(fmm$args)] <- fmm$args
 
   fit <- do.call(fit_mixture_internal, c(list(
     X = X_use, Y = Y_use, n_components = n_classes,
@@ -4600,7 +4681,9 @@ fit_mixture <- function(indicators = NULL,
       fit$residual_covariances <- .lpa_cov_group_report(fit$residual_covariances,
                                                         lpa_cov$groups)
   }
-  if (!((identical(measurement, "structured_normal") && is.null(lpa_cov)) ||
+  if (!is.null(fmm)) fit$factor_mixture <- .fmm_report(fit$mm, fmm$spec)
+  if (!((identical(measurement, "structured_normal") && is.null(lpa_cov) &&
+         is.null(fmm)) ||
         identical(measurement, "binary_growth")))
     .check_replication(fit)
 
@@ -4652,6 +4735,12 @@ print.mixture_model <- function(x, ...) {
   cat(sprintf("Converged          : %s (in %d iterations)\n", x$converged, x$n_iter))
   if (!is.null(x$residual_covariances))
     cat(sprintf("Within-class       : %s\n", .lpa_cov_label(x$residual_covariances)))
+  # What a factor mixture constrained, always (R/factor_mixture.R).
+  if (!is.null(x$factor_mixture)) {
+    fl <- .fmm_label(x$factor_mixture)
+    cat(sprintf("Within-class       : %s\n", fl[1L]))
+    cat(sprintf("                     %s\n", fl[2L]))
+  }
   # Deleted cases are reported on their own line, ahead of the FIML summary, so
   # the printed sample size can always be reconciled with the input data.
   if (.is_dif(x$mm))
@@ -5001,6 +5090,11 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
          "stepwise step 1 is fitted without them, so the table would be ",
          "the one without `predictors`. Use `n_steps = 1`.", call. = FALSE)
   dots <- list(...)
+  # Refused before the banner: a factor mixture is not swept yet
+  # (R/factor_mixture.R).
+  if (!is.null(dots$factors))
+    .lpa_cov_dots(dots[c("factors", "intercepts_equal",
+                         "factor_variances_equal")], measurement, X)
   if (!is.null(covariance_types))
     covariance_types <- .check_covariance_types(covariance_types, measurement,
                                                 dots, alongside)

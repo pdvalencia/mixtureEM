@@ -251,6 +251,12 @@
   if (!is.null(ms$theta_pairs))
     parts <- c(parts, list(.qn_part(
       p$theta_cov[th$crows, , drop = FALSE], "free")))
+  # A factor mixture's free loadings after everything (R/factor_mixture.R).
+  if (.fmm_n_loadings(ms)) {
+    lc <- .fmm_lambda_cells(ms)
+    parts <- c(parts, list(.qn_part(
+      ms$design[cbind(lc[, 1L], ms$fmm$n_items + lc[, 2L])], "free")))
+  }
   .qn_join(parts)
 }
 
@@ -308,6 +314,10 @@
     v  <- matrix(take(length(th$crows) * np), length(th$crows), np)
     ms$parameters$theta_cov <-
       v[if (length(th$crows) == 1L) rep(1L, K) else seq_len(K), , drop = FALSE]
+  }
+  if (.fmm_n_loadings(ms)) {
+    lc <- .fmm_lambda_cells(ms)
+    ms$design[cbind(lc[, 1L], ms$fmm$n_items + lc[, 2L])] <- take(nrow(lc))
   }
   ms
 }

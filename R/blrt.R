@@ -465,7 +465,10 @@ blrt <- function(indicators, k_small, k_large, measurement,
   # Residual covariances, named in `...` or carried by fits already in hand,
   # reach the engine in the form fit_mixture() gives them (R/lpa_covariances.R);
   # otherwise the replicates would be fitted without them.
-  if (!is.null(extra$residual_covariances) || !is.null(extra$covariances_equal)) {
+  if (!is.null(fits) && .is_fmm(fits[[2L]]$mm))
+    stop("blrt() is not available yet for a factor mixture.", call. = FALSE)
+  if (!is.null(extra$residual_covariances) || !is.null(extra$covariances_equal) ||
+      !is.null(extra$factors)) {
     rc          <- .lpa_cov_dots(extra, measurement, Xd)
     extra       <- rc$dots
     measurement <- rc$measurement

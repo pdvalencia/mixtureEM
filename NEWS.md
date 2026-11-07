@@ -1,5 +1,45 @@
 # mixtureEM (development version)
 
+## Factor mixture models: `fit_mixture(factors = )`
+
+`fit_mixture()` can now fit a factor mixture model (mixture confirmatory
+factor analysis) on continuous indicators. `factors` names the indicators
+of each factor, as in `factors = list(F1 = c("y1", "y2", "y3"), F2 =
+c("y4", "y5", "y6"))`; within each class the indicators then follow a
+confirmatory factor model with correlated factors, so the classes no longer
+have to account for the items' covariation on their own. Each indicator
+loads on one factor, the first indicator of each factor loads 1, and the
+loadings are held equal across classes. `intercepts_equal = TRUE` (the
+default) holds the item intercepts equal too, so the classes differ in
+their factor means, Class 1 being the reference at zero; `FALSE` gives each
+class its own intercepts with every factor mean at zero.
+`factor_variances_equal` says whether the factor variances and covariances
+are shared by the classes, and `variances_equal` whether the residual
+variances are. With one class the model is maximum-likelihood factor
+analysis, and it reproduces `stats::factanal()`'s likelihood. Missing items
+are handled by full-information maximum likelihood.
+
+The covariance prior of the residual-covariance model applies to each
+class's implied covariance matrix; `bayes_constants = list(variances = 0,
+latent = 0)` gives plain maximum likelihood. `print()` and
+`measurement_summary()` always state what was held equal or fixed, and
+`report_methods()` writes it into the methods paragraph, since that is the
+detail published factor mixtures most often leave out.
+`measurement_estimates()` reports the loadings, intercepts, factor means,
+factor variances and covariances and residual variances with standard
+errors, from the observed information, whose scores agree with numerical
+derivatives of the likelihood.
+
+The search runs every start for 20 iterations and only the best fifth to
+convergence, then takes the leaders to the maximum by Newton-type steps.
+The likelihood of a factor mixture has many local maxima, so the printed
+replication count matters: when the best solution was found once, refit
+with more starts.
+
+Not available yet together with a factor mixture: class-varying loadings,
+`residual_covariances`, `predictors`, `outcome`, `group`, `constraints`,
+survey designs, `compare_mixtures()` and `blrt()`. Each is refused by name.
+
 ## Correlated residuals in latent profile models: `fit_mixture(residual_covariances = )`
 
 A latent profile model can now let pairs of continuous indicators covary

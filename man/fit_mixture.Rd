@@ -48,7 +48,10 @@ fit_mixture(
   structural = NULL,
   ...,
   residual_covariances = NULL,
-  covariances_equal = NULL
+  covariances_equal = NULL,
+  factors = NULL,
+  intercepts_equal = TRUE,
+  factor_variances_equal = TRUE
 )
 }
 \arguments{
@@ -735,6 +738,50 @@ covariances are shared or class-varying together (Types 3 and 4); set it
 apart for the mixed structures, such as class-varying variances with one
 covariance shared by the classes, or one association that differs in
 sign between classes.}
+
+\item{factors}{A factor mixture model (mixture confirmatory factor
+analysis): a named list with one element per factor, each naming the
+continuous indicators that load on it, e.g. \code{list(F1 = c("y1",
+  "y2", "y3"), F2 = c("y4", "y5", "y6"))}. Within each class the
+indicators then follow a confirmatory factor model, so the classes need
+not account for the items' covariation on their own: an item's response
+is its intercept plus its loading times the case's factor score plus a
+residual, and the factors of a model with several are correlated. Each
+indicator loads on one factor at most (an indicator left out of every
+factor keeps only its intercept and residual variance), and the first
+indicator of each factor loads 1, which sets the factor's scale. Loadings
+are held equal across classes. \code{NULL} (the default) fits the latent
+profile model. Needs \code{measurement = "continuous"}; missing values
+are handled by full-information maximum likelihood.
+
+The model is the latent profile model's natural rival when the question
+is whether the classes are real groups or slices of a continuum (Lubke &
+Muthen, 2005), and fitting it beside the profile model shows whether a
+class count was inflated by forcing the items to be independent within a
+class. Its likelihood has many local maxima: compare the reported
+solution's replication, and raise \code{n_init} when it is low.
+
+The covariance prior of \code{residual_covariances} applies to each
+class's implied covariance matrix; \code{bayes_constants = list(variances
+  = 0, latent = 0)} gives plain maximum likelihood.
+\code{\link{measurement_estimates}} reports the loadings, intercepts,
+factor means, factor variances and covariances and residual variances
+with standard errors, and \code{\link{measurement_summary}} prints them,
+always stating what was held equal and fixed. Not yet available together
+with \code{residual_covariances}, \code{predictors}, \code{outcome},
+\code{group}, \code{constraints}, survey designs, nor in
+\code{\link{compare_mixtures}} or \code{\link{blrt}}.}
+
+\item{intercepts_equal}{Logical, for a factor mixture: hold the item
+intercepts equal across classes (the default), so that the classes differ
+in where they sit on the factors, their factor means, with Class 1 the
+reference at zero. \code{FALSE} gives every class its own intercepts and
+fixes every factor mean at zero, so that the classes differ in their item
+profiles and the factors carry the covariation within a class.}
+
+\item{factor_variances_equal}{Logical, for a factor mixture: hold the
+factor variances (and, with several factors, their covariances) equal
+across classes (the default), or let each class have its own.}
 }
 \value{
 A fitted \code{mixture_model} object.
@@ -834,6 +881,10 @@ Sciences}. Wiley.
 Masyn, K. E. (2013). Latent class analysis and finite mixture modeling. In
 T. D. Little (Ed.), \emph{The Oxford Handbook of Quantitative Methods}
 (Vol. 2, pp. 551-611). Oxford University Press.
+
+Lubke, G. H., & Muthen, B. (2005). Investigating population heterogeneity
+with factor mixture models. \emph{Psychological Methods}, \emph{10}(1),
+21-39. \doi{10.1037/1082-989X.10.1.21} (the model behind \code{factors}).
 
 Vermunt, J. K., & Magidson, J. (2002). Latent class cluster analysis. In
 J. A. Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied Latent Class

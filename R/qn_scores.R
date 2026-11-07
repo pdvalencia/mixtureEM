@@ -188,6 +188,22 @@
       }
       # A residual covariance (s, t) moves Sigma in both of its cells, so it
       # takes a_s a_t - [Sigma^-1]_st, where both occasions are observed.
+      # A loading (j, f) of a factor mixture moves the mean by alpha_kf e_j
+      # and Sigma by e_j b' + b e_j', b = (Lambda Psi_k)[, f]: it takes
+      # a_j alpha_kf + a_j (a' b) - (Sigma^-1 b)_j, where item j is observed.
+      if (!is.null(ms$fmm)) {
+        lc <- .fmm_lambda_cells(ms); Jn <- ms$fmm$n_items
+        LP <- Lr %*% ms$parameters$psi[[k]]
+        ak <- ms$parameters$alpha[k, Jn + seq_len(q)]
+        for (i in seq_len(nrow(lc))) {
+          jj <- match(lc[i, 1L], cols)
+          if (is.na(jj)) next
+          f  <- lc[i, 2L]; b <- LP[cols, f]
+          S[rows, lo$off_ld + i] <- S[rows, lo$off_ld + i] +
+            w * (A[, jj] * ak[f] + A[, jj] * as.vector(A %*% b) -
+                   sum(Si[jj, ] * b))
+        }
+      }
       pr <- ms$theta_pairs
       if (!is.null(pr)) {
         ps <- match(pr[, 1L], cols); pt <- match(pr[, 2L], cols)
@@ -248,8 +264,11 @@
   # Free residual covariances, when there are any, are packed after Theta.
   ncr <- length(th$crows)
   npc <- if (is.null(ms$theta_pairs)) 0L else ncr * nrow(ms$theta_pairs)
-  out <- list(th = th, nr = nr, ncr = ncr, np = np,
-              off_th = np - npc - nr * length(th$cols), off_pc = np - npc,
+  # A factor mixture's loadings, last (R/factor_mixture.R).
+  nld <- .fmm_n_loadings(ms)
+  out <- list(th = th, nr = nr, ncr = ncr, np = np, off_ld = np - nld,
+              off_th = np - nld - npc - nr * length(th$cols),
+              off_pc = np - nld - npc,
               off_psi = K * p + if (m > 0L)
                 (if (isTRUE(ms$gamma_equal)) 1L else K) * p * m else 0L)
   if (!q) return(out)
@@ -308,7 +327,9 @@
 # the place of the class-size logits' constant rows and curvature above.
 .qn_sn_hessian_full <- function(ms, X, R, w, weights, sm_rows = NULL,
                            sm_curv = NULL) {
-  if (.sn_m(ms) > 0L) return(NULL)
+  # Not with growth covariates, nor with a factor mixture's loadings: those
+  # fits difference the scores.
+  if (.sn_m(ms) > 0L || !is.null(ms$fmm)) return(NULL)
   X  <- as.matrix(X)
   K  <- ms$n_components
   pr <- ms$theta_pairs

@@ -174,6 +174,10 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   names_or <- function(mat, prefix)
     colnames(mat) %||% paste0(prefix, seq_len(ncol(mat)))
   out <- list()
+  # A factor mixture (R/factor_mixture.R): loadings (shared, so repeated on
+  # each class's row), intercepts, factor means and (co)variances by class,
+  # residual variances.
+  if (.is_fmm(emis)) return(.fmm_measurement_rows(emis, K, block, rows))
   # A latent profile model with residual covariances (R/lpa_covariances.R):
   # the class means, variances and free covariances of the structured-normal
   # emission with an identity design.

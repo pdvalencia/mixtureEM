@@ -124,11 +124,31 @@
     slot = as.vector(g$slot[rows, , drop = FALSE]) + base,
     fixed = tf(as.vector(g$fixed[rows, , drop = FALSE])))
   pa <- pick(a, seq_len(nrow(a$slot)), 0L, identity)
-  pt <- pick(t, th$rows, a$n_slot, function(v) 0.5 * log(v))
-  pc <- if (length(cv$slot)) pick(cv, th$crows, a$n_slot + t$n_slot, identity) else
+  # A factor mixture (R/factor_mixture.R) packs its Psi between the means and
+  # the variances, and its loadings last; neither is constrained by the
+  # grids, so each passes through as coordinates of its own.
+  np <- .sn_cons_n_psi(ms); nl <- .fmm_n_loadings(ms)
+  pp <- list(slot = a$n_slot + seq_len(np), fixed = rep(NA_real_, np))
+  pt <- pick(t, th$rows, a$n_slot + np, function(v) 0.5 * log(v))
+  pc <- if (length(cv$slot)) pick(cv, th$crows, a$n_slot + np + t$n_slot, identity) else
     list(slot = integer(0), fixed = numeric(0))
-  list(slot = c(pa$slot, pt$slot, pc$slot), fixed = c(pa$fixed, pt$fixed, pc$fixed),
-       n = a$n_slot + t$n_slot + cv$n_slot)
+  n0 <- a$n_slot + np + t$n_slot + cv$n_slot
+  pl <- list(slot = n0 + seq_len(nl), fixed = rep(NA_real_, nl))
+  list(slot = c(pa$slot, pp$slot, pt$slot, pc$slot, pl$slot),
+       fixed = c(pa$fixed, pp$fixed, pt$fixed, pc$fixed, pl$fixed),
+       n = n0 + nl)
+}
+
+# How many entries .qn_pack_sn_full() gives Psi (none without random effects).
+.sn_cons_n_psi <- function(ms) {
+  q <- length(ms$r_cols)
+  if (!q) return(0L)
+  if (!is.null(ms$psi_fixed)) return(.sn_psi_slots(ms)$n)
+  K <- ms$n_components
+  switch(.sn_psi_type(ms),
+         equal = q * (q + 1L) / 2L,
+         variances = if (q > 1L) K * q + q * (q - 1L) / 2L else K,
+         K * q * (q + 1L) / 2L)
 }
 
 # The full-to-constrained matrix: column s sums every full entry reading

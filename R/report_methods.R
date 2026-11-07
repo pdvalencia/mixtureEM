@@ -207,6 +207,7 @@
     shift       = shift,
     growth      = x$growth,
     within      = x$residual_covariances,
+    factor_mixture = x$factor_mixture,
     lta         = if (lta) list(
                     invariance = x$longitudinal$time_invariance,
                     homogeneous = isTRUE(x$tau_homogeneous),
@@ -264,7 +265,8 @@
     lta   = sprintf("latent transition model with %d statuses over %d occasions",
                     f$k, f$n_times),
     {
-      what <- if (all(f$types == "continuous")) "latent profile model"
+      what <- if (!is.null(f$factor_mixture)) "factor mixture model"
+              else if (all(f$types == "continuous")) "latent profile model"
               else if (any(f$types == "continuous")) "mixture model"
               else "latent class model"
       sprintf("%d-class %s", f$k, what)
@@ -311,7 +313,8 @@
               else "class proportions",
               categorical = "item-response probabilities",
               poisson = "count rates",
-              variances = if (is.null(f$within)) "class-specific variances"
+              variances = if (is.null(f$within) && is.null(f$factor_mixture))
+                            "class-specific variances"
                           else "within-class covariance matrices")
     on  <- p[p != 0]
     src <- c(if (any(names(on) != "variances")) "Galindo Garre & Vermunt, 2006",
@@ -336,6 +339,8 @@
     s <- paste0(s, .lpa_cov_sentence(f$within), " ")
     if (!is.na(f$within$type)) refs <- c(refs, "masyn2013")
   }
+  if (!is.null(f$factor_mixture))
+    s <- paste0(s, .fmm_sentence(f$factor_mixture), " ")
   list(text = paste0(s, .starts_sentence(f)), refs = refs)
 }
 
