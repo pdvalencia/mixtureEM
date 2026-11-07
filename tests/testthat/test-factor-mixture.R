@@ -111,7 +111,97 @@ test_that("what a factor mixture cannot do yet is refused by name", {
   expect_error(fit_mixture(X, 2, measurement = "continuous", factors = .fmm_one,
                            predictors = data.frame(z = rnorm(100))),
                "not available yet together with `predictors`")
-  expect_error(compare_mixtures(X, n_classes = 1:2, measurement = "continuous",
-                                factors = .fmm_one, n_cores = 1),
-               "not available yet in compare_mixtures")
+  expect_error(compare_mixtures(X, k_range = 1:2, measurement = "continuous",
+                                factors = .fmm_one, n_cores = 1,
+                                predictors = data.frame(z = rnorm(100))),
+               "not available yet together with `factors`")
+  expect_error(compare_mixtures(X, k_range = 1:2, measurement = "continuous",
+                                intercepts_equal = FALSE, n_cores = 1),
+               "name its factors")
+  expect_error(compare_mixtures(X, k_range = 1:2, measurement = "continuous",
+                                factors = .fmm_one, residual_covariances = "all",
+                                n_cores = 1),
+               "together with `residual_covariances`")
+  expect_error(blrt(X, 1, 2, measurement = "continuous", factors = .fmm_one,
+                    weights = rep(1, 100), n_reps = 2, verbose = FALSE),
+               "not available yet together with `weights`")
+})
+
+test_that("the enumeration: factor mixtures over K, and beside the profile types", {
+  X <- .fmm_sim(n = 300)
+  cmp <- NULL
+  out <- capture.output(cmp <- compare_mixtures(
+    X, k_range = 1:2, measurement = "continuous", factors = .fmm_one,
+    n_init = 4, random_state = 1, n_cores = 1, vlmr = "robust"))
+  # Every row is a factor mixture; the one-class row is the factor model.
+  expect_true(all(vapply(cmp$models, function(f) !is.null(f$factor_mixture), NA)))
+  f1 <- fit_mixture(X, n_classes = 1, measurement = "continuous",
+                    factors = .fmm_one, n_init = 4, random_state = 1, n_cores = 1)
+  expect_equal(cmp$fit_table$LL[1], f1$metrics$ll, tolerance = 1e-6)
+  expect_equal(cmp$fit_table$Params, c(18, 20))
+  expect_true(is.finite(cmp$fit_table$VLMR_p_robust[1]))
+  expect_true(any(grepl("one-class row is the factor model", out)))
+
+  tc <- NULL
+  out <- capture.output(tc <- compare_mixtures(
+    X, k_range = 1:2, measurement = "continuous", factors = .fmm_one,
+    covariance_types = 1, n_init = 4, random_state = 1, n_cores = 1))
+  expect_s3_class(tc, "mixture_type_comparison")
+  expect_identical(names(tc$types), c("Type 1", "Factor mixture"))
+  # The profile type is fitted without the factor.
+  expect_null(tc$types[["Type 1"]]$models$K2$factor_mixture)
+  expect_identical(tc$summary$Structure[2:3],
+                   c("factor model, no classes",
+                     "factor mixture, classes on the factors"))
+  expect_equal(tc$summary$LL[2], cmp$fit_table$LL[1], tolerance = 1e-6)
+  expect_identical(tc$best$structure, tc$summary$Structure[which.min(tc$summary$BIC)])
+  expect_true(any(grepl("Lubke & Muthen", out)))
+})
+
+test_that("blrt() refits the replicates as the factor mixture", {
+  X  <- .fmm_sim(n = 200)
+  f1 <- fit_mixture(X, n_classes = 1, measurement = "continuous",
+                    factors = .fmm_one, n_init = 2, random_state = 1, n_cores = 1)
+  f2 <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                    factors = .fmm_one, n_init = 4, random_state = 1, n_cores = 1)
+  hits <- new.env()
+  hits$n <- 0L
+  trace(".fmm_init", function() hits$n <- hits$n + 1L, print = FALSE,
+        where = asNamespace("mixtureEM"))
+  on.exit(untrace(".fmm_init", where = asNamespace("mixtureEM")), add = TRUE)
+  b <- suppressWarnings(blrt(X, 1, 2, measurement = "continuous", n_reps = 2,
+                             n_init_boot = 1, fits = list(f1, f2), n_cores = 1,
+                             verbose = FALSE))
+  expect_gt(hits$n, 0L)
+  expect_equal(b$obs_diff, 2 * (f2$metrics$ll - f1$metrics$ll), tolerance = 1e-8)
+  expect_length(b$null_dist, 2L)
+})
+
+test_that("a class whose implied covariance turns singular is the one-score collapse", {
+  X <- .fmm_sim(n = 300)
+  fit <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                     factors = .fmm_one, variances_equal = FALSE,
+                     factor_variances_equal = FALSE, n_init = 3,
+                     random_state = 1, n_cores = 1)
+  expect_true(.one_score_has_directions(fit$mm))
+  expect_null(.one_score_directions(fit$mm, X))
+  expect_null(fit$degenerate)
+
+  # A Heywood case alone (one residual variance of class 2 at 1e-6) leaves
+  # the item's spread at lambda^2 psi: not a collapse.
+  mm <- fit$mm
+  mm$parameters$theta[2, 3] <- 1e-6
+  expect_null(.one_score_directions(mm, X))
+  # With the class's factor variance gone too, the class closes onto y3 = const.
+  mm$parameters$psi[[2]][] <- 1e-6
+  hit <- .one_score_directions(mm, X)
+  expect_equal(hit$class, 2L)
+  expect_lt(hit$ratio, .one_score_ratio)
+  expect_match(hit$direction, "^y3$")
+
+  # Shared factor and residual variances are never tested.
+  shared <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                        factors = .fmm_one, n_init = 2, random_state = 1,
+                        n_cores = 1)
+  expect_false(.one_score_has_directions(shared$mm))
 })

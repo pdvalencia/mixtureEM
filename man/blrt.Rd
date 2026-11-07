@@ -71,8 +71,10 @@ needs. Default \code{10} (so \code{20} restarts per replicate on the
 alternative). This is a compute compromise rather than a recommended
 value: this is where the cost of the test lives. Dziak et al. (2014) used
 50 and note that too few restarts under the alternative can make the
-likelihood ratio come out negative. \code{blrt()} counts those draws and
-warns when there are any; if it does, raise this to \code{50}.}
+likelihood ratio come out negative. \code{blrt()} counts the draws more
+than 0.01 below zero (a smaller shortfall is two fits stopping a hair
+short of one shared maximum) and warns when there are any; if it does,
+raise this to \code{50}.}
 
 \item{n_cores}{Positive integer. Number of processes to spread the bootstrap
 replicates over. Default \code{1} (sequential). This is the most expensive
@@ -94,8 +96,10 @@ session; an argument given here overrides it.}
 \item{...}{Additional arguments passed to the fitting engine. For
 continuous items these include \code{variances_equal} (default \code{TRUE}, as in
 \code{\link[=fit_mixture]{fit_mixture()}}, or the value the \code{fits} were estimated with) and
-\code{residual_covariances} / \code{covariances_equal}, which \code{\link[=fit_mixture]{fit_mixture()}}
-documents.}
+\code{residual_covariances} / \code{covariances_equal}, and \code{factors} /
+\code{intercepts_equal} / \code{factor_variances_equal} for a factor mixture, which
+\code{\link[=fit_mixture]{fit_mixture()}} documents. With \code{fits} from a factor mixture the
+replicates are fitted as that factor mixture.}
 
 \item{from_fit}{A model fitted by \code{\link{fit_gmm}} or
 \code{\link{fit_lcga}}, whose data and specification are used for both
@@ -119,8 +123,8 @@ model, \code{from_fit} defaults to \code{fits[[1]]}.}
 An object of class \code{blrt_test}: a list with \code{p_value},
 \code{obs_diff} (the observed \eqn{2\,\Delta\ell} statistic),
 \code{null_dist} (the bootstrap null distribution), \code{n_negative} (how
-many draws produced a negative statistic), the compared class counts,
-\code{scaled} (whether the draws were rescaled for a survey design) and
+many draws produced a statistic more than 0.01 below zero), the
+compared class counts, \code{scaled} (whether the draws were rescaled for a survey design) and
 \code{scaling_factor} (the design effect used, \code{NA} when not).
 It has \code{print} and \code{plot} methods.
 }

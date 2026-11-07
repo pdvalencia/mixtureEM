@@ -72,7 +72,8 @@ test_that("the summary holds each type's BIC winner and the best of them", {
     expect_equal(r$summary$BIC[i], min(tb$BIC))
   }
   b <- which.min(r$summary$BIC)
-  expect_equal(r$best, list(type = r$summary$Type[b], k = r$summary$Classes[b]))
+  expect_equal(r$best, list(type = r$summary$Type[b], k = r$summary$Classes[b],
+                            structure = r$summary$Structure[b]))
   txt <- utils::capture.output(print(r))
   expect_true(any(grepl("Phase 2", txt)))
   expect_true(any(grepl("under Type 3", txt)))

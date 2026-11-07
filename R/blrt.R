@@ -294,8 +294,10 @@ generate_synthetic_data <- function(mm, classes, N) {
 #'   alternative). This is a compute compromise rather than a recommended
 #'   value: this is where the cost of the test lives. Dziak et al. (2014) used
 #'   50 and note that too few restarts under the alternative can make the
-#'   likelihood ratio come out negative. \code{blrt()} counts those draws and
-#'   warns when there are any; if it does, raise this to \code{50}.
+#'   likelihood ratio come out negative. \code{blrt()} counts the draws more
+#'   than 0.01 below zero (a smaller shortfall is two fits stopping a hair
+#'   short of one shared maximum) and warns when there are any; if it does,
+#'   raise this to \code{50}.
 #' @param n_cores Positive integer. Number of processes to spread the bootstrap
 #'   replicates over. Default \code{1} (sequential). This is the most expensive
 #'   operation in the package -- at the defaults it is over two thousand model
@@ -314,15 +316,17 @@ generate_synthetic_data <- function(mm, classes, N) {
 #' @param ... Additional arguments passed to the fitting engine. For
 #'   continuous items these include `variances_equal` (default `TRUE`, as in
 #'   [fit_mixture()], or the value the `fits` were estimated with) and
-#'   `residual_covariances` / `covariances_equal`, which [fit_mixture()]
-#'   documents.
+#'   `residual_covariances` / `covariances_equal`, and `factors` /
+#'   `intercepts_equal` / `factor_variances_equal` for a factor mixture, which
+#'   [fit_mixture()] documents. With `fits` from a factor mixture the
+#'   replicates are fitted as that factor mixture.
 #' @param X Deprecated alias for \code{indicators}.
 #'
 #' @return An object of class \code{blrt_test}: a list with \code{p_value},
 #'   \code{obs_diff} (the observed \eqn{2\,\Delta\ell} statistic),
 #'   \code{null_dist} (the bootstrap null distribution), \code{n_negative} (how
-#'   many draws produced a negative statistic), the compared class counts,
-#'   \code{scaled} (whether the draws were rescaled for a survey design) and
+#'   many draws produced a statistic more than 0.01 below zero), the
+#'   compared class counts, \code{scaled} (whether the draws were rescaled for a survey design) and
 #'   \code{scaling_factor} (the design effect used, \code{NA} when not).
 #'   It has \code{print} and \code{plot} methods.
 #'
@@ -465,10 +469,18 @@ blrt <- function(indicators, k_small, k_large, measurement,
   # Residual covariances, named in `...` or carried by fits already in hand,
   # reach the engine in the form fit_mixture() gives them (R/lpa_covariances.R);
   # otherwise the replicates would be fitted without them.
-  if (!is.null(fits) && .is_fmm(fits[[2L]]$mm))
-    stop("blrt() is not available yet for a factor mixture.", call. = FALSE)
-  if (!is.null(extra$residual_covariances) || !is.null(extra$covariances_equal) ||
-      !is.null(extra$factors)) {
+  # A factor mixture the same way (R/factor_mixture.R).
+  if (!is.null(extra$factors) || !is.null(extra$intercepts_equal) ||
+      !is.null(extra$factor_variances_equal)) {
+    fm          <- .fmm_dots(extra, measurement, Xd)
+    extra       <- fm$dots
+    measurement <- fm$measurement
+  } else if (!is.null(fits) && .is_fmm(fits[[2L]]$mm)) {
+    extra <- utils::modifyList(extra, .fmm_refit_args(fits[[2L]]$mm))
+    extra$variances_equal <- FALSE
+    measurement <- "structured_normal"
+  } else if (!is.null(extra$residual_covariances) ||
+             !is.null(extra$covariances_equal)) {
     rc          <- .lpa_cov_dots(extra, measurement, Xd)
     extra       <- rc$dots
     measurement <- rc$measurement
@@ -598,8 +610,11 @@ blrt <- function(indicators, k_small, k_large, measurement,
     }
   }
   # A negative draw is a search failure whatever the scale, so it is counted
-  # before the design rescaling.
-  n_negative <- sum(null_dist < 0)
+  # before the design rescaling. A wrong basin costs units of LR; a draw a few
+  # thousandths below zero is the two replicate fits stopping a hair short of
+  # one shared maximum (unpolished, or a prior that pulls the larger model's
+  # likelihood just under the nested one's), which no extra start repairs.
+  n_negative <- sum(null_dist < -.blrt_negative_tol)
   if (is.finite(scaling_factor)) null_dist <- null_dist * scaling_factor
   p_val <- (sum(null_dist >= obs_diff) + 1) / (n_reps + 1)
 
@@ -664,6 +679,8 @@ blrt <- function(indicators, k_small, k_large, measurement,
 # it is not a feature of the null distribution; it is a search that stopped
 # short on the larger model. The statistic is biased downward on that draw, and
 # the p-value with it.
+.blrt_negative_tol <- 0.01
+
 .blrt_check_negative <- function(n_negative, n_reps, k_small, k_large) {
   if (n_negative <= 0L) return(invisible(NULL))
   warning(sprintf(paste0(

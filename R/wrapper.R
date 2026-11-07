@@ -4946,7 +4946,22 @@ print.mixture_model <- function(x, ...) {
 #'   type, nor with `group` or `alongside`. A single structure with named pairs
 #'   is swept by passing `residual_covariances` (and `covariances_equal`)
 #'   through `...` instead, as [fit_mixture()] takes them.
-#' @param ... Additional arguments passed to \code{\link{fit_mixture}}.
+#'
+#'   With `factors` in `...` as well, a factor mixture joins the sweep as one
+#'   more within-class structure, so the summary answers "groups or a
+#'   continuum?" (Lubke & Muthen, 2005; Clark et al., 2013): beside each
+#'   profile type's best model it holds two rows from the factor mixture's own
+#'   sweep, its one-class model (the factor model, a continuum with no
+#'   classes) and its best model with two or more classes (classes that differ
+#'   in their factor means, the factors carrying the covariation inside each
+#'   class). The profile types are fitted without the factors.
+#' @param ... Additional arguments passed to \code{\link{fit_mixture}}. With
+#'   `factors` (and `intercepts_equal`, `factor_variances_equal`) the sweep is
+#'   of factor mixtures: each row a factor mixture with that many classes, and
+#'   the one-class row the ordinary factor model. Enumerating with a factor
+#'   inside the classes answers whether a class count found under local
+#'   independence is an artefact of forcing correlated items apart (Halpin et
+#'   al., 2011). Not combined with `predictors` yet.
 #'
 #' @return An object of class `mixture_comparison`: a named list with three
 #'   elements, which can be indexed exactly as a plain list.
@@ -5062,6 +5077,20 @@ print.mixture_model <- function(x, ...) {
 #' growth mixture models. \emph{PLoS ONE}, \emph{15}(4), e0231525.
 #' \doi{10.1371/journal.pone.0231525}
 #'
+#' Lubke, G. H., & Muthen, B. (2005). Investigating population heterogeneity
+#' with factor mixture models. \emph{Psychological Methods}, \emph{10}(1),
+#' 21-39. \doi{10.1037/1082-989X.10.1.21}
+#'
+#' Clark, S. L., Muthen, B., Kaprio, J., D'Onofrio, B. M., Viken, R., & Rose,
+#' R. J. (2013). Models and strategies for factor mixture analysis: An example
+#' concerning the structure underlying psychological disorders.
+#' \emph{Structural Equation Modeling}, \emph{20}(4), 681-703.
+#' \doi{10.1080/10705511.2013.824786}
+#'
+#' Halpin, P. F., Dolan, C. V., Grasman, R. P. P. P., & De Boeck, P. (2011). On
+#' the relation between the linear factor model and the latent profile model.
+#' \emph{Psychometrika}, \emph{76}(4), 564-583. \doi{10.1007/s11336-011-9230-8}
+#'
 #' Kim, S., Kirby, J., Evudottir, S., Wang, Y., Tong, X., Goretzko, D., Ferron,
 #' J., & Jing, S. (2026). A small latent class in growth mixture modeling: A
 #' simulation study. \emph{Structural Equation Modeling}, \emph{33}(4),
@@ -5090,11 +5119,19 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
          "stepwise step 1 is fitted without them, so the table would be ",
          "the one without `predictors`. Use `n_steps = 1`.", call. = FALSE)
   dots <- list(...)
-  # Refused before the banner: a factor mixture is not swept yet
-  # (R/factor_mixture.R).
-  if (!is.null(dots$factors))
-    .lpa_cov_dots(dots[c("factors", "intercepts_equal",
-                         "factor_variances_equal")], measurement, X)
+  if (!is.null(predictors) && !is.null(dots$factors))
+    stop("`predictors` is not available yet together with `factors`.",
+         call. = FALSE)
+  # With `covariance_types`, a factor mixture named in `...` is one more
+  # within-class structure beside the profile types (Lubke & Muthen, 2005):
+  # its own sweep, whose one-class row is the factor model. The profile types
+  # are fitted without it.
+  fdots <- NULL
+  if (!is.null(covariance_types) && !is.null(dots$factors)) {
+    fdots <- dots
+    dots[intersect(c("factors", "intercepts_equal", "factor_variances_equal"),
+                   names(dots))] <- NULL
+  }
   if (!is.null(covariance_types))
     covariance_types <- .check_covariance_types(covariance_types, measurement,
                                                 dots, alongside)
@@ -5104,6 +5141,9 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
                 min(k_range), max(k_range)))
     out <- .compare_sweep(X, k_range, measurement, predictors, n_init,
                           n_steps, vlmr, n_cores, dots)
+    fr <- out$models[[1L]]$factor_mixture
+    if (!is.null(fr))
+      attr(out, "title") <- sprintf("Factor mixture: %s", .fmm_label(fr)[1L])
     if (!is.null(alongside)) {
       out$alongside <- alongside
       attr(out, "family") <- .emission_family(out$models[[1L]])
@@ -5130,20 +5170,43 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
     attr(sub, "type") <- t
     types[[paste("Type", t)]] <- sub
   }
-  summ <- do.call(rbind, lapply(names(types), function(nm) {
-    s   <- types[[nm]]
-    row <- s$fit_table[s$fit_table$Classes == s$best_k, , drop = FALSE]
-    data.frame(Type = attr(s, "type"),
-               Structure = .covariance_type_words(attr(s, "type")),
+  if (!is.null(fdots)) {
+    cat(sprintf("Factor mixture: K = %d to %d...\n", min(k_range), max(k_range)))
+    sub <- .compare_sweep(X, k_range, measurement, predictors, n_init,
+                          n_steps, vlmr, n_cores, fdots)
+    attr(sub, "type") <- NA_integer_
+    types[["Factor mixture"]] <- sub
+  }
+  one_row <- function(s, row, structure)
+    data.frame(Type = attr(s, "type"), Structure = structure,
                Classes = row$Classes, LL = row$LL, Params = row$Params,
                BIC = row$BIC, SABIC = row$SABIC, AIC3 = row$AIC3,
                Entropy = row$Entropy, Unreplicated = row$Unreplicated,
                check.names = FALSE, stringsAsFactors = FALSE)
+  summ <- do.call(rbind, lapply(names(types), function(nm) {
+    s  <- types[[nm]]
+    ft <- s$fit_table
+    if (!is.na(attr(s, "type")))
+      return(one_row(s, ft[ft$Classes == s$best_k, , drop = FALSE],
+                     .covariance_type_words(attr(s, "type"))))
+    # The factor mixture's sweep gives two rows, completing the three-way
+    # comparison of Lubke & Muthen (2005) with the profile types: its
+    # one-class model (the factor model, a continuum with no classes) and its
+    # best model with classes.
+    rbind(if (any(ft$Classes == 1L))
+            one_row(s, ft[ft$Classes == 1L, , drop = FALSE],
+                    "factor model, no classes"),
+          if (any(ft$Classes > 1L)) {
+            f2 <- ft[ft$Classes > 1L, , drop = FALSE]
+            one_row(s, f2[which.min(f2$BIC), , drop = FALSE],
+                    "factor mixture, classes on the factors")
+          })
   }))
   rownames(summ) <- NULL
   b <- which.min(summ$BIC)
   out <- list(types = types, summary = summ,
-              best = list(type = summ$Type[b], k = summ$Classes[b]),
+              best = list(type = summ$Type[b], k = summ$Classes[b],
+                          structure = summ$Structure[b]),
               call = match.call())
   class(out) <- "mixture_type_comparison"
   print(out)
@@ -5217,6 +5280,10 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
                          "gaussian_diag", "gaussian_diag_nan")
   # Residual covariances are resolved here as fit_mixture() resolves them;
   # the engine itself would ignore them.
+  # A factor mixture likewise (R/factor_mixture.R).
+  fm          <- .fmm_dots(dots, measurement, X)
+  dots        <- fm$dots
+  measurement <- fm$measurement
   rc          <- .lpa_cov_dots(dots, measurement, X)
   dots        <- rc$dots
   measurement <- rc$measurement
@@ -5254,6 +5321,8 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
                           n_cores = n_cores), dots))
     if (!is.null(rc$spec))
       fit$residual_covariances <- .lpa_cov_report(fit$mm, rc$spec)
+    if (!is.null(fm$spec))
+      fit$factor_mixture <- .fmm_report(fit$mm, fm$spec)
     models[[paste0("K", k)]] <- fit
     results[[k]] <- data.frame(
       Classes = k, LL = fit$metrics$ll, Params = fit$metrics$n_params,
@@ -5351,12 +5420,14 @@ print.mixture_type_comparison <- function(x, columns = c("default", "all"), ...)
   for (nm in names(x$types)) {
     s <- x$types[[nm]]
     attr(s, "title") <- sprintf("%s: %s", nm,
-                                .covariance_type_words(attr(s, "type")))
+      if (is.na(attr(s, "type"))) .fmm_label(s$models[[1L]]$factor_mixture)[1L]
+      else .covariance_type_words(attr(s, "type")))
     attr(s, "within") <- nm
     print(s, columns = columns)
   }
   sm  <- x$summary
-  out <- data.frame(Type = sm$Type, Structure = sm$Structure,
+  out <- data.frame(Type = ifelse(is.na(sm$Type), "-", sm$Type),
+                    Structure = sm$Structure,
                     Classes = sm$Classes,
                     LL = paste0(num(sm$LL), ifelse(sm$Unreplicated %in% TRUE, "*", " ")),
                     Params = sm$Params, BIC = num(sm$BIC), SABIC = num(sm$SABIC),
@@ -5364,8 +5435,32 @@ print.mixture_type_comparison <- function(x, columns = c("default", "all"), ...)
                     check.names = FALSE, stringsAsFactors = FALSE)
   cat("\n=== Phase 2: each structure's best model, side by side ===\n")
   print(out, row.names = FALSE, right = TRUE)
-  cat(sprintf("\n-> Best model according to BIC: Type %d, %d %s\n",
-              x$best$type, x$best$k, if (x$best$k == 1L) "class" else "classes"))
+  cls <- function(k) sprintf("%d %s", k, if (k == 1L) "class" else "classes")
+  if (is.na(x$best$type) && x$best$k == 1L) {
+    cat("\n-> Best model according to BIC: the factor model, no classes\n")
+  } else if (is.na(x$best$type)) {
+    cat(sprintf("\n-> Best model according to BIC: the factor mixture, %s\n",
+                cls(x$best$k)))
+  } else {
+    cat(sprintf("\n-> Best model according to BIC: Type %d, %s\n",
+                x$best$type, cls(x$best$k)))
+  }
+  if ("Factor mixture" %in% names(x$types)) {
+    reading <- if (is.na(x$best$type) && x$best$k == 1L)
+      paste("The lowest BIC belongs to the factor model with no classes: on",
+            "these criteria the items vary along a continuum, and the",
+            "classes of the profile models describe it rather than groups.")
+    else if (is.na(x$best$type))
+      paste("The lowest BIC belongs to the factor mixture: classes that",
+            "differ in where they sit on the factors, with the factors",
+            "carrying the covariation inside each class.")
+    else
+      paste("The lowest BIC belongs to a profile model: classes describe",
+            "the data without a factor inside them.")
+    cat(strwrap(paste(reading, "Information criteria point to a structure;",
+                      "they do not prove it (Lubke & Muthen, 2005)."),
+                prefix = "   ", initial = "   "), sep = "\n")
+  }
   cat(strwrap(paste(
     "Each structure's number of classes is chosen within its own table;",
     "the VLMR test, where requested, compares K with K + 1 under one",
@@ -5540,9 +5635,16 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
                 paste(flagged, collapse = ", "),
                 .replication_advice(m1$n_requested %||% m1$n_starts)))
   }
+  unit <- attr(x, "unit") %||% "classes"
+  if (x$best_k == 1L) unit <- sub("es$", "", unit)
   cat(sprintf("\n-> Best model according to BIC%s: %d %s\n",
               if (is.null(within)) "" else paste(" under", within), x$best_k,
-              attr(x, "unit") %||% "classes"))
+              unit))
+  if (!is.null(x$models[[1L]]$factor_mixture) && 1L %in% tab$Classes)
+    cat(strwrap(paste(
+      "The one-class row is the factor model itself, with no classes; the",
+      "lowest BIC there says the items vary along a continuum rather than",
+      "fall into groups."), prefix = "   ", initial = "   "), sep = "\n")
   if (columns == "default" && is.null(within))
     cat("   print(x, columns = \"all\") adds AIC, CAIC, AWE, ICL, BF and cmP.\n")
 

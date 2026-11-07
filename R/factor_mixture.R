@@ -115,6 +115,40 @@
                                       intercepts_equal = intercepts_equal)))
 }
 
+# compare_mixtures() and blrt() call the engine directly, not fit_mixture(),
+# so a factor mixture named in their `...` is resolved here as fit_mixture()
+# resolves it: left there, the engine has no use for `factors` and would fit
+# the profile model without a word. Returns the engine's arguments, the
+# measurement to give it and the specification the fits report (`spec`, NULL
+# when no factor was asked for). `dots$variances_equal` must already hold its
+# resolved default.
+.fmm_dots <- function(dots, measurement, X) {
+  fa <- c("factors", "intercepts_equal", "factor_variances_equal")
+  if (is.null(dots$factors)) {
+    if (!is.null(dots$intercepts_equal) || !is.null(dots$factor_variances_equal))
+      stop("`intercepts_equal` and `factor_variances_equal` describe a factor ",
+           "mixture; name its factors with `factors` first.", call. = FALSE)
+    return(list(dots = dots, measurement = measurement, spec = NULL))
+  }
+  if (!is.null(dots$residual_covariances) || !is.null(dots$covariances_equal))
+    stop("`factors` is not available yet together with ",
+         "`residual_covariances`.", call. = FALSE)
+  fmm <- .fmm_setup(
+    dots$factors, dots$intercepts_equal %||% TRUE,
+    dots$factor_variances_equal %||% TRUE, dots$variances_equal,
+    if (is.list(measurement)) "mixed" else measurement, X,
+    list(group = !is.null(dots$group), constraints = !is.null(dots$constraints),
+         predictors_items = !is.null(dots$predictors_items),
+         start_from = !is.null(dots$start_from),
+         refine_from = !is.null(dots$refine_from),
+         weights = !is.null(dots$weights), strata = !is.null(dots$strata),
+         cluster = !is.null(dots$cluster)))
+  dots[fa] <- NULL
+  dots[names(fmm$args)] <- fmm$args
+  dots$variances_equal <- FALSE
+  list(dots = dots, measurement = "structured_normal", spec = fmm$spec)
+}
+
 # Is `mm` a factor mixture (the structured-normal emission with estimated
 # loadings)?
 .is_fmm <- function(mm) inherits(mm, "structured_normal") && !is.null(mm$fmm)

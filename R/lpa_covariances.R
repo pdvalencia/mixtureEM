@@ -121,13 +121,6 @@
 # and the specification the fits report (`spec`, NULL when no covariance was
 # asked for). `dots$variances_equal` must already hold its resolved default.
 .lpa_cov_dots <- function(dots, measurement, X) {
-  # A factor mixture (R/factor_mixture.R) is not swept or bootstrapped yet;
-  # left in `...` it would be dropped and the profile model fitted instead.
-  if (!is.null(dots$factors) || !is.null(dots$intercepts_equal) ||
-      !is.null(dots$factor_variances_equal))
-    stop("`factors` (a factor mixture) is not available yet in ",
-         "compare_mixtures() or blrt(); fit each model with fit_mixture().",
-         call. = FALSE)
   if (is.null(dots$residual_covariances)) {
     if (!is.null(dots$covariances_equal))
       stop("`covariances_equal` says how the residual covariances are shared ",

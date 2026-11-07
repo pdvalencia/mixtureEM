@@ -212,13 +212,19 @@
 }
 
 # Whether `mm` is a model .one_score_directions() can flag: a latent profile
-# model with residual covariances, some part of whose class covariance is the
-# class's own.
+# model with residual covariances, or a factor mixture (R/factor_mixture.R),
+# some part of whose class covariance is the class's own. A factor mixture's
+# implied matrix Lambda Psi_k Lambda' + Theta_k turns singular only when a
+# class's own part does: a residual variance of the class's own running to zero
+# alone is a Heywood case with a bounded likelihood (the item's spread stays
+# lambda^2 psi), but together with the class's factor variance it closes the
+# class onto a plane, which is the same collapse in matrix form.
 .one_score_has_directions <- function(mm)
-  .is_lpa_cov(mm) && !(isTRUE(mm$theta_equal) && .sn_cov_equal(mm))
+  (.is_lpa_cov(mm) && !(isTRUE(mm$theta_equal) && .sn_cov_equal(mm))) ||
+  (.is_fmm(mm) && !(isTRUE(mm$theta_equal) && isTRUE(mm$psi_equal)))
 
-# The classes of a latent profile model with residual covariances that are
-# collapsed along a direction (see `.one_score_ratio`), in .one_score_cells()'s
+# The classes of a latent profile model with residual covariances, or of a
+# factor mixture, that are collapsed along a direction (see `.one_score_ratio`), in .one_score_cells()'s
 # layout with no column or value: `ratio` is the class's variance along the
 # direction as a share of the data's, `direction` the direction in words. NULL
 # for every other model and when no class is collapsed.

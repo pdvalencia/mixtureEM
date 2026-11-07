@@ -36,9 +36,32 @@ The likelihood of a factor mixture has many local maxima, so the printed
 replication count matters: when the best solution was found once, refit
 with more starts.
 
+**Groups or a continuum? The enumeration with a factor inside the classes.**
+`compare_mixtures()` takes `factors` (and `intercepts_equal`,
+`factor_variances_equal`) through `...` and sweeps factor mixtures over the
+number of classes; its one-class row is the ordinary factor model, and the
+VLMR test compares each number of classes with the next as it does for any
+other sweep. With `covariance_types` as well, the factor mixture joins the
+profile types as one more within-class structure: the summary sets each
+profile type's best model beside the factor model (a continuum, no classes)
+and the factor mixture's best model with classes, says which has the lowest
+`BIC` and what that structure means (Lubke & Muthen, 2005). `blrt()` takes
+`factors` the same way, and with `fits =` from factor mixtures it fits each
+bootstrap replicate as that factor mixture.
+
+A collapsed class is now recognised in a factor mixture whose factor or
+residual variances are class-specific: the class's implied covariance turning
+singular in some direction, the rule a profile model with residual
+covariances already used, so every search sets such a start aside.
+
 Not available yet together with a factor mixture: class-varying loadings,
-`residual_covariances`, `predictors`, `outcome`, `group`, `constraints`,
-survey designs, `compare_mixtures()` and `blrt()`. Each is refused by name.
+`residual_covariances`, `predictors`, `outcome`, `group`, `constraints` and
+survey designs. Each is refused by name.
+
+`blrt()` no longer counts a bootstrap draw a few thousandths below zero as a
+failed replicate search: a draw is counted, and warned about, when it is more
+than 0.01 below zero. Smaller shortfalls are two fits stopping just short of
+one shared maximum, which more starts cannot repair. No p-value changes.
 
 ## Correlated residuals in latent profile models: `fit_mixture(residual_covariances = )`
 

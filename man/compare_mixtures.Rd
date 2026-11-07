@@ -95,9 +95,24 @@ criteria only. Not combined with \code{variances_equal},
 \code{residual_covariances} or \code{covariances_equal}, which it sets for each
 type, nor with \code{group} or \code{alongside}. A single structure with named pairs
 is swept by passing \code{residual_covariances} (and \code{covariances_equal})
-through \code{...} instead, as \code{\link[=fit_mixture]{fit_mixture()}} takes them.}
+through \code{...} instead, as \code{\link[=fit_mixture]{fit_mixture()}} takes them.
 
-\item{...}{Additional arguments passed to \code{\link{fit_mixture}}.}
+With \code{factors} in \code{...} as well, a factor mixture joins the sweep as one
+more within-class structure, so the summary answers "groups or a
+continuum?" (Lubke & Muthen, 2005; Clark et al., 2013): beside each
+profile type's best model it holds two rows from the factor mixture's own
+sweep, its one-class model (the factor model, a continuum with no
+classes) and its best model with two or more classes (classes that differ
+in their factor means, the factors carrying the covariation inside each
+class). The profile types are fitted without the factors.}
+
+\item{...}{Additional arguments passed to \code{\link{fit_mixture}}. With
+\code{factors} (and \code{intercepts_equal}, \code{factor_variances_equal}) the sweep is
+of factor mixtures: each row a factor mixture with that many classes, and
+the one-class row the ordinary factor model. Enumerating with a factor
+inside the classes answers whether a class count found under local
+independence is an artefact of forcing correlated items apart (Halpin et
+al., 2011). Not combined with \code{predictors} yet.}
 }
 \value{
 An object of class \code{mixture_comparison}: a named list with three
@@ -288,6 +303,20 @@ Guerra-Pena, K., Garcia-Batista, Z. E., Depaoli, S., & Garrido, L. E.
 (2020). Class enumeration false positive in skew-t family of continuous
 growth mixture models. \emph{PLoS ONE}, \emph{15}(4), e0231525.
 \doi{10.1371/journal.pone.0231525}
+
+Lubke, G. H., & Muthen, B. (2005). Investigating population heterogeneity
+with factor mixture models. \emph{Psychological Methods}, \emph{10}(1),
+21-39. \doi{10.1037/1082-989X.10.1.21}
+
+Clark, S. L., Muthen, B., Kaprio, J., D'Onofrio, B. M., Viken, R., & Rose,
+R. J. (2013). Models and strategies for factor mixture analysis: An example
+concerning the structure underlying psychological disorders.
+\emph{Structural Equation Modeling}, \emph{20}(4), 681-703.
+\doi{10.1080/10705511.2013.824786}
+
+Halpin, P. F., Dolan, C. V., Grasman, R. P. P. P., & De Boeck, P. (2011). On
+the relation between the linear factor model and the latent profile model.
+\emph{Psychometrika}, \emph{76}(4), 564-583. \doi{10.1007/s11336-011-9230-8}
 
 Kim, S., Kirby, J., Evudottir, S., Wang, Y., Tong, X., Goretzko, D., Ferron,
 J., & Jing, S. (2026). A small latent class in growth mixture modeling: A

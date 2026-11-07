@@ -846,7 +846,7 @@ plot.mixture_type_comparison <- function(x, index = c("BIC", "SABIC", "AIC"),
   if (is.finite(best[1L]))
     points(best[2L], best[1L], col = cols[best[3L]], pch = pchs[best[3L]],
            cex = 2.3, lwd = 1.8)
-  legend("topright", legend = paste("Type", types), col = cols, lty = ltys,
+  legend("topright", legend = names(x$types), col = cols, lty = ltys,
          pch = pchs, lwd = 1.8, bty = "n", cex = 0.85)
   mtext(paste("Larger symbol marks the lowest value of all; each line's",
               "minimum is that type's number of classes."),
