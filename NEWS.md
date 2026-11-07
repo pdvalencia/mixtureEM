@@ -32,6 +32,26 @@ finishes the leaders by Newton steps on the exact curvature. These models
 have many local maxima, so the printed replication count matters: when the
 best solution was found once, refit with more starts.
 
+With `psi = "variances"` or `"free"` a class's growth-factor variances are
+its own and may fall below zero, so the class can cancel the shared
+variances at one outcome and occasion and close onto the cases tied there,
+typically a scale's floor. The likelihood has no maximum in that direction.
+Such a start is set aside like any other collapsed class: when more than 90%
+of a class sits on one value of one column, and also when a start runs out
+of iterations unconverged with a class whose spread in some direction is
+below 1% of the data's (EM approaches the pile slowly). The two-stage search
+ranks starts already collapsed after the first stage last and replaces each
+finalist set aside with the next start in line, once. When every start
+collapses, the fit warns, names the class and the column, and suggests
+`psi = "equal"` or fewer classes; previously it returned the collapsed start
+with a warning that called it a valid maximum. On Wickrama et al.'s chapter 9
+factor-of-curves data the four-class model with class-specific variances now
+reaches the admissible maximum (-2152.200) instead of a collapsed class
+scoring 393 units higher, and the three-class model reports that every start
+collapsed. This applies to the factor mixture and residual-covariance
+profile searches too, which share the two-stage search; their results do not
+change unless a finalist collapses.
+
 ## Factor mixture models: `fit_mixture(factors = )`
 
 `fit_mixture()` can now fit a factor mixture model (mixture confirmatory

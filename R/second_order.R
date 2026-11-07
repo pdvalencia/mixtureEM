@@ -719,8 +719,32 @@
     second_order   = .sog_report(mm, colnames(prep$X)),
     wave_missing   = prep$wave_missing
   )
+  # A class-specific covariance can close onto a pile of tied scores (a
+  # scale's floor at one item and occasion): the one-score condition, or a
+  # restart still sliding there when its iterations ran out, both of which
+  # the search sets aside (fit_em(), .em_state_degenerate()). A fit reaches
+  # here with one only when every start ended that way.
+  hits <- tryCatch(.one_score_cells(mm, fit$data, exp(fit$log_resp),
+                                    fit$sample_weights),
+                   error = function(e) NULL)
+  slide <- if (is.null(hits) && !isTRUE(fit$converged))
+    tryCatch(.one_score_sog_sliding(mm, fit$data, fit$sample_weights),
+             error = function(e) NULL)
+  fit$growth$boundary <- c(
+    if (!is.null(hits)) sprintf(
+      "class %d sits on a single value of %s (%.0f%% of the class at %s)",
+      hits$class, colnames(prep$X)[hits$col], 100 * hits$share,
+      format(hits$value)),
+    if (!is.null(slide)) sprintf(
+      paste0("class %d is closing along %s, where its spread is %.2f%% of ",
+             "the data's, and had not converged"),
+      slide$class, slide$direction, 100 * slide$ratio))
+  if (length(fit$growth$boundary))
+    warning(.gmm_boundary_message(fit$growth$boundary, mm,
+                                  isTRUE(fit$metrics$all_degenerate)),
+            call. = FALSE)
   fit$growth$inadmissible <- .sog_inadmissible(mm)
-  if (length(fit$growth$inadmissible))
+  if (length(fit$growth$inadmissible) && !length(fit$growth$boundary))
     warning(paste0(paste(fit$growth$inadmissible, collapse = "; "),
                    ". The likelihood depends on these only through each ",
                    "class's covariance of the outcomes, which is positive ",

@@ -253,6 +253,50 @@
   do.call(rbind, rows)
 }
 
+# A second-order growth mixture whose shared growth-factor variances differ by
+# class (R/second_order.R, `psi` other than "equal"). Its class covariance is
+# Lambda1 (Gamma Psi2_k Gamma' + Psi1) Lambda1' + Theta with Psi1 and Theta
+# shared and Psi2_k free of sign, so a class can cancel the shared parts along
+# one item and occasion and close onto the cases tied at one value there (a
+# scale's floor): the one-score condition, which .one_score_cells() reads one
+# item at a time (.dispersion_groups()). EM approaches that point slowly, and
+# a restart can stop at its iteration ceiling with most of the class already
+# on the value but not yet past `.one_score_share` of it. Such a restart is
+# told by its thinnest direction instead: TRUE when some class's variance in
+# some direction is below `.one_score_ratio` of the data's, the yardstick of
+# .one_score_directions(). On the book data that motivated this (Wickrama et
+# al. 2022, Table 9.4), restarts still sliding stopped at 0.6% and 0.9% with
+# 88% of the class on the floor; on simulated second-order data without ties
+# every fit kept at least 9%. It is applied to restarts that did not converge
+# only (.em_state_degenerate()): a converged maximum with a thin class is a
+# maximum.
+#
+# Returns the thin classes as rows (class, ratio, direction in words), or NULL.
+.one_score_sog_sliding <- function(mm, X, weights = NULL,
+                                   ratio = .one_score_ratio) {
+  sp <- mm$sog
+  if (is.null(sp) || !length(sp$r2) || identical(sp$psi, "equal") ||
+      is.null(mm$parameters$theta)) return(NULL)
+  J <- nrow(mm$design)
+  if (ncol(X) < J) return(NULL)
+  sd <- sqrt(.marginal_var(X[, seq_len(J), drop = FALSE], weights))
+  nm <- rownames(mm$design) %||% colnames(X)[seq_len(J)] %||%
+    paste0("column ", seq_len(J))
+  rows <- lapply(seq_len(mm$n_components), function(k) {
+    A <- .sn_sigma(mm, k) / tcrossprod(sd)
+    if (!all(is.finite(A)))
+      return(data.frame(class = k, ratio = NA_real_, direction = NA_character_))
+    ev <- eigen((A + t(A)) / 2, symmetric = TRUE)
+    lam <- ev$values[J]
+    if (!is.finite(lam) || lam >= ratio) return(NULL)
+    data.frame(class = k, ratio = max(lam, 0),
+               direction = .one_score_direction_label(ev$vectors[, J] / sd, nm),
+               stringsAsFactors = FALSE)
+  })
+  rows <- Filter(Negate(is.null), rows)
+  if (!length(rows)) NULL else do.call(rbind, rows)
+}
+
 # A direction in the data as a readable combination of the items, scaled so
 # its largest coefficient is 1, dropping terms under a tenth of that: "y1 -
 # 0.82 y3".

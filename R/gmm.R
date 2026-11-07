@@ -1054,9 +1054,7 @@ fit_gmm <- function(indicator,
            "standard errors are not valid either -- and do not compare this ",
            "fit's BIC with a clean one's, since it is inflated by the spike. ",
            "%s Ways out, to choose between on ",
-           "substantive grounds: %s. A class with no growth-factor variation ",
-           "left is a latent class growth class, which fit_lcga() estimates ",
-           "directly and without this failure mode."),
+           "substantive grounds: %s. %s"),
     paste(lines, collapse = "; "),
     if (all_degenerate)
       paste0("Every start ended on such a spike, so no admissible solution ",
@@ -1064,7 +1062,15 @@ fit_gmm <- function(indicator,
     else
       paste0("This is not a convergence failure, so raising n_init will not ",
              "fix it and can make it worse."),
-    paste(sprintf("(%d) %s", seq_along(fixes), fixes), collapse = "; "))
+    paste(sprintf("(%d) %s", seq_along(fixes), fixes), collapse = "; "),
+    if (!is.null(mm$sog))
+      paste0("A class with no growth-factor variation left is what ",
+             "random_effects = \"none\" fits directly and without this ",
+             "failure mode.")
+    else
+      paste0("A class with no growth-factor variation left is a latent ",
+             "class growth class, which fit_lcga() estimates directly and ",
+             "without this failure mode."))
 }
 
 # Whether a growth-factor covariance matrix has left the positive semi-definite
@@ -1162,7 +1168,8 @@ fit_gmm <- function(indicator,
   if (length(bad)) {
     cat("\nNOTE - growth-factor covariance outside its usual range:\n")
     for (line in bad) cat("  ", line, "\n", sep = "")
-    cat("  The fit is a valid likelihood maximum. See ?fit_gmm.\n")
+    if (!length(x$growth$boundary))
+      cat("  The fit is a valid likelihood maximum. See ?fit_gmm.\n")
   }
   lines <- x$growth$boundary
   if (!length(lines)) return(invisible(NULL))

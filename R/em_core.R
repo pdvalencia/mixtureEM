@@ -1895,17 +1895,37 @@ fit_em <- function(model_state, X, Y, ...) {
       .em_restart_runner(model_state, X, Y, stage$iter, FALSE),
       n_cores = n_cores)
     lls  <- vapply(candidates, ll_of, numeric(1))
-    keep <- order(lls, decreasing = TRUE)[
-      seq_len(min(n_init, max(stage$min_keep, ceiling(stage$frac * n_init))))]
+    # A start already on a degenerate point after the short pass (a class on
+    # one value, .em_state_degenerate()) is ranked behind every other: its
+    # score is the highest by construction, and on data with a floor or a
+    # ceiling such starts can fill the whole shortlist.
+    cbad <- vapply(candidates, function(s)
+      .em_state_degenerate(s, X, final = FALSE), logical(1))
+    ord    <- order(cbad, -lls)
+    n_keep <- min(n_init, max(stage$min_keep, ceiling(stage$frac * n_init)))
 
     # The seed is restored so that the second stage of a given start draws the
     # same random numbers it would have drawn in a single-stage run; nothing
     # below uses them today, but a stochastic M-step later would.
-    fitted <- .par_lapply(lapply(keep, function(i)
+    run2 <- function(ix) .par_lapply(lapply(ix, function(i)
       list(seed = if (!is.null(random_state)) random_state + i,
            st = candidates[[i]])),
       .em_restart_runner(model_state, X, Y, max_iter, refine, seeded = TRUE),
       n_cores = n_cores)
+    fitted <- run2(ord[seq_len(n_keep)])
+
+    # A survivor that ends degenerate is set aside by select(), and the next
+    # starts in line take its place, once: as many as were set aside, from
+    # those that had not already collapsed in stage 1. Once and not until
+    # `n_keep` survivors stand, because on data where nearly every start
+    # collapses (a scale's floor) refilling to the end runs nearly every
+    # start to the iteration ceiling, which is the cost the staging exists
+    # to avoid. Where no survivor collapses this is the plain two-stage
+    # search, unchanged.
+    bad   <- vapply(fitted, function(s) .em_state_degenerate(s, X), logical(1))
+    nxt   <- ord[n_keep + seq_len(min(sum(bad), n_init - n_keep))]
+    nxt   <- nxt[!cbad[nxt]]
+    if (length(nxt)) fitted <- c(fitted, run2(nxt))
 
     # The warm start skips stage 1: ranking it against random starts on a short
     # pass would defeat its purpose, since the basin it seeds is the one a short
@@ -1969,12 +1989,26 @@ fit_em <- function(model_state, X, Y, ...) {
 # on one value of data its own variance governs (.one_score_cells(),
 # R/one_score.R). Families with no class-specific variance answer FALSE and are
 # ranked exactly as before.
-.em_state_degenerate <- function(state, X) {
+#
+# `final` marks a restart that has had its full iteration budget. A second-
+# order growth mixture whose growth variances differ by class that stopped
+# there unconverged with a class thinner than `.one_score_ratio` of the data in
+# some direction (.one_score_sog_sliding()) is on its way to the same point:
+# EM approaches a pile of tied scores slowly, and a start can run out of
+# iterations before its class crosses the one-value share. A converged
+# solution is never judged this way, and neither is a stage-1 candidate,
+# which is unconverged by design.
+.em_state_degenerate <- function(state, X, final = TRUE) {
   if (isTRUE(state$spike_stopped)) return(TRUE)
   if (is.null(state$log_resp)) return(FALSE)
   # A start whose class covariance went non-finite has no posteriors left to
   # judge, and has failed to converge whatever they would have said.
   if (anyNA(state$log_resp)) return(TRUE)
+  if (isTRUE(final) && !isTRUE(state$converged) &&
+      !is.null(tryCatch(.one_score_sog_sliding(state$mm, X,
+                                               state$sample_weights),
+                        error = function(e) NULL)))
+    return(TRUE)
   isTRUE(tryCatch(
     !is.null(.one_score_cells(state$mm, X, exp(state$log_resp),
                               state$sample_weights)),
