@@ -90,6 +90,9 @@ sort_model_classes <- function(model_state) {
     if (!is.null(model_state$mm$parameters[["gamma"]]))
       model_state$mm$parameters$gamma <-
         model_state$mm$parameters$gamma[new_order]
+    if (!is.null(model_state$mm$parameters[["lambda"]]))
+      model_state$mm$parameters$lambda <-
+        model_state$mm$parameters$lambda[new_order]
     # A factor mixture's reference class is the first (R/factor_mixture.R).
     model_state$mm <- .fmm_reanchor(model_state$mm)
   }
@@ -3586,7 +3589,8 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   indicator loads on one factor at most (an indicator left out of every
 #'   factor keeps only its intercept and residual variance), and the first
 #'   indicator of each factor loads 1, which sets the factor's scale. Loadings
-#'   are held equal across classes. \code{NULL} (the default) fits the latent
+#'   are held equal across classes unless \code{loadings_equal = FALSE}.
+#'   \code{NULL} (the default) fits the latent
 #'   profile model. Needs \code{measurement = "continuous"}; missing values
 #'   are handled by full-information maximum likelihood.
 #'
@@ -3603,10 +3607,11 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   \code{\link{measurement_estimates}} reports the loadings, intercepts,
 #'   factor means, factor variances and covariances and residual variances
 #'   with standard errors, and \code{\link{measurement_summary}} prints them,
-#'   always stating what was held equal and fixed. Not yet available together
-#'   with \code{residual_covariances}, \code{predictors}, \code{outcome},
-#'   \code{group}, \code{constraints}, survey designs, nor in
-#'   \code{\link{compare_mixtures}} or \code{\link{blrt}}.
+#'   always stating what was held equal and fixed. \code{\link{compare_mixtures}}
+#'   enumerates factor mixtures and sets them beside the profile models, and
+#'   \code{\link{blrt}} bootstraps them. Not yet available together with
+#'   \code{residual_covariances}, \code{predictors}, \code{outcome},
+#'   \code{group}, \code{constraints} or survey designs.
 #' @param intercepts_equal Logical, for a factor mixture: hold the item
 #'   intercepts equal across classes (the default), so that the classes differ
 #'   in where they sit on the factors, their factor means, with Class 1 the
@@ -3616,6 +3621,15 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #' @param factor_variances_equal Logical, for a factor mixture: hold the
 #'   factor variances (and, with several factors, their covariances) equal
 #'   across classes (the default), or let each class have its own.
+#' @param loadings_equal Logical, for a factor mixture: hold the loadings
+#'   equal across classes (the default), so the factors mean the same thing
+#'   in every class (measurement invariance across the classes), or let each
+#'   class have its own loadings, the first indicator of each factor still
+#'   loading 1 in every class. With class-varying loadings and equal
+#'   intercepts, which class holds its factor means at zero is part of the
+#'   model rather than a labelling (each class's means differ from the
+#'   reference's along its own loadings), so the reference stays the class
+#'   the search found it in and \code{print()} names it.
 #' @param constraints Optional data frame of fixed values and equalities on the
 #'   item parameters, one row per constrained parameter, named the way
 #'   \code{\link{measurement_estimates}} reports it: \code{parameter}
@@ -4083,7 +4097,8 @@ fit_mixture <- function(indicators = NULL,
                         covariances_equal = NULL,
                         factors = NULL,
                         intercepts_equal = TRUE,
-                        factor_variances_equal = TRUE) {
+                        factor_variances_equal = TRUE,
+                        loadings_equal = TRUE) {
 
   se            <- match.arg(se)
   missing_predictors <- match.arg(missing_predictors)
@@ -4178,9 +4193,11 @@ fit_mixture <- function(indicators = NULL,
   # loadings (R/factor_mixture.R).
   fmm <- NULL
   if (is.null(factors) && (!missing(intercepts_equal) ||
-                           !missing(factor_variances_equal)))
-    stop("`intercepts_equal` and `factor_variances_equal` describe a factor ",
-         "mixture; name its factors with `factors` first.", call. = FALSE)
+                           !missing(factor_variances_equal) ||
+                           !missing(loadings_equal)))
+    stop("`intercepts_equal`, `factor_variances_equal` and `loadings_equal` ",
+         "describe a factor mixture; name its factors with `factors` first.",
+         call. = FALSE)
   if (!is.null(factors)) {
     if (!is.null(residual_covariances))
       stop("`factors` is not available yet together with ",
@@ -4195,7 +4212,8 @@ fit_mixture <- function(indicators = NULL,
            start_from = !is.null(start_from),
            refine_from = !is.null(refine_from),
            weights = !is.null(weights), strata = !is.null(strata),
-           cluster = !is.null(cluster)))
+           cluster = !is.null(cluster)),
+      loadings_equal = loadings_equal)
     measurement <- "structured_normal"
     variances_equal <- FALSE
   }
@@ -4956,7 +4974,8 @@ print.mixture_model <- function(x, ...) {
 #'   in their factor means, the factors carrying the covariation inside each
 #'   class). The profile types are fitted without the factors.
 #' @param ... Additional arguments passed to \code{\link{fit_mixture}}. With
-#'   `factors` (and `intercepts_equal`, `factor_variances_equal`) the sweep is
+#'   `factors` (and `intercepts_equal`, `factor_variances_equal`,
+#'   `loadings_equal`) the sweep is
 #'   of factor mixtures: each row a factor mixture with that many classes, and
 #'   the one-class row the ordinary factor model. Enumerating with a factor
 #'   inside the classes answers whether a class count found under local
@@ -5129,8 +5148,7 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
   fdots <- NULL
   if (!is.null(covariance_types) && !is.null(dots$factors)) {
     fdots <- dots
-    dots[intersect(c("factors", "intercepts_equal", "factor_variances_equal"),
-                   names(dots))] <- NULL
+    dots[intersect(.fmm_arg_names, names(dots))] <- NULL
   }
   if (!is.null(covariance_types))
     covariance_types <- .check_covariance_types(covariance_types, measurement,
@@ -5640,7 +5658,8 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
   cat(sprintf("\n-> Best model according to BIC%s: %d %s\n",
               if (is.null(within)) "" else paste(" under", within), x$best_k,
               unit))
-  if (!is.null(x$models[[1L]]$factor_mixture) && 1L %in% tab$Classes)
+  if (length(x$models) && !is.null(x$models[[1L]]$factor_mixture) &&
+      1L %in% tab$Classes)
     cat(strwrap(paste(
       "The one-class row is the factor model itself, with no classes; the",
       "lowest BIC there says the items vary along a continuum rather than",

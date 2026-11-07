@@ -380,7 +380,7 @@ structured_normal_model <- function(n_components, design,
 .sn_sigma <- function(ms, k) {
   S <- .sn_theta_matrix(ms, k)
   if (length(ms$r_cols)) {
-    Lr <- ms$design[, ms$r_cols, drop = FALSE]
+    Lr <- .sn_design(ms, k)[, ms$r_cols, drop = FALSE]
     S  <- S + Lr %*% ms$parameters$psi[[k]] %*% t(Lr)
   }
   (S + t(S)) / 2
@@ -1315,9 +1315,20 @@ structured_normal_model <- function(n_components, design,
 # quantity that does not vary.
 .sn_mu <- function(ms, k) {
   a <- ms$parameters$alpha[k, ]
-  if (is.null(ms$xmat)) return(as.vector(ms$design %*% a))
+  D <- .sn_design(ms, k)
+  if (is.null(ms$xmat)) return(as.vector(D %*% a))
   B <- cbind(a, ms$parameters$gamma[[k]])            # p x (1 + m)
-  tcrossprod(.sn_z(ms, nrow(ms$xmat)) %*% t(B), ms$design)
+  tcrossprod(.sn_z(ms, nrow(ms$xmat)) %*% t(B), D)
+}
+
+# Class k's design: the shared one, or with a factor mixture's loadings by
+# class (R/factor_mixture.R) in its factor columns.
+.sn_design <- function(ms, k) {
+  lam <- ms$parameters[["lambda"]]
+  if (is.null(lam)) return(ms$design)
+  D <- ms$design
+  D[, ms$r_cols] <- lam[[k]]
+  D
 }
 
 # Residuals of the rows and columns a missingness pattern selects, against
@@ -1347,6 +1358,9 @@ structured_normal_model <- function(n_components, design,
                     numeric(p))
     A <- A + t(matrix(shift, nrow = p))
   }
+  if (!is.null(ms$parameters[["lambda"]]))
+    return(t(vapply(seq_len(nrow(A)), function(k)
+      as.vector(.sn_design(ms, k) %*% A[k, ]), numeric(nrow(ms$design)))))
   t(ms$design %*% t(A))
 }
 

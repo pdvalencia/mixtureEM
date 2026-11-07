@@ -317,7 +317,8 @@ generate_synthetic_data <- function(mm, classes, N) {
 #'   continuous items these include `variances_equal` (default `TRUE`, as in
 #'   [fit_mixture()], or the value the `fits` were estimated with) and
 #'   `residual_covariances` / `covariances_equal`, and `factors` /
-#'   `intercepts_equal` / `factor_variances_equal` for a factor mixture, which
+#'   `intercepts_equal` / `factor_variances_equal` / `loadings_equal` for a
+#'   factor mixture, which
 #'   [fit_mixture()] documents. With `fits` from a factor mixture the
 #'   replicates are fitted as that factor mixture.
 #' @param X Deprecated alias for \code{indicators}.
@@ -470,8 +471,7 @@ blrt <- function(indicators, k_small, k_large, measurement,
   # reach the engine in the form fit_mixture() gives them (R/lpa_covariances.R);
   # otherwise the replicates would be fitted without them.
   # A factor mixture the same way (R/factor_mixture.R).
-  if (!is.null(extra$factors) || !is.null(extra$intercepts_equal) ||
-      !is.null(extra$factor_variances_equal)) {
+  if (any(!vapply(extra[.fmm_arg_names], is.null, NA))) {
     fm          <- .fmm_dots(extra, measurement, Xd)
     extra       <- fm$dots
     measurement <- fm$measurement

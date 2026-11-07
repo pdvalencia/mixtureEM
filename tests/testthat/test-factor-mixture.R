@@ -205,3 +205,49 @@ test_that("a class whose implied covariance turns singular is the one-score coll
                         n_cores = 1)
   expect_false(.one_score_has_directions(shared$mm))
 })
+
+test_that("loadings by class: count, scores, reference class, reporting", {
+  set.seed(7)
+  n  <- 400
+  cl <- sample(2, n, TRUE, c(.55, .45))
+  lam <- rbind(c(1, .8, 1.2, .9, .7, 1.1), c(1, .3, .5, 1.4, 1.2, .4))
+  eta <- rnorm(n, c(0, 1.2)[cl], 1)
+  X <- eta * lam[cl, ] + rep(c(0, .5, -.3, .2, 0, .4), each = n) +
+    matrix(rnorm(n * 6, sd = .7), n)
+  colnames(X) <- paste0("y", 1:6)
+  X[cbind(sample(n, 40, TRUE), sample(2:6, 40, TRUE))] <- NA
+  fit <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                     factors = .fmm_one, loadings_equal = FALSE,
+                     n_init = 4, random_state = 1, n_cores = 1)
+  fr <- fit$factor_mixture
+  # 6 intercepts, 2 x 5 loadings, 6 residual variances, 1 factor variance,
+  # 1 factor mean, 1 class logit.
+  expect_equal(fit$metrics$n_params, 25)
+  expect_type(fr$loadings, "list")
+  expect_equal(unname(vapply(fr$loadings, function(L) L[1, 1], 1)), c(1, 1))
+  # The reference class keeps its zero factor means wherever the sort put it.
+  r <- fr$reference
+  expect_equal(unname(fr$factor_means[r, 1]), 0)
+  for (k in 1:2)
+    expect_equal(unname(fr$class_means[k, ]),
+                 unname(fr$intercepts[k, ] + fr$loadings[[k]][, 1] * fr$factor_means[k, 1]),
+                 tolerance = 1e-10)
+  out <- capture.output(print(fit))
+  expect_true(any(grepl(sprintf("loadings class-varying.*Class %d at 0", r), out)))
+  me <- measurement_estimates(fit, se = "hessian")
+  ld <- me[me$parameter == "loading" & me$item != "F by y1", ]
+  expect_equal(nrow(ld), 10L)
+  expect_true(all(is.finite(ld$se)))
+  expect_false(isTRUE(all.equal(ld$estimate[ld$class == 1], ld$estimate[ld$class == 2])))
+
+  pr <- .qn_mixture_problem(fit, fit$data, fit$Y)
+  free <- setdiff(seq_along(pr$par), pr$fixed)
+  set.seed(3)
+  par <- pr$par + rnorm(length(pr$par), sd = 0.05)
+  an <- .qn_mixture_scores(pr$unpack(par), pr$lay, fit$data, pr$Yp)
+  fd <- .qn_fd_scores(pr$case_ll, par, free)
+  expect_lt(max(abs(an$S[, free, drop = FALSE] - fd)), 1e-5)
+
+  expect_error(fit_mixture(X, 2, measurement = "continuous", loadings_equal = FALSE),
+               "name its factors")
+})

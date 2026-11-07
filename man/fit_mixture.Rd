@@ -51,7 +51,8 @@ fit_mixture(
   covariances_equal = NULL,
   factors = NULL,
   intercepts_equal = TRUE,
-  factor_variances_equal = TRUE
+  factor_variances_equal = TRUE,
+  loadings_equal = TRUE
 )
 }
 \arguments{
@@ -750,7 +751,8 @@ residual, and the factors of a model with several are correlated. Each
 indicator loads on one factor at most (an indicator left out of every
 factor keeps only its intercept and residual variance), and the first
 indicator of each factor loads 1, which sets the factor's scale. Loadings
-are held equal across classes. \code{NULL} (the default) fits the latent
+are held equal across classes unless \code{loadings_equal = FALSE}.
+\code{NULL} (the default) fits the latent
 profile model. Needs \code{measurement = "continuous"}; missing values
 are handled by full-information maximum likelihood.
 
@@ -767,10 +769,11 @@ class's implied covariance matrix; \code{bayes_constants = list(variances
 \code{\link{measurement_estimates}} reports the loadings, intercepts,
 factor means, factor variances and covariances and residual variances
 with standard errors, and \code{\link{measurement_summary}} prints them,
-always stating what was held equal and fixed. Not yet available together
-with \code{residual_covariances}, \code{predictors}, \code{outcome},
-\code{group}, \code{constraints}, survey designs, nor in
-\code{\link{compare_mixtures}} or \code{\link{blrt}}.}
+always stating what was held equal and fixed. \code{\link{compare_mixtures}}
+enumerates factor mixtures and sets them beside the profile models, and
+\code{\link{blrt}} bootstraps them. Not yet available together with
+\code{residual_covariances}, \code{predictors}, \code{outcome},
+\code{group}, \code{constraints} or survey designs.}
 
 \item{intercepts_equal}{Logical, for a factor mixture: hold the item
 intercepts equal across classes (the default), so that the classes differ
@@ -782,6 +785,16 @@ profiles and the factors carry the covariation within a class.}
 \item{factor_variances_equal}{Logical, for a factor mixture: hold the
 factor variances (and, with several factors, their covariances) equal
 across classes (the default), or let each class have its own.}
+
+\item{loadings_equal}{Logical, for a factor mixture: hold the loadings
+equal across classes (the default), so the factors mean the same thing
+in every class (measurement invariance across the classes), or let each
+class have its own loadings, the first indicator of each factor still
+loading 1 in every class. With class-varying loadings and equal
+intercepts, which class holds its factor means at zero is part of the
+model rather than a labelling (each class's means differ from the
+reference's along its own loadings), so the reference stays the class
+the search found it in and \code{print()} names it.}
 }
 \value{
 A fitted \code{mixture_model} object.

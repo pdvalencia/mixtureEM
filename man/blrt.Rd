@@ -97,7 +97,8 @@ session; an argument given here overrides it.}
 continuous items these include \code{variances_equal} (default \code{TRUE}, as in
 \code{\link[=fit_mixture]{fit_mixture()}}, or the value the \code{fits} were estimated with) and
 \code{residual_covariances} / \code{covariances_equal}, and \code{factors} /
-\code{intercepts_equal} / \code{factor_variances_equal} for a factor mixture, which
+\code{intercepts_equal} / \code{factor_variances_equal} / \code{loadings_equal} for a
+factor mixture, which
 \code{\link[=fit_mixture]{fit_mixture()}} documents. With \code{fits} from a factor mixture the
 replicates are fitted as that factor mixture.}
 

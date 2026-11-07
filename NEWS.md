@@ -54,9 +54,19 @@ residual variances are class-specific: the class's implied covariance turning
 singular in some direction, the rule a profile model with residual
 covariances already used, so every search sets such a start aside.
 
-Not available yet together with a factor mixture: class-varying loadings,
-`residual_covariances`, `predictors`, `outcome`, `group`, `constraints` and
-survey designs. Each is refused by name.
+**Loadings by class.** `loadings_equal = FALSE` gives each class its own
+loadings (the first indicator of each factor still loading 1 in every
+class), for the question whether the factors mean the same thing in every
+class. With equal intercepts, which class holds its factor means at zero
+is then part of the model rather than a labelling, so the class the search
+found it in stays the reference after the classes are sorted by size, and
+`print()`, `measurement_summary()` and `report_methods()` name it.
+`measurement_estimates()` reports each class's loadings with standard
+errors.
+
+Not available yet together with a factor mixture: `residual_covariances`,
+`predictors`, `outcome`, `group`, `constraints` and survey designs. Each is
+refused by name.
 
 `blrt()` no longer counts a bootstrap draw a few thousandths below zero as a
 failed replicate search: a draw is counted, and warned about, when it is more

@@ -107,7 +107,8 @@ in their factor means, the factors carrying the covariation inside each
 class). The profile types are fitted without the factors.}
 
 \item{...}{Additional arguments passed to \code{\link{fit_mixture}}. With
-\code{factors} (and \code{intercepts_equal}, \code{factor_variances_equal}) the sweep is
+\code{factors} (and \code{intercepts_equal}, \code{factor_variances_equal},
+\code{loadings_equal}) the sweep is
 of factor mixtures: each row a factor mixture with that many classes, and
 the one-class row the ordinary factor model. Enumerating with a factor
 inside the classes answers whether a class count found under local

@@ -151,6 +151,9 @@
 
   for (k in seq_len(K)) {
     Sig <- .sn_sigma(ms, k); mu <- .sn_mu(ms, k)
+    if (!is.null(ms$parameters[["lambda"]])) {
+      L <- .sn_design(ms, k); Lr <- L[, ms$r_cols, drop = FALSE]
+    }
     pc  <- if (q) lo$psi_col(k)
     tr  <- if (nr == 1L) 1L else k
     gb  <- K * p + if (isTRUE(ms$gamma_equal)) 0L else (k - 1L) * p * m
@@ -193,13 +196,14 @@
       # a_j alpha_kf + a_j (a' b) - (Sigma^-1 b)_j, where item j is observed.
       if (!is.null(ms$fmm)) {
         lc <- .fmm_lambda_cells(ms); Jn <- ms$fmm$n_items
+        ld <- lo$off_ld + if (.fmm_by_class(ms)) (k - 1L) * nrow(lc) else 0L
         LP <- Lr %*% ms$parameters$psi[[k]]
         ak <- ms$parameters$alpha[k, Jn + seq_len(q)]
         for (i in seq_len(nrow(lc))) {
           jj <- match(lc[i, 1L], cols)
           if (is.na(jj)) next
           f  <- lc[i, 2L]; b <- LP[cols, f]
-          S[rows, lo$off_ld + i] <- S[rows, lo$off_ld + i] +
+          S[rows, ld + i] <- S[rows, ld + i] +
             w * (A[, jj] * ak[f] + A[, jj] * as.vector(A %*% b) -
                    sum(Si[jj, ] * b))
         }

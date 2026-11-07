@@ -39,7 +39,8 @@
 
 # Check what fit_mixture() was asked for and return the emission's arguments.
 .fmm_setup <- function(factors, intercepts_equal, factor_variances_equal,
-                       variances_equal, measurement, indicators, unsupported) {
+                       variances_equal, measurement, indicators, unsupported,
+                       loadings_equal = TRUE) {
   if (!(is.character(measurement) && length(measurement) == 1L &&
         measurement %in% .lpa_cov_cont))
     stop(paste0("`factors` fits a factor model inside each class of ",
@@ -87,7 +88,7 @@
     stop(paste0("Each indicator loads on one factor only: ",
                 paste(items[unique(all_j[duplicated(all_j)])], collapse = ", "),
                 " appear in more than one."), call. = FALSE)
-  for (a in c("intercepts_equal", "factor_variances_equal")) {
+  for (a in c("intercepts_equal", "factor_variances_equal", "loadings_equal")) {
     v <- get(a)
     if (!is.logical(v) || length(v) != 1L || is.na(v))
       stop(sprintf("`%s` must be TRUE or FALSE.", a), call. = FALSE)
@@ -104,6 +105,7 @@
   spec <- list(items = items, factors = idx, factor_names = nm,
                intercepts_equal = intercepts_equal,
                factor_variances_equal = factor_variances_equal,
+               loadings_equal = loadings_equal,
                variances_equal = isTRUE(variances_equal))
   list(items = items, spec = spec,
        args = list(design = D, random_effects = J + seq_len(Fn),
@@ -112,7 +114,8 @@
                    residual_equal = isTRUE(variances_equal),
                    theta_prior = TRUE,
                    factor_spec = list(lambda_free = lf,
-                                      intercepts_equal = intercepts_equal)))
+                                      intercepts_equal = intercepts_equal,
+                                      loadings_equal = loadings_equal)))
 }
 
 # compare_mixtures() and blrt() call the engine directly, not fit_mixture(),
@@ -123,11 +126,12 @@
 # when no factor was asked for). `dots$variances_equal` must already hold its
 # resolved default.
 .fmm_dots <- function(dots, measurement, X) {
-  fa <- c("factors", "intercepts_equal", "factor_variances_equal")
+  fa <- .fmm_arg_names
   if (is.null(dots$factors)) {
-    if (!is.null(dots$intercepts_equal) || !is.null(dots$factor_variances_equal))
-      stop("`intercepts_equal` and `factor_variances_equal` describe a factor ",
-           "mixture; name its factors with `factors` first.", call. = FALSE)
+    if (any(!vapply(dots[fa[-1L]], is.null, NA)))
+      stop("`intercepts_equal`, `factor_variances_equal` and `loadings_equal` ",
+           "describe a factor mixture; name its factors with `factors` first.",
+           call. = FALSE)
     return(list(dots = dots, measurement = measurement, spec = NULL))
   }
   if (!is.null(dots$residual_covariances) || !is.null(dots$covariances_equal))
@@ -142,12 +146,17 @@
          start_from = !is.null(dots$start_from),
          refine_from = !is.null(dots$refine_from),
          weights = !is.null(dots$weights), strata = !is.null(dots$strata),
-         cluster = !is.null(dots$cluster)))
+         cluster = !is.null(dots$cluster)),
+    loadings_equal = dots$loadings_equal %||% TRUE)
   dots[fa] <- NULL
   dots[names(fmm$args)] <- fmm$args
   dots$variances_equal <- FALSE
   list(dots = dots, measurement = "structured_normal", spec = fmm$spec)
 }
+
+# The arguments that describe a factor mixture, `factors` first.
+.fmm_arg_names <- c("factors", "intercepts_equal", "factor_variances_equal",
+                    "loadings_equal")
 
 # Is `mm` a factor mixture (the structured-normal emission with estimated
 # loadings)?
@@ -164,17 +173,11 @@
       any(state$r_cols != J + seq_len(Fn)))
     stop("A factor model's design is [I | Lambda] with the factors random.",
          call. = FALSE)
-  fixed <- list(alpha = matrix(NA_real_, K, p))
-  lab   <- list(alpha = matrix(NA_character_, K, p))
-  if (isTRUE(factor_spec$intercepts_equal)) {
-    for (j in seq_len(J)) lab$alpha[, j] <- paste0("nu", j)
-    fixed$alpha[1L, J + seq_len(Fn)] <- 0
-  } else {
-    fixed$alpha[, J + seq_len(Fn)] <- 0
-  }
   state$fmm <- list(lambda_free = lf, n_items = J,
-                    intercepts_equal = isTRUE(factor_spec$intercepts_equal))
-  state$sn_ties <- list(grids = .sn_cons_grids(state, fixed, lab))
+                    intercepts_equal = isTRUE(factor_spec$intercepts_equal),
+                    loadings_equal = !isFALSE(factor_spec$loadings_equal),
+                    reference = 1L)
+  state$sn_ties <- list(grids = .fmm_grids(state, 1L))
   # The search: every start for 20 EM iterations, the best fifth (at least
   # four) to convergence, and the leaders finished by Newton-type steps on
   # the analytic scores (R/qn_finish.R). On the seven stress sets it reaches
@@ -189,11 +192,53 @@
   state
 }
 
-# Free loadings, in .qn_pack_sn_full()'s order (column by column).
+# The identification as constraint grids, with class `ref` the reference:
+# under equal intercepts, one tie per item across the classes and the
+# reference class's factor means fixed at zero; otherwise every factor mean
+# fixed at zero.
+.fmm_grids <- function(state, ref) {
+  K  <- state$n_components; p <- ncol(state$design)
+  J  <- state$fmm$n_items; Fn <- p - J
+  fixed <- list(alpha = matrix(NA_real_, K, p))
+  lab   <- list(alpha = matrix(NA_character_, K, p))
+  if (isTRUE(state$fmm$intercepts_equal)) {
+    for (j in seq_len(J)) lab$alpha[, j] <- paste0("nu", j)
+    fixed$alpha[ref, J + seq_len(Fn)] <- 0
+  } else {
+    fixed$alpha[, J + seq_len(Fn)] <- 0
+  }
+  .sn_cons_grids(state, fixed, lab)
+}
+
+# Free loadings, in .qn_pack_sn_full()'s order (column by column), the same
+# cells in every class.
 .fmm_lambda_cells <- function(ms) which(ms$fmm$lambda_free, arr.ind = TRUE)
 
+# Loadings by class (`loadings_equal = FALSE`): each class's J x F loadings
+# live in `parameters$lambda` (so sorting the classes carries them), and
+# .sn_design() puts them into the class's own design.
+.fmm_by_class <- function(ms) !is.null(ms$fmm) && isFALSE(ms$fmm$loadings_equal)
+
 .fmm_n_loadings <- function(ms) if (is.null(ms$fmm)) 0L else
-  sum(ms$fmm$lambda_free)
+  sum(ms$fmm$lambda_free) * (if (.fmm_by_class(ms)) ms$n_components else 1L)
+
+# The free loadings as one vector (class by class when they differ), and back.
+.fmm_lam_vec <- function(ms) {
+  lc <- .fmm_lambda_cells(ms); J <- ms$fmm$n_items
+  if (!.fmm_by_class(ms)) return(ms$design[cbind(lc[, 1L], J + lc[, 2L])])
+  unlist(lapply(ms$parameters$lambda, function(L) L[lc]))
+}
+.fmm_lam_set <- function(ms, v) {
+  lc <- .fmm_lambda_cells(ms); J <- ms$fmm$n_items
+  if (!.fmm_by_class(ms)) {
+    ms$design[cbind(lc[, 1L], J + lc[, 2L])] <- v
+    return(ms)
+  }
+  nl <- nrow(lc)
+  for (k in seq_len(ms$n_components))
+    ms$parameters$lambda[[k]][lc] <- v[(k - 1L) * nl + seq_len(nl)]
+  ms
+}
 
 # ------------------------------------------------------------------------------
 # Starting values
@@ -249,6 +294,10 @@
       alpha[k, ] <- c(m + as.vector(Lam %*% sc[k, ]), rep(0, Fn))
   }
   ms$design[, J + seq_len(Fn)] <- Lam
+  if (.fmm_by_class(ms)) {
+    lam_k <- matrix(Lam, J, Fn)
+    ms$parameters$lambda <- rep(list(lam_k), K)
+  }
   ms$parameters$alpha <- alpha
   ms$parameters$gamma <- rep(list(matrix(0, J + Fn, 0)), K)
   ms$parameters$psi   <- rep(list(psi / 2), K)
@@ -267,8 +316,10 @@
   gs <- .sn_cons(ms)
   sl <- .sn_psi_slots(ms)
   lc <- .fmm_lambda_cells(ms)
-  na <- gs$alpha$n_slot; nl <- nrow(lc); np <- sl$n; nt <- gs$theta$n_slot
-  list(ga = gs$alpha, gt = gs$theta, sl = sl, lc = lc,
+  na <- gs$alpha$n_slot; nl <- .fmm_n_loadings(ms); np <- sl$n
+  nt <- gs$theta$n_slot
+  list(ga = gs$alpha, gt = gs$theta, sl = sl, lc = lc, nl = nl,
+       by_class = .fmm_by_class(ms),
        off_l = na, off_p = na + nl, off_t = na + nl + np,
        n = na + nl + np + nt)
 }
@@ -280,7 +331,7 @@
   A <- ga$fixed; ok <- !is.na(ga$slot); A[ok] <- u[ga$slot[ok]]
   ms$parameters$alpha <- A
   if (nrow(lay$lc))
-    ms$design[cbind(lay$lc[, 1L], J + lay$lc[, 2L])] <- u[lay$off_l + seq_len(nrow(lay$lc))]
+    ms <- .fmm_lam_set(ms, u[lay$off_l + seq_len(lay$nl)])
   ms$parameters$psi <- .sn_psi_build(lay$sl, u[lay$off_p + seq_len(lay$sl$n)])
   Th <- gt$fixed; ok <- !is.na(gt$slot)
   Th[ok] <- exp(u[lay$off_t + gt$slot[ok]])
@@ -294,8 +345,7 @@
   ga <- lay$ga; ok <- !is.na(ga$slot)
   u[ga$slot[ok]] <- ms$parameters$alpha[ok]
   if (nrow(lay$lc))
-    u[lay$off_l + seq_len(nrow(lay$lc))] <-
-      ms$design[cbind(lay$lc[, 1L], J + lay$lc[, 2L])]
+    u[lay$off_l + seq_len(lay$nl)] <- .fmm_lam_vec(ms)
   sl <- lay$sl
   for (k in rev(seq_len(ms$n_components))) {
     P <- ms$parameters$psi[[k]]
@@ -317,20 +367,22 @@
 #   I_k    = n J_mu' Sigma^-1 J_mu + N J_S' (Sigma^-1 x Sigma^-1) J_S / 2
 #
 # where J_mu and J_S are the Jacobians of the class mean and covariance in u:
-# a class coordinate moves mu by its design column; a loading (j, f) moves mu
+# a class coordinate moves mu by its design column; a loading (j, f) of the
+# class (or shared by all of them) moves mu
 # by alpha_kf e_j and Sigma by e_j b' + b e_j', b = (Lambda Psi_k)[, f]; a Psi
 # slot (a, b) moves Sigma by l_a l_b' + l_b l_a' (l_a l_a' on the diagonal);
 # a log residual variance moves Sigma by theta_j e_j e_j'. NULL where some
 # Sigma_k is not positive definite.
 .fmm_q <- function(ms, u, lay, cm, live, prior, deriv = FALSE) {
   ms <- .fmm_set(ms, u, lay)
-  J  <- ms$fmm$n_items; L <- ms$design; p <- ncol(L)
-  Fn <- p - J; Lam <- L[, J + seq_len(Fn), drop = FALSE]
+  J  <- ms$fmm$n_items; p <- ncol(ms$design)
+  Fn <- p - J
   val <- 0
   if (deriv) { g <- numeric(lay$n); I <- matrix(0, lay$n, lay$n) }
   cpr <- if (is.null(prior)) 0 else prior$c
   li <- lay$sl$li; dg <- lay$sl$dg
   for (k in live) {
+    L   <- .sn_design(ms, k); Lam <- L[, J + seq_len(Fn), drop = FALSE]
     mu  <- as.vector(L %*% ms$parameters$alpha[k, ])
     Sig <- Lam %*% ms$parameters$psi[[k]] %*% t(Lam) +
       diag(ms$parameters$theta[k, ], J)
@@ -349,8 +401,9 @@
     for (c in which(!is.na(sa))) Jm[, sa[c]] <- Jm[, sa[c]] + L[, c]
     LP <- Lam %*% ms$parameters$psi[[k]]
     ak <- ms$parameters$alpha[k, J + seq_len(Fn)]
+    lo_k <- lay$off_l + if (lay$by_class) (k - 1L) * nrow(lay$lc) else 0L
     for (i in seq_len(nrow(lay$lc))) {
-      j <- lay$lc[i, 1L]; f <- lay$lc[i, 2L]; col <- lay$off_l + i
+      j <- lay$lc[i, 1L]; f <- lay$lc[i, 2L]; col <- lo_k + i
       Jm[j, col] <- Jm[j, col] + ak[f]
       D <- matrix(0, J, J); D[j, ] <- LP[, f]; D <- D + t(D)
       JS[, col] <- JS[, col] + as.vector(D)
@@ -437,10 +490,24 @@
 # shift every class's factor means by the first's and absorb the shift into
 # the shared intercepts. The class means nu + Lambda alpha_k, and with them
 # the likelihood, do not move.
+#
+# With loadings by class the shift cannot be absorbed (it would move each
+# class's means by its own Lambda_k a1), and which class is the reference is
+# part of the model rather than a labelling: the class whose factor means are
+# held at zero keeps them, wherever the sort put it, and the identification
+# grids follow it there.
 .fmm_reanchor <- function(mm) {
   if (!.is_fmm(mm) || !isTRUE(mm$fmm$intercepts_equal)) return(mm)
   J <- mm$fmm$n_items; p <- ncol(mm$design); fc <- (J + 1L):p
   A <- mm$parameters$alpha
+  if (.fmm_by_class(mm)) {
+    ref <- which(apply(A[, fc, drop = FALSE] == 0, 1L, all))[1L]
+    if (!is.na(ref) && ref != mm$fmm$reference) {
+      mm$fmm$reference <- ref
+      mm$sn_ties$grids <- .fmm_grids(mm, ref)
+    }
+    return(mm)
+  }
   a1 <- A[1L, fc]
   if (all(a1 == 0)) return(mm)
   shift <- as.vector(mm$design[, fc, drop = FALSE] %*% a1)
@@ -461,13 +528,20 @@
   fn <- spec$factor_names; Fn <- length(fn)
   rn <- paste0("Class ", seq_len(K))
   A  <- mm$parameters$alpha
-  lam <- mm$design[, J + seq_len(Fn), drop = FALSE]
-  dimnames(lam) <- list(items, fn)
+  lam <- if (.fmm_by_class(mm)) {
+    stats::setNames(lapply(mm$parameters$lambda, function(L) {
+      L <- matrix(L, J, Fn); dimnames(L) <- list(items, fn); L }), rn)
+  } else {
+    L <- mm$design[, J + seq_len(Fn), drop = FALSE]
+    dimnames(L) <- list(items, fn); L
+  }
   psi <- lapply(mm$parameters$psi, function(P) { dimnames(P) <- list(fn, fn); P })
   names(psi) <- rn
   list(items = items, factor_names = fn, factors = spec$factors,
        intercepts_equal = spec$intercepts_equal,
        factor_variances_equal = spec$factor_variances_equal,
+       loadings_equal = !isFALSE(spec$loadings_equal),
+       reference = mm$fmm$reference %||% 1L,
        variances_equal = spec$variances_equal,
        loadings = lam,
        intercepts = matrix(A[, seq_len(J)], K, dimnames = list(rn, items)),
@@ -488,29 +562,36 @@
                           vapply(fr$factors, function(j)
                             paste(fr$items[j], collapse = " "), "")),
                   collapse = "; ")),
-    paste0(if (fr$intercepts_equal)
-      "loadings and intercepts equal across classes; factor means free, Class 1 at 0"
-      else "loadings equal across classes; intercepts class-varying, factor means 0",
+    paste0(.fmm_lam_words(fr), "; ", if (fr$intercepts_equal)
+      sprintf("intercepts equal across classes; factor means free, Class %d at 0",
+              fr$reference %||% 1L)
+      else "intercepts class-varying, factor means 0",
       "; factor ", if (nf > 1L) "covariances " else "variances ",
       if (fr$factor_variances_equal) "equal" else "class-varying",
       "; residual variances ",
       if (fr$variances_equal) "equal" else "class-varying"))
 }
 
+.fmm_lam_words <- function(fr)
+  if (isFALSE(fr$loadings_equal)) "loadings class-varying" else
+    "loadings equal across classes"
+
 # One sentence for report_methods().
 .fmm_sentence <- function(fr) {
   nf <- length(fr$factor_names)
   sprintf(paste0("Within each class, the indicators followed a confirmatory ",
                  "factor model with %d %s (%s), the first indicator of each ",
-                 "factor loading 1, loadings held equal across classes, %s, ",
-                 "%s and %s."),
+                 "factor loading 1, %s, %s, %s and %s."),
           nf, if (nf == 1L) "factor" else "correlated factors",
           paste(sprintf("%s: %s", fr$factor_names,
                         vapply(fr$factors, function(j)
                           paste(fr$items[j], collapse = ", "), "")),
                 collapse = "; "),
+          if (isFALSE(fr$loadings_equal)) "class-specific loadings"
+          else "loadings held equal across classes",
           if (fr$intercepts_equal)
-            "item intercepts held equal and the classes differing in their factor means (Class 1 the reference at 0)"
+            sprintf("item intercepts held equal and the classes differing in their factor means (Class %d the reference at 0)",
+                    fr$reference %||% 1L)
           else "class-specific item intercepts and factor means fixed at 0",
           if (fr$factor_variances_equal)
             sprintf("factor %s equal across classes", if (nf > 1L) "covariances" else "variances")
@@ -530,8 +611,11 @@
   lam <- emis$design[, J + seq_len(Fn), drop = FALSE]
   on  <- which(lam != 0 | emis$fmm$lambda_free, arr.ind = TRUE)
   on  <- on[order(on[, 2L], on[, 1L]), , drop = FALSE]
+  lm  <- if (.fmm_by_class(emis))
+    matrix(t(vapply(emis$parameters$lambda, function(L) L[on], numeric(nrow(on)))), K)
+  else matrix(rep(lam[on], each = K), K)
   out <- list()
-  out$lam <- rows(matrix(rep(lam[on], each = K), K), "loading",
+  out$lam <- rows(lm, "loading",
                   sprintf("%s by %s", fn[on[, 2L]], nm[on[, 1L]]))
   out$nu  <- rows(p$alpha[, seq_len(J), drop = FALSE], "intercept", nm)
   out$fm  <- rows(p$alpha[, J + seq_len(Fn), drop = FALSE], "factor_mean", fn)
@@ -554,12 +638,16 @@
   K <- nrow(fr$intercepts)
   lab <- .fmm_label(fr)
   cat(lab[1L], "\n", lab[2L], "\n", sep = "")
-  pm(fr$loadings, "LOADINGS (equal across classes)")
+  if (is.list(fr$loadings)) {
+    cat("\nLOADINGS (class-varying)\n")
+    for (k in names(fr$loadings)) { cat(k, "\n"); print(round(fr$loadings[[k]], 3)) }
+  } else pm(fr$loadings, "LOADINGS (equal across classes)")
   pm(fr$intercepts, sprintf("ITEM INTERCEPTS (%s)",
                             if (fr$intercepts_equal) "equal across classes"
                             else "class-varying"))
   if (fr$intercepts_equal)
-    pm(fr$factor_means, "FACTOR MEANS (Class 1 the reference at 0)")
+    pm(fr$factor_means, sprintf("FACTOR MEANS (Class %d the reference at 0)",
+                                fr$reference %||% 1L))
   nf <- length(fr$factor_names)
   if (nf == 1L) {
     pm(matrix(vapply(fr$factor_covariances, function(P) P[1L], 1), K,
@@ -593,5 +681,6 @@
        psi = .sn_psi_type(mm), residual = "occasion",
        residual_equal = isTRUE(mm$theta_equal), theta_prior = TRUE,
        factor_spec = list(lambda_free = mm$fmm$lambda_free,
-                          intercepts_equal = mm$fmm$intercepts_equal))
+                          intercepts_equal = mm$fmm$intercepts_equal,
+                          loadings_equal = !isFALSE(mm$fmm$loadings_equal)))
 }
