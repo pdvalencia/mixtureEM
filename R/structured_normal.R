@@ -435,10 +435,10 @@ structured_normal_model <- function(n_components, design,
 # own second derivative), a residual covariance by e_s e_t' + e_t e_s'.
 # Coordinates a constraint shares collect every class's terms. NULL when the
 # state carries no prior.
-.sn_theta_prior_gh <- function(ms, s2) {
+.sn_theta_prior_gh_full <- function(ms, s2) {
   if (!isTRUE(ms$theta_prior)) return(NULL)
   a <- .bayes_alpha(ms, "variances")
-  np <- length(.qn_pack_sn(ms)$par)
+  np <- length(.qn_pack_sn_full(ms)$par)
   g <- numeric(np); H <- matrix(0, np, np)
   if (!(a > 0)) return(list(g = g, H = H))
   K <- ms$n_components; c <- a / K
@@ -861,12 +861,18 @@ structured_normal_model <- function(n_components, design,
   # so each pattern's factor is taken once, and below the classes' residual
   # cross-products are pooled into one term of Q: the same value and
   # gradient, from a K-th of the work.
+  # Fixed and tied cells (R/sn_constraints.R) give each class its own Sigma
+  # in general, and their means take a pooled update.
+  cg <- .sn_cons(model_state)
   shared <- isTRUE(model_state$psi_equal) && isTRUE(model_state$theta_equal) &&
-    (is.null(model_state$theta_pairs) || .sn_cov_equal(model_state))
+    (is.null(model_state$theta_pairs) || .sn_cov_equal(model_state)) &&
+    is.null(cg)
   LSi_at <- list()
 
   if (impute && d == 1L) {
     cm <- .sn_complete_moments(model_state, X, resp, pats, shared)
+    if (!is.null(cm) && !is.null(cg))
+      cm <- .sn_cons_alpha_step(model_state, cm, cg$alpha)
     if (is.null(cm)) return(NULL)
     den <- cm$n
     live <- which(den > 1e-8)
@@ -951,11 +957,28 @@ structured_normal_model <- function(n_components, design,
   ce  <- .sn_cov_equal(model_state)
   nth <- if (te && so) 1L else if (te) Tn else if (so) K else K * Tn
   cid <- function(k) npsi + nth + (if (ce) 0L else (k - 1L) * npr) + seq_len(npr)
+  nv  <- npsi + nth + npr * (if (ce) 1L else K)
+  # With fixed and tied cells each class's variances and covariances read
+  # the constraint grids' coordinates instead: NA for a fixed cell, which
+  # keeps its value, and one coordinate for a tie.
+  thf <- matrix(NA_real_, K, Tn); cvf <- matrix(NA_real_, K, npr)
+  if (!is.null(cg)) {
+    nth <- cg$theta$n_slot
+    tid <- function(k) cg$theta$slot[k, ]
+    cid <- function(k) npsi + nth + cg$theta_cov$slot[k, ]
+    thf <- cg$theta$fixed; cvf <- cg$theta_cov$fixed
+    nv  <- npsi + nth + cg$theta_cov$n_slot
+  }
+  pick <- function(v, idx, fx, f = identity) {
+    ok <- !is.na(idx); fx[ok] <- f(v[idx[ok]]); fx
+  }
 
   build <- function(v) {
     psi <- .sn_psi_build(sl, v, Ul)
-    th <- t(vapply(seq_len(K), function(k) exp(v[npsi + tid(k)]), numeric(Tn)))
-    cv <- if (npr) t(vapply(seq_len(K), function(k) v[cid(k)], numeric(npr)))
+    th <- t(vapply(seq_len(K), function(k) pick(v, npsi + tid(k), thf[k, ], exp),
+                   numeric(Tn)))
+    cv <- if (npr) t(vapply(seq_len(K), function(k) pick(v, cid(k), cvf[k, ]),
+                            numeric(npr)))
     list(psi = psi, theta = matrix(th, K, Tn),
          theta_cov = if (npr) matrix(cv, K, npr))
   }
@@ -999,17 +1022,14 @@ structured_normal_model <- function(n_components, design,
       for (j in which(!is.na(ip))) g[ip[j]] <- g[ip[j]] + gp[j]
       it <- npsi + tid(k)
       gt <- diag(e$H[[k]]) * e$b$theta[k, ]
-      for (t in seq_len(Tn)) g[it[t]] <- g[it[t]] + gt[t]
-      if (npr) {
-        ic <- cid(k)
-        g[ic] <- g[ic] + 2 * e$H[[k]][pr]
-      }
+      g <- .sn_add_at(g, it, gt)
+      if (npr) g <- .sn_add_at(g, cid(k), 2 * e$H[[k]][pr])
     }
     -g
   }
 
   # Start from the current values, averaged where a constraint shares them.
-  v0  <- numeric(npsi + nth + npr * (if (ce) 1L else K))
+  v0  <- numeric(nv)
   cnt <- numeric(length(v0))
   th  <- model_state$parameters$theta
   for (k in seq_len(K)) {
@@ -1017,14 +1037,12 @@ structured_normal_model <- function(n_components, design,
     ip <- pid(k); it <- npsi + tid(k)
     ok <- !is.na(ip); x <- ((P + t(P)) / 2)[li] / Ul
     v0[ip[ok]] <- v0[ip[ok]] + x[ok]; cnt[ip[ok]] <- cnt[ip[ok]] + 1
-    for (t in seq_len(Tn)) {
-      v0[it[t]] <- v0[it[t]] + log(max(th[k, t], .sn_theta_floor))
-      cnt[it[t]] <- cnt[it[t]] + 1
-    }
+    v0  <- .sn_add_at(v0, it, log(pmax(th[k, ], .sn_theta_floor)))
+    cnt <- .sn_add_at(cnt, it, rep(1, Tn))
     if (npr) {
       ic <- cid(k)
-      v0[ic] <- v0[ic] + model_state$parameters$theta_cov[k, ]
-      cnt[ic] <- cnt[ic] + 1
+      v0  <- .sn_add_at(v0, ic, model_state$parameters$theta_cov[k, ])
+      cnt <- .sn_add_at(cnt, ic, rep(1, npr))
     }
   }
   v0 <- v0 / pmax(cnt, 1)
@@ -1082,21 +1100,24 @@ structured_normal_model <- function(n_components, design,
       D[[length(D) + 1L]] <- Ul[j] * (if (dg[j]) M else M + t(M))
       id <- c(id, ip[j])
     }
-    if (!is.null(pr)) for (j in seq_len(nrow(pr))) {
+    # A covariance held at a fixed value (R/sn_constraints.R) is no direction.
+    if (!is.null(pr)) for (j in which(!is.na(cid(k)))) {
       D[[length(D) + 1L]] <- cell(pr[j, 1L], pr[j, 2L])
       id <- c(id, cid(k)[j])
     }
-    list(V = matrix(unlist(D), Tn * Tn), id = id)
+    list(V = if (length(D)) matrix(unlist(D), Tn * Tn) else matrix(0, Tn * Tn, 0L),
+         id = id)
   })
   info <- function(v) {
     b <- build(v)
     g <- numeric(nv); I <- H <- matrix(0, nv, nv)
     for (k in qk) {
       it <- npsi + tid(k)
-      Vt <- matrix(0, Tn * Tn, Tn)
-      Vt[cbind((seq_len(Tn) - 1L) * Tn + seq_len(Tn), seq_len(Tn))] <- b$theta[k, ]
+      kt <- which(!is.na(it))
+      Vt <- matrix(0, Tn * Tn, length(kt))
+      Vt[cbind((kt - 1L) * Tn + kt, seq_along(kt))] <- b$theta[k, kt]
       V  <- cbind(fixed_dirs[[k]]$V, Vt)
-      id <- c(fixed_dirs[[k]]$id, it)
+      id <- c(fixed_dirs[[k]]$id, it[kt])
       # Directions sharing a coordinate add up: A sums them.
       A  <- matrix(0, length(id), nv); A[cbind(seq_along(id), id)] <- 1
       Sig <- Lr %*% b$psi[[k]] %*% t(Lr) +
@@ -1120,7 +1141,7 @@ structured_normal_model <- function(n_components, design,
         Tw <- crossprod(matrix(W %*% Dw, m * m), SD[tp, , drop = FALSE])
         Ha <- (Tw + t(Tw)) / 2 - Ia
         # A log variance's second derivative: Sigma moves by D_a again.
-        lv <- seq_len(Tn) + length(fixed_dirs[[k]]$id)
+        lv <- seq_along(kt) + length(fixed_dirs[[k]]$id)
         diag(Ha)[lv] <- diag(Ha)[lv] - ga[lv]
         g  <- g + as.vector(crossprod(A, ga))
         I  <- I + crossprod(A, Ia %*% A)
@@ -1235,7 +1256,10 @@ structured_normal_model <- function(n_components, design,
     m  <- as.vector(L %*% alpha[k, ])
     Sm[[k]] <- M2[[k]] - n[k] * (outer(yb, m) + outer(m, yb) - outer(m, m))
   }
-  list(n = n, alpha = alpha, S = Sm)
+  # The class means' filled-in profiles and raw cross-products travel too, for
+  # a constrained mean update (.sn_cons_alpha_step(), R/sn_constraints.R).
+  list(n = n, alpha = alpha, S = Sm,
+       yb = sweep(ysum, 2, pmax(n, 1e-300), "/"), M2 = M2)
 }
 
 # Number of growth-factor covariates (zero for the unconditional model).
@@ -1401,7 +1425,8 @@ init_params.structured_normal <- function(model_state, X, resp,
   if (!is.null(model_state$theta_pairs))
     model_state$parameters$theta_cov <-
       matrix(0, K, nrow(model_state$theta_pairs))
-  .sn_psi_apply_fixed(model_state)
+  # Fixed and tied cells (R/sn_constraints.R) hold from the first E-step.
+  .sn_cons_enforce(.sn_psi_apply_fixed(model_state))
 }
 
 # ------------------------------------------------------------------------------
@@ -1823,6 +1848,10 @@ n_parameters.structured_normal <- function(model_state, ...) {
   n_gamma <- p * m * (if (model_state$gamma_equal) 1L else K)
   n_pairs <- if (is.null(model_state$theta_pairs)) 0L else
     nrow(model_state$theta_pairs) * (if (.sn_cov_equal(model_state)) 1L else K)
+
+  # A fixed cell is no parameter and a tie is one (R/sn_constraints.R).
+  gs <- .sn_cons(model_state)
+  if (!is.null(gs)) return(.sn_cons_n(gs) + n_gamma + n_psi)
 
   K * p + n_gamma + n_psi + n_theta + n_pairs
 }

@@ -45,10 +45,16 @@
 .constraints_params <- list(
   bernoulli     = c(probability = "pis"),
   gaussian_diag = c(mean = "means", variance = "covariances"),
-  multinoulli   = c(probability = "pis"))
+  multinoulli   = c(probability = "pis"),
+  # A latent profile model with residual covariances (R/sn_constraints.R).
+  structured_normal = c(mean = "alpha", variance = "theta",
+                        covariance = "theta_cov"))
 
 .constraints_family <- function(mm) {
   fam <- sub("_nan$", "", class(mm)[1])
+  # The structured-normal emission only on the latent profile route; the
+  # growth models take their own `fix`.
+  if (fam == "structured_normal" && !.is_lpa_cov(mm)) return(NA_character_)
   if (fam %in% names(.constraints_params)) fam else NA_character_
 }
 
@@ -103,8 +109,10 @@
                  switch(fam,
                    bernoulli = "only \"probability\" (the probability of a 1)",
                    multinoulli = "only \"probability\" (one per category)",
+                   structured_normal = paste0("\"mean\", \"variance\" and ",
+                                              "\"covariance\" (a freed pair)"),
                    "\"mean\" and \"variance\"")), call. = FALSE)
-  bad <- setdiff(unique(cn$item), item_names)
+  bad <- setdiff(unique(cn$item[cn$parameter != "covariance"]), item_names)
   if (length(bad))
     stop(sprintf("`constraints` names %s, which %s not among the indicators (%s).",
                  paste0("\"", bad, "\"", collapse = ", "),
@@ -134,12 +142,20 @@
     stop("A fixed probability must lie between 0 and 1.", call. = FALSE)
   if (any(cn$parameter == "variance" & has_v & !(cn$value > 0)))
     stop("A fixed variance must be positive.", call. = FALSE)
+  if (fam == "structured_normal") .sn_cons_validate(cn, item_names, mm)
   if (any(cn$parameter == "variance") && isTRUE(mm$variances_equal))
     stop("`constraints` fixes or ties class variances, but `variances_equal` ",
          "already holds every item's variance equal across the classes. Set ",
          "`variances_equal = FALSE` and say in the table which variances are ",
          "equal.", call. = FALSE)
-  key <- paste(cn$parameter, cn$item, cn$category, cn$class)
+  # A pair is one parameter whichever way round it is written.
+  it_key <- cn$item
+  if (fam == "structured_normal" && any(cn$parameter == "covariance")) {
+    cv <- cn$parameter == "covariance"
+    it_key[cv] <- vapply(cn$item[cv], .sn_cons_pair, 1L, items = item_names,
+                         pairs = mm$theta_pairs)
+  }
+  key <- paste(cn$parameter, it_key, cn$category, cn$class)
   if (anyDuplicated(key))
     stop("`constraints` names the same parameter more than once: ",
          paste(unique(key[duplicated(key)]), collapse = "; "), call. = FALSE)
@@ -161,6 +177,8 @@
 .constraints_build <- function(cn, item_names, K, mm) {
   if (.constraints_family(mm) == "multinoulli")
     return(.constraints_build_cat(cn, item_names, K, mm))
+  if (.constraints_family(mm) == "structured_normal")
+    return(.sn_cons_build(cn, item_names, K, mm))
   J    <- length(item_names)
   pars <- .constraints_params[[.constraints_family(mm)]]
   out  <- list()

@@ -138,7 +138,7 @@
 # standard deviation, takes theta_t (a_t^2 - [Sigma^-1]_tt). The covariance is
 # factored as log_likelihood.structured_normal() factors it (.sn_chol()), so
 # the scores are those of the log-likelihood the finish evaluates.
-.qn_sn_scores <- function(ms, X, R) {
+.qn_sn_scores_full <- function(ms, X, R) {
   X  <- as.matrix(X)
   n  <- nrow(X); K <- ms$n_components
   L  <- ms$design; p <- ncol(L)
@@ -244,7 +244,7 @@
   K  <- ms$n_components
   p  <- ncol(ms$design); q <- length(ms$r_cols); m <- .sn_m(ms)
   th <- .qn_sn_theta_dims(ms); nr <- length(th$rows)
-  np <- length(.qn_pack_sn(ms)$par)
+  np <- length(.qn_pack_sn_full(ms)$par)
   # Free residual covariances, when there are any, are packed after Theta.
   ncr <- length(th$crows)
   npc <- if (is.null(ms$theta_pairs)) 0L else ncr * nrow(ms$theta_pairs)
@@ -306,7 +306,7 @@
 # (1[k] - pi_i) times the case's predictors), and `sm_curv` the regression's
 # own curvature, sum_i w_i d2 log pi_ik, the same for every class. They take
 # the place of the class-size logits' constant rows and curvature above.
-.qn_sn_hessian <- function(ms, X, R, w, weights, sm_rows = NULL,
+.qn_sn_hessian_full <- function(ms, X, R, w, weights, sm_rows = NULL,
                            sm_curv = NULL) {
   if (.sn_m(ms) > 0L) return(NULL)
   X  <- as.matrix(X)

@@ -60,9 +60,20 @@ that share a class, weights that depend on it; one set with missing items,
 one of 30,000 cases) the estimates match the weighted maximum to four
 decimals and the standard errors agree with the linearisation estimator
 to three. **Covered so far:
-single-group models.** `group`, `constraints`, `predictors_items`,
-`start_from` and `refine_from` are refused by name. Nothing changes for a
-fit without `residual_covariances`.
+single-group models.** `group`, `predictors_items`, `start_from` and
+`refine_from` are refused by name. Nothing changes for a fit without
+`residual_covariances`.
+
+The constraint table reaches such a fit: `constraints` fixes or ties class
+means, variances and freed covariances (`parameter = "covariance"`,
+`item = "y1 with y2"`), so a class can be told that two of its items are
+uncorrelated, or two classes can be made to share one association. A tied
+mean is pooled with each class's full covariance matrix as its weight. A
+fixed cell keeps its class's covariance prior, which is a term on the whole
+matrix. On two simulated sets (class-varying matrices with fixed and tied
+cells; a fixed variance and a tied mean at weak separation with 13% missing
+items) the fits reach the plain and the penalised maximum, the estimates and
+both kinds of standard error to three decimals, and the parameter count.
 
 ### Enumerating the classes under all four structures: `compare_mixtures(covariance_types = )`
 

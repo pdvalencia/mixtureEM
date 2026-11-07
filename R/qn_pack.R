@@ -213,7 +213,7 @@
        # The free residual covariances' rows, shared or by class on their own.
        crows = if (.sn_cov_equal(ms)) 1L else seq_len(ms$n_components))
 
-.qn_pack_sn <- function(ms) {
+.qn_pack_sn_full <- function(ms) {
   p <- ms$parameters
   q <- length(ms$r_cols)
   parts <- list(.qn_part(p$alpha, "free"))
@@ -254,7 +254,7 @@
   .qn_join(parts)
 }
 
-.qn_unpack_sn <- function(ms, par) {
+.qn_unpack_sn_full <- function(ms, par) {
   K  <- ms$n_components
   pp <- ncol(ms$design)
   Tn <- nrow(ms$design)

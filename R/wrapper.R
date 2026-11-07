@@ -3491,8 +3491,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   \code{\link{measurement_summary}} adds the implied within-class
 #'   correlations. Class predictors and a distal outcome work as for any
 #'   profile model, in one step or three (and through
-#'   \code{\link{add_covariates}} and \code{\link{add_outcome}}). Not
-#'   available yet with \code{group}, \code{constraints},
+#'   \code{\link{add_covariates}} and \code{\link{add_outcome}}). Fixed values
+#'   and equalities on the means, variances and covariances go in
+#'   \code{constraints}. Not available yet with \code{group},
 #'   \code{predictors_items}, \code{start_from} or \code{refine_from}.
 #' @param covariances_equal Logical: hold the residual covariances equal across
 #'   classes. Defaults to \code{variances_equal}, so the variances and
@@ -3527,6 +3528,15 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   \code{"variance"}; a tied mean is the precision-weighted pooled mean, and
 #'   a constraint on a variance needs \code{variances_equal = FALSE}, since
 #'   the default already holds every variance equal across the classes.
+#'
+#'   With \code{residual_covariances} a freed pair is a parameter too:
+#'   \code{parameter = "covariance"} with the pair in \code{item} as
+#'   \code{"y1 with y2"} (either order). As for the variances, a covariance
+#'   is constrained class by class only with \code{covariances_equal =
+#'   FALSE}. Tied means are then pooled with each class's full covariance
+#'   matrix as its weight. A fixed variance or covariance leaves its class's
+#'   covariance prior in place, since the prior is a term on the class's
+#'   whole matrix, not on one cell.
 #'
 #'   For a polytomous (nominal) item a fixed value names its
 #'   \code{category}, and the item's other categories in that class share
@@ -4029,7 +4039,7 @@ fit_mixture <- function(indicators = NULL,
       residual_covariances, covariances_equal, variances_equal, measurement,
       indicators,
       list(`the legacy X/n_components interface` = legacy,
-           group = !is.null(group), constraints = !is.null(constraints),
+           group = !is.null(group),
            predictors_items = !is.null(predictors_items),
            start_from = !is.null(start_from),
            refine_from = !is.null(refine_from)))

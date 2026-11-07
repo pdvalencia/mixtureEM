@@ -259,3 +259,97 @@ test_that("class predictors and a distal outcome ride a fit with covariances", {
   expect_gt(dist$sm$parameters$means[hi_class, 1],
             dist$sm$parameters$means[-hi_class, 1])
 })
+
+test_that("constraint rows fix and tie means, variances and covariances", {
+  X <- lpa_cov_sim(n = 240, seed = 4, miss = .1)
+  cons <- data.frame(parameter = c("covariance", "covariance", "mean", "variance"),
+                     item = c("y2 with y1", "y3 with y4", "y1", "y4"),
+                     class = c(1, 2, 1, 2), value = c(0, NA, 0, 1),
+                     label = c(NA, "c34", NA, NA))
+  cons <- rbind(cons, data.frame(parameter = "covariance", item = "y3 with y4",
+                                 class = 1, value = NA, label = "c34"))
+  fit <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                     residual_covariances = "all", variances_equal = FALSE,
+                     constraints = cons, n_init = 4, random_state = 2,
+                     n_cores = 1)
+  rc <- fit$residual_covariances
+  expect_equal(unname(rc$covariances[1, "y1 with y2"]), 0)
+  expect_equal(unname(rc$covariances[1, "y3 with y4"]),
+               unname(rc$covariances[2, "y3 with y4"]))
+  expect_equal(unname(rc$means[1, "y1"]), 0)
+  expect_equal(unname(rc$variances[2, "y4"]), 1)
+  # Type 4 has 2 * (4 + 4 + 6) + 1 = 29; three fixed cells and one tie.
+  expect_equal(fit$metrics$n_params, 25)
+  expect_equal(fit$metrics$ll, lpa_cov_ll(X, fit$weights, rc$means,
+                                          lpa_cov_matrices(fit)),
+               tolerance = 1e-8)
+  est <- measurement_estimates(fit, se = "hessian")
+  fx <- est$constrained %in% "fixed"
+  expect_equal(sum(fx), 3L)
+  expect_true(all(is.na(est$se[fx])))
+  tied <- est[est$constrained %in% "c34", ]
+  expect_equal(nrow(tied), 2L)
+  expect_equal(tied$se[1], tied$se[2])
+})
+
+test_that("a tie over every class reproduces the classes-equal switch", {
+  X <- lpa_cov_sim(n = 200, seed = 5)
+  eq <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                    residual_covariances = list(c("y1", "y2")),
+                    variances_equal = FALSE, covariances_equal = TRUE,
+                    n_init = 4, random_state = 3, n_cores = 1)
+  tie <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                     residual_covariances = list(c("y1", "y2")),
+                     variances_equal = FALSE, covariances_equal = FALSE,
+                     constraints = data.frame(parameter = "covariance",
+                                              item = "y1 with y2", class = 1:2,
+                                              label = "a"),
+                     n_init = 4, random_state = 3, n_cores = 1)
+  expect_equal(tie$metrics$ll, eq$metrics$ll, tolerance = 1e-6)
+  expect_equal(tie$metrics$n_params, eq$metrics$n_params)
+  se_eq  <- measurement_estimates(eq, se = "hessian")
+  se_tie <- measurement_estimates(tie, se = "hessian")
+  k <- function(d) d[order(d$parameter, d$item, d$class), "se"]
+  # The class order may differ; the sorted SEs of each kind agree.
+  expect_equal(sort(k(se_tie)), sort(k(se_eq)), tolerance = 1e-4)
+})
+
+test_that("a constrained fit's prior gradient and curvature are its derivatives", {
+  X <- lpa_cov_sim()
+  cons <- data.frame(parameter = c("covariance", "variance", "variance"),
+                     item = c("y1 with y2", "y3", "y4"), class = c(2, 1, 2),
+                     value = c(0.2, NA, NA), label = c(NA, "v", "v"))
+  fit <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                     residual_covariances = "all", variances_equal = FALSE,
+                     constraints = cons, n_init = 3, random_state = 6,
+                     n_cores = 1)
+  ms <- fit$mm
+  s2 <- .marginal_var(X)
+  p0 <- .qn_pack_sn(ms)$par
+  expect_equal(length(p0), n_parameters(ms))
+  f  <- function(p) .sn_theta_log_prior(.qn_unpack_sn(ms, p), s2)
+  gr <- function(p) .sn_theta_prior_gh(.qn_unpack_sn(ms, p), s2)$g
+  fd <- function(fun, i, h) {
+    a <- p0; b <- p0; a[i] <- a[i] + h; b[i] <- b[i] - h
+    (fun(a) - fun(b)) / (2 * h)
+  }
+  gh <- .sn_theta_prior_gh(ms, s2)
+  expect_equal(gh$g, vapply(seq_along(p0), function(i) fd(f, i, 1e-5), 0),
+               tolerance = 1e-6)
+  expect_equal(gh$H, vapply(seq_along(p0), function(i) fd(gr, i, 1e-4),
+                            numeric(length(p0))), tolerance = 1e-5)
+})
+
+test_that("constraint rows on a covariance fit are checked", {
+  X <- lpa_cov_sim(n = 60)
+  fit <- function(cons, ...) fit_mixture(X, 2, measurement = "continuous",
+                                         residual_covariances = list(c("y1", "y2")),
+                                         constraints = cons, n_init = 1, ...)
+  expect_error(fit(data.frame(parameter = "covariance", item = "y1 with y3",
+                              class = 1, value = 0), variances_equal = FALSE,
+                   covariances_equal = FALSE), "does not free")
+  expect_error(fit(data.frame(parameter = "covariance", item = "y1 with y2",
+                              class = 1, value = 0)), "covariances_equal")
+  expect_error(fit(data.frame(parameter = "variance", item = "y1",
+                              class = 1, value = 1)), "variances_equal")
+})
