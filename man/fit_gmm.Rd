@@ -193,7 +193,10 @@ covariance is held across classes (\code{"variances"} frees only the
 variances by class), and \code{random_effects} which of them vary within a
 class (\code{"none"} gives the latent class growth version). Everything else
 is shared by the classes. \code{residual_covariances} frees residual
-covariances between the data's columns as usual. Not available yet with
+covariances between the data's columns as usual. Class predictors work
+as for any growth mixture: \code{predictors} with \code{n_steps = 1} in one step,
+or \code{\link[=add_covariates]{add_covariates()}} and \code{\link[=add_outcome]{add_outcome()}} on the fitted model in three.
+Not available yet with
 \code{growth_predictors}, \code{fix}, \code{residual_equal = FALSE},
 \code{residual = "constant"} or \code{family = "binomial"}. See Hancock, Kuo and
 Lawrence (2001) and Wickrama, Lee, O'Neal and Lorenz (2022, ch. 9).}

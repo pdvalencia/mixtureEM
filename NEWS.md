@@ -68,6 +68,17 @@ collapsed. This applies to the factor mixture and residual-covariance
 profile searches too, which share the two-stage search; their results do not
 change unless a finalist collapses.
 
+Class predictors and distal outcomes work on a second-order fit as on any
+growth mixture: `predictors` with `n_steps = 1` estimates `c ON x` with the
+growth model in one step, and `add_covariates()` and `add_outcome()` (ML or
+BCH, continuous or categorical) fit them in three steps from the fitted
+model. The corrected standard errors' step-1 term now uses the model's
+exact curvature and scores rather than differencing the whole likelihood,
+which on 900
+cases with missing outcomes took 21 of a covariate step three's 22 seconds
+and on 20,000 cases 24 of 28; the two agree to the differences' own error
+(4e-4 relative on the step-1 standard errors), so no reported number moves.
+
 ## Factor mixture models: `fit_mixture(factors = )`
 
 `fit_mixture()` can now fit a factor mixture model (mixture confirmatory

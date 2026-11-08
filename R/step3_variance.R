@@ -767,9 +767,16 @@ NULL
   lp <- function(v) tryCatch(
     .em_log_prior(.step1_unpack(model_state, v), X, marginals = m0),
     error = function(e) NA_real_)
-  if (is.finite(lp(par)))
-    ll <- local({ f <- ll; function(v) f(v) + lp(v) })
-  H  <- .step1_fd_hessian(ll, par)
+  prior_on <- is.finite(lp(par))
+  # A second-order growth model has the likelihood's curvature in closed
+  # form; only the prior, which reads no cases, is differenced then.
+  H <- .step1_closed_hessian(model_state, X, par, w)
+  if (is.null(H)) {
+    if (prior_on) ll <- local({ f <- ll; function(v) f(v) + lp(v) })
+    H <- .step1_fd_hessian(ll, par)
+  } else if (prior_on) {
+    H <- H + .step1_fd_hessian(lp, par)
+  }
 
   V1 <- pinv(-H)
   V1 <- (V1 + t(V1)) / 2
@@ -827,6 +834,25 @@ NULL
   H
 }
 
+# The step-one log-likelihood's curvature in closed form, where the model has
+# one: a second-order growth mixture (.sog_hessian(), R/second_order.R, which
+# packs the parameters as .step1_pack() does, class sizes as log-ratios to the
+# last class). One pass over the response patterns replaces the 2 p^2
+# evaluations of the whole likelihood that .step1_fd_hessian() needs: 19 of a
+# corrected step three's 20 seconds on 900 cases with missing items. NULL
+# elsewhere, and the caller differences.
+.step1_closed_hessian <- function(model_state, X, par, w) {
+  if (is.null(model_state$mm$sog) || length(w) != nrow(X)) return(NULL)
+  ms <- .step1_unpack(model_state, par)
+  L  <- sweep(log_likelihood(ms$mm, X), 2, log(pmax(ms$weights, 1e-300)), "+")
+  R  <- exp(L - logsumexp(L, MARGIN = 1))
+  out <- tryCatch(.qn_sn_hessian(ms$mm, X, R, w, ms$weights),
+                  error = function(e) NULL)
+  if (is.null(out) || !identical(dim(out$H), c(length(par), length(par))))
+    return(NULL)
+  out$H
+}
+
 # Case-level step-one log-likelihood at an arbitrary theta1.
 .step1_ll_case <- function(model_state, X, par) {
   ms <- .step1_unpack(model_state, par)
@@ -840,6 +866,18 @@ NULL
 # (R/twostep_variance.R), both of which hand the matrix to .step1_variance().
 .step1_case_scores <- function(model_state, X, th1, w) {
   p1 <- length(th1)
+  # A second-order growth model's scores in closed form (.sog_scores(),
+  # R/second_order.R), then the class-size logits' r_ik - pi_k.
+  if (!is.null(model_state$mm$sog) && length(w) == nrow(X)) {
+    ms <- .step1_unpack(model_state, th1)
+    L  <- sweep(log_likelihood(ms$mm, X), 2, log(pmax(ms$weights, 1e-300)), "+")
+    R  <- exp(L - logsumexp(L, MARGIN = 1))
+    K  <- ms$n_components
+    S1 <- tryCatch(cbind(.sog_scores(ms$mm, X, R),
+                         sweep(R[, -K, drop = FALSE], 2, ms$weights[-K], "-")),
+                   error = function(e) NULL)
+    if (!is.null(S1) && ncol(S1) == p1 && all(is.finite(S1))) return(w * S1)
+  }
   h1 <- .step1_fd_step * pmax(1, abs(th1))
   S1 <- vapply(seq_len(p1), function(m) {
     a <- th1; a[m] <- a[m] + h1[m]

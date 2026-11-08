@@ -110,6 +110,48 @@ test_that("a second-order start seeds its classes on cases or spreads them, repr
   expect_identical(a1, .sog_init(mm, Xd, random_state = 7)$parameters$sog_alpha)
 })
 
+test_that("a second-order step 1's curvature and scores in closed form equal their differences", {
+  X <- .sog_sim("fc", 300, 16, miss = 0.3)
+  fit <- suppressWarnings(.sog_fit(X, "factor_of_curves"))
+  Xd <- as.matrix(fit$data); w <- rep(1, nrow(Xd)); par <- .step1_pack(fit)
+  Hc <- .step1_closed_hessian(fit, Xd, par, w)
+  Hf <- .step1_fd_hessian(function(v) sum(.step1_ll_case(fit, Xd, v)), par)
+  expect_lt(max(abs(Hc - Hf)) / max(abs(Hf)), 5e-3)
+  Sc <- .step1_case_scores(fit, Xd, par, w)
+  h <- .step1_fd_step * pmax(1, abs(par))
+  Sf <- vapply(seq_along(par), function(m) {
+    a <- par; a[m] <- a[m] + h[m]; b <- par; b[m] <- b[m] - h[m]
+    (.step1_ll_case(fit, Xd, a) - .step1_ll_case(fit, Xd, b)) / (2 * h[m])
+  }, numeric(nrow(Xd)))
+  expect_lt(max(abs(Sc - Sf)) / max(abs(Sf)), 1e-5)
+})
+
+test_that("class predictors and distal outcomes ride a second-order fit", {
+  X <- .sog_sim("cf", 300, 17)
+  set.seed(5); x <- rnorm(300); d <- rnorm(300); u <- rbinom(300, 1, .5)
+  fit <- .sog_fit(X, "curve_of_factors")
+  # One step: the class regression at zero is the step-1 model, so the
+  # maximum with it can only be higher.
+  one <- .sog_fit(X, "curve_of_factors", predictors = data.frame(x = x), n_steps = 1)
+  expect_equal(one$n_steps, 1)
+  expect_gte(one$metrics$ll, fit$metrics$ll - 1e-6)
+  # Three steps: the corrected variance adds step 1's uncertainty to the
+  # same estimates.
+  h <- suppressMessages(add_covariates(fit, data.frame(x = x), assignment = "modal",
+                                       se = "hessian"))
+  co <- suppressMessages(add_covariates(fit, data.frame(x = x), assignment = "modal"))
+  expect_equal(co$sm$parameters$beta, h$sm$parameters$beta)
+  free <- seq_len(2) # the first class's intercept and slope; the second is the anchor
+  expect_true(all(diag(co$sm$parameters$V_robust)[free] > diag(h$sm$parameters$V_robust)[free]))
+  du <- suppressMessages(suppressWarnings(add_outcome(fit, d, outcome_type = "continuous",
+                                                      correction = "ML", assignment = "modal")))
+  bc <- suppressMessages(add_outcome(fit, d, outcome_type = "continuous", correction = "BCH"))
+  uu <- suppressMessages(suppressWarnings(add_outcome(fit, u, outcome_type = "categorical",
+                                                      correction = "ML", assignment = "modal")))
+  expect_true(all(is.finite(c(du$sm$parameters$ses, bc$sm$parameters$ses,
+                              uu$sm$parameters$hessian))))
+})
+
 test_that("second_order refuses what it does not cover, in words", {
   X <- .sog_sim("cf", 60, 14)
   expect_error(fit_gmm(X[, 3 * (0:4) + 1, drop = FALSE], times = 5,

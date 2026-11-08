@@ -490,7 +490,10 @@
 #'   variances by class), and `random_effects` which of them vary within a
 #'   class (`"none"` gives the latent class growth version). Everything else
 #'   is shared by the classes. `residual_covariances` frees residual
-#'   covariances between the data's columns as usual. Not available yet with
+#'   covariances between the data's columns as usual. Class predictors work
+#'   as for any growth mixture: `predictors` with `n_steps = 1` in one step,
+#'   or [add_covariates()] and [add_outcome()] on the fitted model in three.
+#'   Not available yet with
 #'   `growth_predictors`, `fix`, `residual_equal = FALSE`,
 #'   `residual = "constant"` or `family = "binomial"`. See Hancock, Kuo and
 #'   Lawrence (2001) and Wickrama, Lee, O'Neal and Lorenz (2022, ch. 9).
