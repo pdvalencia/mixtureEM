@@ -542,6 +542,17 @@ now finite and match the penalised-likelihood definition to 2e-4 on
 simulated sets. **Standard errors move for default-prior fits**; with
 `bayes_constants = 0` nothing changes.
 
+## Class predictors keep their names in a joint `add_outcome()`
+
+In `add_outcome(fit, outcome, predictors = )`, the class regression was
+printed and returned with its coefficients labelled `V1, V2, ...` (the
+intercept first) instead of `Intercept` and the predictors' own names. They
+now carry the names, whether the predictors are given as a data frame, a
+vector or a formula with `data`, and a factor's dummy columns are kept
+together as one term. With that, `summary()` now prints the omnibus test per
+predictor for these models too, which tests a factor as one term across its
+levels. No estimate, standard error or p-value changes.
+
 ## A runaway binomial trajectory class no longer blanks every standard error
 
 Without a prior, a binomial trajectory class that answers 0 early and 1 late

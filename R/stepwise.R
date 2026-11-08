@@ -237,6 +237,24 @@
   else list(what = "outcome regression", noun = "covariate")
 }
 
+# A class regression's coefficient columns named from its data's column names
+# (`y_names`, with "Intercept" first when it has one), and the original
+# variable each column belongs to (`y_terms`, .covariate_terms()) stored as
+# `terms`: kept beside the coefficients rather than re-derived from their
+# names, because the k-1 dummies of a k-level factor are one term and no
+# naming convention makes that recoverable unambiguously. The intercept is its
+# own term and is never a candidate for an omnibus test.
+.name_covariate_beta <- function(sm, y_names, y_terms) {
+  if (is.null(sm$parameters$beta)) return(sm)
+  D <- ncol(sm$parameters$beta)
+  icpt <- isTRUE(sm$intercept)
+  cov_names <- if (icpt) c("Intercept", y_names) else y_names
+  if (length(cov_names) == D) colnames(sm$parameters$beta) <- cov_names
+  cov_terms <- if (icpt) c("Intercept", y_terms) else y_terms
+  if (length(cov_terms) == D) sm$parameters$terms <- cov_terms
+  sm
+}
+
 # Post-fit finishing shared by every estimation path: optional class sorting,
 # display names on the fitted parameter blocks, and the combined-model metrics.
 .finalize_model_state <- function(model_state, X, Y, order_by_size) {
@@ -286,30 +304,25 @@
   }
 
   # Attach covariate names to beta only when the SM has been initialised.
-  # Guards against NULL beta on paths where the SM was not fit.
-  if (!is.null(Y) && !is.null(model_state$sm) &&
-      inherits(model_state$sm, "covariate") &&
-      !is.null(model_state$sm$parameters$beta)) {
-    intercept_flag <- isTRUE(model_state$sm$intercept)
-    expected_D     <- ncol(model_state$sm$parameters$beta)
-
-    y_col_names <- if (!is.null(colnames(Y))) colnames(Y)
-    else paste0("V", seq_len(ncol(Y)))
-    cov_names   <- if (intercept_flag) c("Intercept", y_col_names)
-    else y_col_names
-    if (!is.null(cov_names) && !is.null(expected_D) &&
-        length(cov_names) == expected_D)
-      colnames(model_state$sm$parameters$beta) <- cov_names
-
-    # Which original variable each beta column belongs to. Stored alongside the
-    # coefficients rather than re-derived from their names, because the k-1
-    # dummies of a k-level factor are one term and no naming convention makes
-    # that recoverable unambiguously. The intercept is its own term and is
-    # never a candidate for an omnibus test.
-    y_terms   <- .covariate_terms(Y)
-    cov_terms <- if (intercept_flag) c("Intercept", y_terms) else y_terms
-    if (length(cov_terms) == expected_D)
-      model_state$sm$parameters$terms <- cov_terms
+  # Guards against NULL beta on paths where the SM was not fit. A class
+  # regression inside a nested model (the joint add_outcome(predictors = ))
+  # reads its own block of Y's columns, in the order the blocks were bound.
+  if (!is.null(Y) && !is.null(model_state$sm)) {
+    y_col_names <- colnames(Y) %||% paste0("V", seq_len(ncol(Y)))
+    y_terms     <- .covariate_terms(Y)
+    if (inherits(model_state$sm, "covariate")) {
+      model_state$sm <- .name_covariate_beta(model_state$sm, y_col_names, y_terms)
+    } else if (inherits(model_state$sm, "nested")) {
+      start <- 0L
+      for (b in names(model_state$sm$models)) {
+        idx <- start + seq_len(model_state$sm$columns_per_model[[b]])
+        start <- start + length(idx)
+        if (inherits(model_state$sm$models[[b]], "covariate") &&
+            max(idx) <= ncol(Y))
+          model_state$sm$models[[b]] <- .name_covariate_beta(
+            model_state$sm$models[[b]], y_col_names[idx], y_terms[idx])
+      }
+    }
   }
 
   # Final metrics

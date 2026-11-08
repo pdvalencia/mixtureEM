@@ -211,3 +211,27 @@ test_that("variances = \"equal\" is the one-variance model", {
   expect_equal(v[1], v[2])
   expect_equal(n_parameters(o$sm), ncol(o$sm$parameters$beta_pooled) + 1L)
 })
+
+test_that("the class regression carries the predictors' names, a factor as one term", {
+  s <- .joint_sim()
+  set.seed(2)
+  s$d$g <- factor(sample(c("a", "b", "c"), nrow(s$d), TRUE))
+  fit <- fit_mixture(s$X, n_classes = 2, measurement = "binary", n_init = 5,
+                     random_state = 1, n_cores = 1)
+  terms_of <- function(...) {
+    j <- suppressMessages(suppressWarnings(add_outcome(fit, outcome = s$d$y1, ...)))
+    list(j = j, names = colnames(j$sm$models$predictor$parameters$beta),
+         terms = j$sm$models$predictor$parameters$terms,
+         printed = { capture.output(sm <- summary(j)); sm$coefficients$term })
+  }
+  r <- terms_of(predictors = s$d[c("z", "g")])
+  expect_equal(r$names, c("Intercept", "z", "g.b", "g.c"))
+  expect_equal(r$terms, c("Intercept", "z", "g", "g"))
+  expect_equal(r$printed, c("Intercept", "z", "g.b", "g.c"))
+  # The factor is tested as one term with two degrees of freedom.
+  out <- capture.output(summary(r$j))
+  expect_true(any(grepl("^  g +[0-9.]+ +2 ", out)))
+  expect_equal(terms_of(predictors = ~ z * g, data = s$d)$printed,
+               c("Intercept", "z", "gb", "gc", "z:gb", "z:gc"))
+  expect_equal(terms_of(predictors = s$d$z)$names, c("Intercept", "z"))
+})
