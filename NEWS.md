@@ -542,6 +542,17 @@ now finite and match the penalised-likelihood definition to 2e-4 on
 simulated sets. **Standard errors move for default-prior fits**; with
 `bayes_constants = 0` nothing changes.
 
+## Warnings from a sweep say which model they came from
+
+`compare_mixtures()` and `compare_longitudinal()` fit one model per number
+of classes, and a warning one of those fits raised reached the user after
+the table with nothing saying which model it belonged to. Each warning now
+starts with its model ("3-class model: ..."; "3-status model: ..." for a
+transition model), and a message that several models raised word for word
+is given once, naming them all ("Models with 3, 4 and 5 classes: ...").
+The warnings keep their condition classes, so code that catches a
+particular warning still catches it. Nothing else changes.
+
 ## Class predictors keep their names in a joint `add_outcome()`
 
 In `add_outcome(fit, outcome, predictors = )`, the class regression was

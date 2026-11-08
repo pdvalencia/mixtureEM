@@ -657,6 +657,44 @@ prepare_covariates <- function(Y, min_level_n = 5L) {
 }
 
 # ==============================================================================
+# Warnings raised inside a sweep over K
+# ==============================================================================
+#
+# compare_mixtures() and compare_longitudinal() fit one model per K. A warning
+# one of those fits raises used to reach the user bare, after the table, with
+# nothing saying which K it came from. `.sweep_collect()` runs one fit,
+# holding back its warnings (each kept as the condition it was, class and
+# all); `.sweep_reraise()` raises them once the loop is done, prefixed with the
+# model they belong to, an identical message from several K raised once with
+# all of them named. The condition keeps its class, so a muffle written for
+# it (here or in the user's own withCallingHandlers()) still matches.
+.sweep_collect <- function(expr, k, store) {
+  withCallingHandlers(expr, warning = function(w) {
+    store$w[[length(store$w) + 1L]] <- list(k = k, cond = w)
+    invokeRestart("muffleWarning")
+  })
+}
+
+.sweep_reraise <- function(store, unit = "class") {
+  if (!length(store$w)) return(invisible(NULL))
+  msgs <- vapply(store$w, function(x) conditionMessage(x$cond), "")
+  for (m in unique(msgs)) {
+    hit <- which(msgs == m)
+    ks  <- vapply(store$w[hit], `[[`, 1, "k")
+    ks  <- sort(unique(ks))
+    lead <- if (length(ks) == 1L) sprintf("%d-%s model: ", ks, unit) else
+      sprintf("Models with %s %s: ",
+              paste0(paste(ks[-length(ks)], collapse = ", "), " and ", ks[length(ks)]),
+              if (unit == "class") "classes" else "statuses")
+    cond <- store$w[[hit[1L]]]$cond
+    cond$message <- paste0(lead, m)
+    cond$call <- NULL
+    warning(cond)
+  }
+  invisible(NULL)
+}
+
+# ==============================================================================
 # Term grouping for a prepared covariate matrix
 # ==============================================================================
 #

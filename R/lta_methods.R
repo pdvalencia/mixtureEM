@@ -586,7 +586,10 @@ lta_g2 <- function(object) {
 #' was found by exactly one random start; refit those with more starts
 #' (`n_init = 100` is the usual next step) before reporting. The per-model
 #' warning is suppressed inside this loop, since
-#' it would otherwise fire once per K.
+#' it would otherwise fire once per K. Any other warning a fit raises is
+#' given after the table, starting with the model it came from ("3-class
+#' model: ..."), and a message several models raised is given once, naming
+#' them all.
 #'
 #' @param indicators The repeated indicators, in any format accepted by
 #'   [`fit_rmlca()`]; for `model = "gmm"` or `"lcga"`, the single repeated
@@ -673,6 +676,9 @@ compare_longitudinal <- function(indicators, k_range = NULL,
 
   models <- list()
   rows   <- list()
+  held   <- new.env(parent = emptyenv()); held$w <- list()
+  on.exit(.sweep_reraise(held, if (model == "lta") "status" else "class"),
+          add = TRUE)
   for (k in k_range) {
     if (verbose) message(sprintf("  Fitting %d-%s model...", k,
                                  if (model == "lta") "status" else "class"))
@@ -684,14 +690,17 @@ compare_longitudinal <- function(indicators, k_range = NULL,
     # more insistent of the two: adding statuses divides the sample among more
     # origin rows, so a sweep raises it on every K above the one it starts at.
     # print() on the chosen model still shows it.
-    fit <- withCallingHandlers(
+    # Every other warning is held back and raised after the loop with the
+    # model it came from (.sweep_reraise()).
+    fit <- .sweep_collect(withCallingHandlers(
       switch(model,
         lta   = fit_lta(indicators, n_statuses = k, times = times, ...),
         rmlca = fit_rmlca(indicators, n_classes = k, times = times, ...),
         gmm   = fit_gmm(indicators, n_classes = k, times = times, ...),
         lcga  = fit_lcga(indicators, n_classes = k, times = times, ...)),
       mixtureEM_replication = function(w) invokeRestart("muffleWarning"),
-      mixtureEM_smoothing   = function(w) invokeRestart("muffleWarning"))
+      mixtureEM_smoothing   = function(w) invokeRestart("muffleWarning")),
+      k, held)
 
     # Under `n_steps = 3` each row reads step 1, the measurement model: that is
     # the model choosing K is about, and step 3's likelihood is of the assigned

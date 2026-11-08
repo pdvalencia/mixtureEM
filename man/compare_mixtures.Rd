@@ -234,6 +234,13 @@ anywhere in this table for the same reason it applies no entropy
 threshold: the decision needs the substantive context this function does
 not have.
 }
+\section{Warnings}{
+
+A warning one of the fits raises is given after the table, starting with
+the model it came from ("3-class model: ..."); a message several models
+raised word for word is given once, naming them all.
+}
+
 \examples{
 set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)

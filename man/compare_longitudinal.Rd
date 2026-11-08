@@ -114,7 +114,10 @@ applies none.
 was found by exactly one random start; refit those with more starts
 (\code{n_init = 100} is the usual next step) before reporting. The per-model
 warning is suppressed inside this loop, since
-it would otherwise fire once per K.
+it would otherwise fire once per K. Any other warning a fit raises is
+given after the table, starting with the model it came from ("3-class
+model: ..."), and a message several models raised is given once, naming
+them all.
 }
 \references{
 van de Schoot, R., Sijbrandij, M., Winter, S. D., Depaoli, S., & Vermunt,

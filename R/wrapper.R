@@ -5068,6 +5068,11 @@ print.mixture_model <- function(x, ...) {
 #'   independence is an artefact of forcing correlated items apart (Halpin et
 #'   al., 2011). Not combined with `predictors` yet.
 #'
+#' @section Warnings:
+#' A warning one of the fits raises is given after the table, starting with
+#' the model it came from ("3-class model: ..."); a message several models
+#' raised word for word is given once, naming them all.
+#'
 #' @return An object of class `mixture_comparison`: a named list with three
 #'   elements, which can be indexed exactly as a plain list.
 #'   * `fit_table` Data frame with one row per K and columns `Classes`, `LL`,
@@ -5410,16 +5415,20 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
 
   results <- list()
   models  <- list()
+  # A warning a fit raises is held back and raised after the loop with the
+  # model it came from (.sweep_reraise()).
+  held <- new.env(parent = emptyenv()); held$w <- list()
+  on.exit(.sweep_reraise(held, "class"), add = TRUE)
   for (k in k_range) {
     cat(sprintf("Fitting %d-class model...\n", k))
     regress <- !is.null(predictors) && k > 1L
-    fit <- do.call(fit_mixture_internal,
+    fit <- .sweep_collect(do.call(fit_mixture_internal,
                    c(list(X = X, Y = if (regress) predictors,
                           structural = if (regress) "covariate",
                           n_components = k,
                           measurement = measurement,
                           n_steps = n_steps, n_init = n_init,
-                          n_cores = n_cores), dots))
+                          n_cores = n_cores), dots)), k, held)
     if (!is.null(rc$spec))
       fit$residual_covariances <- .lpa_cov_report(fit$mm, rc$spec)
     if (!is.null(fm$spec))
@@ -5431,9 +5440,9 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
       CAIC = fit$metrics$caic, AWE = fit$metrics$awe,
       AIC3 = fit$metrics$aic3, ICL = fit$metrics$icl,
       SABIC = fit$metrics$sabic, Entropy = fit$metrics$entropy,
-      # No warning is raised anywhere in this loop: it calls the engine
-      # directly, and the warning lives in fit_mixture(). The column is how a
-      # user learns which K found its maximum only once.
+      # No replication warning is raised in this loop: it calls the engine
+      # directly, and that warning lives in fit_mixture(). The column is how
+      # a user learns which K found its maximum only once.
       Unreplicated = .is_unreplicated(fit$metrics),
       Separation = attr(.class_separation(fit), "min") %||% NA_real_
     )
