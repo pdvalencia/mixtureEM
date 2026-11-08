@@ -140,7 +140,8 @@
   # (.fmm_lam_vec()'s order), every class's row in turn when they do not.
   np <- .sn_cons_n_psi(ms)
   pp <- list(slot = a$n_slot + seq_len(np), fixed = rep(NA_real_, np))
-  pt <- pick(t, th$rows, a$n_slot + np, function(v) 0.5 * log(v))
+  pt <- pick(t, th$rows, a$n_slot + np,
+             if (isTRUE(ms$theta_nat)) identity else function(v) 0.5 * log(v))
   pc <- if (length(cv$slot)) pick(cv, th$crows, a$n_slot + np + t$n_slot, identity) else
     list(slot = integer(0), fixed = numeric(0))
   n0 <- a$n_slot + np + t$n_slot + cv$n_slot

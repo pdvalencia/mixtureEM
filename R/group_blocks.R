@@ -212,6 +212,11 @@ group_blocks_model <- function(n_components, n_items, n_groups,
     if (!identical(dim(as.matrix(p)), dim(as.matrix(q)))) return(NULL)
     dst$parameters[[nm]] <- p
   }
+  # Residual variances carried as themselves rather than as log standard
+  # deviations (.sn_to_natural(), .sog_to_natural()) travel with the scale
+  # flag, or the copy reads the donor's variances on the wrong scale.
+  dst$theta_nat <- src$theta_nat
+  if (!is.null(dst$sog)) dst$sog$theta_nat <- src$sog$theta_nat
   # A second-order model's loadings live in its design too (.sog_set(),
   # R/second_order.R): rebuild it from the copied parameters, or the first
   # E-step reads the fresh start's loadings beside the donor's other values.

@@ -181,8 +181,10 @@
             w * fl[j] * (C[, li[j, 1L]] * C[, li[j, 2L]] - M[li[j, 1L], li[j, 2L]])
         }
       }
+      # A residual variance carried as itself (`theta_nat`) takes half that.
       Tt <- w * sweep(A * A, 2, diag(Si), "-") *
-        rep(ms$parameters$theta[k, cols], each = length(rows))
+        (if (isTRUE(ms$theta_nat)) 0.5 else
+          rep(ms$parameters$theta[k, cols], each = length(rows)))
       if (length(th$cols) == 1L) {
         S[rows, off_th + tr] <- S[rows, off_th + tr] + rowSums(Tt)
       } else {
@@ -352,6 +354,10 @@
     pc  <- if (q) lo$psi_col(k)
     tr  <- if (lo$nr == 1L) 1L else k
     th  <- ms$parameters$theta[k, ]
+    # A variance carried as itself moves Sigma by e_t e_t', with no second
+    # derivative of its own.
+    d1 <- if (isTRUE(ms$theta_nat)) rep(1, length(th)) else 2 * th
+    d2 <- if (isTRUE(ms$theta_nat)) rep(0, length(th)) else 4 * th
     rk  <- R[, k] * w
     im  <- (seq_len(p) - 1L) * K + k
     if (!reg) { ek <- -weights[-K]; if (k < K) ek[k] <- ek[k] + 1 }
@@ -382,13 +388,13 @@
       }
       if (one_col) {
         id <- c(id, lo$off_th + tr)
-        D[[length(D) + 1L]] <- diag(2 * th[cols], To)
-        D2[[length(D)]]     <- diag(4 * th[cols], To)
+        D[[length(D) + 1L]] <- diag(d1[cols], To)
+        D2[[length(D)]]     <- diag(d2[cols], To)
       } else for (t in seq_along(cols)) {
         id <- c(id, lo$off_th + (cols[t] - 1L) * lo$nr + tr)
         E  <- matrix(0, To, To); E[t, t] <- 1
-        D[[length(D) + 1L]] <- 2 * th[cols[t]] * E
-        D2[[length(D)]]     <- 4 * th[cols[t]] * E
+        D[[length(D) + 1L]] <- d1[cols[t]] * E
+        D2[[length(D)]]     <- d2[cols[t]] * E
       }
       # A residual covariance (s, t), packed on its own scale, moves Sigma by
       # e_s e_t' + e_t e_s' where both occasions are observed, and is linear.

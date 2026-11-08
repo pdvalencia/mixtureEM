@@ -245,8 +245,11 @@
     }
   }
   th <- .qn_sn_theta_dims(ms)
-  parts <- c(parts, list(.qn_part(
-    0.5 * log(pmax(p$theta[th$rows, th$cols, drop = FALSE], 1e-300)), "scale")))
+  # Log standard deviations, or the variances themselves once they may cross
+  # zero (.sn_to_natural(), R/structured_normal.R).
+  tv <- p$theta[th$rows, th$cols, drop = FALSE]
+  parts <- c(parts, list(if (isTRUE(ms$theta_nat)) .qn_part(tv, "free") else
+    .qn_part(0.5 * log(pmax(tv, 1e-300)), "scale")))
   # Free residual covariances last, on their own scale.
   if (!is.null(ms$theta_pairs))
     parts <- c(parts, list(.qn_part(
@@ -301,7 +304,8 @@
     }
   }
   th <- .qn_sn_theta_dims(ms)
-  v  <- matrix(exp(2 * take(length(th$rows) * length(th$cols))),
+  v  <- take(length(th$rows) * length(th$cols))
+  v  <- matrix(if (isTRUE(ms$theta_nat)) v else exp(2 * v),
                length(th$rows), length(th$cols))
   ms$parameters$theta <- v[if (length(th$rows) == 1L) rep(1L, K) else seq_len(K),
                            if (length(th$cols) == 1L) rep(1L, Tn) else seq_len(Tn),

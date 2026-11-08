@@ -186,8 +186,8 @@
       stop(sprintf(paste0("The label %s joins an %s with a different kind of ",
                           "parameter; a label holds equal cells of one kind."),
                    sQuote(l, FALSE), par[lab %in% l][1L]), call. = FALSE)
-  if (any(par == "variance" & !is.na(val) & val <= 0))
-    stop("A residual variance in `constraints` is fixed at a positive value.",
+  if (any(par == "variance" & !is.na(val) & val < 0))
+    stop("A residual variance in `constraints` is fixed at zero or above.",
          call. = FALSE)
   J <- sp$J
   occ <- (seq_len(sp$Jt) - 1L) %/% J + 1L
@@ -235,8 +235,36 @@
   off <- c(0L, cumsum(sz))[seq_along(sz)]
   names(off) <- names(sz)
   list(size = sz, off = off, ps2 = ps2, n = sum(sz),
-       kind = rep(c("free", "scale", "free"),
+       kind = rep(c("free", if (isTRUE(sp$theta_nat)) "free" else "scale", "free"),
                   c(sum(sz) - sz[["theta"]] - P, sz[["theta"]], P)))
+}
+
+# The residual variances are climbed as log standard deviations, which keeps
+# them positive, until one of them comes within `.sog_theta_edge` of the
+# variance of its column. From then on the fit carries them as variances
+# (`theta_nat`), free of sign: the likelihood needs only every class's
+# covariance of the outcomes positive definite, and its maximum can put a
+# residual variance a little below zero (a Heywood case). Every line search
+# already refuses a point where some class's covariance (or a pattern of
+# observed columns' block of it) is not positive definite, so that is the
+# only limit left. A fit whose residual variances stay away from zero never
+# switches and moves exactly as before.
+.sog_theta_edge <- 0.01
+.sog_to_natural <- function(ms, X) {
+  sp <- ms$sog
+  if (isTRUE(sp$theta_nat) || is.null(ms$parameters$theta)) return(ms)
+  th <- ms$parameters$theta[1L, ]
+  free <- if (is.null(sp$thp)) rep(TRUE, sp$Jt) else sp$thp > 0L
+  if (!any(free)) return(ms)
+  vv <- apply(X[, seq_len(sp$Jt), drop = FALSE], 2, stats::var, na.rm = TRUE)
+  vv[!is.finite(vv) | vv <= 0] <- 1
+  if (!any(th[free] < .sog_theta_edge * vv[free])) return(ms)
+  lay <- .sog_lay(ms)
+  u <- .sog_get(ms, lay)
+  i <- lay$off[["theta"]] + seq_len(lay$size[["theta"]])
+  u[i] <- exp(2 * u[i])
+  ms$sog$theta_nat <- TRUE
+  .sog_set(ms, u, .sog_lay(ms))
 }
 
 # The model's matrices at `u` (real or complex): nu, Lambda1, kappa, Gamma,
@@ -252,7 +280,7 @@
   P1 <- matrix(z, sp$m1, sp$m1)
   v1 <- g("psi1")
   P1[sp$p1] <- v1; P1[sp$p1[, 2:1, drop = FALSE]] <- v1
-  tv <- exp(2 * g("theta"))
+  tv <- if (isTRUE(sp$theta_nat)) g("theta") else exp(2 * g("theta"))
   if (is.null(sp$thp)) Th <- diag(tv, sp$Jt) + z
   else {
     tc <- rep(z, sp$Jt); ix <- sp$thp > 0L
@@ -424,6 +452,7 @@
     Sig <- (mo[[k]]$Sig + t(mo[[k]]$Sig)) / 2; mu <- mo[[k]]$mu
     ch  <- tryCatch(chol(Sig), error = function(e) NULL)
     if (is.null(ch)) return(NULL)
+    if (isTRUE(sp$theta_nat) && !.sn_pd_margin(Sig)) return(NULL)
     Si  <- chol2inv(ch)
     n   <- cm$n[k]; yb <- cm$yb[, k]
     S   <- cm$M2[[k]] - n * (outer(yb, mu) + outer(mu, yb) - outer(mu, mu))
@@ -447,6 +476,7 @@
 # The generalised M-step: one Fisher-scoring step on Q, halved until Q rises;
 # the state moves only if Q does, so EM stays monotone.
 .sog_m_step <- function(ms, X, resp, weights = NULL) {
+  ms <- .sog_to_natural(ms, X)
   pats <- .sn_patterns(X)
   cm <- .sn_complete_moments(ms, X, resp, pats, shared = FALSE, means = FALSE)
   if (is.null(cm)) return(ms)
@@ -487,6 +517,7 @@
 # first outcome's; then the same.
 .sog_init <- function(ms, X, random_state = NULL) {
   if (!is.null(random_state)) set.seed(random_state)
+  ms$sog$theta_nat <- NULL
   sp <- ms$sog; K <- ms$n_components; J <- sp$J; Tn <- sp$Tn
   lay <- .sog_lay(ms)
   u <- numeric(lay$n)
@@ -899,6 +930,12 @@
   if (length(fit$growth$boundary))
     warning(.gmm_boundary_message(fit$growth$boundary, mm,
                                   isTRUE(fit$metrics$all_degenerate)),
+            call. = FALSE)
+  th <- mm$parameters$theta[1L, ]
+  free <- if (is.null(mm$sog$thp)) rep(TRUE, Jt) else mm$sog$thp > 0L
+  neg <- which(free & th < 0)
+  if (length(neg))
+    warning(.sn_theta_negative_message(colnames(prep$X)[neg], th[neg]),
             call. = FALSE)
   fit$growth$inadmissible <- .sog_inadmissible(mm)
   if (length(fit$growth$inadmissible) && !length(fit$growth$boundary))

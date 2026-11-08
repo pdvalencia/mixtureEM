@@ -211,6 +211,58 @@ test_that("second-order constraints refuse what they do not cover, in words", {
   expect_error(go(transform(row, parameter = "mean")), "intercept")
   expect_error(go(rbind(row, data.frame(parameter = "loading", item = "HOS@T2", label = "x"))),
                "one kind")
+  expect_error(go(data.frame(parameter = "variance", item = "ANX@T5", value = -0.1)),
+               "zero or above")
+})
+
+test_that("a residual variance whose maximum is below zero is estimated there, and fixing it at zero is the remedy", {
+  # ANX at the last occasion is measured without error of its own, so the
+  # maximum puts its residual variance a little below zero.
+  set.seed(23); n <- 300
+  ts <- c(0, 1, 3, 4, 6)
+  cl  <- sample(2, n, TRUE, c(.6, .4))
+  eta <- rbind(c(2, 0), c(3, .3))[cl, ] +
+    matrix(rnorm(2 * n), n) %*% chol(matrix(c(.3, .02, .02, .02), 2))
+  X <- matrix(0, n, 15)
+  for (t in 1:5) {
+    f <- eta[, 1] + ts[t] * eta[, 2] + rnorm(n, 0, .45)
+    for (j in 1:3)
+      X[, (t - 1) * 3 + j] <- c(0, .5, 1)[j] + c(1, .8, .6)[j] * f +
+        rnorm(n, 0, if (t == 5 && j == 2) 0 else .6)
+  }
+  colnames(X) <- as.vector(t(outer(1:5, c("DEP", "ANX", "HOS"),
+                                   function(t, d) paste0(d, "_", t))))
+  w <- character(0)
+  fit <- withCallingHandlers(.sog_fit(X, "curve_of_factors"),
+    warning = function(cw) { w <<- c(w, conditionMessage(cw)); invokeRestart("muffleWarning") })
+  rv <- fit$growth$second_order$residual_variance[1, ]
+  expect_lt(rv[["ANX@T5"]], 0)
+  expect_true(all(rv[names(rv) != "ANX@T5"] > 0.2))
+  expect_equal(as.integer(fit$metrics$n_params), 32L)
+  expect_lt(abs(.sog_manual_ll(fit) - fit$metrics$ll), 1e-6)
+  hit <- grep("estimated below zero", w, value = TRUE)
+  expect_length(hit, 1L)
+  expect_match(hit, "ANX@T5", fixed = TRUE)
+  ge <- growth_estimates(fit)
+  se <- ge$se[ge$parameter == "residual_variance" & ge$item == "ANX@T5"]
+  expect_true(length(se) >= 1L && all(is.finite(se) & se > 0))
+  # Copied into a fresh start (refine_from, multiple-group warm starts), the
+  # solution keeps the scale its residual variances are carried on.
+  cp <- .copy_emission_parameters(init_params(fit$mm, fit$data, NULL), fit$mm)
+  expect_equal(cp$parameters$theta, fit$mm$parameters$theta)
+
+  # The remedy the warning names: held at zero, one parameter fewer, a little
+  # lower on the likelihood, and no warning.
+  w <- character(0)
+  z <- withCallingHandlers(
+    .sog_fit(X, "curve_of_factors",
+             constraints = data.frame(parameter = "variance", item = "ANX@T5", value = 0)),
+    warning = function(cw) { w <<- c(w, conditionMessage(cw)); invokeRestart("muffleWarning") })
+  expect_equal(unname(z$growth$second_order$residual_variance[1, "ANX@T5"]), 0)
+  expect_equal(as.integer(z$metrics$n_params), 31L)
+  expect_lt(abs(.sog_manual_ll(z) - z$metrics$ll), 1e-6)
+  expect_lt(z$metrics$ll, fit$metrics$ll)
+  expect_false(any(grepl("below zero", w)))
 })
 
 test_that("a second-order solution copied into a fresh start keeps its loadings", {

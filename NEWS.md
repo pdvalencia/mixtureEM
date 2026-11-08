@@ -1,5 +1,32 @@
 # mixtureEM (development version)
 
+## Residual variances may be estimated below zero in growth mixtures
+
+In a Gaussian `fit_gmm()` (with or without `second_order`, with or without
+`residual_covariances`) a residual variance is no longer held above zero.
+The likelihood needs only each class's covariance of the outcomes to be
+positive definite, and when an outcome is measured with almost no error
+beyond what the growth model explains, its maximum can put that residual
+variance a little below zero (a Heywood case). Such a fit is now estimated
+where its maximum is, with every class's covariance kept positive definite,
+the parameter counted as usual, and a warning naming the column, its value
+and two remedies: fix it at zero (a `constraints` row with `value = 0`,
+which a second-order model now accepts) or hold it equal to the same
+outcome's residual variance at other occasions (rows sharing a `label`).
+This is the rule the package already applied to growth-factor covariances.
+
+What moves: only fits whose residual variance sat at, or crawled towards,
+zero. A residual variance that stays above 1% of its column's variance
+switches nothing, and those fits are unchanged to the last digit. Fits that
+stopped at the zero floor now reach the higher maximum on the other side,
+usually a fraction of a log-likelihood unit above (up to about two units in
+simulations with class-specific growth-factor variances), with the same
+classes, class sizes and trajectories; and they get there faster, since EM
+no longer crawls along the floor. The "residual variance at the estimation
+floor" note is no longer printed for these fits. Latent profile models,
+counts and binary outcomes keep their variances positive, as before, and so,
+for now, do factor mixture models (`fit_mixture(factors = )`).
+
 ## Second-order growth mixtures: `fit_gmm(second_order = )`
 
 When several outcomes are measured at the same occasions, `fit_gmm()` can

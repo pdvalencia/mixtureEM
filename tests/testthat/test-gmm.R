@@ -365,6 +365,49 @@ test_that("a Psi outside the cone with a positive definite Sigma is a valid fit,
   expect_equal(ll[, 1], ok, tolerance = 1e-12)
 })
 
+test_that("a residual variance whose maximum is below zero is estimated there, and says so", {
+  # The last occasion carries no measurement error at all, and the classes
+  # are close, so the maximum puts its residual variance a little below zero
+  # while every class's Sigma stays positive definite.
+  set.seed(7); n <- 300
+  ts <- c(0, 1, 3, 4, 6); L <- cbind(1, ts)
+  cl <- sample(2, n, TRUE, c(.6, .4))
+  eta <- rbind(c(2, 0), c(2.5, .15))[cl, ] +
+    matrix(rnorm(2 * n), n) %*% chol(matrix(c(.5, .02, .02, .02), 2))
+  X <- round(eta %*% t(L) +
+               sweep(matrix(rnorm(5 * n), n), 2, c(.63, .63, .63, .63, 0), "*"), 3)
+  colnames(X) <- paste0("y", 1:5)
+  w <- character(0)
+  fit <- withCallingHandlers(
+    fit_gmm(X, n_classes = 2, times = 5, time_scores = ts,
+            bayes_constants = list(categorical = 0, latent = 0, variances = 0),
+            n_init = 4, random_state = 3, n_cores = 1),
+    warning = function(cw) { w <<- c(w, conditionMessage(cw)); invokeRestart("muffleWarning") })
+  th <- fit$mm$parameters$theta[1, ]
+  expect_lt(th[5], 0)
+  expect_true(all(th[1:4] > 0.2))
+  expect_equal(as.integer(fit$metrics$n_params), 13L)
+  # The reported log-likelihood is the mixture density at the reported
+  # parameters, written out.
+  d <- vapply(1:2, function(k) {
+    S <- L %*% fit$mm$parameters$psi[[k]] %*% t(L) + diag(fit$mm$parameters$theta[k, ])
+    expect_gt(min(eigen(S, only.values = TRUE)$values), 0)
+    ch <- chol(S)
+    z <- backsolve(ch, t(X) - as.vector(L %*% fit$mm$parameters$alpha[k, ]), transpose = TRUE)
+    log(fit$weights[k]) - sum(log(diag(ch))) - 2.5 * log(2 * pi) - colSums(z^2) / 2
+  }, numeric(n))
+  m <- apply(d, 1, max)
+  expect_lt(abs(sum(m + log(rowSums(exp(d - m)))) - fit$metrics$ll), 1e-6)
+  # One warning names the column and the value and gives both remedies; the
+  # floor note does not appear, since nothing is held at a floor.
+  hit <- grep("estimated below zero", w, value = TRUE)
+  expect_length(hit, 1L)
+  expect_match(hit, "y1@T5", fixed = TRUE)
+  expect_match(hit, "value = 0", fixed = TRUE)
+  expect_match(hit, "label", fixed = TRUE)
+  expect_false(any(grepl("estimation floor", w)))
+})
+
 test_that("EM at the edge of the cone steps across it and stays monotone", {
   # A class with no slope variation at all: its slope variance's maximum sits
   # below zero about half the time. The random-effects update can only creep

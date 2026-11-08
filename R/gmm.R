@@ -141,12 +141,33 @@
     mm$n_components
   out <- character(0)
   for (k in seq_len(rows)) {
+    # A residual variance below zero has its own warning
+    # (.gmm_theta_negative()).
+    if (any(mm$parameters$theta[k, ] < 0)) next
     ev <- min(eigen(.sn_theta_matrix(mm, k), symmetric = TRUE,
                     only.values = TRUE)$values)
     if (ev < -1e-8)
       out <- c(out, sprintf("%sthe residual covariance has a negative eigenvalue (%.4g)",
                             if (rows == 1L) "" else sprintf("in class %d ", k),
                             ev))
+  }
+  out
+}
+
+# The residual variances estimated below zero (.sn_to_natural(),
+# R/structured_normal.R), as column names (with the class where they are
+# estimated by class) and values.
+.gmm_theta_negative <- function(mm, columns) {
+  th <- mm$parameters$theta
+  rows <- if (isTRUE(mm$theta_equal)) 1L else nrow(th)
+  cols <- if (isTRUE(mm$theta_shared_occasions)) 1L else seq_len(ncol(th))
+  cg <- .sn_cons(mm)
+  out <- list(cols = character(0), values = numeric(0))
+  for (k in seq_len(rows)) for (t in cols) {
+    if (!(th[k, t] < 0) || (!is.null(cg) && is.na(cg$theta$slot[k, t]))) next
+    nm <- if (isTRUE(mm$theta_shared_occasions)) "every occasion" else columns[t]
+    out$cols <- c(out$cols, if (rows == 1L) nm else sprintf("%s in class %d", nm, k))
+    out$values <- c(out$values, th[k, t])
   }
   out
 }
@@ -796,6 +817,9 @@ fit_gmm <- function(indicator,
   if (length(fit$growth$inadmissible))
     warning(.gmm_inadmissible_message(fit$growth$inadmissible, mm),
             call. = FALSE)
+  neg <- .gmm_theta_negative(mm, colnames(prep$X))
+  if (length(neg$cols))
+    warning(.sn_theta_negative_message(neg$cols, neg$values), call. = FALSE)
   fit$growth$theta_inadmissible <- .gmm_theta_inadmissible(mm)
   if (length(fit$growth$theta_inadmissible))
     warning(.gmm_theta_inadmissible_message(fit$growth$theta_inadmissible),
@@ -960,7 +984,8 @@ fit_gmm <- function(indicator,
   for (k in seq_len(theta_rows)) {
     for (t in occasions) {
       v <- theta[k, t]
-      if (v > .sn_theta_floor * 10) next
+      # A fit whose residual variances may cross zero is not held at a floor.
+      if (v > .sn_theta_floor * 10 || isTRUE(mm$theta_nat)) next
       where <- paste0(
         if (theta_rows == 1L) "" else sprintf("in class %d ", k),
         if (shared_t) "(constant over occasions)" else sprintf("at occasion %d", t))

@@ -1600,7 +1600,10 @@ fit_single_init <- function(model_state, X, Y, max_iter = 1000,
     new <- s2; fnew <- f2
     p0 <- pack(st); r <- pack(s1) - p0; v <- pack(s2) - p0 - 2 * r
     nv <- sqrt(sum(v^2))
-    if (is.finite(f2) && is.finite(nv) && nv > 1e-12) {
+    # A state that changed how it packs its parameters between the two steps
+    # (.sn_to_natural(), R/structured_normal.R) is not extrapolated across.
+    same <- identical(st$mm$theta_nat, s2$mm$theta_nat)
+    if (same && is.finite(f2) && is.finite(nv) && nv > 1e-12) {
       a  <- min(-sqrt(sum(r^2)) / nv, -1)
       sj <- tryCatch(em(.qn_mixture_unpack(st, lay, p0 - 2 * a * r + a^2 * v)),
                      error = function(e) NULL)

@@ -491,15 +491,18 @@ structured_normal_model <- function(n_components, design,
     if (is.null(ch)) return(NULL)
     Si <- chol2inv(ch)
     th <- ms$parameters$theta[k, ]
+    # A variance carried as itself (`theta_nat`) moves Sigma by e_t e_t'.
+    d1 <- if (isTRUE(ms$theta_nat)) rep(1, Tn) else 2 * th
+    d2 <- if (isTRUE(ms$theta_nat)) rep(0, Tn) else 4 * th
     tr <- if (lo$nr == 1L) 1L else k
     id <- integer(0); Dl <- list(); D2 <- list()
     if (one_col) {
-      id <- lo$off_th + tr; Dl <- list(diag(2 * th, Tn)); D2 <- list(diag(4 * th, Tn))
+      id <- lo$off_th + tr; Dl <- list(diag(d1, Tn)); D2 <- list(diag(d2, Tn))
     } else for (t in seq_len(Tn)) {
       E <- matrix(0, Tn, Tn); E[t, t] <- 1
       id <- c(id, lo$off_th + (t - 1L) * lo$nr + tr)
-      Dl[[length(Dl) + 1L]] <- 2 * th[t] * E
-      D2[[length(Dl)]] <- 4 * th[t] * E
+      Dl[[length(Dl) + 1L]] <- d1[t] * E
+      D2[[length(Dl)]] <- d2[t] * E
     }
     if (!is.null(pr)) for (j in seq_len(nrow(pr))) {
       E <- matrix(0, Tn, Tn); E[pr[j, 1L], pr[j, 2L]] <- E[pr[j, 2L], pr[j, 1L]] <- 1
@@ -555,6 +558,64 @@ structured_normal_model <- function(n_components, design,
 # Gaussian emission applies: a class that fitted its members exactly would
 # otherwise claim infinite density and swallow the sample.
 .sn_theta_floor <- 1e-6
+
+# Residual variances that may cross zero. A growth model's EM keeps each
+# residual variance positive (its update is a sum of squares, and the finish
+# packs it as a log standard deviation), but the likelihood needs only every
+# class's Sigma positive definite, and its maximum can put a residual variance
+# a little below zero (a Heywood case). Once a free residual variance comes
+# within `.sog_theta_edge` of its column's variance the state carries
+# `theta_nat`: from then on the M-step is the edge step (.sn_cov_step()) with
+# the variances on their own scale, the finish packs them as they are
+# (`free`), and every line search refuses a point where some class's Sigma is
+# not positive definite (log_likelihood() scores it NaN). A fit whose residual
+# variances stay away from zero never switches and moves exactly as before.
+# Not on the profile route without random effects or residual covariances,
+# where Sigma is diagonal and a variance below zero is never admissible.
+.sn_to_natural <- function(ms, X) {
+  if (isTRUE(ms$theta_nat) || (!length(ms$r_cols) && is.null(ms$theta_pairs)) ||
+      is.null(ms$parameters$theta))
+    return(ms)
+  Tn <- nrow(ms$design)
+  th <- ms$parameters$theta
+  cg <- .sn_cons(ms)
+  free <- if (is.null(cg)) matrix(TRUE, nrow(th), ncol(th)) else !is.na(cg$theta$slot)
+  vv <- apply(X[, seq_len(Tn), drop = FALSE], 2, stats::var, na.rm = TRUE)
+  vv[!is.finite(vv) | vv <= 0] <- 1
+  low <- sweep(th, 2, .sog_theta_edge * vv, "<")
+  if (!any(free & low)) return(ms)
+  ms$theta_nat <- TRUE
+  ms
+}
+
+# Whether Sigma stays at least `.sn_theta_floor` inside the positive definite
+# cone (its smallest eigenvalue at or above the floor). On the log scale a
+# residual variance never fell below the floor, which kept every class's
+# Sigma that far inside; once the variances may cross zero the same margin is
+# asked of Sigma itself. Without it a class that closes onto cases tied at
+# one value (the one-score condition, R/one_score.R) drove its Sigma to
+# exact singularity, where the likelihood does not exist.
+.sn_pd_margin <- function(S, m = .sn_theta_floor)
+  !is.null(tryCatch(chol((S + t(S)) / 2 - diag(m, nrow(S))),
+                    error = function(e) NULL))
+
+# The warning for residual variances estimated below zero, which a fit whose
+# residual variances may cross zero (R/second_order.R, `.sog_to_natural()`)
+# can report: the columns, their values, and what to do about them.
+.sn_theta_negative_message <- function(cols, values) {
+  what <- paste(sprintf("%s (%s)", cols, format(signif(values, 2))), collapse = ", ")
+  paste0(if (length(cols) == 1L) "The residual variance of " else
+           "The residual variances of ", what,
+         if (length(cols) == 1L) " is" else " are", " estimated below zero. ",
+         "The likelihood is still valid: it needs only each class's ",
+         "covariance of the outcomes to be positive definite, and it is. But ",
+         "a variance below zero has no reading as a variance, and usually ",
+         "means the outcome is measured with almost no error beyond what the ",
+         "model explains. Two common remedies: fix it at zero (a `constraints` ",
+         "row with parameter = \"variance\", item = \"", cols[1L],
+         "\", value = 0), or hold it equal to the same outcome's residual ",
+         "variance at other occasions (rows sharing a `label`).")
+}
 
 # Symmetrise Psi and clip its eigenvalues at zero.
 #
@@ -1012,10 +1073,14 @@ structured_normal_model <- function(n_components, design,
   pick <- function(v, idx, fx, f = identity) {
     ok <- !is.na(idx); fx[ok] <- f(v[idx[ok]]); fx
   }
+  # The residual variances on the log scale, or as they are once they may
+  # cross zero (.sn_to_natural()).
+  nat <- isTRUE(model_state$theta_nat)
+  tf  <- if (nat) identity else exp
 
   build <- function(v) {
     psi <- .sn_psi_build(sl, v, Ul)
-    th <- t(vapply(seq_len(K), function(k) pick(v, npsi + tid(k), thf[k, ], exp),
+    th <- t(vapply(seq_len(K), function(k) pick(v, npsi + tid(k), thf[k, ], tf),
                    numeric(Tn)))
     cv <- if (npr) t(vapply(seq_len(K), function(k) pick(v, cid(k), cvf[k, ]),
                             numeric(npr)))
@@ -1025,12 +1090,13 @@ structured_normal_model <- function(n_components, design,
   # Value and the derivative of Q in each class's Sigma, in one pass.
   evalQ <- function(v, want_grad) {
     b <- build(v)
-    if (any(b$theta < .sn_theta_floor)) return(NULL)
+    if (!nat && any(b$theta < .sn_theta_floor)) return(NULL)
     out <- 0; H <- vector("list", K)
     for (k in qk) {
       Sig <- Lr %*% b$psi[[k]] %*% t(Lr) +
         .sn_theta_matrix(model_state, k, b$theta[k, ], b$theta_cov[k, ])
       if (is.null(tryCatch(chol(Sig), error = function(e) NULL))) return(NULL)
+      if (nat && !.sn_pd_margin(Sig)) return(NULL)
       Hk <- matrix(0, Tn, Tn)
       for (s in SS[[k]]) {
         if (is.null(s)) next
@@ -1061,7 +1127,7 @@ structured_normal_model <- function(n_components, design,
       ip <- pid(k)
       for (j in which(!is.na(ip))) g[ip[j]] <- g[ip[j]] + gp[j]
       it <- npsi + tid(k)
-      gt <- diag(e$H[[k]]) * e$b$theta[k, ]
+      gt <- diag(e$H[[k]]) * (if (nat) 1 else e$b$theta[k, ])
       g <- .sn_add_at(g, it, gt)
       if (npr) g <- .sn_add_at(g, cid(k), 2 * e$H[[k]][pr])
     }
@@ -1077,7 +1143,7 @@ structured_normal_model <- function(n_components, design,
     ip <- pid(k); it <- npsi + tid(k)
     ok <- !is.na(ip); x <- ((P + t(P)) / 2)[li] / Ul
     v0[ip[ok]] <- v0[ip[ok]] + x[ok]; cnt[ip[ok]] <- cnt[ip[ok]] + 1
-    v0  <- .sn_add_at(v0, it, log(pmax(th[k, ], .sn_theta_floor)))
+    v0  <- .sn_add_at(v0, it, if (nat) th[k, ] else log(pmax(th[k, ], .sn_theta_floor)))
     cnt <- .sn_add_at(cnt, it, rep(1, Tn))
     if (npr) {
       ic <- cid(k)
@@ -1155,7 +1221,8 @@ structured_normal_model <- function(n_components, design,
       it <- npsi + tid(k)
       kt <- which(!is.na(it))
       Vt <- matrix(0, Tn * Tn, length(kt))
-      Vt[cbind((kt - 1L) * Tn + kt, seq_along(kt))] <- b$theta[k, kt]
+      Vt[cbind((kt - 1L) * Tn + kt, seq_along(kt))] <-
+        if (isTRUE(ms$theta_nat)) 1 else b$theta[k, kt]
       V  <- cbind(fixed_dirs[[k]]$V, Vt)
       id <- c(fixed_dirs[[k]]$id, it[kt])
       # Directions sharing a coordinate add up: A sums them.
@@ -1182,7 +1249,7 @@ structured_normal_model <- function(n_components, design,
         Ha <- (Tw + t(Tw)) / 2 - Ia
         # A log variance's second derivative: Sigma moves by D_a again.
         lv <- seq_along(kt) + length(fixed_dirs[[k]]$id)
-        diag(Ha)[lv] <- diag(Ha)[lv] - ga[lv]
+        if (!isTRUE(ms$theta_nat)) diag(Ha)[lv] <- diag(Ha)[lv] - ga[lv]
         g  <- g + as.vector(crossprod(A, ga))
         I  <- I + crossprod(A, Ia %*% A)
         H  <- H + crossprod(A, Ha %*% A)
@@ -1519,12 +1586,22 @@ log_likelihood.structured_normal <- function(model_state, X, ...) {
   # deletes the slot, which shifted the later classes' factors down one and,
   # for the last class, left nothing to read.
   full <- vector("list", K)
+  # The same holds once the residual variances may cross zero (`theta_nat`,
+  # .sn_to_natural()), with the floor they had on the log scale kept as a
+  # margin (.sn_pd_margin()).
+  nat <- isTRUE(model_state$theta_nat) || isTRUE(model_state$sog$theta_nat)
   live <- vapply(seq_len(K), function(k) {
-    if (!length(model_state$r_cols)) return(TRUE)
+    neg_th <- nat || any(model_state$parameters$theta[k, ] < 0)
+    if (!length(model_state$r_cols) && !neg_th) return(TRUE)
     full[k] <<- list(tryCatch(chol(Sig[[k]]), error = function(e) NULL))
-    !(is.null(full[[k]]) &&
+    # Half the steps' margin, so that a point a step accepted on the line
+    # is not refused here for rounding (the two build Sigma differently).
+    if (neg_th) return(!is.null(full[[k]]) &&
+                         .sn_pd_margin(Sig[[k]], .sn_theta_floor / 2))
+    if (!is.null(full[[k]])) return(TRUE)
+    !(neg_th || (length(model_state$r_cols) &&
         min(eigen(model_state$parameters$psi[[k]], symmetric = TRUE,
-                  only.values = TRUE)$values) < 0)
+                  only.values = TRUE)$values) < 0))
   }, logical(1))
   log_eps[, !live] <- NaN
   chol_at <- function(k, cols)
@@ -1638,6 +1715,7 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
   d  <- m + 1L
   Z  <- .sn_z(model_state, nrow(X))
 
+  model_state <- .sn_to_natural(model_state, X)
   pats  <- .sn_patterns(X)
   prior <- .sn_theta_prior(model_state, X, weights)
 
@@ -1656,7 +1734,12 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
     return(.sn_cov_step(model_state, X, resp, pats, impute = TRUE,
                         prior = prior) %||% model_state)
 
-  # At or past the edge of the cone the update below cannot move Psi outward.
+  # At or past the edge of the cone the update below cannot move Psi outward,
+  # nor take a residual variance below zero once they may cross it: its
+  # Theta is a sum of squares.
+  if (isTRUE(model_state$theta_nat))
+    return(.sn_cov_step(model_state, X, resp, pats, prior = prior) %||%
+             model_state)
   if (q && .sn_psi_at_edge(model_state)) {
     out <- .sn_cov_step(model_state, X, resp, pats, prior = prior)
     if (!is.null(out)) return(out)
