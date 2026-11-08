@@ -1,6 +1,6 @@
 # mixtureEM (development version)
 
-## Residual variances may be estimated below zero in growth mixtures
+## Residual variances may be estimated below zero in growth and factor mixtures
 
 In a Gaussian `fit_gmm()` (with or without `second_order`, with or without
 `residual_covariances`) a residual variance is no longer held above zero.
@@ -23,9 +23,18 @@ usually a fraction of a log-likelihood unit above (up to about two units in
 simulations with class-specific growth-factor variances), with the same
 classes, class sizes and trajectories; and they get there faster, since EM
 no longer crawls along the floor. The "residual variance at the estimation
-floor" note is no longer printed for these fits. Latent profile models,
-counts and binary outcomes keep their variances positive, as before, and so,
-for now, do factor mixture models (`fit_mixture(factors = )`).
+floor" note is no longer printed for these fits.
+
+Factor mixture models (`fit_mixture(factors = )`) follow the same rule: an
+item whose residual variance's maximum is below zero is estimated there,
+with each class's covariance of the items kept positive definite, the same
+warning (its second remedy holds the item's residual variance equal to a
+similar item's), and standard errors at the negative value. A `constraints`
+row may now fix an item's residual variance at zero. Simulated mixture CFAs
+with an item measured without error stopped up to about two log-likelihood
+units short before; a factor mixture whose residual variances stay away from
+zero is unchanged to the last digit. Latent profile models, counts and binary
+outcomes keep their variances positive, as before.
 
 ## Second-order growth mixtures: `fit_gmm(second_order = )`
 

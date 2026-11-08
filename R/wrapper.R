@@ -4779,7 +4779,13 @@ fit_mixture <- function(indicators = NULL,
       fit$residual_covariances <- .lpa_cov_group_report(fit$residual_covariances,
                                                         lpa_cov$groups)
   }
-  if (!is.null(fmm)) fit$factor_mixture <- .fmm_report(fit$mm, fmm$spec)
+  if (!is.null(fmm)) {
+    fit$factor_mixture <- .fmm_report(fit$mm, fmm$spec)
+    neg <- .fmm_theta_negative(fit$mm, fit$factor_mixture$items)
+    if (!is.null(neg))
+      warning(.sn_theta_negative_message(neg$cols, neg$values, items = TRUE),
+              call. = FALSE)
+  }
   if (!((identical(measurement, "structured_normal") && is.null(lpa_cov) &&
          is.null(fmm)) ||
         identical(measurement, "binary_growth")))

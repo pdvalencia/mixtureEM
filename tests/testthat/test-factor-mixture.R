@@ -397,3 +397,63 @@ test_that("known groups: configural, metric through the table, scalar anchored",
                            group = g, group_invariant_items = "y2"),
                "not available for a factor mixture")
 })
+
+test_that("an item residual variance whose maximum is below zero is estimated there, and says so", {
+  # y6 carries no error beyond the factor, so the maximum puts its residual
+  # variance a little below zero while each class's Sigma stays positive
+  # definite.
+  set.seed(5); n <- 300
+  lam <- c(1, .8, 1.2, .9, .7, 1.1); nu <- c(0, .5, -.3, .2, 0, .4)
+  cl  <- sample(2, n, TRUE, c(.6, .4)); eta <- rnorm(n, c(0, 1.8)[cl], 1)
+  X <- round(outer(eta, lam) + rep(nu, each = n) + matrix(rnorm(n * 6), n) *
+               rep(sqrt(c(.5, .6, .4, .7, .5, 0)), each = n), 3)
+  colnames(X) <- paste0("y", 1:6)
+  go <- function(...) {
+    w <- character(0)
+    fit <- withCallingHandlers(
+      fit_mixture(X, n_classes = 2, measurement = "continuous", factors = .fmm_one,
+                  bayes_constants = .fmm_ml, n_init = 4, random_state = 1,
+                  n_cores = 1, ...),
+      warning = function(cw) { w <<- c(w, conditionMessage(cw)); invokeRestart("muffleWarning") })
+    list(fit = fit, w = w)
+  }
+  r <- go(); fit <- r$fit
+  th <- fit$mm$parameters$theta
+  expect_lt(th[1, 6], 0)
+  expect_true(all(th[, 1:5] > 0.3))
+  expect_equal(fit$metrics$n_params, 20)
+  # The reported log-likelihood is the mixture density at the reported
+  # parameters, written out.
+  d <- vapply(1:2, function(k) {
+    S <- .sn_sigma(fit$mm, k)
+    expect_gt(min(eigen(S, only.values = TRUE)$values), 0)
+    ch <- chol(S)
+    z <- backsolve(ch, t(X) - .sn_mu(fit$mm, k), transpose = TRUE)
+    log(fit$weights[k]) - sum(log(diag(ch))) - 3 * log(2 * pi) - colSums(z^2) / 2
+  }, numeric(n))
+  m <- apply(d, 1, max)
+  expect_lt(abs(sum(m + log(rowSums(exp(d - m)))) - fit$metrics$ll), 1e-6)
+  # The scores with the residual variances on their own scale.
+  expect_true(isTRUE(fit$mm$theta_nat))
+  pr <- .qn_mixture_problem(fit, fit$data, fit$Y)
+  free <- setdiff(seq_along(pr$par), pr$fixed)
+  set.seed(3)
+  par <- pr$par + rnorm(length(pr$par), sd = 0.002)
+  an <- .qn_mixture_scores(pr$unpack(par), pr$lay, fit$data, pr$Yp)
+  fd <- .qn_fd_scores(pr$case_ll, par, free)
+  expect_lt(max(abs(an$S[, free, drop = FALSE] - fd)), 1e-5)
+  # One warning names the item and the value and gives both remedies.
+  hit <- grep("estimated below zero", r$w, value = TRUE)
+  expect_length(hit, 1L)
+  expect_match(hit, "y6 (", fixed = TRUE)
+  expect_match(hit, "item = \"y6\", value = 0", fixed = TRUE)
+  expect_match(hit, "similar item", fixed = TRUE)
+  # The first remedy is accepted: y6 held at zero, one parameter fewer, no
+  # warning, and a lower maximum.
+  r0 <- go(constraints = data.frame(parameter = "variance", item = "y6",
+                                    class = NA, value = 0))
+  expect_equal(unname(r0$fit$mm$parameters$theta[, 6]), c(0, 0))
+  expect_equal(r0$fit$metrics$n_params, 19)
+  expect_false(any(grepl("below zero", r0$w)))
+  expect_lt(r0$fit$metrics$ll, fit$metrics$ll)
+})

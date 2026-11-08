@@ -650,7 +650,8 @@
   }
   ms$parameters$psi <- .sn_psi_build(lay$sl, u[lay$off_p + seq_len(lay$sl$n)])
   Th <- gt$fixed; ok <- !is.na(gt$slot)
-  Th[ok] <- exp(u[lay$off_t + gt$slot[ok]])
+  tu <- u[lay$off_t + gt$slot[ok]]
+  Th[ok] <- if (isTRUE(ms$theta_nat)) tu else exp(tu)
   ms$parameters$theta <- Th
   ms
 }
@@ -671,7 +672,9 @@
     u[lay$off_p + sl$id[k, okp]] <- ((P + t(P)) / 2)[sl$li][okp]
   }
   gt <- lay$gt; ok <- !is.na(gt$slot)
-  u[lay$off_t + gt$slot[ok]] <- log(pmax(ms$parameters$theta[ok], .sn_theta_floor))
+  th <- ms$parameters$theta[ok]
+  u[lay$off_t + gt$slot[ok]] <- if (isTRUE(ms$theta_nat)) th else
+    log(pmax(th, .sn_theta_floor))
   u
 }
 
@@ -689,8 +692,10 @@
 # class (or shared by all of them) moves mu
 # by alpha_kf e_j and Sigma by e_j b' + b e_j', b = (Lambda Psi_k)[, f]; a Psi
 # slot (a, b) moves Sigma by l_a l_b' + l_b l_a' (l_a l_a' on the diagonal);
-# a log residual variance moves Sigma by theta_j e_j e_j'. NULL where some
-# Sigma_k is not positive definite.
+# a log residual variance moves Sigma by theta_j e_j e_j' (by e_j e_j' once
+# the variances are carried as themselves, `theta_nat`). NULL where some
+# Sigma_k is not positive definite, or, once a residual variance may cross
+# zero, where Sigma_k is not `.sn_pd_margin()` inside the cone.
 .fmm_q <- function(ms, u, lay, cm, live, prior, deriv = FALSE) {
   ms <- .fmm_set(ms, u, lay)
   J  <- ms$fmm$n_items; p <- ncol(ms$design)
@@ -699,13 +704,14 @@
   if (deriv) { g <- numeric(lay$n); I <- matrix(0, lay$n, lay$n) }
   cpr <- if (is.null(prior)) 0 else prior$c
   li <- lay$sl$li; dg <- lay$sl$dg
+  nat <- isTRUE(ms$theta_nat)
   for (k in live) {
     L   <- .sn_design(ms, k); Lam <- L[, J + seq_len(Fn), drop = FALSE]
     mu  <- as.vector(L %*% ms$parameters$alpha[k, ])
     Sig <- Lam %*% ms$parameters$psi[[k]] %*% t(Lam) +
       diag(ms$parameters$theta[k, ], J)
     ch  <- tryCatch(chol(Sig), error = function(e) NULL)
-    if (is.null(ch)) return(NULL)
+    if (is.null(ch) || (nat && !.sn_pd_margin(Sig))) return(NULL)
     Si  <- chol2inv(ch)
     n   <- cm$n[k]; yb <- cm$yb[, k]
     S   <- cm$M2[[k]] - n * (outer(yb, mu) + outer(mu, yb) - outer(mu, mu))
@@ -736,7 +742,7 @@
       JS[, col] <- JS[, col] + as.vector(D)
     }
     st <- lay$gt$slot[k, ]
-    th <- ms$parameters$theta[k, ]
+    th <- if (nat) rep(1, J) else ms$parameters$theta[k, ]
     for (j in which(!is.na(st))) {
       col <- lay$off_t + st[j]
       JS[(j - 1L) * J + j, col] <- JS[(j - 1L) * J + j, col] + th[j]
@@ -762,6 +768,12 @@
 # monotone. One step per M-step: two or five took a third as many EM
 # iterations but more time on every stress set, and reached the same maxima.
 .fmm_m_step <- function(ms, X, resp, weights = NULL, inner = 1L) {
+  # Once a free residual variance comes near zero the step carries the
+  # residual variances as themselves, free of sign (.sn_to_natural(),
+  # R/structured_normal.R). Q is fitted to each class's moments with Sigma =
+  # Lambda Psi Lambda' + Theta whole, so its step can take a variance below
+  # zero while every class's Sigma stays positive definite.
+  ms    <- .sn_to_natural(ms, X)
   pats  <- .sn_patterns(X)
   prior <- .sn_theta_prior(ms, X, weights)
   cm <- .sn_complete_moments(ms, X, resp, pats, shared = FALSE, means = FALSE)
@@ -878,6 +890,23 @@
        residual_variances = matrix(mm$parameters$theta, K,
                                    dimnames = list(rn, items)),
        class_means = .sn_fitted(mm))
+}
+
+# The free residual variances estimated below zero (.sn_to_natural(),
+# R/structured_normal.R), by item (and class, where they are estimated by
+# class), for .sn_theta_negative_message(). NULL when there are none.
+.fmm_theta_negative <- function(mm, items) {
+  if (!.is_fmm(mm)) return(NULL)
+  th <- mm$parameters$theta
+  rows <- if (isTRUE(mm$theta_equal)) 1L else nrow(th)
+  cg <- .sn_cons(mm)
+  cols <- character(0); values <- numeric(0)
+  for (k in seq_len(rows)) for (j in seq_len(ncol(th))) {
+    if (!(th[k, j] < 0) || (!is.null(cg) && is.na(cg$theta$slot[k, j]))) next
+    cols <- c(cols, if (rows == 1L) items[j] else sprintf("%s in class %d", items[j], k))
+    values <- c(values, th[k, j])
+  }
+  if (length(cols)) list(cols = cols, values = values)
 }
 
 # What was constrained, in words, for print(): Kim, Wang & Hsu (2025) found

@@ -601,8 +601,10 @@ structured_normal_model <- function(n_components, design,
 
 # The warning for residual variances estimated below zero, which a fit whose
 # residual variances may cross zero (R/second_order.R, `.sog_to_natural()`)
-# can report: the columns, their values, and what to do about them.
-.sn_theta_negative_message <- function(cols, values) {
+# can report: the columns, their values, and what to do about them. `items`:
+# the outcomes are a factor mixture's items rather than occasions, so the
+# second remedy ties the item's residual variance to other items'.
+.sn_theta_negative_message <- function(cols, values, items = FALSE) {
   what <- paste(sprintf("%s (%s)", cols, format(signif(values, 2))), collapse = ", ")
   paste0(if (length(cols) == 1L) "The residual variance of " else
            "The residual variances of ", what,
@@ -612,9 +614,12 @@ structured_normal_model <- function(n_components, design,
          "a variance below zero has no reading as a variance, and usually ",
          "means the outcome is measured with almost no error beyond what the ",
          "model explains. Two common remedies: fix it at zero (a `constraints` ",
-         "row with parameter = \"variance\", item = \"", cols[1L],
-         "\", value = 0), or hold it equal to the same outcome's residual ",
-         "variance at other occasions (rows sharing a `label`).")
+         "row with parameter = \"variance\", item = \"",
+         sub(" in class [0-9]+$", "", cols[1L]), "\", value = 0), or ",
+         if (items) paste0("hold it equal to the residual variance of a ",
+                           "similar item (rows sharing a `label`).") else
+           paste0("hold it equal to the same outcome's residual variance at ",
+                  "other occasions (rows sharing a `label`)."))
 }
 
 # Symmetrise Psi and clip its eigenvalues at zero.

@@ -153,8 +153,15 @@
   cn$label[!has_l] <- NA_character_
   if (any(cn$parameter == "probability" & has_v & (cn$value < 0 | cn$value > 1)))
     stop("A fixed probability must lie between 0 and 1.", call. = FALSE)
-  if (any(cn$parameter == "variance" & has_v & !(cn$value > 0)))
-    stop("A fixed variance must be positive.", call. = FALSE)
+  # A residual variance beside random effects or factors may be fixed at
+  # zero, the remedy for one estimated below it (.sn_theta_negative_message()):
+  # Lambda Psi Lambda' keeps Sigma positive definite. Without them Sigma is
+  # diagonal and a zero would make it singular.
+  zero_ok <- fam == "structured_normal" && length(mm$r_cols) > 0L
+  if (any(cn$parameter == "variance" & has_v &
+          !(cn$value > 0 | (zero_ok & cn$value == 0))))
+    stop(if (zero_ok) "A fixed variance must be zero or positive." else
+      "A fixed variance must be positive.", call. = FALSE)
   if (fam == "structured_normal") .sn_cons_validate(cn, item_names, mm)
   if (any(cn$parameter == "variance") && isTRUE(mm$variances_equal))
     stop("`constraints` fixes or ties class variances, but `variances_equal` ",
