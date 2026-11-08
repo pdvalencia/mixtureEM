@@ -173,14 +173,11 @@
 }
 
 .gmm_theta_inadmissible_message <- function(lines) {
-  sprintf(
-    paste0("The residual covariance is not positive definite: %s. Every ",
-           "class's covariance of the repeated measures is, so the ",
-           "log-likelihood and the estimates are a valid maximum, but the ",
-           "residual covariances cannot all be read as covariances. It usually ",
-           "means a residual correlation is close to +/-1 or that a residual ",
-           "covariance is not needed; compare the fit without it on BIC."),
-    paste(lines, collapse = "; "))
+  paste0("The residual covariance is not positive definite: ",
+         .warn_list(lines, 2L, "fit$growth$theta_inadmissible"),
+         ". The fit is a valid maximum, but these cannot all be read as ",
+         "covariances; usually a residual correlation is near +/-1 or not ",
+         "needed. Compare the fit without it on BIC. See ?variance_warnings.")
 }
 
 # Covariates on the growth factors, checked and put on the emission's terms.
@@ -1078,41 +1075,97 @@ fit_gmm <- function(indicator,
 # start ended on one, and a larger search can turn up an admissible solution.
 .gmm_boundary_message <- function(lines, mm = NULL, all_degenerate = FALSE) {
   fixes <- character(0)
-  if (is.null(mm) || !isTRUE(mm$psi_equal))
-    fixes <- c(fixes, "hold the growth-factor covariance equal across classes with psi = \"equal\"")
+  if (is.null(mm) || !isTRUE(mm$psi_equal)) fixes <- c(fixes, "psi = \"equal\"")
   if (is.null(mm) || !isTRUE(mm$theta_equal))
-    fixes <- c(fixes, "hold the residual variances equal across classes with residual_equal = TRUE")
-  if (is.null(mm) || length(mm$r_cols) > 1L)
-    fixes <- c(fixes, "let only the intercept vary within a class with random_effects = \"intercept\"")
-  fixes <- c(fixes, "fit fewer classes, since a class the data cannot support usually means there are too many")
-
-  sprintf(
-    paste0("A variance has collapsed towards zero: %s. The likelihood of a ",
-           "mixture of normals is unbounded in this direction, so this ",
-           "solution can score better than any meaningful one while ",
-           "describing a handful of near-identical cases rather than a ",
-           "subgroup. Do not interpret these estimates as variances -- their ",
-           "standard errors are not valid either -- and do not compare this ",
-           "fit's BIC with a clean one's, since it is inflated by the spike. ",
-           "%s Ways out, to choose between on ",
-           "substantive grounds: %s. %s"),
-    paste(lines, collapse = "; "),
-    if (all_degenerate)
-      paste0("Every start ended on such a spike, so no admissible solution ",
-             "was found to report instead; raising n_init may find one.")
-    else
-      paste0("This is not a convergence failure, so raising n_init will not ",
-             "fix it and can make it worse."),
-    paste(sprintf("(%d) %s", seq_along(fixes), fixes), collapse = "; "),
-    if (!is.null(mm$sog))
-      paste0("A class with no growth-factor variation left is what ",
-             "random_effects = \"none\" fits directly and without this ",
-             "failure mode.")
-    else
-      paste0("A class with no growth-factor variation left is a latent ",
-             "class growth class, which fit_lcga() estimates directly and ",
-             "without this failure mode."))
+    fixes <- c(fixes, "residual_equal = TRUE")
+  fixes <- c(fixes, "fewer classes")
+  paste0(.warn_list(lines, 1L, "fit$growth$boundary", cap = TRUE), ". ",
+         "Its variances are not interpretable and its BIC is not comparable. ",
+         if (all_degenerate)
+           "Every start ended this way: try more starts (n_init). Other ways out: "
+         else "More starts will not help. Ways out: ",
+         paste(fixes, collapse = ", "), ". See ?variance_warnings.")
 }
+
+# The first `show` entries of a warning's list of findings, and how many more
+# there are and where the whole list is kept. A warning names what happened and
+# the remedy in a few hundred characters (R cuts any condition message at
+# getOption("warning.length"), 1000 bytes by default, and RStudio shows the cut
+# text), so a long list is shortened here rather than allowed to push the
+# remedy past the cut; ?variance_warnings carries the explanation.
+.warn_list <- function(x, show, where, cap = FALSE) {
+  x <- as.character(x)
+  x <- substr(x, 1L, 140L)
+  out <- paste(utils::head(x, show), collapse = "; ")
+  if (length(x) > show)
+    out <- sprintf("%s (and %d more in %s)", out, length(x) - show, where)
+  if (cap) paste0(toupper(substr(out, 1L, 1L)), substr(out, 2L, nchar(out)))
+  else out
+}
+
+#' Warnings about variances in growth and factor mixture models
+#'
+#' @description
+#' The warnings [`fit_gmm()`] and factor mixture fits give about variances are
+#' kept short, so that the console never cuts them off. This page is the long
+#' form: what each one means, why it happens and what to do about it.
+#'
+#' @section A class has collapsed:
+#' The likelihood of a mixture of normal distributions has no upper bound: a
+#' class that shrinks onto a few cases with the same score (a scale's floor, a
+#' pile of tied answers) can make its own variance as small as it likes, and
+#' its likelihood grows without limit as it does. Such a solution scores better
+#' than any meaningful one while describing a handful of near-identical cases
+#' rather than a subgroup. The warning names the class and where it sits
+#' ("sits on a single value of ...", or "is closing along ...", the direction
+#' in the data along which its spread is vanishing). Its variances and their
+#' standard errors are not valid, and its BIC must not be compared with a
+#' clean fit's, since the spike inflates it.
+#'
+#' The search sets aside any start that ends this way, so a fit reports a
+#' collapsed class only when every start collapsed, or when the collapse is the
+#' maximum itself. In the first case more starts (`n_init`) can find an
+#' admissible solution; in the second they cannot, and the remedies are the
+#' constraints that keep a class from shrinking alone: one growth-factor
+#' covariance for all classes (`psi = "equal"`), residual variances held equal
+#' across classes (`residual_equal = TRUE`), fewer random effects, or fewer
+#' classes. A class with no growth-factor variation left is a latent class
+#' growth class, which `random_effects = "none"` (or [`fit_lcga()`]) fits
+#' directly and without this failure mode.
+#'
+#' @section A residual variance below zero:
+#' The likelihood needs only each class's covariance of the outcomes to be
+#' positive definite, not each piece it is built from, so a residual variance
+#' may be estimated below zero while the fit stays a valid maximum. A variance
+#' below zero has no reading as a variance, though; it usually means the
+#' outcome is measured with almost no error beyond what the model explains.
+#' Two common remedies, each a `constraints` row: fix it at zero
+#' (`parameter = "variance"`, the `item`, `value = 0`), or hold it equal to the
+#' same outcome's residual variance at other occasions (or to a similar
+#' item's), by giving the rows a shared `label`. Compare the result on BIC.
+#'
+#' @section A growth-factor covariance outside its range:
+#' The same holds for the growth factors: the likelihood depends on their
+#' covariance only through each class's covariance of the outcomes, so a
+#' negative variance or a correlation beyond +/-1 can be a valid maximum. The
+#' log-likelihood, BIC and the other estimates are reported as estimated, with
+#' no bound applied and no parameter dropped from the count; only the
+#' impossible value itself should not be read. A negative variance is
+#' consistent with one that is truly zero, and the model without that random
+#' effect is the matching one. Under a covariance held equal across classes it
+#' can also mean the classes' covariances differ, which `psi = "free"`
+#' estimates.
+#'
+#' @section A residual covariance that is not positive definite:
+#' Residual covariances requested through `residual_covariances` can together
+#' leave the residual covariance outside the positive definite range while
+#' every class's covariance of the outcomes stays inside it. It usually means a
+#' residual correlation is close to +/-1 or that a covariance is not needed;
+#' compare the fit without it on BIC.
+#'
+#' @seealso [`fit_gmm()`], [`fit_lcga()`]
+#' @name variance_warnings
+NULL
 
 # Whether a growth-factor covariance matrix has left the positive semi-definite
 # cone by more than rounding. The tolerance is relative to Psi's own scale,
@@ -1172,33 +1225,19 @@ fit_gmm <- function(indicator,
 # all, and freeing it by class removes it. Both remedies are model choices, so
 # the message names them and leaves the choice to BIC and to the theory.
 .gmm_inadmissible_message <- function(lines, mm) {
-  fixes <- character(0)
-  if (any(grepl("variance is -", lines, fixed = TRUE)))
-    fixes <- c(fixes, paste0(
-      "a negative variance is consistent with one that is truly zero, and ",
-      "the model without that random effect is the matching one ",
-      "(random_effects = \"intercept\" keeps only the intercept's; with no ",
-      "growth-factor variance left, fit_lcga())"))
-  if (!identical(.sn_psi_type(mm), "free") && isTRUE(mm$n_components > 1L))
-    fixes <- c(fixes, paste0(
-      "under a covariance held equal across classes it can also mean the ",
-      "classes' covariances differ and the constraint forces one value on ",
-      "them; psi = \"free\" estimates them by class"))
-  if (!length(fixes))
-    fixes <- paste0(
-      "the growth factors are more strongly related than the data can ",
-      "separate, which usually means one of their variances is close to zero")
-  remedy <- paste0(paste(fixes, collapse = "; "),
-                   ". Compare the fits on BIC")
-  sprintf(
-    paste0("The growth-factor covariance is outside its usual range: %s. ",
-           "This is not an estimation failure. Every class's covariance of the ",
-           "repeated measures is positive definite, so the log-likelihood, BIC ",
-           "and the other estimates are a valid maximum and are reported as ",
-           "estimated, with no bound applied and no parameter dropped from the ",
-           "count. The impossible value itself should not be interpreted as a ",
-           "variance or a correlation: %s."),
-    paste(lines, collapse = "; "), remedy)
+  fix <- c(
+    if (any(grepl("variance is -", lines, fixed = TRUE)))
+      paste0("A negative variance usually means one that is truly zero: try ",
+             "random_effects = \"intercept\", or fit_lcga() if none is left."),
+    if (!identical(.sn_psi_type(mm), "free") && isTRUE(mm$n_components > 1L))
+      "Classes may differ in it: try psi = \"free\".")
+  if (!length(fix))
+    fix <- "The growth factors are nearly collinear; try fewer random effects."
+  fix <- paste(fix, collapse = " ")
+  paste0("The growth-factor covariance is outside its usual range: ",
+         .warn_list(lines, 2L, "fit$growth$inadmissible"),
+         ". The fit is a valid maximum, but read this value as no variance ",
+         "or correlation. ", fix, " See ?variance_warnings.")
 }
 
 # Repeat the flag in print(). Someone opening a saved fit months later should

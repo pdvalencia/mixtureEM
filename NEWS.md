@@ -36,6 +36,17 @@ units short before; a factor mixture whose residual variances stay away from
 zero is unchanged to the last digit. Latent profile models, counts and binary
 outcomes keep their variances positive, as before.
 
+## Short variance warnings, explained in `?variance_warnings`
+
+The warnings growth and factor mixture fits give about variances (a class
+collapsed onto tied scores, a residual variance below zero, a growth-factor
+or residual covariance outside its range) now say what happened and what to
+paste in a few hundred characters, and point to the new help page
+`?variance_warnings` for the explanation. The collapsed-class warning used to
+run past R's 1000-character limit on condition messages, so the console cut
+off its last remedy. Long lists of findings show their first entries and say
+how many more there are and where the full list is kept. No estimate changes.
+
 ## Second-order growth mixtures: `fit_gmm(second_order = )`
 
 When several outcomes are measured at the same occasions, `fit_gmm()` can

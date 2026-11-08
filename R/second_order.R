@@ -939,13 +939,13 @@
             call. = FALSE)
   fit$growth$inadmissible <- .sog_inadmissible(mm)
   if (length(fit$growth$inadmissible) && !length(fit$growth$boundary))
-    warning(paste0(paste(fit$growth$inadmissible, collapse = "; "),
-                   ". The likelihood depends on these only through each ",
-                   "class's covariance of the outcomes, which is positive ",
-                   "definite, so the fit is a valid maximum; but a variance ",
-                   "below zero has no reading as a variance. Fewer classes, or ",
-                   "fewer random or class-specific variances (random_effects, ",
-                   "psi), are usually what the data support."), call. = FALSE)
+    warning(paste0(.warn_list(fit$growth$inadmissible, 2L,
+                              "fit$growth$inadmissible", cap = TRUE),
+                   ". The fit is a valid maximum, but a variance below zero ",
+                   "has no reading as a variance. Fewer classes, or fewer ",
+                   "random or class-specific variances (random_effects, psi), ",
+                   "are usually what the data support. See ?variance_warnings."),
+            call. = FALSE)
   .check_replication(fit)
   class(fit) <- c("gmm", class(fit))
   fit

@@ -605,21 +605,16 @@ structured_normal_model <- function(n_components, design,
 # the outcomes are a factor mixture's items rather than occasions, so the
 # second remedy ties the item's residual variance to other items'.
 .sn_theta_negative_message <- function(cols, values, items = FALSE) {
-  what <- paste(sprintf("%s (%s)", cols, format(signif(values, 2))), collapse = ", ")
+  what <- .warn_list(sprintf("%s (%s)", cols, format(signif(values, 2))), 2L,
+                     "the residual variances")
   paste0(if (length(cols) == 1L) "The residual variance of " else
            "The residual variances of ", what,
-         if (length(cols) == 1L) " is" else " are", " estimated below zero. ",
-         "The likelihood is still valid: it needs only each class's ",
-         "covariance of the outcomes to be positive definite, and it is. But ",
-         "a variance below zero has no reading as a variance, and usually ",
-         "means the outcome is measured with almost no error beyond what the ",
-         "model explains. Two common remedies: fix it at zero (a `constraints` ",
-         "row with parameter = \"variance\", item = \"",
-         sub(" in class [0-9]+$", "", cols[1L]), "\", value = 0), or ",
-         if (items) paste0("hold it equal to the residual variance of a ",
-                           "similar item (rows sharing a `label`).") else
-           paste0("hold it equal to the same outcome's residual variance at ",
-                  "other occasions (rows sharing a `label`)."))
+         if (length(cols) == 1L) " is" else " are", " estimated below zero. The fit is ",
+         "valid, but this is no readable variance. To fix it at zero: a ",
+         "`constraints` row parameter = \"variance\", item = \"",
+         sub(" in class [0-9]+$", "", cols[1L]), "\", value = 0; or tie it to ",
+         if (items) "a similar item's" else "the same outcome at other occasions",
+         " with a shared `label`. See ?variance_warnings.")
 }
 
 # Symmetrise Psi and clip its eigenvalues at zero.
