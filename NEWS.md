@@ -79,6 +79,32 @@ cases with missing outcomes took 21 of a covariate step three's 22 seconds
 and on 20,000 cases 24 of 28; the two agree to the differences' own error
 (4e-4 relative on the step-1 standard errors), so no reported number moves.
 
+A curve of factors now takes `constraints`: a data frame with one row per
+cell (one outcome at one occasion), naming its `intercept`, its `loading` or
+its residual `variance`, and either a `value` that fixes it or a `label`. A
+labelled cell leaves its default group, its outcome's single intercept or
+loading or its column's own variance, and joins the cells sharing the
+label. One row frees a single occasion's intercept (partial invariance, as
+Wickrama et al. do for the first occasion of one outcome in chapter 9);
+three rows with one label hold three residual variances equal, as in their
+modified model. The rows name no class, since these parameters are shared by
+every class, and a regrouped intercept or loading is then reported at every
+occasion with a header that names the cells. A fit without `constraints`
+is unchanged.
+
+Two fixes on second-order fits. `refine_from`, and the warm starts behind
+the class-proportion bootstrap, copied a fitted second-order model's
+parameters but not the loadings it keeps in its design, so the continued
+fit's first E-step read the fresh start's loadings beside the donor's
+other values; the copy now rebuilds them. And the Newton finish stopped
+with an error where the closed-form curvature had no answer at a point (a
+class whose covariance of some observed pattern was not positive
+definite); it now differences the scores and the curvature there instead.
+A continued second-order fit can therefore end at a different maximum than
+before, the donor's own rather than a neighbour reached from the
+mismatched start; fresh fits are unchanged, and the second fix touches only
+fits that used to stop with the error.
+
 ## Factor mixture models: `fit_mixture(factors = )`
 
 `fit_mixture()` can now fit a factor mixture model (mixture confirmatory

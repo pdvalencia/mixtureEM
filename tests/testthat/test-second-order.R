@@ -162,3 +162,62 @@ test_that("second_order refuses what it does not cover, in words", {
   expect_error(fit_gmm(X, times = 5, second_order = "curve_of_factors",
                        random_effects = "intercept_DEP"), "keyword")
 })
+
+test_that("constraints frees one occasion's intercept and ties residual variances", {
+  X <- .sog_sim("cf", 400, 15)
+  X[, 2] <- X[, 2] + 0.5                       # ANX's intercept at the first occasion
+  free <- data.frame(parameter = "intercept", item = "ANX@T1", label = "anx1")
+  fit <- .sog_fit(X, "curve_of_factors", constraints = free)
+  expect_equal(as.integer(fit$metrics$n_params), 33L)
+  expect_lt(abs(.sog_manual_ll(fit) - fit$metrics$ll), 1e-6)
+  so <- fit$growth$second_order
+  expect_equal(colnames(so$intercept)[1:3], c("DEP@T1", "ANX@T1", "HOS@T1"))
+  expect_lt(abs(so$intercept[1, "ANX@T1"] - 1.0), 0.15)
+  expect_lt(abs(so$intercept[1, "ANX@T2"] - 0.5), 0.15)
+  expect_equal(unname(so$intercept[1, "ANX@T3"]), unname(so$intercept[1, "ANX@T5"]))
+  expect_gt(fit$metrics$ll, .sog_fit(X, "curve_of_factors")$metrics$ll + 10)
+  ge <- growth_estimates(fit)
+  expect_true(is.finite(ge$se[ge$parameter == "intercept" & ge$item == "ANX@T1"][1]))
+
+  tie <- data.frame(parameter = "variance", item = c("ANX@T1", "ANX@T4", "ANX@T5"),
+                    label = "v1")
+  fix <- data.frame(parameter = "variance", item = "HOS@T1", value = 0.36)
+  both <- rbind(cbind(tie, value = NA), cbind(fix, label = NA))
+  ft <- .sog_fit(X, "curve_of_factors", constraints = rbind(cbind(free, value = NA), both))
+  expect_equal(as.integer(ft$metrics$n_params), 33L - 2L - 1L)
+  rv <- ft$growth$second_order$residual_variance[1, ]
+  expect_equal(unname(rv["ANX@T1"]), unname(rv["ANX@T4"]))
+  expect_equal(unname(rv["ANX@T1"]), unname(rv["ANX@T5"]))
+  expect_equal(unname(rv["HOS@T1"]), 0.36)
+  expect_lt(abs(.sog_manual_ll(ft) - ft$metrics$ll), 1e-6)
+
+  # A table that restates the model's own groups is no constraint at all.
+  same <- data.frame(parameter = "intercept", item = paste0("ANX@T", 1:5), label = "a")
+  a <- .sog_fit(X, "curve_of_factors", constraints = same)
+  b <- .sog_fit(X, "curve_of_factors")
+  expect_equal(a$metrics$ll, b$metrics$ll, tolerance = 1e-8)
+  expect_equal(as.integer(a$metrics$n_params), as.integer(b$metrics$n_params))
+})
+
+test_that("second-order constraints refuse what they do not cover, in words", {
+  X <- .sog_sim("cf", 60, 16)
+  go <- function(cons, type = "curve_of_factors")
+    fit_gmm(X, times = 5, second_order = type, constraints = cons, n_init = 1)
+  row <- data.frame(parameter = "intercept", item = "ANX@T1", label = "x")
+  expect_error(go(cbind(row, class = 1)), "names no class")
+  expect_error(go(row, "factor_of_curves"), "curve of factors")
+  expect_error(go(transform(row, item = "ANX@T9")), "not a column")
+  expect_error(go(cbind(row, value = 1)), "not both")
+  expect_error(go(transform(row, parameter = "mean")), "intercept")
+  expect_error(go(rbind(row, data.frame(parameter = "loading", item = "HOS@T2", label = "x"))),
+               "one kind")
+})
+
+test_that("a second-order solution copied into a fresh start keeps its loadings", {
+  X <- .sog_sim("cf", 200, 17)
+  fit <- .sog_fit(X, "curve_of_factors")
+  fresh <- init_params(fit$mm, as.matrix(fit$data), NULL)
+  cp <- .copy_emission_parameters(fresh, fit$mm)
+  expect_equal(.sn_sigma(cp, 1), .sn_sigma(fit$mm, 1))
+  expect_equal(cp$design, fit$mm$design)
+})

@@ -797,11 +797,17 @@
     .qn_sn_hessian_hook(model_state, lay, X, pr, prior_grad)
   if (isTRUE(curvature$analytic) && is.null(hook)) curvature <- NULL
   if (!is.null(hook)) {
+    # The closed-form pass has no answer where some class's covariance of an
+    # observed pattern is not positive definite (a step of the climb can land
+    # there); the scores are then differenced, and the curvature too
+    # (`information` returns NULL, and .qn_finish() differences the gradient).
     scores <- function(p, idx) {
-      if (is.null(at(p)$S)) {
+      if (is.null(at(p)$S) && !isTRUE(cache$S_failed)) {
         hs <- hook$pass(cache)
-        cache$S <<- hs$S; cache$H <<- hs$H
+        if (is.null(hs$S)) cache$S_failed <<- TRUE
+        else { cache$S <<- hs$S; cache$H <<- hs$H }
       }
+      if (isTRUE(cache$S_failed)) return(.qn_fd_scores(case_ll, p, idx))
       cache$S[, idx, drop = FALSE]
     }
     curvature[["information"]] <- function(p, free) {
@@ -878,6 +884,7 @@
     pass = function(c0) .qn_sn_hessian(c0$st$mm, X, c0$R, w, c0$st$weights),
     info = function(c0, free) {
       H <- c0$H
+      if (is.null(H)) return(NULL)
       if (!is.null(s2)) {
         tp <- .sn_theta_prior_gh(c0$st$mm, s2)
         if (is.null(tp)) return(NULL)

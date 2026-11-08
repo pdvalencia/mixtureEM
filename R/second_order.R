@@ -104,7 +104,115 @@
        poly = poly, L1f = L1f, L1p = L1p, nuf = nuf, nup = nup,
        kapf = kapf, kapp = kapp, Gf = Gf, Gp = Gp, p1 = p1, li2 = li2,
        r2 = r2, psi = psi,
+       # The residual variances: column r reads slot thp[r] (log standard
+       # deviation), or is fixed at the variance thf[r] where thp[r] is 0.
+       thp = seq_len(Jt), thf = rep(NA_real_, Jt), n_theta = Jt,
        n = c(lam = n_lam, nu = n_nu, kap = n_kap, gam = n_gam))
+}
+
+# ------------------------------------------------------------------------------
+# The constraint table on a second-order model
+# ------------------------------------------------------------------------------
+
+# fit_gmm(second_order = , constraints = ): rows naming one outcome at one
+# occasion (a column of the data) and its intercept, its loading on the
+# occasion factor, or its residual variance. The model's own definition puts
+# every cell in a default group: an outcome's intercept and loading are one
+# parameter at every occasion (the marker's fixed at 0 and 1), each column's
+# residual variance its own. A row with `label` moves its cell out of that
+# group and into the label's, so one labelled row frees a cell, and rows
+# sharing a label hold their cells equal; a row with `value` fixes the cell.
+# A label states which cells share one parameter, nothing more. Wickrama et
+# al. (2022, ch. 9) free the first occasion's intercept of one outcome from
+# the others (partial scalar invariance) and hold three residual variances
+# equal in their modified model; both are rows here. Every one of these
+# parameters is shared by the classes, so a row names no class.
+.sog_constraint_params <- c("intercept", "loading", "variance")
+
+.sog_constraints <- function(sp, cons, columns) {
+  if (!is.data.frame(cons))
+    stop(paste0("`constraints` must be a data frame with one row per ",
+                "constrained cell: columns `parameter` (\"intercept\", ",
+                "\"loading\" or \"variance\"), `item` (a column of the data, ",
+                "such as \"ANX@T1\"), and `value` (a fixed number) or `label` ",
+                "(rows sharing a label are held equal)."), call. = FALSE)
+  if (!identical(sp$type, "curve_of_factors"))
+    stop(paste0("`constraints` on a second-order model covers the curve of ",
+                "factors so far; on a factor of curves the outcomes' ",
+                "intercepts and loadings are fixed by its definition."),
+         call. = FALSE)
+  miss <- setdiff(c("parameter", "item"), names(cons))
+  if (length(miss))
+    stop(sprintf("`constraints` needs the column%s %s.",
+                 if (length(miss) > 1L) "s" else "",
+                 paste(sQuote(miss, FALSE), collapse = " and ")), call. = FALSE)
+  n <- nrow(cons)
+  val <- if ("value" %in% names(cons)) suppressWarnings(as.numeric(cons$value))
+         else rep(NA_real_, n)
+  lab <- if ("label" %in% names(cons)) as.character(cons$label) else rep(NA_character_, n)
+  lab[!is.na(lab) & !nzchar(trimws(lab))] <- NA_character_
+  if ("class" %in% names(cons) && any(!is.na(cons$class) &
+                                     !as.character(cons$class) %in% c("all", "")))
+    stop(paste0("The intercepts, loadings and residual variances of a ",
+                "second-order model are shared by every class, so a row of ",
+                "`constraints` names no class; leave `class` out or NA."),
+         call. = FALSE)
+  par <- as.character(cons$parameter)
+  bad <- unique(par[!par %in% .sog_constraint_params])
+  if (length(bad))
+    stop(sprintf(paste0("`constraints` names the parameter %s; on a ",
+                        "second-order model a row is \"intercept\", ",
+                        "\"loading\" or \"variance\" (the residual variance)."),
+                 paste(sQuote(bad, FALSE), collapse = ", ")), call. = FALSE)
+  r <- match(as.character(cons$item), columns)
+  if (anyNA(r))
+    stop(sprintf(paste0("`constraints` names %s, which is not a column of the ",
+                        "data; a row names one outcome at one occasion, as ",
+                        "%s."),
+                 paste(sQuote(unique(cons$item[is.na(r)]), FALSE), collapse = ", "),
+                 paste(utils::head(columns, 3L), collapse = ", ")), call. = FALSE)
+  both <- !is.na(val) & !is.na(lab); none <- is.na(val) & is.na(lab)
+  if (any(both | none))
+    stop(paste0("Each row of `constraints` takes either a `value` (fixed) or a ",
+                "`label` (held equal to the rows sharing it), not both or ",
+                "neither."), call. = FALSE)
+  key <- paste(par, r)
+  if (anyDuplicated(key))
+    stop(sprintf("`constraints` names %s more than once.",
+                 paste(par[duplicated(key)][1L], cons$item[duplicated(key)][1L])),
+         call. = FALSE)
+  for (l in unique(lab[!is.na(lab)]))
+    if (length(unique(par[lab %in% l])) > 1L)
+      stop(sprintf(paste0("The label %s joins an %s with a different kind of ",
+                          "parameter; a label holds equal cells of one kind."),
+                   sQuote(l, FALSE), par[lab %in% l][1L]), call. = FALSE)
+  if (any(par == "variance" & !is.na(val) & val <= 0))
+    stop("A residual variance in `constraints` is fixed at a positive value.",
+         call. = FALSE)
+  J <- sp$J
+  occ <- (seq_len(sp$Jt) - 1L) %/% J + 1L
+  # The cells of one kind: their slot (0 fixed), fixed value, and the
+  # user's rows applied, then the slots renumbered in cell order (so a table
+  # that only restates the defaults leaves the parameter vector as it was).
+  regroup <- function(slot, fixed, kind) {
+    keys <- ifelse(slot > 0L, paste0("d", slot), NA_character_)
+    i <- which(par == kind)
+    keys[r[i]] <- ifelse(is.na(lab[i]), NA_character_, paste0("u", lab[i]))
+    fixed[r[i][!is.na(val[i])]] <- val[i][!is.na(val[i])]
+    u <- unique(keys[!is.na(keys)])
+    list(slot = ifelse(is.na(keys), 0L, match(keys, u)), fixed = fixed, n = length(u))
+  }
+  nu <- regroup(sp$nup, sp$nuf, "intercept")
+  sp$nup <- as.integer(nu$slot); sp$nuf <- ifelse(sp$nup > 0L, 0, nu$fixed)
+  ix <- cbind(seq_len(sp$Jt), occ)
+  la <- regroup(sp$L1p[ix], sp$L1f[ix], "loading")
+  sp$L1p[ix] <- as.integer(la$slot); sp$L1f[ix] <- ifelse(la$slot > 0L, 0, la$fixed)
+  th <- regroup(sp$thp, sp$thf, "variance")
+  sp$thp <- as.integer(th$slot); sp$thf <- ifelse(th$slot > 0L, NA_real_, th$fixed)
+  sp$n[["nu"]] <- nu$n; sp$n[["lam"]] <- la$n; sp$n_theta <- th$n
+  sp$constraints <- data.frame(parameter = par, item = columns[r], value = val,
+                               label = lab, stringsAsFactors = FALSE)
+  sp
 }
 
 # Where each block of the parameter vector sits, for K classes: the shared
@@ -123,7 +231,7 @@
     else { ps2[, s] <- at + 1L; at <- at + 1L }
   }
   sz <- c(sp$n, alpha = K * sp$m2, psi2 = at, psi1 = nrow(sp$p1),
-          theta = sp$Jt, cov = P)
+          theta = sp$n_theta %||% sp$Jt, cov = P)
   off <- c(0L, cumsum(sz))[seq_along(sz)]
   names(off) <- names(sz)
   list(size = sz, off = off, ps2 = ps2, n = sum(sz),
@@ -144,7 +252,13 @@
   P1 <- matrix(z, sp$m1, sp$m1)
   v1 <- g("psi1")
   P1[sp$p1] <- v1; P1[sp$p1[, 2:1, drop = FALSE]] <- v1
-  Th <- diag(exp(2 * g("theta")), sp$Jt) + z
+  tv <- exp(2 * g("theta"))
+  if (is.null(sp$thp)) Th <- diag(tv, sp$Jt) + z
+  else {
+    tc <- rep(z, sp$Jt); ix <- sp$thp > 0L
+    tc[ix] <- tv[sp$thp[ix]]; tc[!ix] <- sp$thf[!ix]
+    Th <- diag(tc, sp$Jt) + z
+  }
   if (!is.null(pairs) && nrow(pairs)) {
     cv <- g("cov"); Th[pairs] <- cv; Th[pairs[, 2:1, drop = FALSE]] <- cv
   }
@@ -380,24 +494,43 @@
   vv <- apply(X, 2, stats::var, na.rm = TRUE)
   vv[!is.finite(vv) | vv <= 0] <- 1
   if (sp$type == "curve_of_factors") {
-    lam <- nu <- numeric(J - 1L)
-    for (j in 2:J) {
-      x <- unlist(lapply(seq_len(Tn), function(t) X[, (t - 1L) * J + 1L]))
-      y <- unlist(lapply(seq_len(Tn), function(t) X[, (t - 1L) * J + j]))
+    # Each loading and intercept slot pools the cells that read it (one
+    # outcome at every occasion, unless `constraints` regrouped them): the
+    # cells against the marker at the same occasion.
+    occ <- (seq_len(sp$Jt) - 1L) %/% J + 1L
+    mk  <- (occ - 1L) * J + 1L
+    lp  <- sp$L1p[cbind(seq_len(sp$Jt), occ)]
+    stack <- function(rows) {
+      x <- unlist(lapply(rows, function(r) X[, mk[r]]))
+      y <- unlist(lapply(rows, function(r) X[, r]))
       ok <- is.finite(x) & is.finite(y)
-      b <- stats::cov(x[ok], y[ok]) / max(stats::var(x[ok]), 1e-8)
+      list(x = x[ok], y = y[ok], row = rep(rows, each = nrow(X))[ok])
+    }
+    lam <- numeric(sp$n[["lam"]])
+    for (s in seq_along(lam)) {
+      d <- stack(which(lp == s))
+      b <- stats::cov(d$x, d$y) / max(stats::var(d$x), 1e-8)
       # The regression's slope is attenuated by the marker's own error;
       # half again of the way to the ratio of standard deviations.
-      b <- (b + sign(b) * stats::sd(y[ok]) / max(stats::sd(x[ok]), 1e-8)) / 2
+      b <- (b + sign(b) * stats::sd(d$y) / max(stats::sd(d$x), 1e-8)) / 2
       if (!is.finite(b) || abs(b) < 0.05) b <- 1
-      lam[j - 1L] <- b
-      nu[j - 1L] <- mean(y[ok]) - b * mean(x[ok])
+      lam[s] <- b
+    }
+    lr <- sp$L1f[cbind(seq_len(sp$Jt), occ)]
+    lr[lp > 0L] <- lam[lp[lp > 0L]]
+    nu <- numeric(sp$n[["nu"]])
+    for (s in seq_along(nu)) {
+      d <- stack(which(sp$nup == s))
+      nu[s] <- mean(d$y) - mean(lr[d$row] * d$x)
+      if (!is.finite(nu[s])) nu[s] <- 0
     }
     put("lam", lam); put("nu", nu)
-    lj <- c(1, lam); nj <- c(0, nu)
+    nr <- sp$nuf; nr[sp$nup > 0L] <- nu[sp$nup[sp$nup > 0L]]
     W <- sapply(seq_len(Tn), function(t) {
-      Y <- X[, (t - 1L) * J + seq_len(J), drop = FALSE]
-      Z <- sweep(sweep(Y, 2, nj), 2, lj, "/")
+      rows <- (t - 1L) * J + seq_len(J)
+      rows <- rows[abs(lr[rows]) >= 0.05]
+      Y <- X[, rows, drop = FALSE]
+      Z <- sweep(sweep(Y, 2, nr[rows]), 2, lr[rows], "/")
       rowMeans(Z, na.rm = TRUE)
     })
     W[!is.finite(W)] <- NA
@@ -406,11 +539,11 @@
     wv <- apply(W, 2, stats::var, na.rm = TRUE)
     put("psi1", pmax(wv * 0.3, 1e-3))
     th <- numeric(sp$Jt)
-    for (t in seq_len(Tn)) for (j in seq_len(J)) {
-      r <- (t - 1L) * J + j
-      th[r] <- max(vv[r] - lj[j]^2 * wv[t] * 0.7, 0.2 * vv[r])
-    }
-    put("theta", 0.5 * log(th))
+    for (r in seq_len(sp$Jt))
+      th[r] <- max(vv[r] - lr[r]^2 * wv[occ[r]] * 0.7, 0.2 * vv[r])
+    lt <- 0.5 * log(th)
+    put("theta", vapply(seq_len(sp$n_theta %||% sp$Jt), function(s)
+      mean(lt[sp$thp == s]), numeric(1)))
   } else {
     cf <- .sn_case_factors(sp$L1f, X)
     fac <- cf$fac                                            # n x m1
@@ -667,7 +800,8 @@
 .fit_gmm_second_order <- function(prep, type, n_classes, degree, time_scores,
                                   random_effects, random_named, psi, residual,
                                   residual_equal, residual_covariances,
-                                  predictors, growth_predictors, fix, ...) {
+                                  predictors, growth_predictors, fix,
+                                  constraints = NULL, ...) {
   if (!is.character(type) || length(type) != 1L || !type %in% .sog_types)
     stop(paste0("`second_order` must be \"curve_of_factors\" (a factor at each ",
                 "occasion, measured by the outcomes, and growth in those ",
@@ -701,6 +835,8 @@
   sp <- .sog_spec(type, poly, prep$item_names, J, r2, psi)
   if (identical(type, "curve_of_factors"))
     sp$factor1 <- paste0("factor@", prep$time_labels)
+  if (!is.null(constraints))
+    sp <- .sog_constraints(sp, constraints, colnames(prep$X))
   Jt <- sp$Jt
   design <- cbind(diag(Jt), sp$L1f)
   dimnames(design) <- list(colnames(prep$X), c(colnames(prep$X), sp$factor1))
@@ -813,8 +949,17 @@
                                   dimnames = list(NULL, nm))
   out <- list(type = sp$type)
   if (identical(sp$type, "curve_of_factors")) {
-    out$loading <- rep_k(pt$L1[seq_len(sp$J), 1L], sp$item_names)
-    out$intercept <- rep_k(pt$nu[seq_len(sp$J)], sp$item_names)
+    # A cell that `constraints` regrouped is reported at every occasion, so
+    # each column's value can be read; otherwise one value per outcome.
+    cn <- sp$constraints
+    by_col <- function(kind) !is.null(cn) && any(cn$parameter == kind)
+    occ <- (seq_len(sp$Jt) - 1L) %/% sp$J + 1L
+    out$loading <- if (by_col("loading"))
+      rep_k(pt$L1[cbind(seq_len(sp$Jt), occ)], columns)
+    else rep_k(pt$L1[seq_len(sp$J), 1L], sp$item_names)
+    out$intercept <- if (by_col("intercept")) rep_k(pt$nu, columns)
+    else rep_k(pt$nu[seq_len(sp$J)], sp$item_names)
+    if (!is.null(cn)) out$constraints <- cn
   } else {
     out$loading <- rep_k(pt$G[(seq_len(sp$J) - 1L) * sp$m2 + 1L, 1L], sp$item_names)
     out$intercept <- rep_k(pt$kappa, sp$factor1)
@@ -849,10 +994,28 @@
 .sog_blocks <- function(g, add) {
   so <- g$second_order
   cf <- identical(so$type, "curve_of_factors")
+  cn <- so$constraints
+  said <- function(kind) {
+    if (is.null(cn) || !any(cn$parameter == kind)) return("")
+    r <- cn[cn$parameter == kind, , drop = FALSE]
+    fx <- r$item[!is.na(r$value)]
+    lb <- split(r$item[is.na(r$value)], r$label[is.na(r$value)])
+    paste0("; ", paste(c(
+      if (length(fx)) paste(paste(fx, collapse = ", "), "fixed"),
+      vapply(lb, function(v) if (length(v) == 1L)
+        paste(v, "estimated apart") else paste(paste(v, collapse = ", "), "held equal"),
+        character(1))), collapse = "; "))
+  }
   if (cf) {
-    add("LOADINGS ON THE OCCASION FACTORS (equal at every occasion and in every class)",
+    add(if (identical(said("loading"), ""))
+          "LOADINGS ON THE OCCASION FACTORS (equal at every occasion and in every class)"
+        else sprintf(paste0("LOADINGS ON THE OCCASION FACTORS (each outcome's equal ",
+                            "at every occasion and in every class%s)"), said("loading")),
         "loading", so$loading)
-    add("INTERCEPTS OF THE OUTCOMES (equal at every occasion and in every class)",
+    add(if (identical(said("intercept"), ""))
+          "INTERCEPTS OF THE OUTCOMES (equal at every occasion and in every class)"
+        else sprintf(paste0("INTERCEPTS OF THE OUTCOMES (each outcome's equal at ",
+                            "every occasion and in every class%s)"), said("intercept")),
         "intercept", so$intercept)
   } else {
     add("SECOND-ORDER LOADINGS (each outcome's growth factors on the shared ones)",
@@ -875,8 +1038,8 @@
   if (!is.null(so$psi1_cov))
     add("RESIDUAL COVARIANCES OF EACH OUTCOME'S GROWTH FACTORS (held equal across classes)",
         "factor_residual_covariance", so$psi1_cov)
-  add("RESIDUAL VARIANCE (held equal across classes)", "residual_variance",
-      so$residual_variance)
+  add(sprintf("RESIDUAL VARIANCE (held equal across classes%s)", said("variance")),
+      "residual_variance", so$residual_variance)
   if (!is.null(so$residual_covariance))
     add("RESIDUAL COVARIANCE (held equal across classes)", "residual_covariance",
         so$residual_covariance)

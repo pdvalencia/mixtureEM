@@ -196,6 +196,19 @@ is shared by the classes. \code{residual_covariances} frees residual
 covariances between the data's columns as usual. Class predictors work
 as for any growth mixture: \code{predictors} with \code{n_steps = 1} in one step,
 or \code{\link[=add_covariates]{add_covariates()}} and \code{\link[=add_outcome]{add_outcome()}} on the fitted model in three.
+
+With \code{"curve_of_factors"}, \code{constraints} (passed on through \code{...})
+regroups single cells: a data frame with one row per cell, columns
+\code{parameter} (\code{"intercept"}, \code{"loading"} or \code{"variance"}, the residual
+variance), \code{item} (a column of the data, such as \code{"ANX@T1"}), and either
+\code{value} (the cell is fixed there) or \code{label}. A labelled cell leaves its
+default group (its outcome's one intercept or loading, or its column's
+own variance) and joins the cells with the same label: one labelled row
+frees a single occasion's intercept (partial invariance), three rows
+with one label hold three residual variances equal. The rows name no
+class, since these parameters are shared by every class; cells that were
+regrouped are then reported at every occasion.
+
 Not available yet with
 \code{growth_predictors}, \code{fix}, \code{residual_equal = FALSE},
 \code{residual = "constant"} or \code{family = "binomial"}. See Hancock, Kuo and

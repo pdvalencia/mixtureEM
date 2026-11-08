@@ -493,6 +493,19 @@
 #'   covariances between the data's columns as usual. Class predictors work
 #'   as for any growth mixture: `predictors` with `n_steps = 1` in one step,
 #'   or [add_covariates()] and [add_outcome()] on the fitted model in three.
+#'
+#'   With `"curve_of_factors"`, `constraints` (passed on through `...`)
+#'   regroups single cells: a data frame with one row per cell, columns
+#'   `parameter` (`"intercept"`, `"loading"` or `"variance"`, the residual
+#'   variance), `item` (a column of the data, such as `"ANX@T1"`), and either
+#'   `value` (the cell is fixed there) or `label`. A labelled cell leaves its
+#'   default group (its outcome's one intercept or loading, or its column's
+#'   own variance) and joins the cells with the same label: one labelled row
+#'   frees a single occasion's intercept (partial invariance), three rows
+#'   with one label hold three residual variances equal. The rows name no
+#'   class, since these parameters are shared by every class; cells that were
+#'   regrouped are then reported at every occasion.
+#'
 #'   Not available yet with
 #'   `growth_predictors`, `fix`, `residual_equal = FALSE`,
 #'   `residual = "constant"` or `family = "binomial"`. See Hancock, Kuo and

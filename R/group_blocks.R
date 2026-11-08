@@ -212,6 +212,10 @@ group_blocks_model <- function(n_components, n_items, n_groups,
     if (!identical(dim(as.matrix(p)), dim(as.matrix(q)))) return(NULL)
     dst$parameters[[nm]] <- p
   }
+  # A second-order model's loadings live in its design too (.sog_set(),
+  # R/second_order.R): rebuild it from the copied parameters, or the first
+  # E-step reads the fresh start's loadings beside the donor's other values.
+  if (!is.null(dst$sog)) dst <- .sog_set(dst, .sog_get(dst))
 
   # `nested` and mixed measurement models carry their own sub-models; a pooled
   # fit and one block of a group-blocks fit have the same ones in the same
