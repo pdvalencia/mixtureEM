@@ -95,6 +95,21 @@ test_that("growth_estimates() leaves only the fixed marker values without a stan
   expect_output(print(fit), "curve of factors")
 })
 
+test_that("a second-order start seeds its classes on cases or spreads them, reproducibly", {
+  X <- .sog_sim("fc", 200, 15)
+  fit <- .sog_fit(X, "factor_of_curves")
+  mm <- fit$mm; Xd <- as.matrix(fit$data)
+  fac <- .sn_case_factors(mm$sog$L1f, Xd)$fac[, seq_len(mm$sog$m2), drop = FALSE]
+  on_case <- vapply(1:40, function(s) {
+    A <- .sog_init(mm, Xd, random_state = s)$parameters$sog_alpha
+    all(apply(A, 1, function(a) any(colSums(abs(t(fac) - a)) < 1e-10, na.rm = TRUE)))
+  }, logical(1))
+  # Both kinds occur: class means on cases' own growth factors, and spread.
+  expect_true(any(on_case) && any(!on_case))
+  a1 <- .sog_init(mm, Xd, random_state = 7)$parameters$sog_alpha
+  expect_identical(a1, .sog_init(mm, Xd, random_state = 7)$parameters$sog_alpha)
+})
+
 test_that("second_order refuses what it does not cover, in words", {
   X <- .sog_sim("cf", 60, 14)
   expect_error(fit_gmm(X[, 3 * (0:4) + 1, drop = FALSE], times = 5,

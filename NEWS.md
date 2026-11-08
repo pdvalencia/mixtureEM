@@ -32,6 +32,22 @@ finishes the leaders by Newton steps on the exact curvature. These models
 have many local maxima, so the printed replication count matters: when the
 best solution was found once, refit with more starts.
 
+Half the starts, at random, place the class growth means at the pooled mean
+plus a uniform draw within two standard deviations of the cases' growth
+factors; the other half seed each class on one case's growth factors, as
+before. A case drawn at random comes mostly from the largest class, so a
+small class whose growth lies in a tail was rarely seeded and its maximum
+rarely reached: on Wickrama et al.'s chapter 9 factor-of-curves data the
+three-class model with a shared growth covariance stopped at -2388.831 even
+from 500 starts, and now reaches -2370.079 from 100; the four-class model
+reaches -2325.952 (previously -2370.079). Where the exact curvature at the
+point a start reaches is not negative definite (a saddle, such as two
+classes that have become nearly alike), the finish now takes the modified
+Newton step instead of discarding the curvature and rebuilding it at every
+iteration, which had cost up to ten minutes per start for no gain; at most
+50 curvatures are built per finish. Fits whose answer did not change are
+also faster.
+
 With `psi = "variances"` or `"free"` a class's growth-factor variances are
 its own and may fall below zero, so the class can cancel the shared
 variances at one outcome and occasion and close onto the cases tied there,

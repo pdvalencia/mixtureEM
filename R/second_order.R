@@ -183,13 +183,22 @@
   state$sog <- sp
   # The factor mixture's search (R/factor_mixture.R): every start for 20 EM
   # iterations, the best fifth to convergence, the leaders finished by
-  # Newton-type steps on the analytic scores.
+  # Newton-type steps on the analytic scores. Where the exact curvature at a
+  # point is not negative definite (EM stopped on a saddle or a ridge: two
+  # classes nearly alike, say), the finish takes the modified Newton step
+  # (Nocedal & Wright, 2006, sec. 3.4) rather than discarding the curvature.
+  # Discarded, it was rebuilt at every one of the 500 iterations allowed while
+  # first-order steps of 1/30000 crawled nowhere: 600 s on one start that the
+  # modified step finishes, at the same value, in 4 curvatures. At most 50
+  # are built: near a maximum with a class almost flat in some direction the
+  # modified step cannot bring the gradient under the finish's bar either,
+  # and would build one at every iteration in the same way.
   state$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L)
   state$em_squarem <- NULL
   state$em_finish_after <- NULL
   state$qn_curvature <- list(analytic = TRUE, em_finish_after = 50L,
-                             start_maxit = 25L, after = 1L, hessians = 500L,
-                             refresh = TRUE, radius = 4)
+                             start_maxit = 25L, after = 1L, hessians = 50L,
+                             refresh = TRUE, radius = 4, modified = TRUE)
   state
 }
 
@@ -428,9 +437,21 @@
   }
   okc <- which(stats::complete.cases(fac))
   pooled <- if (length(okc)) colMeans(fac[okc, , drop = FALSE]) else numeric(sp$m2)
-  seeds <- if (length(okc) >= K) sample(okc, K) else rep(NA_integer_, K)
-  A <- t(vapply(seq_len(K), function(k)
-    if (!is.na(seeds[k])) fac[seeds[k], ] else pooled, numeric(sp$m2)))
+  # Half the starts, at random, place the class growth means instead at the
+  # pooled mean plus a uniform draw within two standard deviations of the
+  # cases' growth factors. A case's own factors are drawn mostly from the
+  # largest class, so a small class whose growth sits in a tail is rarely
+  # seeded that way; a class placed out in the tail collects the cases there
+  # and grows from them.
+  if (stats::runif(1) < 0.5 && length(okc) > 1L) {
+    sdf <- apply(fac[okc, , drop = FALSE], 2, stats::sd)
+    A <- t(vapply(seq_len(K), function(k)
+      pooled + sdf * stats::runif(sp$m2, -2, 2), numeric(sp$m2)))
+  } else {
+    seeds <- if (length(okc) >= K) sample(okc, K) else rep(NA_integer_, K)
+    A <- t(vapply(seq_len(K), function(k)
+      if (!is.na(seeds[k])) fac[seeds[k], ] else pooled, numeric(sp$m2)))
+  }
   put("alpha", as.vector(t(A)))
   if (nrow(sp$li2)) {
     S <- if (length(okc) > sp$m2) stats::cov(fac[okc, , drop = FALSE]) else diag(1, sp$m2)
