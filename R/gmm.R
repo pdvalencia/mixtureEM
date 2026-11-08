@@ -524,6 +524,12 @@
 #'   class, since these parameters are shared by every class; cells that were
 #'   regrouped are then reported at every occasion.
 #'
+#'   With `"factor_of_curves"`, `constraints` takes `"variance"` rows as
+#'   above, and `"factor_covariance"` rows naming an outcome (such as
+#'   `item = "ANX"`) with `value = 0`: that outcome's own intercept and slope
+#'   then covary only through the shared growth factors, the model with no
+#'   pairwise covariance among each outcome's growth factors.
+#'
 #'   Not available yet with
 #'   `growth_predictors`, `fix`, `residual_equal = FALSE`,
 #'   `residual = "constant"` or `family = "binomial"`. See Hancock, Kuo and

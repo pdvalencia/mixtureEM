@@ -82,6 +82,20 @@ test_that("a factor of curves with missing items reproduces its own likelihood",
   expect_lt(abs(.sog_manual_ll(fit) - fit$metrics$ll), 1e-6)
 })
 
+test_that("a factor of curves can drop each outcome's own growth-factor covariance", {
+  X <- .sog_sim("fc", 300, 12)
+  cons <- data.frame(parameter = "factor_covariance", item = c("DEP", "ANX", "HOS"), value = 0)
+  fit <- suppressWarnings(.sog_fit(X, "factor_of_curves", constraints = cons))
+  # The 38 parameters of the full model less Psi1's 3 covariances.
+  expect_equal(as.integer(fit$metrics$n_params), 35L)
+  expect_null(fit$growth$second_order$psi1_cov)
+  expect_lt(abs(.sog_manual_ll(fit) - fit$metrics$ll), 1e-6)
+  # One outcome only: the other two keep theirs.
+  fit1 <- suppressWarnings(.sog_fit(X, "factor_of_curves", constraints = cons[2, ]))
+  expect_equal(as.integer(fit1$metrics$n_params), 37L)
+  expect_equal(ncol(fit1$growth$second_order$psi1_cov), 2L)
+})
+
 test_that("growth_estimates() leaves only the fixed marker values without a standard error", {
   X <- .sog_sim("cf", 300, 13)
   fit <- .sog_fit(X, "curve_of_factors",
@@ -205,7 +219,11 @@ test_that("second-order constraints refuse what they do not cover, in words", {
     fit_gmm(X, times = 5, second_order = type, constraints = cons, n_init = 1)
   row <- data.frame(parameter = "intercept", item = "ANX@T1", label = "x")
   expect_error(go(cbind(row, class = 1)), "names no class")
-  expect_error(go(row, "factor_of_curves"), "curve of factors")
+  expect_error(go(row, "factor_of_curves"), "on a factor of curves a row is")
+  fcv <- data.frame(parameter = "factor_covariance", item = "ANX", value = 0)
+  expect_error(go(fcv), "on a curve of factors a row is")
+  expect_error(go(transform(fcv, item = "ANX@T1"), "factor_of_curves"), "names an outcome")
+  expect_error(go(transform(fcv, value = 0.1), "factor_of_curves"), "value = 0")
   expect_error(go(transform(row, item = "ANX@T9")), "not a column")
   expect_error(go(cbind(row, value = 1)), "not both")
   expect_error(go(transform(row, parameter = "mean")), "intercept")

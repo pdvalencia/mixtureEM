@@ -136,11 +136,7 @@
                 "\"loading\" or \"variance\"), `item` (a column of the data, ",
                 "such as \"ANX@T1\"), and `value` (a fixed number) or `label` ",
                 "(rows sharing a label are held equal)."), call. = FALSE)
-  if (!identical(sp$type, "curve_of_factors"))
-    stop(paste0("`constraints` on a second-order model covers the curve of ",
-                "factors so far; on a factor of curves the outcomes' ",
-                "intercepts and loadings are fixed by its definition."),
-         call. = FALSE)
+  fc <- identical(sp$type, "factor_of_curves")
   miss <- setdiff(c("parameter", "item"), names(cons))
   if (length(miss))
     stop(sprintf("`constraints` needs the column%s %s.",
@@ -158,13 +154,40 @@
                 "`constraints` names no class; leave `class` out or NA."),
          call. = FALSE)
   par <- as.character(cons$parameter)
-  bad <- unique(par[!par %in% .sog_constraint_params])
+  ok <- if (fc) c("variance", "factor_covariance") else .sog_constraint_params
+  bad <- unique(par[!par %in% ok])
   if (length(bad))
-    stop(sprintf(paste0("`constraints` names the parameter %s; on a ",
-                        "second-order model a row is \"intercept\", ",
-                        "\"loading\" or \"variance\" (the residual variance)."),
-                 paste(sQuote(bad, FALSE), collapse = ", ")), call. = FALSE)
+    stop(sprintf(paste0("`constraints` names the parameter %s; on a %s a row ",
+                        "is %s."),
+                 paste(sQuote(bad, FALSE), collapse = ", "),
+                 if (fc) "factor of curves" else "curve of factors",
+                 if (fc) paste0("\"variance\" (a column's residual variance) ",
+                                "or \"factor_covariance\" (an outcome's own ",
+                                "growth factors' residual covariance, fixed at 0)")
+                 else "\"intercept\", \"loading\" or \"variance\" (the residual variance)"),
+         call. = FALSE)
+  # On a factor of curves a "factor_covariance" row names an outcome, and
+  # fixes the residual covariance among that outcome's own growth factors at
+  # zero (they then covary only through the shared second-order factors).
+  fcov <- par == "factor_covariance"
+  if (any(fcov)) {
+    o <- match(as.character(cons$item[fcov]), sp$item_names)
+    if (anyNA(o))
+      stop(sprintf(paste0("A \"factor_covariance\" row names an outcome (%s), ",
+                          "not %s."), paste(sp$item_names, collapse = ", "),
+                   sQuote(cons$item[fcov][is.na(o)][1L], FALSE)), call. = FALSE)
+    if (any(is.na(val[fcov]) | val[fcov] != 0) || any(!is.na(lab[fcov])))
+      stop(paste0("A \"factor_covariance\" row fixes the covariance at ",
+                  "`value = 0`; it takes no other value and no `label`."),
+           call. = FALSE)
+    if (anyDuplicated(o))
+      stop("`constraints` names an outcome's factor covariance more than once.",
+           call. = FALSE)
+    own <- (sp$p1[, 1L] - 1L) %/% sp$m2 + 1L
+    sp$p1 <- sp$p1[sp$p1[, 1L] == sp$p1[, 2L] | !own %in% o, , drop = FALSE]
+  }
   r <- match(as.character(cons$item), columns)
+  r[fcov] <- 0L
   if (anyNA(r))
     stop(sprintf(paste0("`constraints` names %s, which is not a column of the ",
                         "data; a row names one outcome at one occasion, as ",
@@ -176,7 +199,7 @@
     stop(paste0("Each row of `constraints` takes either a `value` (fixed) or a ",
                 "`label` (held equal to the rows sharing it), not both or ",
                 "neither."), call. = FALSE)
-  key <- paste(par, r)
+  key <- paste(par, ifelse(fcov, as.character(cons$item), r))
   if (anyDuplicated(key))
     stop(sprintf("`constraints` names %s more than once.",
                  paste(par[duplicated(key)][1L], cons$item[duplicated(key)][1L])),
@@ -202,16 +225,20 @@
     u <- unique(keys[!is.na(keys)])
     list(slot = ifelse(is.na(keys), 0L, match(keys, u)), fixed = fixed, n = length(u))
   }
-  nu <- regroup(sp$nup, sp$nuf, "intercept")
-  sp$nup <- as.integer(nu$slot); sp$nuf <- ifelse(sp$nup > 0L, 0, nu$fixed)
-  ix <- cbind(seq_len(sp$Jt), occ)
-  la <- regroup(sp$L1p[ix], sp$L1f[ix], "loading")
-  sp$L1p[ix] <- as.integer(la$slot); sp$L1f[ix] <- ifelse(la$slot > 0L, 0, la$fixed)
+  if (!fc) {
+    nu <- regroup(sp$nup, sp$nuf, "intercept")
+    sp$nup <- as.integer(nu$slot); sp$nuf <- ifelse(sp$nup > 0L, 0, nu$fixed)
+    ix <- cbind(seq_len(sp$Jt), occ)
+    la <- regroup(sp$L1p[ix], sp$L1f[ix], "loading")
+    sp$L1p[ix] <- as.integer(la$slot); sp$L1f[ix] <- ifelse(la$slot > 0L, 0, la$fixed)
+    sp$n[["nu"]] <- nu$n; sp$n[["lam"]] <- la$n
+  }
   th <- regroup(sp$thp, sp$thf, "variance")
   sp$thp <- as.integer(th$slot); sp$thf <- ifelse(th$slot > 0L, NA_real_, th$fixed)
-  sp$n[["nu"]] <- nu$n; sp$n[["lam"]] <- la$n; sp$n_theta <- th$n
-  sp$constraints <- data.frame(parameter = par, item = columns[r], value = val,
-                               label = lab, stringsAsFactors = FALSE)
+  sp$n_theta <- th$n
+  sp$constraints <- data.frame(parameter = par,
+                               item = ifelse(fcov, as.character(cons$item), columns[pmax(r, 1L)]),
+                               value = val, label = lab, stringsAsFactors = FALSE)
   sp
 }
 

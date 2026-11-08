@@ -209,6 +209,12 @@ with one label hold three residual variances equal. The rows name no
 class, since these parameters are shared by every class; cells that were
 regrouped are then reported at every occasion.
 
+With \code{"factor_of_curves"}, \code{constraints} takes \code{"variance"} rows as
+above, and \code{"factor_covariance"} rows naming an outcome (such as
+\code{item = "ANX"}) with \code{value = 0}: that outcome's own intercept and slope
+then covary only through the shared growth factors, the model with no
+pairwise covariance among each outcome's growth factors.
+
 Not available yet with
 \code{growth_predictors}, \code{fix}, \code{residual_equal = FALSE},
 \code{residual = "constant"} or \code{family = "binomial"}. See Hancock, Kuo and

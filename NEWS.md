@@ -36,6 +36,18 @@ units short before; a factor mixture whose residual variances stay away from
 zero is unchanged to the last digit. Latent profile models, counts and binary
 outcomes keep their variances positive, as before.
 
+## A factor of curves without each outcome's own growth-factor covariance
+
+On `fit_gmm(second_order = "factor_of_curves")`, `constraints` now takes
+rows with `parameter = "factor_covariance"`, an outcome as `item` and
+`value = 0`: that outcome's own intercept and slope then covary only
+through the shared growth factors. This is the factor-of-curves model as
+it is usually written without a pairwise covariance among each outcome's
+growth factors (Wickrama et al., 2022, ch. 9, exercise 2), three
+parameters fewer for three outcomes. `"variance"` rows (a column's
+residual variance) are accepted on a factor of curves too. Fits without
+such rows are unchanged.
+
 ## Short variance warnings, explained in `?variance_warnings`
 
 The warnings growth and factor mixture fits give about variances (a class
