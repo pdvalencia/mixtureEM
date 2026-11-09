@@ -18,7 +18,8 @@ blrt(
   ...,
   from_fit = NULL,
   X = NULL,
-  fits = NULL
+  fits = NULL,
+  k = NULL
 )
 
 calc_blrt(
@@ -119,6 +120,11 @@ statistic at the maxima you have already found: a refit with fewer
 restarts than the original search can stop the larger model at a poorer
 local maximum and understate the statistic. With \code{fits} and a growth
 model, \code{from_fit} defaults to \code{fits[[1]]}.}
+
+\item{k}{With a comparison from \code{\link[=compare_mixtures]{compare_mixtures()}} or
+\code{\link[=compare_longitudinal]{compare_longitudinal()}} as the first argument: the larger K of each
+pair to test (\code{k = 3:4} tests 2 vs 3 and 3 vs 4). \code{NULL}, the default,
+tests every pair.}
 }
 \value{
 An object of class \code{blrt_test}: a list with \code{p_value},
@@ -154,6 +160,19 @@ for comparing models that allow for different types of between-class
 differences" (Ram & Grimm, 2009, p. 571). Passing the fit guarantees it by
 construction.
 }
+\section{A finished class-enumeration sweep}{
+
+\code{blrt(x)} with a comparison from \code{\link[=compare_mixtures]{compare_mixtures()}} or
+\code{\link[=compare_longitudinal]{compare_longitudinal()}} as \code{x} returns the same comparison with its
+\code{BLRT_p} column filled, exactly as the sweep's \code{blrt = TRUE} would have:
+each pair is bootstrapped on the sweep's own fits (never refitted), row K
+holds K - 1 against K, and the pair ending at K is drawn from seed
+\code{random_state + K} (\code{random_state}, default \code{1}, passed in \code{...}). \code{k}
+restricts it to some pairs; rows outside \code{k} keep what they had, so the
+column can be filled a few pairs at a time. The usual \code{n_reps},
+\code{n_init_boot}, \code{n_cores} and \code{verbose} apply.
+}
+
 \section{Sampling weights and survey designs}{
 
 With sampling weights, \code{strata} or \code{cluster} passed through

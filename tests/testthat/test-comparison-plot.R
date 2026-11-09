@@ -62,7 +62,8 @@ test_that("the enumeration table carries AWE, BF and cmP by their definitions", 
   n   <- nrow(X)
   expect_equal(tab$AWE, -2 * tab$LL + 2 * tab$Params * (log(n) + 1.5))
   sic <- -tab$BIC / 2
-  expect_equal(tab$BF, c(exp(sic[1] - sic[2]), exp(sic[2] - sic[3]), NA))
+  # Row K holds K against K - 1, so above 1 favours the row's own model.
+  expect_equal(tab$BF, c(NA, exp(sic[2] - sic[1]), exp(sic[3] - sic[2])))
   expect_equal(tab$cmP, exp(sic) / sum(exp(sic)))
   expect_equal(sum(tab$cmP), 1)
 

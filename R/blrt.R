@@ -322,6 +322,20 @@ generate_synthetic_data <- function(mm, classes, N) {
 #'   [fit_mixture()] documents. With `fits` from a factor mixture the
 #'   replicates are fitted as that factor mixture.
 #' @param X Deprecated alias for \code{indicators}.
+#' @param k With a comparison from [`compare_mixtures()`] or
+#'   [`compare_longitudinal()`] as the first argument: the larger K of each
+#'   pair to test (`k = 3:4` tests 2 vs 3 and 3 vs 4). `NULL`, the default,
+#'   tests every pair.
+#' @section A finished class-enumeration sweep:
+#' `blrt(x)` with a comparison from [`compare_mixtures()`] or
+#' [`compare_longitudinal()`] as `x` returns the same comparison with its
+#' `BLRT_p` column filled, exactly as the sweep's `blrt = TRUE` would have:
+#' each pair is bootstrapped on the sweep's own fits (never refitted), row K
+#' holds K - 1 against K, and the pair ending at K is drawn from seed
+#' `random_state + K` (`random_state`, default `1`, passed in `...`). `k`
+#' restricts it to some pairs; rows outside `k` keep what they had, so the
+#' column can be filled a few pairs at a time. The usual `n_reps`,
+#' `n_init_boot`, `n_cores` and `verbose` apply.
 #'
 #' @return An object of class \code{blrt_test}: a list with \code{p_value},
 #'   \code{obs_diff} (the observed \eqn{2\,\Delta\ell} statistic),
@@ -402,7 +416,13 @@ blrt <- function(indicators, k_small, k_large, measurement,
                  n_reps = 100, n_init_base = 20, n_init_boot = 10,
                  n_cores = .default_n_cores(),
                  verbose = TRUE, ..., from_fit = NULL, X = NULL,
-                 fits = NULL) {
+                 fits = NULL, k = NULL) {
+
+  # A finished sweep: the BLRT column for its pairs, on its own fits.
+  if (!missing(indicators) && inherits(indicators, "mixture_comparison"))
+    return(.blrt_comparison(indicators, k = k, n_reps = n_reps,
+                            n_init_boot = n_init_boot, n_cores = n_cores,
+                            verbose = verbose, ...))
 
   if (!is.null(fits)) {
     fits <- .blrt_check_fits(fits, k_small, k_large)

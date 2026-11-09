@@ -1,5 +1,38 @@
 # mixtureEM (development version)
 
+## The bootstrap likelihood-ratio test as a column of the enumeration table
+
+`compare_mixtures()` and `compare_longitudinal()` take `blrt = TRUE` (with
+`blrt_reps = 100` and `blrt_control = list(n_init_boot, random_state)`) and
+add a `BLRT_p` column: row K holds the bootstrap test of K - 1 against K
+classes. Each pair is bootstrapped by `blrt(fits = )` on the sweep's own two
+fits, never refitted, so the observed statistic is always twice the gap in
+the `LL` column, and the pair ending at K is drawn from seed
+`random_state + K`, so one row can be reproduced on its own. The cost is
+announced before the first draw and the time left is shown as pairs finish;
+an interrupt keeps the finished pairs. A p-value no draw reached prints as
+`< 1/B` (`< 0.010` at 100 draws) rather than as a number the test did not
+measure, and a footer gives the number of draws. Pairs the bootstrap does not
+cover (latent transition and repeated-measures models, fits with class
+predictors, constraint tables, a copied or empty class) come back `NA` with
+one warning naming them, before any draw. `blrt(x)` adds the column to a
+comparison already in hand (`k = ` for some pairs only), with the same
+result as the argument. Off by default; no other number changes.
+
+## The VLMR and BF columns sit on the larger model's row
+
+In the tables of `compare_mixtures()` and `compare_longitudinal()`, the
+VLMR columns (`VLMR_LR`, `VLMR_p`, `VLMR_p_robust`) and `BF` now follow the
+row rule enumeration tables are read by: row K holds the comparison of K - 1
+against K classes, and the first row is `NA`. Before, row K held K against
+K + 1 and the last row was `NA`, which read as misaligned. The VLMR
+statistics and p-values are unchanged and have moved down one row; `$vlmr`
+is named by the row's K (`$vlmr$K3` is 2 against 3). `BF` is now the Bayes
+factor of the row's model against the one before it, so a value above 1
+favours the row's own model: each new value is the reciprocal of the old one
+on the row above. Code that indexes these columns by row needs to shift by
+one.
+
 ## A fit holding a copied or an empty class is flagged
 
 A K-class fit can stop where two of its classes are copies of each other

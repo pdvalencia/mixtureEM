@@ -5012,7 +5012,7 @@ print.mixture_model <- function(x, ...) {
 #' @param n_steps Integer. Estimation method: \code{1}, \code{2}, or \code{3}.
 #'   Default is \code{1}.
 #' @param vlmr Character string. Whether to add the Vuong-Lo-Mendell-Rubin test
-#'   of K against K+1 classes, and in which form: \code{"none"} (the default),
+#'   of K - 1 against K classes on each row, and in which form: \code{"none"} (the default),
 #'   \code{"standard"} for Vuong's own formulae on the ordinary covariance
 #'   matrix, \code{"robust"} for the variant that substitutes the sandwich
 #'   covariance, or \code{"both"}. See Details for why it is off by default.
@@ -5046,8 +5046,9 @@ print.mixture_model <- function(x, ...) {
 #'   number of classes the criteria prefer, which is why applied guides
 #'   enumerate under several (Johnson, 2021). With `covariance_types` the sweep
 #'   runs once per type and returns a `mixture_type_comparison`: `types`, one
-#'   ordinary comparison per type (its own table, `BF`, `cmP` and VLMR test,
-#'   all of which compare K with K + 1 under that structure only); `summary`,
+#'   ordinary comparison per type (its own table, `BF`, `cmP`, VLMR and BLRT
+#'   tests, all of which compare K with K - 1 under that structure only);
+#'   `summary`,
 #'   one row per type holding the number of classes `BIC` prefers under it;
 #'   and `best`, the type and number of classes with the lowest `BIC` in that
 #'   summary. The structures themselves are compared by the information
@@ -5065,6 +5066,23 @@ print.mixture_model <- function(x, ...) {
 #'   classes) and its best model with two or more classes (classes that differ
 #'   in their factor means, the factors carrying the covariation inside each
 #'   class). The profile types are fitted without the factors.
+#' @param blrt Logical. Add the bootstrap likelihood-ratio test of K - 1
+#'   against K classes on each row (`BLRT_p`), computed by [`blrt()`] on the
+#'   sweep's own two fits, so the observed statistic is twice the gap in the
+#'   `LL` column. Off by default because it is the costliest thing the package
+#'   does: it refits both models on `blrt_reps` simulated data sets for every
+#'   pair. The cost is announced before the first draw and the time left is
+#'   shown as pairs finish; an interrupt keeps the pairs already done. A p-value
+#'   that no draw reached is printed as `< 1/B` (`< 0.010` at 100 draws), since
+#'   a bootstrap cannot measure anything smaller. Pairs the bootstrap does not
+#'   cover come back `NA`, with one warning naming them, before any draw. A
+#'   finished sweep gets the column later with `blrt(x)`.
+#' @param blrt_reps Number of bootstrap draws per pair (see [`blrt()`]'s
+#'   `n_reps`). Default `100`.
+#' @param blrt_control A list of further settings: `n_init_boot` ([`blrt()`]'s,
+#'   default `10`) and `random_state` (default `1`). The pair ending at K is
+#'   drawn from seed `random_state + K`, so one row can be reproduced alone
+#'   with `set.seed(random_state + K)` and `blrt(fits = )`.
 #' @param ... Additional arguments passed to \code{\link{fit_mixture}}. With
 #'   `factors` (and `intercepts_equal`, `factor_variances_equal`,
 #'   `loadings_equal`) the sweep is
@@ -5088,10 +5106,13 @@ print.mixture_model <- function(x, ...) {
 #'     classification entropy (Baudry). `AWE`, the approximate weight of
 #'     evidence, is \eqn{-2\ell + 2p(\log n + 1.5)} (Banfield & Raftery, 1993,
 #'     in the form Masyn, 2013, gives), the heaviest penalty of the set. `BF`
-#'     is the approximate Bayes factor of the row's model against the *next*
-#'     row's, \eqn{\exp(\mathrm{SIC}_K - \mathrm{SIC}_{K+1})} with
-#'     \eqn{\mathrm{SIC} = -\mathrm{BIC}/2}: above 1 favours the smaller
-#'     model, above 10 strongly (Wagenmakers, 2007). The last row is `NA`.
+#'     is the approximate Bayes factor of the row's model against the
+#'     *previous* row's, \eqn{\exp(\mathrm{SIC}_K - \mathrm{SIC}_{K-1})} with
+#'     \eqn{\mathrm{SIC} = -\mathrm{BIC}/2}: above 1 favours the row's own
+#'     (larger) model, above 10 strongly, and below 1 the smaller one, below
+#'     0.1 strongly (Wagenmakers, 2007). The first row is `NA`. Every
+#'     pairwise column (`BF`, the VLMR and the BLRT columns) follows this rule:
+#'     a row answers "does this K beat the K before it?".
 #'     `cmP` is the approximate probability that the row's model is the correct
 #'     one *among the models in the table*, \eqn{\exp(\mathrm{SIC}_K -
 #'     \max\mathrm{SIC}) / \sum_j \exp(\mathrm{SIC}_j - \max\mathrm{SIC})}, so
@@ -5104,16 +5125,22 @@ print.mixture_model <- function(x, ...) {
 #'     [`classification_diagnostics()`], which explains how to read it; `NA`
 #'     for one class), and prints it. With
 #'     `vlmr` set it also carries `VLMR_LR` and one p-value column per
-#'     requested form (`VLMR_p`, `VLMR_p_robust`); each row tests its own K
-#'     against the next one in the table, so the last row is `NA`.
+#'     requested form (`VLMR_p`, `VLMR_p_robust`); each row tests the K
+#'     before it in the table against its own, so the first row is `NA`. With
+#'     `blrt = TRUE` it carries `BLRT_p` on the same rule.
 #'   * `models` Named list of fitted `mixture_model` objects, one per K
 #'     (names are `"K1"`, `"K2"`, etc.).
 #'   * `best_k` Integer. The value of K with the lowest BIC.
-#'   * `vlmr` Present only when `vlmr` is set: one entry per row of the table
+#'   * `vlmr` Present only when `vlmr` is set: one entry per row of the table,
+#'     named by the row's K (`$vlmr$K3` is the test of 2 against 3 classes;
+#'     the first is `NULL`),
 #'     holding the likelihood-ratio statistic and, for each requested form, the
 #'     mean and standard deviation of the reference distribution alongside the
 #'     p-value. Those two moments are what say which distribution produced a
 #'     given p-value, and are not printed.
+#'   * `blrt` Present only when `blrt = TRUE`: the [`blrt()`] result of each
+#'     pair, named and placed as `vlmr` is (an entry with a `reason` where a
+#'     pair was not tested).
 #'   * `alongside` Present only when `alongside` is set: a data frame with one
 #'     row per fit, its label (`Model`), its within-class distribution
 #'     (`Family`) and the criteria printed for it.
@@ -5218,9 +5245,16 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
                              n_init = 10, n_steps = 1,
                              vlmr = c("none", "standard", "robust", "both"),
                              n_cores = .default_n_cores(),
-                             alongside = NULL, covariance_types = NULL, ...) {
+                             alongside = NULL, covariance_types = NULL,
+                             blrt = FALSE, blrt_reps = 100,
+                             blrt_control = list(), ...) {
   if (missing(measurement)) .require_measurement(X)
   vlmr <- match.arg(vlmr)
+  # Checked before any K is fitted, as `alongside` is below.
+  blrt_opt <- if (isTRUE(blrt)) {
+    .blrt_sweep_control(blrt_reps, blrt_control)
+    list(reps = blrt_reps, control = blrt_control)
+  }
   # Checked before any K is fitted, so a mistyped argument fails at once.
   alongside <- .alongside_rows(alongside)
   # k=0 would silently fit a degenerate model with LL=-Inf; negative
@@ -5252,7 +5286,7 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
     cat(sprintf("Running Model Selection across K = %d to %d...\n\n",
                 min(k_range), max(k_range)))
     out <- .compare_sweep(X, k_range, measurement, predictors, n_init,
-                          n_steps, vlmr, n_cores, dots)
+                          n_steps, vlmr, n_cores, dots, blrt_opt)
     fr <- out$models[[1L]]$factor_mixture
     if (!is.null(fr))
       attr(out, "title") <- sprintf("Factor mixture: %s", .fmm_label(fr)[1L])
@@ -5269,7 +5303,7 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
   }
 
   # One ordinary sweep per covariance type (Masyn, 2013; Johnson, 2021), each
-  # its own table with its own BF, cmP and VLMR: those compare K with K + 1
+  # its own table with its own BF, cmP and VLMR: those compare K with K - 1
   # under one structure. The types meet only in the summary, on the
   # information criteria.
   types <- list()
@@ -5278,14 +5312,15 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
                 min(k_range), max(k_range)))
     sub <- .compare_sweep(X, k_range, measurement, predictors, n_init,
                           n_steps, vlmr, n_cores,
-                          utils::modifyList(dots, .covariance_type_args(t)))
+                          utils::modifyList(dots, .covariance_type_args(t)),
+                          blrt_opt)
     attr(sub, "type") <- t
     types[[paste("Type", t)]] <- sub
   }
   if (!is.null(fdots)) {
     cat(sprintf("Factor mixture: K = %d to %d...\n", min(k_range), max(k_range)))
     sub <- .compare_sweep(X, k_range, measurement, predictors, n_init,
-                          n_steps, vlmr, n_cores, fdots)
+                          n_steps, vlmr, n_cores, fdots, blrt_opt)
     attr(sub, "type") <- NA_integer_
     types[["Factor mixture"]] <- sub
   }
@@ -5373,7 +5408,10 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
 # One sweep over K under one specification: the fits, the table and its best
 # K. compare_mixtures() prints it and adds what belongs to the call.
 .compare_sweep <- function(X, k_range, measurement, predictors, n_init,
-                           n_steps, vlmr, n_cores, dots) {
+                           n_steps, vlmr, n_cores, dots, blrt_opt = NULL) {
+  # What blrt() needs to draw replicates of these fits, as the caller gave it:
+  # kept on the result, so blrt(x) can add the column to a finished sweep.
+  blrt_spec <- list(indicators = X, measurement = measurement, dots = dots)
   # Resolve a single-type string or a mixed-type named list once, up front, so
   # every K is fit on the same (possibly re-grouped) indicators and descriptor.
   mm          <- .normalize_measurement(measurement, X)
@@ -5457,7 +5495,7 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
   # Separation exists for all-continuous models only; elsewhere the column
   # would be NA in every row, so it is left out.
   if (all(is.na(fit_table$Separation))) fit_table$Separation <- NULL
-  # The rows must be in ascending K for row i to test K against K + 1, which is
+  # The rows must be in ascending K for row i to test K - 1 against K, which is
   # what k_range gives unless the caller shuffled it.
   fit_table   <- fit_table[order(fit_table$Classes), , drop = FALSE]
   rownames(fit_table) <- NULL
@@ -5482,6 +5520,10 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
     attr(out$fit_table, "vlmr_detail") <- NULL
   }
   class(out) <- "mixture_comparison"
+  attr(out, "blrt_spec") <- blrt_spec
+  if (!is.null(blrt_opt))
+    out <- .sweep_blrt(out, blrt_spec, blrt_opt$reps, blrt_opt$control,
+                       n_cores)
   out
 }
 
@@ -5582,7 +5624,7 @@ print.mixture_type_comparison <- function(x, columns = c("default", "all"), ...)
   }
   cat(strwrap(paste(
     "Each structure's number of classes is chosen within its own table;",
-    "the VLMR test, where requested, compares K with K + 1 under one",
+    "the VLMR test, where requested, compares K with K - 1 under one",
     "structure only. The structures are compared by the information",
     "criteria."), prefix = "   ", initial = "   "), sep = "\n")
   if (columns == "default")
@@ -5593,16 +5635,17 @@ print.mixture_type_comparison <- function(x, columns = c("default", "all"), ...)
 # Appends the two enumeration columns that are properties of the table rather
 # than of any one fit (Wagenmakers, 2007; Masyn, 2013). Both work on the
 # Schwarz information criterion, SIC = -BIC / 2. `BF` in row i is the
-# approximate Bayes factor of that row's model against the next row's,
-# exp(SIC_i - SIC_{i+1}), so a value above 1 favours the smaller model and the
-# last row is NA -- the same row convention as the VLMR columns. `cmP` is each
+# approximate Bayes factor of that row's model against the previous row's,
+# exp(SIC_i - SIC_{i-1}), so a value above 1 favours the row's own model and
+# the first row is NA -- the same row rule as the VLMR and BLRT columns, each
+# row answering "does this K beat the one before it?". `cmP` is each
 # model's approximate probability of being the correct one among the models in
 # the table, exp(SIC_i - max SIC) / sum(exp(SIC_j - max SIC)), which only
 # reaches the table's rows: adding a K changes every row's value.
 .bf_cmp <- function(tab) {
   sic <- -tab$BIC / 2
   nr  <- length(sic)
-  tab$BF  <- c(if (nr > 1L) exp(sic[-nr] - sic[-1L]), NA_real_)
+  tab$BF  <- c(NA_real_, if (nr > 1L) exp(sic[-1L] - sic[-nr]))
   rel     <- exp(sic - max(sic))
   tab$cmP <- rel / sum(rel)
   tab
@@ -5742,6 +5785,10 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
   }
   for (nm in grep("^VLMR", names(tab), value = TRUE))
     out[[nm]] <- num(tab[[nm]])
+  reps <- .blrt_reps_used(x)
+  if (!is.null(tab$BLRT_p))
+    out$BLRT_p <- if (is.null(reps)) num(tab$BLRT_p)
+                  else .blrt_p_format(tab$BLRT_p, reps)
 
   # One structure's table inside a sweep across covariance types carries its
   # own title, and its best-model line says it is the best under that type.
@@ -5760,6 +5807,8 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
                 .replication_advice(m1$n_requested %||% m1$n_starts)))
   }
   unit <- attr(x, "unit") %||% "classes"
+  if (!is.null(reps))
+    cat(sprintf("\nBLRT p from %d bootstrap draws per comparison.\n", reps))
   if (any(nogain))
     cat(sprintf(paste0(
       "\n! No better than K - 1 at K = %s: a copied or empty %s, so not a ",

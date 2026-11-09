@@ -9,7 +9,7 @@
                     SABIC = c(1014, 925, 926), Entropy = c(1, 0.81, 0.77),
                     Unreplicated = unrep)
   tab <- .bf_cmp(tab)
-  if (vlmr) { tab$VLMR_LR <- c(100, 20, NA); tab$VLMR_p <- c(0.0001, 0.2, NA) }
+  if (vlmr) { tab$VLMR_LR <- c(NA, 100, 20); tab$VLMR_p <- c(NA, 0.0001, 0.2) }
   out <- list(fit_table = tab, models = list(), best_k = 2L)
   class(out) <- "mixture_comparison"
   out
@@ -29,7 +29,7 @@ test_that("the default view keeps the short set of columns", {
 
 test_that("the full view adds every criterion and caps BF at its reading bands", {
   x   <- .cp_obj()
-  # BF row 1 = exp(-(1030 - 960) / 2) ~ 6e-16; row 2 = exp((980 - 960) / 2) ~ 22026.
+  # BF row 2 = exp((1030 - 960) / 2) ~ 1.6e15; row 3 = exp(-(980 - 960) / 2) ~ 4.5e-5.
   out <- capture.output(print(x, columns = "all"))
   txt <- paste(out, collapse = "\n")
   for (nm in c("AIC", "CAIC", "AWE", "ICL", "BF", "cmP"))
@@ -40,7 +40,7 @@ test_that("the full view adds every criterion and caps BF at its reading bands",
   expect_false(grepl("e+", txt, fixed = TRUE))
   expect_false(grepl("e-", txt, fixed = TRUE))
   # Between the bands BF prints to two decimals.
-  x$fit_table$BF[1] <- 3.456
+  x$fit_table$BF[2] <- 3.456
   expect_match(paste(capture.output(print(x, columns = "all")), collapse = "\n"),
                "3.46", fixed = TRUE)
 })
@@ -50,7 +50,8 @@ test_that("the table itself keeps full precision", {
   before <- x$fit_table
   capture.output(print(x, columns = "all"))
   expect_identical(x$fit_table, before)
-  expect_lt(x$fit_table$BF[1], 1e-10)
+  expect_gt(x$fit_table$BF[2], 1e10)
+  expect_true(is.na(x$fit_table$BF[1]))
 })
 
 test_that("VLMR columns are shown whenever they were computed", {

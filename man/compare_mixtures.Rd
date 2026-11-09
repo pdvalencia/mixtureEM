@@ -15,6 +15,9 @@ compare_mixtures(
   n_cores = .default_n_cores(),
   alongside = NULL,
   covariance_types = NULL,
+  blrt = FALSE,
+  blrt_reps = 100,
+  blrt_control = list(),
   ...
 )
 }
@@ -49,7 +52,7 @@ Default is \code{10}.}
 Default is \code{1}.}
 
 \item{vlmr}{Character string. Whether to add the Vuong-Lo-Mendell-Rubin test
-of K against K+1 classes, and in which form: \code{"none"} (the default),
+of K - 1 against K classes on each row, and in which form: \code{"none"} (the default),
 \code{"standard"} for Vuong's own formulae on the ordinary covariance
 matrix, \code{"robust"} for the variant that substitutes the sandwich
 covariance, or \code{"both"}. See Details for why it is off by default.}
@@ -86,8 +89,9 @@ differ by class. The structure is a modelling choice that can change the
 number of classes the criteria prefer, which is why applied guides
 enumerate under several (Johnson, 2021). With \code{covariance_types} the sweep
 runs once per type and returns a \code{mixture_type_comparison}: \code{types}, one
-ordinary comparison per type (its own table, \code{BF}, \code{cmP} and VLMR test,
-all of which compare K with K + 1 under that structure only); \code{summary},
+ordinary comparison per type (its own table, \code{BF}, \code{cmP}, VLMR and BLRT
+tests, all of which compare K with K - 1 under that structure only);
+\code{summary},
 one row per type holding the number of classes \code{BIC} prefers under it;
 and \code{best}, the type and number of classes with the lowest \code{BIC} in that
 summary. The structures themselves are compared by the information
@@ -105,6 +109,26 @@ sweep, its one-class model (the factor model, a continuum with no
 classes) and its best model with two or more classes (classes that differ
 in their factor means, the factors carrying the covariation inside each
 class). The profile types are fitted without the factors.}
+
+\item{blrt}{Logical. Add the bootstrap likelihood-ratio test of K - 1
+against K classes on each row (\code{BLRT_p}), computed by \code{\link[=blrt]{blrt()}} on the
+sweep's own two fits, so the observed statistic is twice the gap in the
+\code{LL} column. Off by default because it is the costliest thing the package
+does: it refits both models on \code{blrt_reps} simulated data sets for every
+pair. The cost is announced before the first draw and the time left is
+shown as pairs finish; an interrupt keeps the pairs already done. A p-value
+that no draw reached is printed as \verb{< 1/B} (\verb{< 0.010} at 100 draws), since
+a bootstrap cannot measure anything smaller. Pairs the bootstrap does not
+cover come back \code{NA}, with one warning naming them, before any draw. A
+finished sweep gets the column later with \code{blrt(x)}.}
+
+\item{blrt_reps}{Number of bootstrap draws per pair (see \code{\link[=blrt]{blrt()}}'s
+\code{n_reps}). Default \code{100}.}
+
+\item{blrt_control}{A list of further settings: \code{n_init_boot} (\code{\link[=blrt]{blrt()}}'s,
+default \code{10}) and \code{random_state} (default \code{1}). The pair ending at K is
+drawn from seed \code{random_state + K}, so one row can be reproduced alone
+with \code{set.seed(random_state + K)} and \code{blrt(fits = )}.}
 
 \item{...}{Additional arguments passed to \code{\link{fit_mixture}}. With
 \code{factors} (and \code{intercepts_equal}, \code{factor_variances_equal},
@@ -126,10 +150,13 @@ heavier parameter penalty than \code{BIC}; \code{ICL} is \code{BIC} penalised fu
 classification entropy (Baudry). \code{AWE}, the approximate weight of
 evidence, is \eqn{-2\ell + 2p(\log n + 1.5)} (Banfield & Raftery, 1993,
 in the form Masyn, 2013, gives), the heaviest penalty of the set. \code{BF}
-is the approximate Bayes factor of the row's model against the \emph{next}
-row's, \eqn{\exp(\mathrm{SIC}_K - \mathrm{SIC}_{K+1})} with
-\eqn{\mathrm{SIC} = -\mathrm{BIC}/2}: above 1 favours the smaller
-model, above 10 strongly (Wagenmakers, 2007). The last row is \code{NA}.
+is the approximate Bayes factor of the row's model against the
+\emph{previous} row's, \eqn{\exp(\mathrm{SIC}_K - \mathrm{SIC}_{K-1})} with
+\eqn{\mathrm{SIC} = -\mathrm{BIC}/2}: above 1 favours the row's own
+(larger) model, above 10 strongly, and below 1 the smaller one, below
+0.1 strongly (Wagenmakers, 2007). The first row is \code{NA}. Every
+pairwise column (\code{BF}, the VLMR and the BLRT columns) follows this rule:
+a row answers "does this K beat the K before it?".
 \code{cmP} is the approximate probability that the row's model is the correct
 one \emph{among the models in the table}, \eqn{\exp(\mathrm{SIC}_K -
     \max\mathrm{SIC}) / \sum_j \exp(\mathrm{SIC}_j - \max\mathrm{SIC})}, so
@@ -142,16 +169,22 @@ standard deviations (the class separation of
 \code{\link[=classification_diagnostics]{classification_diagnostics()}}, which explains how to read it; \code{NA}
 for one class), and prints it. With
 \code{vlmr} set it also carries \code{VLMR_LR} and one p-value column per
-requested form (\code{VLMR_p}, \code{VLMR_p_robust}); each row tests its own K
-against the next one in the table, so the last row is \code{NA}.
+requested form (\code{VLMR_p}, \code{VLMR_p_robust}); each row tests the K
+before it in the table against its own, so the first row is \code{NA}. With
+\code{blrt = TRUE} it carries \code{BLRT_p} on the same rule.
 \item \code{models} Named list of fitted \code{mixture_model} objects, one per K
 (names are \code{"K1"}, \code{"K2"}, etc.).
 \item \code{best_k} Integer. The value of K with the lowest BIC.
-\item \code{vlmr} Present only when \code{vlmr} is set: one entry per row of the table
+\item \code{vlmr} Present only when \code{vlmr} is set: one entry per row of the table,
+named by the row's K (\verb{$vlmr$K3} is the test of 2 against 3 classes;
+the first is \code{NULL}),
 holding the likelihood-ratio statistic and, for each requested form, the
 mean and standard deviation of the reference distribution alongside the
 p-value. Those two moments are what say which distribution produced a
 given p-value, and are not printed.
+\item \code{blrt} Present only when \code{blrt = TRUE}: the \code{\link[=blrt]{blrt()}} result of each
+pair, named and placed as \code{vlmr} is (an entry with a \code{reason} where a
+pair was not tested).
 \item \code{alongside} Present only when \code{alongside} is set: a data frame with one
 row per fit, its label (\code{Model}), its within-class distribution
 (\code{Family}) and the criteria printed for it.

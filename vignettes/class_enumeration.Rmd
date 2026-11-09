@@ -126,6 +126,20 @@ blrt_34
 The 2-vs-3 test rejects (a third class is needed); the 3-vs-4 test does
 not, agreeing with BIC.
 
+The same tests can sit in the enumeration table itself, one per row, each
+row testing its own number of classes against one fewer. `blrt()` adds the
+column to a sweep already in hand, bootstrapping the sweep's own fits rather
+than fitting them again (`compare_mixtures(..., blrt = TRUE)` does it in one
+call):
+
+```{r blrt-column, eval = has_polca, cache = TRUE}
+selection <- blrt(selection, k = 2:4, n_reps = 50, verbose = FALSE)
+selection
+```
+
+A p-value that no bootstrap draw reached prints as `< 0.020`: with 50 draws
+that is as small as the test can measure.
+
 ### Enumerate with the loosest within-class model you can afford
 
 A rigid within-class model does not just fit worse when it is wrong — it can

@@ -191,7 +191,7 @@ test_that("the enumeration: factor mixtures over K, and beside the profile types
                     factors = .fmm_one, n_init = 4, random_state = 1, n_cores = 1)
   expect_equal(cmp$fit_table$LL[1], f1$metrics$ll, tolerance = 1e-6)
   expect_equal(cmp$fit_table$Params, c(18, 20))
-  expect_true(is.finite(cmp$fit_table$VLMR_p_robust[1]))
+  expect_true(is.finite(cmp$fit_table$VLMR_p_robust[2]))
   expect_true(any(grepl("one-class row is the factor model", out)))
 
   tc <- NULL

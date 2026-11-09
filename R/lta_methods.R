@@ -601,7 +601,8 @@ lta_g2 <- function(object) {
 #' @param model `"lta"` (default), `"rmlca"`, `"gmm"` or `"lcga"`.
 #' @param times Number of occasions; required for wide input.
 #' @param verbose Print progress.
-#' @param vlmr Whether to add the Vuong-Lo-Mendell-Rubin test of K against K+1:
+#' @param vlmr Whether to add the Vuong-Lo-Mendell-Rubin test of K - 1 against K
+#'   on each row:
 #'   `"none"` (the default), `"standard"`, `"robust"` or `"both"`. See
 #'   [`compare_mixtures()`] for what the two forms are and why the test is off
 #'   by default. It is unavailable for `model = "lta"`, whose latent variable is
@@ -612,6 +613,25 @@ lta_g2 <- function(object) {
 #'   one fit or a named list. See [`compare_mixtures()`]: they print in a
 #'   block of their own, take no part in the best-model choice, and the block
 #'   says why when they assume a different within-class distribution.
+#' @param blrt Logical. Add the bootstrap likelihood-ratio test of K - 1
+#'   against K classes (statuses) on each row (`BLRT_p`), computed by [`blrt()`] on the
+#'   sweep's own two fits, so the observed statistic is twice the gap in the
+#'   `LL` column. Off by default because it is the costliest thing the package
+#'   does: it refits both models on `blrt_reps` simulated data sets for every
+#'   pair. The cost is announced before the first draw and the time left is
+#'   shown as pairs finish; an interrupt keeps the pairs already done. A p-value
+#'   that no draw reached is printed as `< 1/B` (`< 0.010` at 100 draws), since
+#'   a bootstrap cannot measure anything smaller. Pairs the bootstrap does not
+#'   cover come back `NA`, with one warning naming them, before any draw. A
+#'   finished sweep gets the column later with `blrt(x)`.
+#' @param blrt_reps Number of bootstrap draws per pair (see [`blrt()`]'s
+#'   `n_reps`). Default `100`.
+#' @param blrt_control A list of further settings: `n_init_boot` ([`blrt()`]'s,
+#'   default `10`) and `random_state` (default `1`). The pair ending at K is
+#'   drawn from seed `random_state + K`, so one row can be reproduced alone
+#'   with `set.seed(random_state + K)` and `blrt(fits = )`.
+#'   Available for the growth models; the LTA and RMLCA rows come back `NA`.
+#'   `n_cores`, passed in `...`, spreads the draws as it spreads the starts.
 #' @param ... Further arguments passed to the fitting function, such as
 #'   `measurement`, `time_invariance` or `tau_homogeneous` for the categorical
 #'   models, `degree`, `time_scores`, `random_effects`, `psi` or `residual` for
@@ -664,10 +684,13 @@ compare_longitudinal <- function(indicators, k_range = NULL,
                                  times = NULL, verbose = TRUE,
                                  vlmr = c("none", "standard", "robust",
                                           "both"),
-                                 alongside = NULL, ...) {
+                                 alongside = NULL, blrt = FALSE,
+                                 blrt_reps = 100, blrt_control = list(),
+                                 ...) {
   model <- match.arg(model)
   vlmr  <- match.arg(vlmr)
   alongside <- .alongside_rows(alongside)
+  if (isTRUE(blrt)) .blrt_sweep_control(blrt_reps, blrt_control)
   growth <- model %in% c("gmm", "lcga")
   if (is.null(k_range)) k_range <- if (growth) 1:4 else 2:4
   if (any(k_range < 1L))
@@ -735,7 +758,9 @@ compare_longitudinal <- function(indicators, k_range = NULL,
   tab <- .sweep_flag_duplicates(tab, models, held)
   # `lta` is the one model here that does not ride the mixture engine, so
   # .vlmr_pair() declines it by class rather than by a special case.
-  if (vlmr != "none") tab <- .vlmr_augment(tab, models, vlmr)
+  if (vlmr != "none")
+    tab <- .vlmr_augment(tab, models, vlmr,
+                         if (model == "lta") "statuses" else "classes")
   best <- tab$Classes[which.min(tab$BIC)]
   # Same class as compare_mixtures() returns, so one plot method serves both.
   out <- list(fit_table = tab, models = models, best_k = best)
@@ -750,6 +775,14 @@ compare_longitudinal <- function(indicators, k_range = NULL,
   out$call <- match.call()
   class(out) <- "mixture_comparison"
   attr(out, "unit") <- if (model == "lta") "statuses" else "classes"
+  # The growth models' replicates are specified by the fits themselves
+  # (blrt(from_fit = )); the others are refused pair by pair.
+  attr(out, "blrt_spec") <- list(indicators = indicators, measurement = NULL,
+                                 dots = list(...))
+  if (isTRUE(blrt))
+    out <- .sweep_blrt(out, attr(out, "blrt_spec"), blrt_reps, blrt_control,
+                       list(...)$n_cores %||% .default_n_cores(),
+                       verbose = verbose)
   # The table and its footnotes come from print.mixture_comparison(), as for
   # compare_mixtures(). Printed here under `verbose`, and then returned
   # invisibly so it is not printed twice; returned visibly otherwise.

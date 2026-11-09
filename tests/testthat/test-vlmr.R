@@ -32,7 +32,7 @@ test_that("Imhof's integral is zero far in the upper tail, not its rounding erro
                                      pchisq(q, 3, lower.tail = FALSE)), 1e-8)
 })
 
-test_that("compare_mixtures() adds finite VLMR columns and leaves the last NA", {
+test_that("compare_mixtures() adds finite VLMR columns and leaves the first NA", {
   set.seed(4)
   n <- 200
   cls <- rbinom(n, 1, 0.5)
@@ -45,20 +45,22 @@ test_that("compare_mixtures() adds finite VLMR columns and leaves the last NA", 
   tab <- fit$fit_table
 
   expect_true(all(c("VLMR_LR", "VLMR_p", "VLMR_p_robust") %in% names(tab)))
-  # Row i tests K_i against K_{i+1}, so the last row has nothing to test.
-  expect_true(all(is.finite(tab$VLMR_LR[1:2])))
-  expect_true(is.na(tab$VLMR_LR[3]))
-  expect_true(all(tab$VLMR_p[1:2] >= 0 & tab$VLMR_p[1:2] <= 1))
-  expect_true(all(tab$VLMR_p_robust[1:2] >= 0 & tab$VLMR_p_robust[1:2] <= 1))
+  # Row K tests K - 1 against K, so the first row has nothing to test.
+  expect_true(all(is.finite(tab$VLMR_LR[2:3])))
+  expect_true(is.na(tab$VLMR_LR[1]))
+  expect_true(all(tab$VLMR_p[2:3] >= 0 & tab$VLMR_p[2:3] <= 1))
+  expect_true(all(tab$VLMR_p_robust[2:3] >= 0 & tab$VLMR_p_robust[2:3] <= 1))
 
   # The likelihood-ratio statistic is ordinary arithmetic on two
   # log-likelihoods and must agree with the table's own LL column.
-  expect_lt(abs(tab$VLMR_LR[1] - 2 * (tab$LL[2] - tab$LL[1])), 1e-4)
+  expect_lt(abs(tab$VLMR_LR[2] - 2 * (tab$LL[2] - tab$LL[1])), 1e-4)
 
   # The moments of the reference distribution are returned but not printed.
-  expect_equal(length(fit$vlmr), 3L)
-  expect_true(all(is.finite(c(fit$vlmr[[1]]$standard$mean,
-                              fit$vlmr[[1]]$standard$sd))))
+  # Named by the row's K: $vlmr$K2 is the test of 1 against 2 classes.
+  expect_equal(names(fit$vlmr), c("K1", "K2", "K3"))
+  expect_null(fit$vlmr$K1)
+  expect_true(all(is.finite(c(fit$vlmr$K2$standard$mean,
+                              fit$vlmr$K2$standard$sd))))
 })
 
 test_that("VLMR is off by default", {
@@ -94,7 +96,7 @@ test_that("compare_mixtures() with predictors sweeps one sample", {
   res <- capture.output(k1 <- compare_mixtures(X[-c(3, 50, 77), ], k_range = 1,
                                                measurement = "binary"))
   expect_lt(abs(fit$fit_table$LL[1] - k1$fit_table$LL[1]), 1e-6)
-  expect_true(all(is.finite(fit$fit_table$VLMR_LR[1:2])))
+  expect_true(all(is.finite(fit$fit_table$VLMR_LR[2:3])))
 
   expect_error(compare_mixtures(X, k_range = 1:2, measurement = "binary",
                                 predictors = data.frame(z = z), n_steps = 3),

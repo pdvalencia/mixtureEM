@@ -12,6 +12,9 @@ compare_longitudinal(
   verbose = TRUE,
   vlmr = c("none", "standard", "robust", "both"),
   alongside = NULL,
+  blrt = FALSE,
+  blrt_reps = 100,
+  blrt_control = list(),
   ...
 )
 }
@@ -29,7 +32,8 @@ outcome, in any format accepted by \code{\link[=fit_gmm]{fit_gmm()}}.}
 
 \item{verbose}{Print progress.}
 
-\item{vlmr}{Whether to add the Vuong-Lo-Mendell-Rubin test of K against K+1:
+\item{vlmr}{Whether to add the Vuong-Lo-Mendell-Rubin test of K - 1 against K
+on each row:
 \code{"none"} (the default), \code{"standard"}, \code{"robust"} or \code{"both"}. See
 \code{\link[=compare_mixtures]{compare_mixtures()}} for what the two forms are and why the test is off
 by default. It is unavailable for \code{model = "lta"}, whose latent variable is
@@ -41,6 +45,28 @@ ranking them, such as a gaussian LCGA next to a sweep of Poisson ones;
 one fit or a named list. See \code{\link[=compare_mixtures]{compare_mixtures()}}: they print in a
 block of their own, take no part in the best-model choice, and the block
 says why when they assume a different within-class distribution.}
+
+\item{blrt}{Logical. Add the bootstrap likelihood-ratio test of K - 1
+against K classes (statuses) on each row (\code{BLRT_p}), computed by \code{\link[=blrt]{blrt()}} on the
+sweep's own two fits, so the observed statistic is twice the gap in the
+\code{LL} column. Off by default because it is the costliest thing the package
+does: it refits both models on \code{blrt_reps} simulated data sets for every
+pair. The cost is announced before the first draw and the time left is
+shown as pairs finish; an interrupt keeps the pairs already done. A p-value
+that no draw reached is printed as \verb{< 1/B} (\verb{< 0.010} at 100 draws), since
+a bootstrap cannot measure anything smaller. Pairs the bootstrap does not
+cover come back \code{NA}, with one warning naming them, before any draw. A
+finished sweep gets the column later with \code{blrt(x)}.}
+
+\item{blrt_reps}{Number of bootstrap draws per pair (see \code{\link[=blrt]{blrt()}}'s
+\code{n_reps}). Default \code{100}.}
+
+\item{blrt_control}{A list of further settings: \code{n_init_boot} (\code{\link[=blrt]{blrt()}}'s,
+default \code{10}) and \code{random_state} (default \code{1}). The pair ending at K is
+drawn from seed \code{random_state + K}, so one row can be reproduced alone
+with \code{set.seed(random_state + K)} and \code{blrt(fits = )}.
+Available for the growth models; the LTA and RMLCA rows come back \code{NA}.
+\code{n_cores}, passed in \code{...}, spreads the draws as it spreads the starts.}
 
 \item{...}{Further arguments passed to the fitting function, such as
 \code{measurement}, \code{time_invariance} or \code{tau_homogeneous} for the categorical

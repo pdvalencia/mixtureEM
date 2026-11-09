@@ -1,5 +1,6 @@
 # ------------------------------------------------------------------------------
-# The Vuong-Lo-Mendell-Rubin test of K against K+1 classes.
+# The Vuong-Lo-Mendell-Rubin test of K against K+1 classes (in a sweep's
+# table, on the row of the larger model: .sweep_pairwise()).
 #
 # Two implementations are computed. Both take the eigenvalues of a matrix built
 # from the score cross-products and the information of the two models; they
@@ -424,29 +425,48 @@
 # 4. The columns on a comparison table
 # ------------------------------------------------------------------------------
 
-# Appends the VLMR columns to a fit table. Row i tests the model in row i
-# against the one in row i + 1, so the last row is NA by construction. Returns
-# the table with the columns added and the per-K detail attached as an
-# attribute for the comparison object to carry.
-.vlmr_augment <- function(tab, models, vlmr) {
+# The pairs of a sweep's table that a test between neighbouring rows covers:
+# row i (from the second on) holds the test of the model in row i - 1 against
+# its own, so each row answers "does this K beat the one before it?" and the
+# first row is NA. `pair_fn(fit0, fit1, i)` returns the test's result, or a
+# list with a `reason` when it cannot be computed, which is passed on as a
+# message naming the pair. Returns the per-row results, named by the row's K
+# ("K3" holds 2 vs 3), the first entry NULL. Shared by the VLMR and BLRT
+# columns (R/sweep_blrt.R), so the two keep one row rule.
+.sweep_pairwise <- function(tab, models, pair_fn, what, unit = "classes",
+                            rows = NULL) {
+  n <- nrow(tab)
+  detail <- vector("list", n)
+  names(detail) <- paste0("K", tab$Classes)
+  for (i in setdiff(rows %||% seq_len(n), 1L)) {
+    f0  <- models[[paste0("K", tab$Classes[i - 1L])]]
+    f1  <- models[[paste0("K", tab$Classes[i])]]
+    res <- pair_fn(f0, f1, i)
+    detail[i] <- list(res)
+    if (!is.null(res$reason))
+      message(sprintf("%s not computed for %d vs %d %s: %s.", what,
+                      tab$Classes[i - 1L], tab$Classes[i], unit, res$reason))
+  }
+  detail
+}
+
+# Appends the VLMR columns to a fit table, on .sweep_pairwise()'s row rule:
+# row K holds K - 1 against K, and the first row is NA. Returns the table with
+# the columns added and the per-K detail attached as an attribute for the
+# comparison object to carry.
+.vlmr_augment <- function(tab, models, vlmr, unit = "classes") {
   versions <- switch(vlmr,
                      standard   = "standard",
                      robust     = "robust",
                      both       = c("standard", "robust"))
   n <- nrow(tab)
   LR <- p_std <- p_rob <- rep(NA_real_, n)
-  detail <- vector("list", n)
-
-  for (i in seq_len(n - 1L)) {
-    f0 <- models[[paste0("K", tab$Classes[i])]]
-    f1 <- models[[paste0("K", tab$Classes[i + 1L])]]
-    res <- .vlmr_pair(f0, f1, versions)
-    detail[[i]] <- res
-    if (!is.null(res$reason)) {
-      message(sprintf("VLMR not computed for %d vs %d classes: %s.",
-                      tab$Classes[i], tab$Classes[i + 1L], res$reason))
-      next
-    }
+  detail <- .sweep_pairwise(tab, models,
+                            function(f0, f1, i) .vlmr_pair(f0, f1, versions),
+                            "VLMR", unit)
+  for (i in seq_len(n)) {
+    res <- detail[[i]]
+    if (is.null(res) || !is.null(res$reason)) next
     LR[i] <- res$LR
     if (!is.null(res$standard)) p_std[i] <- res$standard$p
     if (!is.null(res$robust))   p_rob[i] <- res$robust$p
