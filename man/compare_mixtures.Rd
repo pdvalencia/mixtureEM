@@ -121,7 +121,7 @@ elements, which can be indexed exactly as a plain list.
 \itemize{
 \item \code{fit_table} Data frame with one row per K and columns \code{Classes}, \code{LL},
 \code{Params}, \code{AIC}, \code{BIC}, \code{CAIC}, \code{AWE}, \code{AIC3}, \code{ICL}, \code{SABIC},
-\code{Entropy}, \code{Unreplicated}, \code{BF} and \code{cmP}. \code{CAIC} and \code{AIC3} apply a
+\code{Entropy}, \code{Unreplicated}, \code{NoGain}, \code{BF} and \code{cmP}. \code{CAIC} and \code{AIC3} apply a
 heavier parameter penalty than \code{BIC}; \code{ICL} is \code{BIC} penalised further by
 classification entropy (Baudry). \code{AWE}, the approximate weight of
 evidence, is \eqn{-2\ell + 2p(\log n + 1.5)} (Banfield & Raftery, 1993,
@@ -189,6 +189,12 @@ threshold anywhere.
 that K was found by exactly one random start. Refit those values of K with
 more starts (\code{n_init = 100} is the usual next step) before reporting them;
 see \code{vignette("estimation")}.
+
+\strong{Reading the \code{NoGain} column.} \code{TRUE} (printed as \code{!} after the
+log-likelihood) means the K-class fit is no better than the one with a
+class fewer: it holds a copied or an empty class, or its log-likelihood is
+less than 0.01 above the row before. It is not a K-class solution; refit
+that K with more starts. See \code{\link{duplicate_classes}}.
 
 \strong{Reading the \code{VLMR} columns.} They appear only when \code{vlmr} is set, and are
 off by default for two reasons. One is cost: the test needs a numerical

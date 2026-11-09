@@ -533,6 +533,7 @@ vlmr_test <- function(restricted, full, version = c("robust", "standard")) {
   if (isTRUE(k1 <= k0))
     stop("`full` must have more classes than `restricted`; the arguments ",
          "look reversed.", call. = FALSE)
+  .warn_duplicate_test(restricted, full)
   res <- .vlmr_pair(restricted, full, version)
   if (!is.null(res$reason))
     stop("The test cannot be computed: ", res$reason, ".", call. = FALSE)

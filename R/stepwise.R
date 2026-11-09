@@ -544,14 +544,18 @@
 # condition so the comparison functions can muffle it by class rather than by
 # matching its text.
 .check_replication <- function(fit) {
-  m <- fit$metrics
-  if (is.null(m) || !isTRUE(.is_unreplicated(m))) return(invisible(NULL))
   # A collapsed variance and a growth-factor boundary both say that raising
   # n_init can make matters worse - more starts means more chances to find the
   # spike - and this warning says to raise it. They must never both fire on one
   # fit, and where they compete the collapse is the more urgent diagnosis.
   if (!is.null(fit$degenerate) || length(fit$growth$boundary))
     return(invisible(NULL))
+  # A copied or empty class (R/duplicate_class.R) is the next most urgent: the
+  # fit is not a K-class solution at all, replicated or not. It is checked
+  # whatever the replication count, and when it fires it is the one diagnosis.
+  if (.warn_duplicate(.duplicate_classes(fit))) return(invisible(NULL))
+  m <- fit$metrics
+  if (is.null(m) || !isTRUE(.is_unreplicated(m))) return(invisible(NULL))
 
   n_conv <- m$n_starts
   n_req  <- m$n_requested %||% n_conv

@@ -508,6 +508,13 @@
   if (length(unrep))
     s <- paste0(s, sprintf("The best log-likelihood was not replicated for K = %s. ",
                            paste(unrep, collapse = ", ")))
+  nogain <- ks[which(tab$NoGain %in% TRUE)]
+  if (length(nogain))
+    s <- paste0(s, sprintf(paste0(
+      "The K = %s fit was no better than the fit with one %s fewer (a ",
+      "copied or empty %s) and was not a candidate. "),
+      paste(nogain, collapse = ", "), sub("es$", "", unit),
+      sub("es$", "", unit)))
   s <- paste0(s, "Entropy is a classification diagnostic, not a criterion for ",
               "the number of ", unit, " (Masyn, 2013; Sorgente et al., 2025).")
   list(text = s, refs = c("masyn2013", "sorgente2025"))

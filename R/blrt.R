@@ -406,6 +406,7 @@ blrt <- function(indicators, k_small, k_large, measurement,
 
   if (!is.null(fits)) {
     fits <- .blrt_check_fits(fits, k_small, k_large)
+    .warn_duplicate_test(fits[[1L]], fits[[2L]])
     if (is.null(from_fit) && inherits(fits[[1L]], c("gmm", "lcga")))
       from_fit <- fits[[1L]]
   }

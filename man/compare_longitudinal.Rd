@@ -57,7 +57,8 @@ criteria, since step 3's log-likelihood is of the assigned statuses.}
 \value{
 An object of class \code{mixture_comparison}, a list with \code{fit_table}
 (columns \code{Classes}, \code{LL}, \code{Params}, \code{AIC}, \code{BIC}, \code{CAIC}, \code{AWE}, \code{AIC3},
-\code{ICL}, \code{SABIC}, \code{Entropy}, \code{Unreplicated}, \code{BF} and \code{cmP}, defined as in
+\code{ICL}, \code{SABIC}, \code{Entropy}, \code{Unreplicated}, \code{NoGain}, \code{BF} and \code{cmP},
+defined as in
 \code{\link[=compare_mixtures]{compare_mixtures()}}; for an LTA whose indicators are all continuous,
 also \code{Separation}, the smallest distance between two statuses' means at
 any occasion, as \code{\link[=classification_diagnostics]{classification_diagnostics()}} reports it by
@@ -112,7 +113,9 @@ applies none.
 
 \strong{Reading the \code{Unreplicated} column.} \code{TRUE} means that K's reported maximum
 was found by exactly one random start; refit those with more starts
-(\code{n_init = 100} is the usual next step) before reporting. The per-model
+(\code{n_init = 100} is the usual next step) before reporting. \code{NoGain} marks a
+fit no better than the one with a status (class) fewer, a copied or empty
+one; see \code{\link{duplicate_classes}}. The per-model
 warning is suppressed inside this loop, since
 it would otherwise fire once per K. Any other warning a fit raises is
 given after the table, starting with the model it came from ("3-class

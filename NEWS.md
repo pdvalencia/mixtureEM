@@ -1,5 +1,26 @@
 # mixtureEM (development version)
 
+## A fit holding a copied or an empty class is flagged
+
+A K-class fit can stop where two of its classes are copies of each other
+(no case is more likely under one than the other) or where one class holds
+no cases. Either way it is the (K-1)-class model written out with one class
+too many: its log-likelihood equals the (K-1)-class fit's, and it was
+previously reported as an ordinary solution. Every fitting function now
+warns when it returns one ("Classes 2 and 3 are copies of each other ...",
+or "Class 3 holds less than one case's worth of the sample ..."), in place
+of the unreplicated-maximum warning, which says nothing useful about such a
+fit. `compare_mixtures()` and `compare_longitudinal()` add a `NoGain` column
+and print `!` after the log-likelihood of a row that holds one, or whose
+log-likelihood is less than 0.01 above the row with one class fewer, with
+one warning naming the model. `lr_test()`, `vlmr_test()` and
+`blrt(fits = )` warn when the larger fit holds one, since the statistic is
+then zero by construction. `?duplicate_classes` explains what such a fit is
+and what to do (more starts). Under the default priors a copy is not stable,
+so the warning is mostly met with the priors turned off.
+
+No estimate, standard error or criterion changes.
+
 ## Residual variances may be estimated below zero in growth and factor mixtures
 
 In a Gaussian `fit_gmm()` (with or without `second_order`, with or without

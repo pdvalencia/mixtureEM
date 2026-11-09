@@ -584,7 +584,9 @@ lta_g2 <- function(object) {
 #'
 #' **Reading the `Unreplicated` column.** `TRUE` means that K's reported maximum
 #' was found by exactly one random start; refit those with more starts
-#' (`n_init = 100` is the usual next step) before reporting. The per-model
+#' (`n_init = 100` is the usual next step) before reporting. `NoGain` marks a
+#' fit no better than the one with a status (class) fewer, a copied or empty
+#' one; see [`duplicate_classes`]. The per-model
 #' warning is suppressed inside this loop, since
 #' it would otherwise fire once per K. Any other warning a fit raises is
 #' given after the table, starting with the model it came from ("3-class
@@ -624,7 +626,8 @@ lta_g2 <- function(object) {
 #'
 #' @return An object of class `mixture_comparison`, a list with `fit_table`
 #'   (columns `Classes`, `LL`, `Params`, `AIC`, `BIC`, `CAIC`, `AWE`, `AIC3`,
-#'   `ICL`, `SABIC`, `Entropy`, `Unreplicated`, `BF` and `cmP`, defined as in
+#'   `ICL`, `SABIC`, `Entropy`, `Unreplicated`, `NoGain`, `BF` and `cmP`,
+#'   defined as in
 #'   [`compare_mixtures()`]; for an LTA whose indicators are all continuous,
 #'   also `Separation`, the smallest distance between two statuses' means at
 #'   any occasion, as [`classification_diagnostics()`] reports it by
@@ -699,7 +702,10 @@ compare_longitudinal <- function(indicators, k_range = NULL,
         gmm   = fit_gmm(indicators, n_classes = k, times = times, ...),
         lcga  = fit_lcga(indicators, n_classes = k, times = times, ...)),
       mixtureEM_replication = function(w) invokeRestart("muffleWarning"),
-      mixtureEM_smoothing   = function(w) invokeRestart("muffleWarning")),
+      mixtureEM_smoothing   = function(w) invokeRestart("muffleWarning"),
+      # Raised once by the sweep below, for the fit and for the likelihood
+      # rule together, rather than here and again there.
+      mixtureEM_duplicate_class = function(w) invokeRestart("muffleWarning")),
       k, held)
 
     # Under `n_steps = 3` each row reads step 1, the measurement model: that is
@@ -726,6 +732,7 @@ compare_longitudinal <- function(indicators, k_range = NULL,
   tab <- tab[order(tab$Classes), , drop = FALSE]
   rownames(tab) <- NULL
   tab <- .bf_cmp(tab)
+  tab <- .sweep_flag_duplicates(tab, models, held)
   # `lta` is the one model here that does not ride the mixture engine, so
   # .vlmr_pair() declines it by class rather than by a special case.
   if (vlmr != "none") tab <- .vlmr_augment(tab, models, vlmr)
@@ -857,6 +864,7 @@ lr_test <- function(restricted, full, scaled = c("auto", "yes", "no")) {
   if (length(a$weights) != length(b$weights))
     stop("The two models were fitted to different numbers of cases.",
          call. = FALSE)
+  .warn_duplicate_test(restricted, full)
 
   if (.is_step3_conditional(restricted) || .is_step3_conditional(full))
     stop(paste(

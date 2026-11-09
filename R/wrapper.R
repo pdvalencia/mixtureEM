@@ -4938,6 +4938,12 @@ print.mixture_model <- function(x, ...) {
 #' more starts (`n_init = 100` is the usual next step) before reporting them;
 #' see `vignette("estimation")`.
 #'
+#' **Reading the `NoGain` column.** `TRUE` (printed as `!` after the
+#' log-likelihood) means the K-class fit is no better than the one with a
+#' class fewer: it holds a copied or an empty class, or its log-likelihood is
+#' less than 0.01 above the row before. It is not a K-class solution; refit
+#' that K with more starts. See [`duplicate_classes`].
+#'
 #' **Reading the `VLMR` columns.** They appear only when `vlmr` is set, and are
 #' off by default for two reasons. One is cost: the test needs a numerical
 #' Hessian for each model, which is quadratic in the number of parameters, and a
@@ -5077,7 +5083,7 @@ print.mixture_model <- function(x, ...) {
 #'   elements, which can be indexed exactly as a plain list.
 #'   * `fit_table` Data frame with one row per K and columns `Classes`, `LL`,
 #'     `Params`, `AIC`, `BIC`, `CAIC`, `AWE`, `AIC3`, `ICL`, `SABIC`,
-#'     `Entropy`, `Unreplicated`, `BF` and `cmP`. `CAIC` and `AIC3` apply a
+#'     `Entropy`, `Unreplicated`, `NoGain`, `BF` and `cmP`. `CAIC` and `AIC3` apply a
 #'     heavier parameter penalty than `BIC`; `ICL` is `BIC` penalised further by
 #'     classification entropy (Baudry). `AWE`, the approximate weight of
 #'     evidence, is \eqn{-2\ell + 2p(\log n + 1.5)} (Banfield & Raftery, 1993,
@@ -5456,6 +5462,9 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
   fit_table   <- fit_table[order(fit_table$Classes), , drop = FALSE]
   rownames(fit_table) <- NULL
   fit_table   <- .bf_cmp(fit_table)
+  # A row no better than the one above it: a copied or empty class
+  # (R/duplicate_class.R). Its warning is held with the others.
+  fit_table   <- .sweep_flag_duplicates(fit_table, models, held)
   if (vlmr != "none") {
     cat("Computing the VLMR test...\n")
     fit_table <- .vlmr_augment(fit_table, models, vlmr)
@@ -5707,11 +5716,16 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
   columns <- match.arg(columns)
   tab     <- x$fit_table
   num <- function(v, d = 3) ifelse(is.na(v), "", formatC(v, format = "f", digits = d))
+  # A row no better than the one above it (R/duplicate_class.R) carries that
+  # diagnosis alone: whether its maximum replicated says nothing about a fit
+  # that is not a K-class solution in the first place.
+  nogain <- !is.null(tab$NoGain) & tab$NoGain %in% TRUE
   unrep <- if (is.null(tab$Unreplicated)) rep(FALSE, nrow(tab))
-           else tab$Unreplicated %in% TRUE
+           else tab$Unreplicated %in% TRUE & !nogain
 
   out <- data.frame(Classes = tab$Classes,
-                    LL = paste0(num(tab$LL), ifelse(unrep, "*", " ")),
+                    LL = paste0(num(tab$LL),
+                                ifelse(nogain, "!", ifelse(unrep, "*", " "))),
                     Params = tab$Params, check.names = FALSE)
   shown <- if (columns == "all")
     c("AIC", "BIC", "CAIC", "AWE", "AIC3", "ICL", "SABIC", "Entropy", "Separation")
@@ -5746,6 +5760,13 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
                 .replication_advice(m1$n_requested %||% m1$n_starts)))
   }
   unit <- attr(x, "unit") %||% "classes"
+  if (any(nogain))
+    cat(sprintf(paste0(
+      "\n! No better than K - 1 at K = %s: a copied or empty %s, so not a ",
+      "solution to choose. Refit with a larger n_init; see ",
+      "?duplicate_classes.\n"),
+      paste(tab$Classes[nogain], collapse = ", "),
+      if (unit == "statuses") "status" else "class"))
   if (x$best_k == 1L) unit <- sub("es$", "", unit)
   cat(sprintf("\n-> Best model according to BIC%s: %d %s\n",
               if (is.null(within)) "" else paste(" under", within), x$best_k,
