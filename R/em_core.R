@@ -1855,20 +1855,45 @@ fit_em <- function(model_state, X, Y, ...) {
   # report, and the best of them is returned with `all_degenerate` set for the
   # model's own warning. With no degenerate restart this is the plain ranking,
   # in the same order, so such a fit does not move.
+  #
+  # A search that refills until enough admissible starts stand (the staged
+  # search below, `stage$refill = "until_kept"`) also runs on a winner that
+  # is still climbing (.em_still_climbing()). Such a winner can be a class
+  # sliding slowly onto a pile of tied scores that has not yet crossed the
+  # degeneracy screen's line, and where one survivor slides others may too:
+  # every survivor EM left unconverged is then run on with plain EM, in
+  # parallel, until it converges or the spike check stops it (a slide is
+  # stopped within a few dozen iterations), and the ranking and the finish
+  # are taken once more. A slide crosses the line and is set aside; a
+  # maximum settles and competes where it settled. Run on one winner at a
+  # time instead, each slide cost a finish run to its iteration cap before
+  # the next could be looked at. Every other search ranks once.
   select <- function(fitted) {
-    bad <- vapply(fitted, function(s) .em_state_degenerate(s, X), logical(1))
-    kept <- if (all(bad)) rep(TRUE, length(bad)) else !bad
-    best_model <- NULL
-    best_total_ll <- -Inf
-    for (i in seq_along(fitted)) {
-      current_ll <- ll_of(fitted[[i]])
-      record(current_ll, kdel_of(fitted[[i]]))
-      if (kept[i] && (is.null(best_model) || current_ll > best_total_ll)) {
-        best_total_ll <- current_ll
-        best_model    <- fitted[[i]]
+    final_lls   <<- numeric(0)
+    final_kdels <<- numeric(0)
+    guard <- identical(stage$refill, "until_kept") && isTRUE(refine)
+    repeat {
+      bad  <- vapply(fitted, function(s) .em_state_degenerate(s, X), logical(1))
+      kept <- if (all(bad)) rep(TRUE, length(bad)) else !bad
+      best_i <- NA_integer_
+      best_total_ll <- -Inf
+      for (i in which(kept)) {
+        current_ll <- ll_of(fitted[[i]])
+        if (is.na(best_i) || current_ll > best_total_ll) {
+          best_total_ll <- current_ll
+          best_i        <- i
+        }
       }
+      top <- qn_finish(fitted[kept], fitted[[best_i]])
+      if (!guard || all(bad) || !.em_still_climbing(top)) break
+      run <- which(kept & !vapply(fitted, function(s) isTRUE(s$converged), logical(1)))
+      if (!length(run)) break
+      fitted[run] <- .par_lapply(fitted[run],
+        .em_restart_runner(model_state, X, Y, max_iter, FALSE), n_cores = n_cores)
+      guard <- FALSE
     }
-    best <- finish(qn_finish(fitted[kept], best_model), fitted[kept], kept)
+    for (i in seq_along(fitted)) record(ll_of(fitted[[i]]), kdel_of(fitted[[i]]))
+    best <- finish(top, fitted[kept], kept)
     if (!is.null(best) && any(bad)) {
       best$start_degenerate <- bad
       best$n_set_aside      <- if (all(bad)) 0L else sum(bad)
@@ -1925,10 +1950,34 @@ fit_em <- function(model_state, X, Y, ...) {
     # start to the iteration ceiling, which is the cost the staging exists
     # to avoid. Where no survivor collapses this is the plain two-stage
     # search, unchanged.
+    #
+    # A model can ask instead for the refill to go on down the list until
+    # `n_keep` admissible survivors stand (`stage$refill = "until_kept"`).
+    # A second-order growth mixture with class-specific growth variances
+    # does: on data with a pile of tied scores its spikes outscore its
+    # admissible maxima after the short pass, so the whole shortlist and the
+    # one refill can all be spikes while the admissible maximum sits further
+    # down, among the starts that had not yet narrowed. Its spikes are
+    # stopped within a few dozen iterations (the spike check in
+    # fit_single_init()), so the refill costs little; the list is never
+    # extended past the `n_init` starts drawn.
     bad   <- vapply(fitted, function(s) .em_state_degenerate(s, X), logical(1))
-    nxt   <- ord[n_keep + seq_len(min(sum(bad), n_init - n_keep))]
-    nxt   <- nxt[!cbad[nxt]]
-    if (length(nxt)) fitted <- c(fitted, run2(nxt))
+    if (identical(stage$refill, "until_kept")) {
+      pos <- n_keep
+      while (sum(!bad) < n_keep && pos < n_init) {
+        nxt <- ord[(pos + 1L):min(n_init, pos + max(n_cores, n_keep - sum(!bad)))]
+        pos <- pos + length(nxt)
+        nxt <- nxt[!cbad[nxt]]
+        if (!length(nxt)) next
+        more   <- run2(nxt)
+        fitted <- c(fitted, more)
+        bad    <- c(bad, vapply(more, function(s) .em_state_degenerate(s, X), logical(1)))
+      }
+    } else {
+      nxt <- ord[n_keep + seq_len(min(sum(bad), n_init - n_keep))]
+      nxt <- nxt[!cbad[nxt]]
+      if (length(nxt)) fitted <- c(fitted, run2(nxt))
+    }
 
     # The warm start skips stage 1: ranking it against random starts on a short
     # pass would defeat its purpose, since the basin it seeds is the one a short
@@ -2016,6 +2065,21 @@ fit_em <- function(model_state, X, Y, ...) {
     !is.null(.one_score_cells(state$mm, X, exp(state$log_resp),
                               state$sample_weights)),
     error = function(e) FALSE))
+}
+
+# Whether a search's winner is still climbing: neither EM nor the Newton-type
+# finish converged, and the finish stopped (or never ran) with its largest
+# gradient component above `.em_climb_gradient`. A maximum on a flat ridge
+# also leaves the finish unconverged, but with a gradient of hundredths: the
+# book's sign-free curve-of-factors K 3 point stops at 0.023, while a class
+# still sliding onto a scale's floor stopped at 5206 (RECORDS.md, "0.8-A27
+# collapse"). The bar sits between them by orders of magnitude, and running
+# on a true maximum only returns it to where it was.
+.em_climb_gradient <- 1
+.em_still_climbing <- function(state) {
+  if (is.null(state) || isTRUE(state$converged)) return(FALSE)
+  g <- state$qn_finish$max_gradient
+  is.null(g) || !isTRUE(g <= .em_climb_gradient)
 }
 
 # The same test, built once per restart for fit_single_init()'s loop and taken

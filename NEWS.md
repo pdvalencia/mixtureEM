@@ -36,6 +36,40 @@ units short before; a factor mixture whose residual variances stay away from
 zero is unchanged to the last digit. Latent profile models, counts and binary
 outcomes keep their variances positive, as before.
 
+## Second-order growth mixtures no longer report a collapsed class when an admissible one exists
+
+With class-specific growth-factor variances (`psi = "variances"` or
+`"free"`), a class of a second-order growth mixture can close onto a pile of
+tied scores (a scale's floor) and score better than any meaningful
+solution. The search already set such starts aside, but its first short pass
+ranks them first, so on data with a large floor pile every start it went on
+with, and the replacements it drew once, could all be spikes: the fit then
+reported a collapsed class with a warning while an admissible maximum sat
+further down the list of starts. The search now keeps drawing from that list
+until enough admissible starts have converged (a fifth of `n_init`, at least
+four), within the `n_init` starts already drawn; collapsing starts are
+stopped within a few dozen iterations, so the extra starts cost little.
+Because a class can also close slowly, a best start that is still climbing
+when its search ends (neither EM nor the final Newton-type steps converged,
+and the largest gradient component is above 1) is not reported: every
+start EM left unconverged is run on with plain EM, in parallel, until it
+converges or collapses, and the starts are ranked again. A collapsing start
+is set aside; one that settles competes where it settled. A maximum on a
+flat ridge, which ends with a gradient of hundredths, is reported as before.
+On 90% subsamples of the chapter 9 data the search had reported such a
+slowly closing class, about 50 log-likelihood units above any admissible
+maximum; it now reports a converged admissible one (-2037.990, reached by 7
+starts, on one of them).
+
+What moves: only second-order fits with class-specific growth variances in
+which some start collapsed. On Wickrama et al.'s (2022) chapter 9 curve of
+factors with class-specific variances and the last occasion's anxiety
+residual fixed at zero, the fit goes from a collapsed class (-2111.87,
+every start set aside) to the admissible maximum, -2260.146, reached by 18
+starts; with that residual free, three classes reach -2277.457 and four
+-2209.393, where every start had collapsed before. Fits where no start
+collapsed are unchanged to the last digit.
+
 ## A factor of curves without each outcome's own growth-factor covariance
 
 On `fit_gmm(second_order = "factor_of_curves")`, `constraints` now takes

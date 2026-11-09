@@ -362,7 +362,12 @@
   # are built: near a maximum with a class almost flat in some direction the
   # modified step cannot bring the gradient under the finish's bar either,
   # and would build one at every iteration in the same way.
-  state$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L)
+  # With class-specific growth variances a class can close onto a pile of
+  # tied scores, and such spikes lead the short pass: the staged search then
+  # refills its survivors until enough admissible ones stand (fit_em()).
+  state$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L,
+                          refill = if (!identical(sp$psi, "equal") && length(sp$r2))
+                                     "until_kept")
   state$em_squarem <- NULL
   state$em_finish_after <- NULL
   state$qn_curvature <- list(analytic = TRUE, em_finish_after = 50L,

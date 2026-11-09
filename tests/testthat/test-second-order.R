@@ -96,6 +96,27 @@ test_that("a factor of curves can drop each outcome's own growth-factor covarian
   expect_equal(ncol(fit1$growth$second_order$psi1_cov), 2L)
 })
 
+test_that("only class-specific growth variances refill the staged search until enough admissible starts stand", {
+  X <- .sog_sim("cf", 200, 21)
+  st <- function(psi, re = "intercept_slope")
+    suppressWarnings(.sog_fit(X, "curve_of_factors", psi = psi, random_effects = re))$mm$em_stage1
+  expect_identical(st("variances")$refill, "until_kept")
+  expect_identical(st("free")$refill, "until_kept")
+  expect_null(st("equal")$refill)
+  expect_null(st("variances", "none")$refill)
+})
+
+test_that("a winner is still climbing only when unconverged with a steep finish gradient", {
+  st <- function(conv, g) list(converged = conv,
+                               qn_finish = if (!is.null(g)) list(max_gradient = g))
+  expect_false(.em_still_climbing(NULL))
+  expect_false(.em_still_climbing(st(TRUE, 5206)))
+  expect_false(.em_still_climbing(st(FALSE, 0.023)))
+  expect_true(.em_still_climbing(st(FALSE, 5206)))
+  expect_true(.em_still_climbing(st(FALSE, NULL)))
+  expect_true(.em_still_climbing(st(FALSE, NaN)))
+})
+
 test_that("growth_estimates() leaves only the fixed marker values without a standard error", {
   X <- .sog_sim("cf", 300, 13)
   fit <- .sog_fit(X, "curve_of_factors",
