@@ -74,7 +74,7 @@ test_that("fit_lcga() recovers known trajectories", {
          outer(ifelse(cls == 1, 1.1, -0.1), 0:3)
   y   <- matrix(rbinom(n * 4, 1, plogis(eta)), n, 4)
 
-  fit <- fit_lcga(y, times = 4, n_classes = 2, n_init = 10, random_state = 11)
+  fit <- fit_lcga(y, times = 4, n_classes = 2, n_init = 10, random_state = 11, family = "binomial")
 
   # Classes come back sorted by size, so identify them by shape rather than
   # position: the generating classes differ mainly in slope.
@@ -98,9 +98,9 @@ test_that("a degree-d trajectory has d + 1 coefficients per class", {
   y <- matrix(rbinom(400 * 5, 1, 0.5), 400, 5)
 
   lin  <- fit_lcga(y, times = 5, n_classes = 2, degree = 1, n_init = 2,
-                   random_state = 1)
+                   random_state = 1, family = "binomial")
   quad <- fit_lcga(y, times = 5, n_classes = 2, degree = 2, n_init = 2,
-                   random_state = 1)
+                   random_state = 1, family = "binomial")
 
   expect_equal(dim(lin$growth$coefficients),  c(2, 2))
   expect_equal(dim(quad$growth$coefficients), c(2, 3))
@@ -114,12 +114,12 @@ test_that("fit_lcga() rejects inputs it cannot model", {
 
   # A degree-3 curve through 4 occasions reproduces the occasion means exactly,
   # leaving nothing for the growth constraint to restrict.
-  expect_error(fit_lcga(y, times = 4, degree = 3), "at least 5 occasions")
-  expect_error(fit_lcga(y, times = 4, time_scores = c(0, 1, 2)),
+  expect_error(fit_lcga(y, times = 4, degree = 3, family = "binomial"), "at least 5 occasions")
+  expect_error(fit_lcga(y, times = 4, time_scores = c(0, 1, 2), family = "binomial"),
                "one value per occasion")
-  expect_error(fit_lcga(y, times = 2, n_classes = 2),
+  expect_error(fit_lcga(y, times = 2, n_classes = 2, family = "binomial"),
                "LCGA models one repeated outcome")
-  expect_error(fit_lcga(matrix(rnorm(200 * 4), 200, 4), times = 4),
+  expect_error(fit_lcga(matrix(rnorm(200 * 4), 200, 4), times = 4, family = "binomial"),
                "values in \\{0, 1\\}")
 })
 
@@ -135,7 +135,7 @@ test_that("unobserved occasions are handled by FIML, not deletion", {
   y_miss[sample(seq_len(n), 120), 3] <- NA   # wave 3 attrition
 
   fit <- fit_lcga(y_miss, times = 4, n_classes = 2, n_init = 5,
-                  random_state = 4)
+                  random_state = 4, family = "binomial")
 
   # Every case is still in the analysis: FIML drops the missing cell, not the row.
   expect_equal(nrow(fit$data), n)
@@ -155,10 +155,10 @@ test_that("time_scores set the meaning of the intercept and slope", {
          outer(ifelse(cls == 1, 1.0, 0.0), 0:3)
   y   <- matrix(rbinom(n * 4, 1, plogis(eta)), n, 4)
 
-  a <- fit_lcga(y, times = 4, n_classes = 2, n_init = 5, random_state = 2)
+  a <- fit_lcga(y, times = 4, n_classes = 2, n_init = 5, random_state = 2, family = "binomial")
   # Doubling the spacing halves every slope and leaves the fit itself untouched.
   b <- fit_lcga(y, times = 4, n_classes = 2, n_init = 5, random_state = 2,
-                time_scores = c(0, 2, 4, 6))
+                time_scores = c(0, 2, 4, 6), family = "binomial")
 
   expect_equal(a$metrics$ll, b$metrics$ll, tolerance = 1e-6)
   expect_equal(a$growth$coefficients[, 1], b$growth$coefficients[, 1],
@@ -174,9 +174,9 @@ test_that("wide and long input describe the same model", {
   long <- data.frame(id = rep(seq_len(n), 4), t = rep(0:3, each = n),
                      u = as.vector(y))
 
-  wide <- fit_lcga(y, times = 4, n_classes = 2, n_init = 5, random_state = 9)
+  wide <- fit_lcga(y, times = 4, n_classes = 2, n_init = 5, random_state = 9, family = "binomial")
   lng  <- fit_lcga(long, id = "id", time = "t", item = "u", n_classes = 2,
-                   n_init = 5, random_state = 9)
+                   n_init = 5, random_state = 9, family = "binomial")
 
   expect_equal(wide$metrics$ll, lng$metrics$ll, tolerance = 1e-8)
   expect_equal(wide$growth$coefficients, lng$growth$coefficients,
@@ -200,7 +200,7 @@ test_that("a distal outcome rides the existing three-step machinery", {
   # so no fallback warning is due.
   expect_no_warning(fit <- suppressMessages(
     fit_lcga(y, times = 4, n_classes = 2, outcome = distal,
-             n_init = 5, random_state = 1)))
+             n_init = 5, random_state = 1, family = "binomial")))
 
   # Trajectory class -> distal outcome is the commonest applied design of all,
   # so the recovered class means matter as much as the trajectories.
@@ -216,7 +216,7 @@ test_that("an LCGA fit reaches the rest of the package", {
          outer(ifelse(cls == 1, 1.1, -0.1), 0:3)
   y   <- matrix(rbinom(n * 4, 1, plogis(eta)), n, 4)
 
-  fit <- fit_lcga(y, times = 4, n_classes = 2, n_init = 5, random_state = 1)
+  fit <- fit_lcga(y, times = 4, n_classes = 2, n_init = 5, random_state = 1, family = "binomial")
 
   expect_no_error(capture.output(print(fit)))
   expect_no_error(capture.output(summary(fit)))
@@ -240,8 +240,8 @@ test_that("the longitudinal wrappers refuse groups and item effects by name", {
   set.seed(3)
   y <- matrix(rbinom(240, 1, 0.5), 60, 4)
   g <- rep(1:2, 30)
-  expect_error(fit_lcga(y, times = 4, group = g), "multiple-group.*`group`")
-  expect_error(fit_gmm(y + rnorm(240), times = 4, group = g), "multiple-group.*`group`")
+  expect_error(fit_lcga(y, times = 4, group = g, family = "binomial"), "multiple-group.*`group`")
+  expect_error(fit_gmm(y + rnorm(240), times = 4, group = g, family = "gaussian"), "multiple-group.*`group`")
   expect_error(fit_rmlca(y, times = 2, group = g), "multiple-group.*`group`")
   expect_error(fit_rmlca(y, times = 2, predictors_items = list(V1 = ~ x)),
                "direct effects.*`predictors_items`")

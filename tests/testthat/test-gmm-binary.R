@@ -127,8 +127,15 @@ test_that("the binary arguments are checked", {
   Y <- .bg_sim(n = 60)
   expect_error(fit_gmm(Y, times = 4, family = "binomial", residual = "constant"),
                "no residual variance")
-  expect_error(fit_gmm(Y, times = 4, family = "binomial", random_effects = "none"),
-               "fit_lcga")
+  # With no random effects it is the binary LCGA, and returns that fit
+  # (0.8-A15).
+  a <- suppressWarnings(fit_gmm(Y, times = 4, family = "binomial",
+                                random_effects = "none", n_init = 2,
+                                random_state = 1))
+  b <- suppressWarnings(fit_lcga(Y, times = 4, family = "binomial",
+                                 n_init = 2, random_state = 1))
+  expect_s3_class(a, "lcga")
+  expect_identical(a$metrics$ll, b$metrics$ll)
   expect_error(fit_gmm(Y, times = 4, family = "binomial",
                        growth_predictors = rnorm(60)), "not available yet")
   expect_error(fit_gmm(Y, times = 4, family = "binomial", n_quadrature = 0),

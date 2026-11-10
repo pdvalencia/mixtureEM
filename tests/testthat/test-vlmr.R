@@ -112,7 +112,7 @@ test_that("vlmr_test() on two growth fits: the adjusted statistic and its p-valu
   off <- list(categorical = 0, latent = 0, variances = 0)
   f <- lapply(1:2, function(k) fit_gmm(y, n_classes = k, times = 4,
     random_effects = "none", n_init = 3, random_state = 1,
-    bayes_constants = off, n_cores = 1))
+    bayes_constants = off, n_cores = 1, family = "gaussian"))
   v <- vlmr_test(f[[1]], f[[2]])
   expect_s3_class(v, "vlmr_test")
   expect_equal(v$df, f[[2]]$metrics$n_params - f[[1]]$metrics$n_params)
@@ -135,7 +135,7 @@ test_that("a one-class growth model is finished like a larger one", {
     matrix(rnorm(n * 4, 0, 0.7), n, 4)
   f <- fit_gmm(y, n_classes = 1, times = 4, n_init = 1, random_state = 1,
                bayes_constants = list(categorical = 0, latent = 0, variances = 0),
-               n_cores = 1)
+               n_cores = 1, family = "gaussian")
   expect_false(is.null(f$qn_finish))
 })
 

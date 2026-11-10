@@ -106,9 +106,7 @@ generate_synthetic_data <- function(mm, classes, N) {
         poisson  = rpois(Tn, lambda = m_i),
         zip      = rpois(Tn, lambda = m_i) * (runif(Tn) >= pz[classes[i], ]),
         negbin   = stats::rnbinom(Tn, mu = m_i, size = 1 / pmax(
-          mm$parameters$overdispersion[classes[i], ], 1e-12)),
-        gaussian = rnorm(Tn, mean = m_i,
-                         sd = sqrt(mm$parameters$dispersion[classes[i]])))
+          mm$parameters$overdispersion[classes[i], ], 1e-12)))
     }
     return(X_gen)
 

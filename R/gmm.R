@@ -392,9 +392,10 @@
 #'     they start and in how fast they change.
 #'   * `"intercept"` — the intercept only. Cases in a class start at different
 #'     levels but change in parallel.
-#'   * `"none"` — no random effects, which is latent class growth analysis; the
-#'     same model as `fit_lcga(family = "gaussian")`, but with the residual
-#'     variances free over occasions by default.
+#'   * `"none"` — no random effects, which is latent class growth analysis
+#'     (LCGA): LCGA is a GMM with no within-class variation in the growth
+#'     factors. `fit_lcga(family = "gaussian")` returns this fit, and with
+#'     `family = "binomial"` this returns `fit_lcga(family = "binomial")`'s.
 #'   * `"all"` — every growth factor, including a quadratic or higher term.
 #'
 #'   With several outcomes a keyword applies to each outcome's curve. Or name
@@ -534,9 +535,11 @@
 #'   `growth_predictors`, `fix`, `residual_equal = FALSE`,
 #'   `residual = "constant"` or `family = "binomial"`. See Hancock, Kuo and
 #'   Lawrence (2001) and Wickrama, Lee, O'Neal and Lorenz (2022, ch. 9).
-#' @param family Distribution of the outcome given class and random effects:
-#'   `"gaussian"` (the default) for a continuous outcome, `"binomial"` for a
-#'   binary one in `{0, 1}`, modelled on the logit scale (see Details).
+#' @param family Required. Distribution of the outcome given class and random
+#'   effects: `"gaussian"` for a continuous outcome, `"binomial"` for a
+#'   binary one in `{0, 1}`, modelled on the logit scale (see Details). There
+#'   is no default: the outcome's distribution is the model's most
+#'   consequential choice.
 #'   `residual`, `residual_equal`, `growth_predictors` and `fix` apply to the
 #'   continuous outcome only.
 #' @param n_quadrature `family = "binomial"` only: the density of the
@@ -621,7 +624,8 @@
 #' icept <- ifelse(cls == 1, 3, 1) + rnorm(n, 0, 1)
 #' slope <- ifelse(cls == 1, 1.0, 0.2) + rnorm(n, 0, 0.4)
 #' y <- outer(icept, rep(1, 4)) + outer(slope, 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
-#' fit <- fit_gmm(y, times = 4, n_classes = 2, n_init = 10, random_state = 1)
+#' fit <- fit_gmm(y, times = 4, n_classes = 2, family = "gaussian",
+#'                n_init = 10, random_state = 1)
 #' fit
 #' }
 #' @export
@@ -652,6 +656,10 @@ fit_gmm <- function(indicator,
   .refuse_wrapper_dots("fit_gmm", names(match.call(expand.dots = FALSE)$...))
   residual_given <-!missing(residual) || !missing(residual_equal) ||
     !is.null(residual_covariances)
+  # As in fit_lcga(): the outcome's distribution is never assumed.
+  if (missing(family))
+    stop(paste0("`family` is required: \"gaussian\" (continuous outcome) or ",
+                "\"binomial\" (0/1 outcome)."), call. = FALSE)
   family         <- match.arg(family)
   # A character vector naming growth factors picks the random ones directly;
   # a single keyword picks them by position, for every outcome alike.
@@ -713,9 +721,19 @@ fit_gmm <- function(indicator,
       stop(paste0("A binary growth mixture model takes one repeated outcome ",
                   "and a `random_effects` keyword; several outcomes are ",
                   "available for family = \"gaussian\" only."), call. = FALSE)
-    if (identical(random_effects, "none"))
-      stop(paste0("With no random effects this is a latent class growth ",
-                  "model: use fit_lcga(family = \"binomial\")."), call. = FALSE)
+    # With no random effects a binary growth mixture model is the binary
+    # latent class growth model, so it is fitted as one: both doors return
+    # the same fit.
+    if (identical(random_effects, "none")) {
+      mc <- match.call()
+      mc[[1L]] <- fit_lcga
+      mc$random_effects <- NULL
+      mc$psi <- NULL
+      mc$n_quadrature <- NULL
+      fit <- eval(mc, parent.frame())
+      fit$call <- match.call()
+      return(fit)
+    }
     fit <- .fit_gmm_binary(prep, n_classes, degree, random_effects, psi,
                            time_scores, n_quadrature,
                            if (is.null(predictors)) NULL else

@@ -279,10 +279,10 @@ test_that("growth models are scored from one column per occasion", {
   y[sample(length(y), 40)] <- NA
   u  <- matrix(rbinom(n * 4, 1, plogis(c(-1, 1)[z] + outer(c(.2, -.3)[z], 0:3))), n, 4)
   fits <- suppressWarnings(list(
-    gmm  = fit_gmm(y, times = 4, n_classes = 2, n_init = 3, random_state = 1),
+    gmm  = fit_gmm(y, times = 4, n_classes = 2, n_init = 3, random_state = 1, family = "gaussian"),
     pred = fit_gmm(y, times = 4, n_classes = 2, n_init = 3, random_state = 1,
-                   predictors = data.frame(x = x), n_steps = 1),
-    lcga = fit_lcga(u, times = 4, n_classes = 2, n_init = 3, random_state = 1)))
+                   predictors = data.frame(x = x), n_steps = 1, family = "gaussian"),
+    lcga = fit_lcga(u, times = 4, n_classes = 2, n_init = 3, random_state = 1, family = "binomial")))
   nd <- list(gmm = y, pred = data.frame(y, x = x), lcga = u)
   for (nm in names(fits))
     expect_equal(predict(fits[[nm]], nd[[nm]], "posterior"),
@@ -292,7 +292,7 @@ test_that("growth models are scored from one column per occasion", {
   expect_equal(predict(fits$pred, data.frame(x = x, y)), class_assignments(fits$pred))
   expect_error(predict(fits$gmm, y[, 1:3]), "3 occasion columns")
   gp <- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, n_init = 2,
-                                 random_state = 1, growth_predictors = data.frame(x = x)))
+                                 random_state = 1, growth_predictors = data.frame(x = x), family = "gaussian"))
   expect_error(predict(gp, y), "growth predictor 'x'")
 })
 
@@ -348,7 +348,7 @@ test_that("growth models with growth predictors score each case's own means", {
   f <- suppressWarnings(fit_gmm(y, n_classes = 2, times = 4,
                                 random_effects = "intercept",
                                 growth_predictors = gp, n_init = 3,
-                                random_state = 1, n_cores = 1))
+                                random_state = 1, n_cores = 1, family = "gaussian"))
   nd <- data.frame(y, gp)
   expect_equal(predict(f, nd, type = "posterior"),
                class_assignments(f, type = "posterior"),

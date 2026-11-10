@@ -74,7 +74,7 @@ test_that("a weighted growth pair returns the scaled statistic", {
   fits <- lapply(c("equal", "variances"), function(p)
     suppressMessages(suppressWarnings(fit_gmm(
       Y, times = 5, n_classes = 2, psi = p, weights = w, n_init = 2,
-      random_state = 1))))
+      random_state = 1, family = "gaussian"))))
   t <- lr_test(fits[[1]], fits[[2]])
   expect_true(isTRUE(t$scaled))
   expect_true(is.finite(t$scaling_factor))

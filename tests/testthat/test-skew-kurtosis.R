@@ -19,7 +19,7 @@
   suppressWarnings(suppressMessages(
     fit_gmm(y, n_classes = K, times = 4, time_scores = 0:3,
             random_effects = "none", n_init = 3, random_state = 1,
-            n_cores = 1)))
+            n_cores = 1, family = "gaussian")))
 
 test_that("the sample statistics satisfy their defining identities", {
   y <- .sk_data(150)

@@ -93,7 +93,7 @@ test_that("a growth sweep bootstraps its own fits; an LTA sweep refuses", {
   Y <- outer(2 * g, 0:3) + matrix(rnorm(n * 4), n)
   expect_no_error(suppressWarnings(cmp <- compare_longitudinal(
     Y, k_range = 1:2, model = "gmm", times = 4, n_init = 3, n_cores = 1,
-    verbose = FALSE, blrt = TRUE, blrt_reps = 3)))
+    verbose = FALSE, blrt = TRUE, blrt_reps = 3, family = "gaussian")))
   expect_true(is.finite(cmp$fit_table$BLRT_p[2]))
   expect_equal(cmp$blrt$K2$obs_diff,
                2 * (cmp$fit_table$LL[2] - cmp$fit_table$LL[1]))

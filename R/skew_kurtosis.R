@@ -75,7 +75,7 @@
 #' y <- outer(ifelse(cls == 1, 3, 1), rep(1, 4)) +
 #'   outer(ifelse(cls == 1, 1, 0.2), 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
 #' fit <- fit_gmm(y, n_classes = 2, times = 4, random_effects = "none",
-#'                n_init = 3, random_state = 1)
+#'                family = "gaussian", n_init = 3, random_state = 1)
 #' skew_kurtosis_test(fit, nsim = 20, seed = 1)
 #' }
 #' @export

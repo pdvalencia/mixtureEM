@@ -58,7 +58,11 @@ colnames(Y) <- paste0("score_t", 1:5)
 
 ## LCGA first
 
-An LCGA with a linear curve per class:
+An LCGA with a linear curve per class. LCGA is a GMM with no within-class
+variation in the growth factors, so for a continuous outcome
+`fit_lcga(family = "gaussian")` returns exactly the fit of
+`fit_gmm(random_effects = "none")`: one curve per class, and one residual
+variance per occasion shared by the classes.
 
 ```{r lcga}
 fit_lcga2 <- fit_lcga(Y, times = 5, n_classes = 2, family = "gaussian",
@@ -73,7 +77,7 @@ fit_lcga2
 
 ```{r gmm, cache = TRUE}
 fit_gmm2 <- fit_gmm(Y, times = 5, n_classes = 2, n_init = 15,
-                    random_state = 5)
+                    random_state = 5, family = "gaussian")
 fit_gmm2
 ```
 
@@ -150,7 +154,7 @@ results  <- summary(fit_cov)
 x_growth <- rnorm(n)
 fit_gp   <- fit_gmm(Y, times = 5, n_classes = 2,
                     growth_predictors = x_growth,
-                    n_init = 15, random_state = 5)
+                    n_init = 15, random_state = 5, family = "gaussian")
 print(fit_gp)
 ```
 
@@ -175,7 +179,7 @@ solutions have to beat:
 
 ```{r enumerate, eval = FALSE}
 compare_longitudinal(Y, model = "gmm", times = 5, k_range = 1:3,
-                     n_init = 15, random_state = 5)
+                     n_init = 15, random_state = 5, family = "gaussian")
 ```
 
 `blrt()` takes the fitted model itself, so the bootstrapped comparison is
@@ -219,7 +223,7 @@ Z  <- outer(ifelse(c2 == 1, 6, 2) + rnorm(m, 0, 0.9), rep(1, 5)) +
   outer(ifelse(c2 == 1, -0.7, 0.05), waves) +
   matrix(rnorm(m * 5, 0, 0.8), m, 5)
 fit_neg <- fit_gmm(Z, times = 5, n_classes = 2, n_init = 10,
-                   random_state = 1)
+                   random_state = 1, family = "gaussian")
 ```
 
   The log-likelihood and BIC of such a fit are a valid maximum, but the

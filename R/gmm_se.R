@@ -116,7 +116,8 @@
 #' icept <- ifelse(cls == 1, 3, 1) + rnorm(n, 0, 1)
 #' slope <- ifelse(cls == 1, 1.0, 0.2) + rnorm(n, 0, 0.4)
 #' y <- outer(icept, rep(1, 4)) + outer(slope, 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
-#' fit <- fit_gmm(y, times = 4, n_classes = 2, n_init = 10, random_state = 1)
+#' fit <- fit_gmm(y, times = 4, n_classes = 2, family = "gaussian",
+#'                n_init = 10, random_state = 1)
 #' growth_estimates(fit)
 #' }
 #' @export
@@ -190,8 +191,6 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   if (identical(g$model, "lcga")) {
     g$coefficients <- mm$parameters$coefs
     g$fitted <- .lcga_fitted(mm)
-    if (identical(g$family, "gaussian"))
-      g$residual_variance <- mm$parameters$dispersion
     if (identical(g$family, "zip"))
       g$inflation <- mm$parameters$inflation
     if (identical(g$family, "negbin"))

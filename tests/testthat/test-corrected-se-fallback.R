@@ -17,7 +17,7 @@ test_that("a growth step 1 carries the three-step correction, and widens the SEs
   s <- .fallback_sim()
   fits <- list(
     gmm  = suppressMessages(suppressWarnings(
-      fit_gmm(s$Y, times = 5, n_classes = 2, n_init = 2, random_state = 1))),
+      fit_gmm(s$Y, times = 5, n_classes = 2, n_init = 2, random_state = 1, family = "gaussian"))),
     lcga = suppressMessages(suppressWarnings(
       fit_lcga(s$Y, times = 5, n_classes = 2, family = "gaussian", n_init = 2,
                random_state = 1))))
@@ -37,7 +37,7 @@ test_that("the growth step-1 term does not depend on how step 1 is packed", {
   # a change, so the corrected variance must not move.
   s   <- .fallback_sim()
   fit <- suppressMessages(suppressWarnings(
-    fit_gmm(s$Y, times = 5, n_classes = 2, n_init = 2, random_state = 1)))
+    fit_gmm(s$Y, times = 5, n_classes = 2, n_init = 2, random_state = 1, family = "gaussian")))
   f1 <- suppressMessages(add_covariates(fit, s$x))
   local_mocked_bindings(.qn_sn_psi_unit = function(ms) {
     Lr <- ms$design[, ms$r_cols, drop = FALSE]
@@ -51,7 +51,7 @@ test_that("the growth step-1 term does not depend on how step 1 is packed", {
 test_that("a growth step 1 carries the two-step step-1 term, and widens the SEs", {
   s   <- .fallback_sim()
   fit <- suppressMessages(suppressWarnings(
-    fit_gmm(s$Y, times = 5, n_classes = 2, n_init = 2, random_state = 1)))
+    fit_gmm(s$Y, times = 5, n_classes = 2, n_init = 2, random_state = 1, family = "gaussian")))
   expect_no_warning(f2 <- suppressMessages(add_covariates(fit, s$x, steps = 2)))
   expect_match(f2$sm$parameters$V_method, "Two-step pseudo-ML")
   f2_hes <- suppressMessages(add_covariates(fit, s$x, steps = 2, se = "hessian"))

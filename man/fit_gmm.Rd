@@ -60,9 +60,10 @@ the standard growth mixture model. Cases in a class differ both in where
 they start and in how fast they change.
 \item \code{"intercept"} — the intercept only. Cases in a class start at different
 levels but change in parallel.
-\item \code{"none"} — no random effects, which is latent class growth analysis; the
-same model as \code{fit_lcga(family = "gaussian")}, but with the residual
-variances free over occasions by default.
+\item \code{"none"} — no random effects, which is latent class growth analysis
+(LCGA): LCGA is a GMM with no within-class variation in the growth
+factors. \code{fit_lcga(family = "gaussian")} returns this fit, and with
+\code{family = "binomial"} this returns \code{fit_lcga(family = "binomial")}'s.
 \item \code{"all"} — every growth factor, including a quadratic or higher term.
 }
 
@@ -220,9 +221,11 @@ Not available yet with
 \code{residual = "constant"} or \code{family = "binomial"}. See Hancock, Kuo and
 Lawrence (2001) and Wickrama, Lee, O'Neal and Lorenz (2022, ch. 9).}
 
-\item{family}{Distribution of the outcome given class and random effects:
-\code{"gaussian"} (the default) for a continuous outcome, \code{"binomial"} for a
-binary one in \verb{\{0, 1\}}, modelled on the logit scale (see Details).
+\item{family}{Required. Distribution of the outcome given class and random
+effects: \code{"gaussian"} for a continuous outcome, \code{"binomial"} for a
+binary one in \verb{\{0, 1\}}, modelled on the logit scale (see Details). There
+is no default: the outcome's distribution is the model's most
+consequential choice.
 \code{residual}, \code{residual_equal}, \code{growth_predictors} and \code{fix} apply to the
 continuous outcome only.}
 
@@ -376,7 +379,8 @@ cls <- rbinom(n, 1, 0.5)
 icept <- ifelse(cls == 1, 3, 1) + rnorm(n, 0, 1)
 slope <- ifelse(cls == 1, 1.0, 0.2) + rnorm(n, 0, 0.4)
 y <- outer(icept, rep(1, 4)) + outer(slope, 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
-fit <- fit_gmm(y, times = 4, n_classes = 2, n_init = 10, random_state = 1)
+fit <- fit_gmm(y, times = 4, n_classes = 2, family = "gaussian",
+               n_init = 10, random_state = 1)
 fit
 }
 }

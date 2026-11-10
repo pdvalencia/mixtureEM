@@ -157,10 +157,9 @@ e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
   # quantity per pattern, so on the full rows each iteration's case-level work
   # (the E-step's normalisation, the responsibilities, the class sizes) is pure
   # overhead, which at n = 50,000 and 32 patterns was half its time.
-  # So does the latent class growth model of a discrete outcome (R/lcga.R),
-  # whose likelihood is likewise a function of the pattern and whose M-step
-  # takes case weights; a Gaussian outcome rarely repeats, and stays on its
-  # rows. The binary growth mixture's start pool is one such fit, and on the
+  # So does the latent class growth model (R/lcga.R; every family it fits is
+  # discrete), whose likelihood is likewise a function of the pattern and
+  # whose M-step takes case weights. The binary growth mixture's start pool is one such fit, and on the
   # full rows of n = 50,000 one of its starts took five minutes.
   # The ordinal family is the multinoulli one with a ragged category count
   # (R/ordinal.R): the same per-class category probabilities, the same
@@ -184,8 +183,7 @@ e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
   # likelihood is a function of that pattern alone.
   categorical <- c("bernoulli", "bernoulli_nan", "multinoulli",
                    "multinoulli_nan", "ordinal", "ordinal_nan")
-  lcga_discrete <- inherits(model_state$mm, "lcga") &&
-    !identical(model_state$mm$family, "gaussian")
+  lcga_discrete <- inherits(model_state$mm, "lcga")
   rm_discrete <- class(model_state$mm)[1] %in% c("time_blocks", "group_blocks") &&
     length(model_state$mm$models) > 0L &&
     all(vapply(model_state$mm$models, function(m) class(m)[1] %in% categorical,
@@ -666,17 +664,10 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 # The latent class growth priors (R/lcga.R), as the M-step maximises them: the
 # binomial and Poisson pseudo-rows of .lcga_prior_rows(), whose weighted
 # log-likelihood is the log-prior (kernels only -- the response is a fraction,
-# and no normalising constant depends on the parameters), and the Gaussian
-# residual-variance term of m_step.lcga(). `cen` is .lcga_marginal()'s output.
+# and no normalising constant depends on the parameters). `cen` is
+# .lcga_marginal()'s output.
 .lcga_log_prior <- function(mm, cen) {
-  K   <- mm$n_components
   fam <- mm$fam
-  if (fam$name == "gaussian") {
-    a <- .bayes_alpha(mm, "variances")
-    if (a <= 0) return(0)
-    v <- pmax(mm$parameters$dispersion, 1e-300)
-    return(-0.5 * (a / K) * sum(log(v) + cen$s2 / v))
-  }
   pr <- .lcga_prior_rows(mm, cen)
   if (!length(pr$y)) return(0)
   mu <- fam$linkinv(pr$D %*% t(mm$parameters$coefs))      # U x K

@@ -19,8 +19,9 @@ lcga_model(
 \item{design}{Numeric matrix with one row per occasion and one column per
 growth coefficient, as built by the polynomial in the time scores.}
 
-\item{family}{Character. \code{"binomial"}, \code{"gaussian"}, \code{"poisson"}, \code{"zip"}
-or \code{"negbin"}.}
+\item{family}{Character. \code{"binomial"}, \code{"poisson"}, \code{"zip"} or \code{"negbin"}.
+A continuous outcome's LCGA is a growth mixture model with no random
+effects (\code{\link[=fit_gmm]{fit_gmm()}} with \code{random_effects = "none"}).}
 
 \item{dispersion_structure}{Character. For \code{family = "negbin"}, whether the
 overdispersion is one value per occasion shared by the classes

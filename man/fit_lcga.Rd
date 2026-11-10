@@ -42,20 +42,18 @@ exceed \code{times - 2}. In practice that means three time points support a
 linear pattern, four a quadratic as well, and five a cubic (Berlin et al.,
 2014, p. 191).}
 
-\item{family}{Distribution of the outcome given class, which also sets the
-link the trajectory is linear on:
+\item{family}{Required. Distribution of the outcome given class, which also
+sets the link the trajectory is linear on. There is no default: the
+outcome's distribution is the model's most consequential choice.
 \itemize{
 \item \code{"binomial"} — a binary outcome in \verb{\{0, 1\}}, logit link. The trajectory
 is a curve in the probability of the event.
 \item \code{"gaussian"} — a continuous outcome, identity link. The trajectory is a
-curve in the mean, and each class also carries a residual variance,
-constant across occasions. This is LCGA in the sense of Nagin's
-censored-normal model without the censoring, and the no-random-effects
-special case of a growth mixture model. A class with more than 90\% of
-its scores, over all occasions, on one value (a floor of zeros, say) has
-no residual spread left; a start that ends there is set aside, as in
-every model the package fits, and a warning is given only if every start
-did.
+curve in the mean, with one residual variance per occasion, the same in
+every class. LCGA is a GMM with no within-class variation in the growth
+factors, so this is fitted by \code{\link[=fit_gmm]{fit_gmm()}} with \code{random_effects = "none"}, and the result is that function's (class \code{"gmm"}). Its options
+pass through \code{...}: \verb{residual = "constant", residual_equal = FALSE}
+gives one residual variance per class, constant over occasions.
 \item \code{"poisson"} — a count outcome, log link. The trajectory is a curve in the
 event rate. Counts must be whole and non-negative. A Poisson count's
 variance equals its mean; for counts that spread more, use \code{"negbin"}.
@@ -116,10 +114,10 @@ and its companions, \code{n_init}, \code{random_state}, \code{weights}, \code{st
 \code{cluster}.}
 }
 \value{
-An object of class \code{c("lcga", "mixture_model")}. In addition to the
+An object of class \code{c("lcga", "mixture_model")}; for
+\code{family = "gaussian"}, the \code{\link[=fit_gmm]{fit_gmm()}} fit (class \code{c("gmm", "mixture_model")}). In addition to the
 usual fields it carries \verb{$growth}, holding the design matrix, time scores,
 family, per-class coefficients, the fitted trajectories, and — for
-\code{family = "gaussian"} — the per-class residual variance, or — for
 \code{family = "zip"} — the per-class inflation logits (\code{inflation}, one
 column per inflation coefficient) and the probability of a structural
 zero they imply (\code{inflation_probability}: one per class, or a K x T
@@ -177,7 +175,8 @@ cls <- rbinom(n, 1, 0.5)
 eta <- outer(ifelse(cls == 1, 0.0, -0.8), rep(1, 4)) +
   outer(ifelse(cls == 1, 1.1, -0.1), 0:3)
 y <- matrix(rbinom(n * 4, 1, plogis(eta)), n, 4)
-fit <- fit_lcga(y, times = 4, n_classes = 2, n_init = 5, random_state = 1)
+fit <- fit_lcga(y, times = 4, n_classes = 2, family = "binomial",
+                n_init = 5, random_state = 1)
 fit
 }
 }

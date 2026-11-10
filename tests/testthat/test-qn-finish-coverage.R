@@ -92,7 +92,7 @@
     set.seed(6); Y <- outer(rnorm(200, rep(c(0, 3), each = 100)), 0:3 * .5, "+") +
       matrix(rnorm(800, sd = .5), 200)
     list(fit = .cov_q(fit_gmm(Y, times = 4, n_classes = 2, n_init = 2,
-                              random_state = 1)))
+                              random_state = 1, family = "gaussian")))
   },
   binary_growth     = function() {
     set.seed(7); b <- rnorm(200, rep(c(-1, 1), each = 100))

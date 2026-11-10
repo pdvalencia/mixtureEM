@@ -30,9 +30,9 @@
   colnames(Y) <- paste0(c("dep_", "anx_"), rep(1:4, each = 2))
   Y
 }
-.mp_fit <- function(Y, ...) .mp_q(fit_gmm(Y, times = 4, n_classes = 2,
-                                          n_init = 4, random_state = 1,
-                                          n_cores = 1, ...))
+.mp_fit <- function(Y, family = "gaussian", ...)
+  .mp_q(fit_gmm(Y, times = 4, n_classes = 2, n_init = 4, random_state = 1,
+                n_cores = 1, family = family, ...))
 .mp_pairs <- list("occasion", "dep@T2 with dep@T3")
 
 test_that("several outcomes get one growth curve each, in time-major order", {

@@ -98,8 +98,7 @@
   cells <- .gaussian_variance_cells(.lpa_cov_view(mm) %||% mm)
   m <- if (is.null(cells)) rep(NA_integer_, nrow(hits))
        else match(paste(hits$class, hits$col), paste(cells$class, cells$col))
-  hits$variance <- if (inherits(mm, "lcga")) mm$parameters$dispersion[hits$class]
-                   else if (is.null(cells)) NA_real_ else cells$variance[m]
+  hits$variance <- if (is.null(cells)) NA_real_ else cells$variance[m]
   hits$mean     <- if (is.null(cells)) NA_real_ else cells$mean[m]
   hits$marginal <- s2[hits$col]
   hits$ratio    <- hits$variance / hits$marginal
@@ -111,7 +110,7 @@
     abs(hits$value - rng[2, hits$col]) <= tol[hits$col]
 
   nms <- colnames(X) %||% paste0("column ", seq_len(ncol(X)))
-  hits$item <- if (inherits(mm, "lcga")) "the outcome" else nms[hits$col]
+  hits$item <- nms[hits$col]
   hits$kind <- "variance"
   rbind(hits[, c("class", "col", "item", "value", "share", "variance",
                  "marginal", "ratio", "mean", "pinned", "kind")], dir_rows)
@@ -225,7 +224,7 @@
   remedies <- c(if (.is_lpa_cov(fit$mm))
                   c("variances_equal = TRUE, covariances_equal = TRUE",
                     "fewer residual covariances")
-                else if (!inherits(fit$mm, "lcga")) "variances_equal = TRUE",
+                else "variances_equal = TRUE",
                 "fewer classes",
                 sprintf("a stronger variance prior, %s", var_hint))
   remedies <- sprintf("(%d) %s", seq_along(remedies), remedies)

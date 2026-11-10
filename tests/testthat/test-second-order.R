@@ -34,7 +34,7 @@
   fit_gmm(X, n_classes = 2, times = 5, time_scores = c(0, 1, 3, 4, 6),
           second_order = type,
           bayes_constants = list(categorical = 0, latent = 0, variances = 0),
-          n_init = 4, random_state = 3, n_cores = 1, ...)
+          n_init = 4, random_state = 3, n_cores = 1, family = "gaussian", ...)
 
 # The log-likelihood rebuilt from the second-order parameters alone.
 .sog_manual_ll <- function(fit) {
@@ -190,12 +190,12 @@ test_that("class predictors and distal outcomes ride a second-order fit", {
 test_that("second_order refuses what it does not cover, in words", {
   X <- .sog_sim("cf", 60, 14)
   expect_error(fit_gmm(X[, 3 * (0:4) + 1, drop = FALSE], times = 5,
-                       second_order = "curve_of_factors"), "several outcomes")
-  expect_error(fit_gmm(X, times = 5, second_order = "curves"), "curve_of_factors")
+                       second_order = "curve_of_factors", family = "gaussian"), "several outcomes")
+  expect_error(fit_gmm(X, times = 5, second_order = "curves", family = "gaussian"), "curve_of_factors")
   expect_error(fit_gmm(X, times = 5, second_order = "curve_of_factors",
-                       residual_equal = FALSE), "residual_equal = TRUE")
+                       residual_equal = FALSE, family = "gaussian"), "residual_equal = TRUE")
   expect_error(fit_gmm(X, times = 5, second_order = "curve_of_factors",
-                       random_effects = "intercept_DEP"), "keyword")
+                       random_effects = "intercept_DEP", family = "gaussian"), "keyword")
 })
 
 test_that("constraints frees one occasion's intercept and ties residual variances", {
@@ -237,7 +237,7 @@ test_that("constraints frees one occasion's intercept and ties residual variance
 test_that("second-order constraints refuse what they do not cover, in words", {
   X <- .sog_sim("cf", 60, 16)
   go <- function(cons, type = "curve_of_factors")
-    fit_gmm(X, times = 5, second_order = type, constraints = cons, n_init = 1)
+    fit_gmm(X, times = 5, second_order = type, constraints = cons, n_init = 1, family = "gaussian")
   row <- data.frame(parameter = "intercept", item = "ANX@T1", label = "x")
   expect_error(go(cbind(row, class = 1)), "names no class")
   expect_error(go(row, "factor_of_curves"), "on a factor of curves a row is")

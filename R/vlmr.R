@@ -540,9 +540,11 @@
 #'   outer(ifelse(cls == 1, 1, 0.2), 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
 #' off <- list(categorical = 0, latent = 0, variances = 0)
 #' f1 <- fit_gmm(y, n_classes = 1, times = 4, random_effects = "none",
-#'               n_init = 5, random_state = 1, bayes_constants = off)
+#'               family = "gaussian", n_init = 5, random_state = 1,
+#'               bayes_constants = off)
 #' f2 <- fit_gmm(y, n_classes = 2, times = 4, random_effects = "none",
-#'               n_init = 5, random_state = 1, bayes_constants = off)
+#'               family = "gaussian", n_init = 5, random_state = 1,
+#'               bayes_constants = off)
 #' vlmr_test(f1, f2)
 #' }
 #' @export

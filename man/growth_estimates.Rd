@@ -107,7 +107,8 @@ cls <- rbinom(n, 1, 0.5)
 icept <- ifelse(cls == 1, 3, 1) + rnorm(n, 0, 1)
 slope <- ifelse(cls == 1, 1.0, 0.2) + rnorm(n, 0, 0.4)
 y <- outer(icept, rep(1, 4)) + outer(slope, 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
-fit <- fit_gmm(y, times = 4, n_classes = 2, n_init = 10, random_state = 1)
+fit <- fit_gmm(y, times = 4, n_classes = 2, family = "gaussian",
+               n_init = 10, random_state = 1)
 growth_estimates(fit)
 }
 }

@@ -321,14 +321,10 @@
   ms
 }
 
-# Latent class growth (R/lcga.R): one GLM per class, with the Gaussian
-# family's residual variance on the log-sd scale.
+# Latent class growth (R/lcga.R): one GLM per class.
 .qn_pack_lcga <- function(ms) {
   p <- ms$parameters
   parts <- list(.qn_part(p$coefs, "free"))
-  if (isTRUE(ms$fam$has_dispersion))
-    parts <- c(parts, list(.qn_part(0.5 * log(pmax(p$dispersion, 1e-300)),
-                                    "scale")))
   # A class with no excess zeros runs its inflation logit off to -Inf.
   if (isTRUE(ms$fam$has_inflation))
     parts <- c(parts, list(.qn_part(p$inflation, "logit")))
@@ -348,11 +344,6 @@
   C <- ms$parameters$coefs
   n <- length(C)
   ms$parameters$coefs[] <- par[seq_len(n)]
-  if (isTRUE(ms$fam$has_dispersion)) {
-    nd <- length(ms$parameters$dispersion)
-    ms$parameters$dispersion <- exp(2 * par[n + seq_len(nd)])
-    n <- n + nd
-  }
   if (isTRUE(ms$fam$has_inflation)) {
     ni <- length(ms$parameters$inflation)
     ms$parameters$inflation[] <- par[n + seq_len(ni)]

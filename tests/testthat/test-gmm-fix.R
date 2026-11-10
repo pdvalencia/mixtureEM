@@ -15,8 +15,8 @@ zero_class <- function(k)
 test_that("a class with its growth-factor variances fixed at zero keeps them there", {
   y <- sim_fix()
   f <- fit_gmm(y, times = 4, n_classes = 2, fix = zero_class(2), n_init = 5,
-               random_state = 1)
-  free <- fit_gmm(y, times = 4, n_classes = 2, n_init = 5, random_state = 1)
+               random_state = 1, family = "gaussian")
+  free <- fit_gmm(y, times = 4, n_classes = 2, n_init = 5, random_state = 1, family = "gaussian")
   # Psi held equal has three free elements; fixing class 2 leaves class 1's
   # three, so the count is unchanged.
   expect_equal(f$metrics$n_params, free$metrics$n_params)
@@ -37,9 +37,9 @@ test_that("fixing a factor's variance at zero in every class is random_effects w
   fx <- do.call(rbind, lapply(1:2, function(k)
     data.frame(parameter = c("growth_variance", "growth_covariance"),
                item = c("linear", "intercept with linear"), class = k, value = 0)))
-  a <- fit_gmm(y, times = 4, n_classes = 2, fix = fx, n_init = 5, random_state = 2)
+  a <- fit_gmm(y, times = 4, n_classes = 2, fix = fx, n_init = 5, random_state = 2, family = "gaussian")
   b <- fit_gmm(y, times = 4, n_classes = 2, random_effects = "intercept",
-               n_init = 5, random_state = 2)
+               n_init = 5, random_state = 2, family = "gaussian")
   expect_lt(abs(a$metrics$ll - b$metrics$ll), 1e-3)
   expect_equal(a$metrics$n_params, b$metrics$n_params)
 })
@@ -47,7 +47,7 @@ test_that("fixing a factor's variance at zero in every class is random_effects w
 test_that("fix refuses what it cannot hold", {
   y <- sim_fix(n = 100)
   go <- function(fix, ...) fit_gmm(y, times = 4, n_classes = 2, fix = fix,
-                                   n_init = 1, ...)
+                                   n_init = 1, family = "gaussian", ...)
   expect_error(go(data.frame(parameter = "growth_variance", item = "linear",
                              class = 2, value = 0)), "covariance with intercept")
   expect_error(go(data.frame(parameter = "growth_mean", item = "linear",
@@ -64,7 +64,7 @@ test_that("fix refuses what it cannot hold", {
 test_that("blrt() refuses a fit with fixed values", {
   y <- sim_fix(n = 150)
   f <- fit_gmm(y, times = 4, n_classes = 2, fix = zero_class(2), n_init = 2,
-               random_state = 3)
+               random_state = 3, family = "gaussian")
   expect_error(blrt(k_small = 1, k_large = 2, from_fit = f, n_reps = 2,
                     verbose = FALSE), "fixed values")
 })

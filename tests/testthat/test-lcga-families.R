@@ -6,30 +6,25 @@
 # densities, corroboration against flexmix on simulated data, and wrapper
 # behaviour for the two families.
 
-test_that("the gaussian LCGA likelihood is the normal density along the curve", {
+test_that("a continuous LCGA is the GMM with no random effects (0.8-A15)", {
+  # The emission fits the discrete families only; the continuous LCGA is
+  # fit_gmm(random_effects = "none"), which fit_lcga(family = "gaussian")
+  # returns.
+  expect_error(lcga_model(2, design = .lcga_design(0:3, 1), family = "gaussian"),
+               "fit_gmm")
   set.seed(31)
-  n <- 200; Tn <- 4; ts <- 0:(Tn - 1)
-  Y <- matrix(rnorm(n * Tn, 2, 1.5), n, Tn)
-
-  coefs <- rbind(c(0.5, 0.30), c(2.0, -0.20))
-  disp  <- c(0.8, 1.5)
-
-  mm <- lcga_model(2, design = .lcga_design(ts, 1), family = "gaussian")
-  mm$parameters$coefs      <- coefs
-  mm$parameters$dispersion <- disp
-
-  # Written out the long way on purpose: a class contributes the product over
-  # occasions of a normal density centred on its own straight line, with a
-  # variance that does not change over occasions.
-  expected <- matrix(0, n, 2)
-  for (k in 1:2) {
-    mu <- coefs[k, 1] + coefs[k, 2] * ts
-    for (t in seq_len(Tn))
-      expected[, k] <- expected[, k] +
-        dnorm(Y[, t], mean = mu[t], sd = sqrt(disp[k]), log = TRUE)
-  }
-
-  expect_equal(log_likelihood(mm, Y), expected, tolerance = 1e-12)
+  Y <- matrix(rnorm(200 * 4, 2, 1.5), 200, 4)
+  a <- fit_lcga(Y, times = 4, n_classes = 2, family = "gaussian",
+                n_init = 3, random_state = 1)
+  b <- fit_gmm(Y, times = 4, n_classes = 2, family = "gaussian",
+               random_effects = "none", n_init = 3, random_state = 1)
+  expect_s3_class(a, "gmm")
+  expect_identical(a$metrics$ll, b$metrics$ll)
+  expect_identical(a$growth$means, b$growth$means)
+  expect_error(fit_lcga(Y, times = 4, n_classes = 2, family = "gaussian",
+                        dispersion = "class"), "count families")
+  expect_error(fit_lcga(Y, times = 4, n_classes = 2), "`family` is required")
+  expect_error(fit_gmm(Y, times = 4, n_classes = 2), "`family` is required")
 })
 
 test_that("the Poisson LCGA likelihood is the Poisson density along the curve", {
@@ -78,7 +73,6 @@ test_that("an unobserved occasion drops out of the likelihood, for every family"
                  label = paste("FIML contribution,", family))
   }
 
-  check_fiml("gaussian", matrix(rnorm(n * Tn), n, Tn))
   check_fiml("poisson",  matrix(rpois(n * Tn, 2), n, Tn))
   check_fiml("binomial", matrix(rbinom(n * Tn, 1, 0.5), n, Tn))
 })
@@ -167,10 +161,14 @@ test_that("the binomial and Poisson M-step is the weighted GLM's maximum, prior 
   }
 })
 
-test_that("gaussian LCGA agrees with flexmix", {
+test_that("the class-specific constant-variance trajectory model agrees with flexmix", {
   skip_on_cran()
   skip_if_not_installed("flexmix")
 
+  # flexmix's gaussian `y ~ t | id` gives each class one residual variance,
+  # constant over occasions: fit_gmm(random_effects = "none", residual =
+  # "constant", residual_equal = FALSE). Priors off, so the two maxima are
+  # the same maximum.
   set.seed(2024)
   n <- 600; Tn <- 5; ts <- 0:(Tn - 1)
   cls <- rbinom(n, 1, 0.45)
@@ -178,18 +176,19 @@ test_that("gaussian LCGA agrees with flexmix", {
          outer(ifelse(cls == 1, 0.5, -0.3), ts)
   Y   <- mu + matrix(rnorm(n * Tn, 0, 1), n, Tn)
 
-  fit <- fit_lcga(Y, times = Tn, n_classes = 2, family = "gaussian",
-                  n_init = 20, random_state = 5)
+  fit <- fit_gmm(Y, times = Tn, n_classes = 2, family = "gaussian",
+                 random_effects = "none", residual = "constant",
+                 residual_equal = FALSE, n_init = 20, random_state = 5,
+                 bayes_constants = list(latent = 0, variances = 0))
   ref <- .fx_lcga(Y, "gaussian")
 
-  expect_matches_flexmix(fit, ref, "gaussian")
-
-  # The residual variance is ours to report, so it is checked too: flexmix
-  # parameterises the same quantity as a standard deviation.
-  ord <- order(fit$growth$coefficients[, 1])
-  expect_equal(fit$growth$residual_variance[ord],
+  expect_equal(.by_intercept(fit$growth$means), .by_intercept(ref$coefs),
+               tolerance = 1e-3)
+  expect_equal(fit$metrics$ll, ref$ll, tolerance = 1e-5)
+  ord <- order(fit$growth$means[, 1])
+  expect_equal(fit$growth$residual_variance[ord, 1],
                (ref$sigma[order(ref$coefs[, 1])])^2,
-               tolerance = 0.02, ignore_attr = TRUE)
+               tolerance = 1e-3, ignore_attr = TRUE)
 })
 
 test_that("Poisson LCGA agrees with flexmix", {
@@ -236,14 +235,15 @@ test_that("binomial LCGA agrees with flexmix too", {
 # The rest of the package, for the newly available families
 # ------------------------------------------------------------------------------
 
-test_that("the gaussian family counts its residual variances as parameters", {
+test_that("the families count their parameters", {
   set.seed(51)
   Y <- matrix(rnorm(300 * 5), 300, 5)
 
   g <- fit_lcga(Y, times = 5, n_classes = 3, family = "gaussian",
                 n_init = 3, random_state = 1)
-  # 3 x 2 coefficients + 3 residual variances + 2 free proportions.
-  expect_equal(g$metrics$n_params, 11)
+  # 3 x 2 curve coefficients + 5 residual variances shared by the classes +
+  # 2 free proportions.
+  expect_equal(g$metrics$n_params, 13)
 
   p <- fit_lcga(matrix(rpois(300 * 5, 2), 300, 5), times = 5, n_classes = 3,
                 family = "poisson", n_init = 3, random_state = 1)
@@ -265,10 +265,8 @@ test_that("time_scores rescale the slope for the new families as well", {
                 n_init = 5, random_state = 3, time_scores = c(0, 2, 4, 6))
 
   expect_equal(a$metrics$ll, b$metrics$ll, tolerance = 1e-6)
-  expect_equal(a$growth$coefficients[, 1], b$growth$coefficients[, 1],
-               tolerance = 1e-4)
-  expect_equal(a$growth$coefficients[, 2], 2 * b$growth$coefficients[, 2],
-               tolerance = 1e-4)
+  expect_equal(a$growth$means[, 1], b$growth$means[, 1], tolerance = 1e-4)
+  expect_equal(a$growth$means[, 2], 2 * b$growth$means[, 2], tolerance = 1e-4)
   # Rescaling time is a reparameterisation, so the residual variance is untouched.
   expect_equal(a$growth$residual_variance, b$growth$residual_variance,
                tolerance = 1e-5)
@@ -288,11 +286,11 @@ test_that("FIML keeps cases with unobserved occasions, for the new families", {
 
   expect_equal(nrow(fit$data), n)
   expect_equal(fit$missing_data$n_missing, 120L)
-  expect_true(all(is.finite(fit$growth$coefficients)))
+  expect_true(all(is.finite(fit$growth$means)))
   expect_true(all(fit$growth$residual_variance > 0))
 
-  up <- which.max(fit$growth$coefficients[, 2])
-  expect_equal(fit$growth$coefficients[up, ], c(2, 0.6), tolerance = 0.2)
+  up <- which.max(fit$growth$means[, 2])
+  expect_equal(unname(fit$growth$means[up, ]), c(2, 0.6), tolerance = 0.2)
 })
 
 test_that("print, plot and the BLRT generator handle the new families", {
@@ -310,14 +308,12 @@ test_that("print, plot and the BLRT generator handle the new families", {
   p <- fit_lcga(Yp, times = 4, n_classes = 2, family = "poisson",
                 n_init = 3, random_state = 1)
 
-  # The residual variance is printed for the gaussian family and for no other,
-  # since the other two have no free dispersion and the emission carries a
-  # placeholder 1 that would read as an estimate.
+  # The continuous LCGA prints as the GMM it is; a count family has no free
+  # dispersion and prints none.
   out_g <- paste(capture.output(print(g)), collapse = "\n")
   out_p <- paste(capture.output(print(p)), collapse = "\n")
-  expect_match(out_g, "RESIDUAL VARIANCE")
+  expect_match(out_g, "latent class growth analysis")
   expect_false(grepl("RESIDUAL VARIANCE", out_p))
-  expect_match(out_g, "identity link")
   expect_match(out_p, "log link")
 
   pdf(NULL); on.exit(dev.off())
@@ -327,12 +323,9 @@ test_that("print, plot and the BLRT generator handle the new families", {
   # Class enumeration is the usual research question for a trajectory model, so
   # the BLRT's generator has to know how to draw from each family's curve.
   classes <- sample(1:2, n, TRUE)
-  gen_g <- generate_synthetic_data(g$mm, classes, n)
   gen_p <- generate_synthetic_data(p$mm, classes, n)
-  expect_equal(dim(gen_g), c(n, 4L))
   expect_equal(dim(gen_p), c(n, 4L))
   expect_true(all(gen_p >= 0) && all(gen_p == round(gen_p)))
-  expect_false(all(gen_g == round(gen_g)))   # continuous, not counts
 })
 
 test_that("each family rejects outcomes it cannot model", {

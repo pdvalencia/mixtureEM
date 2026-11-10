@@ -692,6 +692,14 @@ compare_longitudinal <- function(indicators, k_range = NULL,
   alongside <- .alongside_rows(alongside)
   if (isTRUE(blrt)) .blrt_sweep_control(blrt_reps, blrt_control)
   growth <- model %in% c("gmm", "lcga")
+  # fit_gmm() and fit_lcga() assume no outcome distribution, so the sweep
+  # asks for it once rather than failing at every K.
+  if (growth && !"family" %in% names(match.call(expand.dots = FALSE)$...))
+    stop(sprintf(paste0("`family` is required for model = \"%s\" (passed on to ",
+                        "fit_%s()): %s."), model, model,
+                 if (model == "gmm") "\"gaussian\" or \"binomial\""
+                 else "\"binomial\", \"gaussian\", \"poisson\", \"zip\" or \"negbin\""),
+         call. = FALSE)
   if (is.null(k_range)) k_range <- if (growth) 1:4 else 2:4
   if (any(k_range < 1L))
     stop("`k_range` must be positive.", call. = FALSE)

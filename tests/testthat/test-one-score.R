@@ -25,10 +25,9 @@ test_that("only a variance a class owns is tested, pooled over what it governs",
   expect_equal(sort(pooled[[1]]$cols), c(1L, 4L, 7L))
   expect_equal(sort(pooled[[1]]$blocks), 1:3)
 
+  # A discrete LCGA has no variance to test; the continuous one is a
+  # structured normal (below, residual = "constant", residual_equal = FALSE).
   L <- .lcga_design(0:3, 1)
-  lc <- lcga_model(K, L, family = "gaussian")
-  expect_length(.dispersion_groups(lc), K)
-  expect_equal(.dispersion_groups(lc)[[1]]$cols, 1:4)
   expect_length(.dispersion_groups(lcga_model(K, L, family = "binomial")), 0L)
 
   expect_length(.dispersion_groups(structured_normal_model(

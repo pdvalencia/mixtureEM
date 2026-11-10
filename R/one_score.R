@@ -115,11 +115,6 @@
       recursive = FALSE))
   }
 
-  if (inherits(mm, "lcga") && isTRUE(mm$fam$has_dispersion)) {
-    Tn <- nrow(mm$design)
-    return(lapply(seq_len(K), function(k) group(k, offset + seq_len(Tn))))
-  }
-
   list()
 }
 

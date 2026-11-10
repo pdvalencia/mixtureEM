@@ -89,7 +89,7 @@ test_that("estimation recovers class-specific growth-factor regressions", {
 
   fit <- fit_gmm(Y, times = Tn, n_classes = 2, growth_predictors = x,
                  growth_predictors_equal = FALSE, n_init = 10,
-                 random_state = 5)
+                 random_state = 5, family = "gaussian")
 
   up <- which.max(fit$growth$means[, 2])
   expect_equal(unname(fit$growth$means[up, ]), c(4, 1.0), tolerance = 0.15)
@@ -111,7 +111,7 @@ test_that("a covariate the data do not need estimates near zero", {
   noise <- rnorm(n)
 
   fit <- fit_gmm(Y, times = 4, n_classes = 2, growth_predictors = noise,
-                 n_init = 5, random_state = 7)
+                 n_init = 5, random_state = 7, family = "gaussian")
   expect_lt(max(abs(fit$growth$coefficients[[1L]])), 0.12)
 })
 
@@ -201,7 +201,7 @@ test_that("growth predictors are named, dummy-coded and length-checked", {
 
   fit <- fit_gmm(d$Y, times = 4, n_classes = 2,
                  growth_predictors = data.frame(age = d$x, grp = grp),
-                 n_init = 3, random_state = 1)
+                 n_init = 3, random_state = 1, family = "gaussian")
   # A two-level factor becomes one dummy against the first level, as everywhere
   # else in the package.
   expect_equal(colnames(fit$growth$coefficients[[1L]]), c("age", "grp.high"))
@@ -210,11 +210,11 @@ test_that("growth predictors are named, dummy-coded and length-checked", {
   # A bare vector keeps the name it was written with, so print() is readable.
   age <- d$x
   named <- fit_gmm(d$Y, times = 4, n_classes = 2, growth_predictors = age,
-                   n_init = 2, random_state = 1)
+                   n_init = 2, random_state = 1, family = "gaussian")
   expect_equal(colnames(named$growth$coefficients[[1L]]), "age")
 
   expect_error(fit_gmm(d$Y, times = 4, n_classes = 2,
-                       growth_predictors = d$x[1:10]),
+                       growth_predictors = d$x[1:10], family = "gaussian"),
                "one row per case")
 })
 
@@ -225,9 +225,9 @@ test_that("a missing growth predictor is refused rather than silently dropped", 
 
   # Deleting these cases here would leave `weights`, `strata` and `cluster`
   # pointing at the wrong rows, so the package refuses and says why.
-  expect_error(fit_gmm(d$Y, times = 4, n_classes = 2, growth_predictors = x),
+  expect_error(fit_gmm(d$Y, times = 4, n_classes = 2, growth_predictors = x, family = "gaussian"),
                "must be complete")
-  expect_error(fit_gmm(d$Y, times = 4, n_classes = 2, growth_predictors = x),
+  expect_error(fit_gmm(d$Y, times = 4, n_classes = 2, growth_predictors = x, family = "gaussian"),
                "missing occasions are handled by FIML")
 })
 
@@ -244,10 +244,10 @@ test_that("covariates stay aligned when an empty case is deleted", {
   # misalignment would move the estimates, not just the bookkeeping.
   fit <- suppressWarnings(
     fit_gmm(Y, times = 4, n_classes = 2, growth_predictors = d$x,
-            n_init = 5, random_state = 9))
+            n_init = 5, random_state = 9, family = "gaussian"))
   ref <- fit_gmm(Y[-c(3, 200), ], times = 4, n_classes = 2,
                  growth_predictors = d$x[-c(3, 200)], n_init = 5,
-                 random_state = 9)
+                 random_state = 9, family = "gaussian")
 
   expect_equal(fit$missing_data$n_empty_rows, 2L)
   expect_equal(nrow(fit$data), 398L)
@@ -266,7 +266,7 @@ test_that("FIML on the occasions still works with covariates present", {
   Y[sample(700, 90), 5]  <- NA
 
   fit <- fit_gmm(Y, times = 5, n_classes = 2, growth_predictors = d$x,
-                 n_init = 5, random_state = 3)
+                 n_init = 5, random_state = 3, family = "gaussian")
   expect_equal(nrow(fit$data), 700L)
   expect_equal(fit$missing_data$n_missing, 210L)
   expect_equal(unname(as.vector(fit$growth$coefficients[[1L]])), c(0.5, 0.3),
@@ -290,7 +290,7 @@ test_that("class sorting permutes the regressions with everything else", {
 
   fit <- fit_gmm(Y, times = 4, n_classes = 2, growth_predictors = x,
                  growth_predictors_equal = FALSE, n_init = 10,
-                 random_state = 11)
+                 random_state = 11, family = "gaussian")
 
   expect_true(fit$weights[1] >= fit$weights[2])
   # The larger class is the one at zero. If Gamma were left unpermuted its rows
@@ -305,7 +305,7 @@ test_that("print reports intercepts and regressions rather than means", {
   set.seed(2041)
   d <- .sim_cond(n = 300)
   fit <- fit_gmm(d$Y, times = 4, n_classes = 2, growth_predictors = d$x,
-                 n_init = 3, random_state = 1)
+                 n_init = 3, random_state = 1, family = "gaussian")
 
   out <- paste(capture.output(print(fit)), collapse = "\n")
   # With covariates alpha is an intercept, not a mean, and saying "mean" would
@@ -315,7 +315,7 @@ test_that("print reports intercepts and regressions rather than means", {
   expect_match(out, "GROWTH FACTORS ON COVARIATES \\(held equal across classes\\)")
   expect_match(out, "at the mean of the covariates")
 
-  bare <- fit_gmm(d$Y, times = 4, n_classes = 2, n_init = 3, random_state = 1)
+  bare <- fit_gmm(d$Y, times = 4, n_classes = 2, n_init = 3, random_state = 1, family = "gaussian")
   expect_match(paste(capture.output(print(bare)), collapse = "\n"),
                "GROWTH FACTOR MEANS")
 })
@@ -324,7 +324,7 @@ test_that("the reported trajectory is the curve at the covariate mean", {
   set.seed(2043)
   d <- .sim_cond(n = 400)
   fit <- fit_gmm(d$Y, times = 4, n_classes = 2, growth_predictors = d$x,
-                 n_init = 3, random_state = 1)
+                 n_init = 3, random_state = 1, family = "gaussian")
 
   xbar  <- mean(d$x)
   gamma <- fit$growth$coefficients[[1L]]
@@ -343,7 +343,7 @@ test_that("the BLRT generator conditions on the observed covariates", {
   set.seed(2045)
   d <- .sim_cond(n = 500)
   fit <- fit_gmm(d$Y, times = 4, n_classes = 2, growth_predictors = d$x,
-                 n_init = 5, random_state = 1)
+                 n_init = 5, random_state = 1, family = "gaussian")
 
   set.seed(13)
   N   <- nrow(d$Y)
@@ -377,7 +377,7 @@ test_that("covariates stay aligned when a one-step distal keeps an outcome-only 
   fit_of <- function(x)
     suppressWarnings(fit_gmm(Y, times = 4, n_classes = 2, growth_predictors = x,
                              outcome = out, outcome_type = "continuous",
-                             n_steps = 1, n_init = 3, random_state = 9))
+                             n_steps = 1, n_init = 3, random_state = 9, family = "gaussian"))
   fit <- fit_of(d$x)
   expect_equal(fit$missing_data$n_empty_rows, 0L)
   expect_equal(nrow(fit$log_resp), 300L)

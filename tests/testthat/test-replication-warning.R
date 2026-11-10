@@ -301,7 +301,7 @@ test_that("every fit carries the spike check, and a clean fit stays silent", {
   Y   <- outer(ifelse(cls == 1, 1, -1), rep(1, 4)) +
          outer(ifelse(cls == 1, 0.8, -0.2), 0:3) + matrix(rnorm(800, sd = 0.5), 200)
   g <- suppressWarnings(fit_gmm(Y, n_classes = 2, times = 4, n_init = 3,
-                                random_state = 1))
+                                random_state = 1, family = "gaussian"))
   expect_true(is.finite(g$metrics$kdel_ll))
   l <- fit_lcga(Y, times = 4, n_classes = 2, family = "gaussian", n_init = 3,
                 random_state = 1)

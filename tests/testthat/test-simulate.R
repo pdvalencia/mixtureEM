@@ -84,7 +84,7 @@ test_that("growth models simulate their fitted trajectories", {
   y   <- matrix(rbinom(n * 4, 1, plogis(eta)), n, 4)
   lc  <- suppressWarnings(suppressMessages(
     fit_lcga(y, times = 4, n_classes = 2, n_init = 3, random_state = 1,
-             n_cores = 1)))
+             n_cores = 1, family = "binomial")))
   s   <- simulate(lc, seed = 1, n = 20000)[[1]]
   implied <- colSums(lc$weights * mixtureEM:::.lcga_fitted(lc$mm))
   expect_identical(dim(s), c(20000L, 4L))
@@ -96,7 +96,7 @@ test_that("growth models simulate their fitted trajectories", {
     matrix(rnorm(n * 4, 0, 0.7), n, 4)
   gm <- suppressWarnings(suppressMessages(
     fit_gmm(g, times = 4, n_classes = 2, n_init = 3, random_state = 1,
-            n_cores = 1)))
+            n_cores = 1, family = "gaussian")))
   s  <- simulate(gm, seed = 1, n = 20000)[[1]]
   implied <- colSums(gm$weights * mixtureEM:::.sn_fitted(gm$mm))
   expect_lt(max(abs(colMeans(s) - implied)), 0.06)

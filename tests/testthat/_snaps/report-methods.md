@@ -161,7 +161,7 @@
           variance-covariance matrix structure considered and clearly
           documented?
           This fit has no growth-factor covariance; its residual variances
-          are free across classes. Report which other structures were
+          are equal across classes. Report which other structures were
           considered.
       
       #. Are alternative shape/functional forms of the trajectories

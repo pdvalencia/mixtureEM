@@ -58,11 +58,12 @@ test_that("with no random effects the emission is the Gaussian LCGA likelihood",
   sn$parameters$psi   <- rep(list(matrix(0, 0, 0)), 2)
   sn$parameters$theta <- cbind(disp, disp, disp, disp)
 
-  lc <- lcga_model(2, design = L, family = "gaussian")
-  lc$parameters$coefs      <- alpha
-  lc$parameters$dispersion <- disp
-
-  expect_equal(log_likelihood(sn, Y), log_likelihood(lc, Y), tolerance = 1e-10)
+  # Written out: each class a normal density along its own line, one variance
+  # per class at every occasion.
+  want <- sapply(1:2, function(k)
+    rowSums(dnorm(Y, rep(as.vector(L %*% alpha[k, ]), each = n),
+                  sqrt(disp[k]), log = TRUE)))
+  expect_equal(log_likelihood(sn, Y), want, tolerance = 1e-10)
 })
 
 test_that("an unobserved occasion drops out of the likelihood", {
@@ -214,7 +215,7 @@ test_that("a start whose class sits on tied scores is set aside", {
   skip_on_cran()
   off <- list(categorical = 0, latent = 0, variances = 0, poisson = 0)
   fit <- suppressWarnings(fit_gmm(Y, n_classes = 2, times = 4, residual_equal = FALSE,
-                 n_init = 4, random_state = 1, bayes_constants = off))
+                 n_init = 4, random_state = 1, bayes_constants = off, family = "gaussian"))
   expect_null(.one_score_cells(fit$mm, fit$data, exp(fit$log_resp)))
   expect_gt(fit$metrics$n_set_aside, 0L)
   expect_lt(fit$metrics$ll, max(fit$start_lls) - 100)
@@ -237,7 +238,7 @@ test_that("fitting random effects to data that have none warns and goes negative
     matrix(rnorm(n * Tn), n, Tn)
 
   expect_warning(
-    fit <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 3),
+    fit <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 3, family = "gaussian"),
     "outside its usual range.*fit_lcga\\(\\)")
   expect_match(fit$growth$inadmissible, "variance is -", fixed = TRUE,
                all = FALSE)
@@ -381,7 +382,7 @@ test_that("a residual variance whose maximum is below zero is estimated there, a
   fit <- withCallingHandlers(
     fit_gmm(X, n_classes = 2, times = 5, time_scores = ts,
             bayes_constants = list(categorical = 0, latent = 0, variances = 0),
-            n_init = 4, random_state = 3, n_cores = 1),
+            n_init = 4, random_state = 3, n_cores = 1, family = "gaussian"),
     warning = function(cw) { w <<- c(w, conditionMessage(cw)); invokeRestart("muffleWarning") })
   th <- fit$mm$parameters$theta[1, ]
   expect_lt(th[5], 0)
@@ -478,7 +479,7 @@ test_that("the identification arithmetic is right, and fit_gmm() stays inside it
   # rejects an over-parameterised trajectory.
   set.seed(109)
   Y <- matrix(rnorm(200 * 3), 200, 3)
-  expect_error(fit_gmm(Y, times = 3, n_classes = 2, degree = 2),
+  expect_error(fit_gmm(Y, times = 3, n_classes = 2, degree = 2, family = "gaussian"),
                "would reproduce the occasion means exactly")
 
   # Just identified is allowed: 10 available, 6 for Psi and 4 residuals spent.
@@ -486,7 +487,7 @@ test_that("the identification arithmetic is right, and fit_gmm() stays inside it
   expect_no_error(
     suppressWarnings(
       fit_gmm(Y4, times = 4, n_classes = 2, degree = 2, random_effects = "all",
-              residual = "occasion", n_init = 2, random_state = 1)))
+              residual = "occasion", n_init = 2, random_state = 1, family = "gaussian")))
 })
 
 test_that("estimation recovers a simulated growth mixture", {
@@ -498,7 +499,7 @@ test_that("estimation recovers a simulated growth mixture", {
   Y <- outer(icept, rep(1, Tn)) + outer(slope, 0:(Tn - 1)) +
     matrix(rnorm(n * Tn, 0, 0.6), n, Tn)
 
-  fit <- fit_gmm(Y, times = Tn, n_classes = 2, n_init = 10, random_state = 3)
+  fit <- fit_gmm(Y, times = Tn, n_classes = 2, n_init = 10, random_state = 3, family = "gaussian")
 
   up <- which.max(fit$growth$means[, 2])
   expect_equal(unname(fit$growth$means[up, ]), c(4, 1.0), tolerance = 0.15)
@@ -521,7 +522,7 @@ test_that("FIML keeps cases with unobserved occasions", {
   Y[sample(seq_len(n), 150), 4] <- NA
   Y[sample(seq_len(n), 100), 5] <- NA
 
-  fit <- fit_gmm(Y, times = Tn, n_classes = 2, n_init = 10, random_state = 3)
+  fit <- fit_gmm(Y, times = Tn, n_classes = 2, n_init = 10, random_state = 3, family = "gaussian")
 
   expect_equal(nrow(fit$data), n)
   expect_equal(fit$missing_data$n_missing, 250L)
@@ -534,9 +535,9 @@ test_that("time_scores rescale the slope without moving the fit", {
   set.seed(127)
   Y <- .sim_gmm(n = 500)
 
-  a <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 3)
+  a <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 3, family = "gaussian")
   b <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 3,
-               time_scores = c(0, 2, 4, 6))
+               time_scores = c(0, 2, 4, 6), family = "gaussian")
 
   expect_equal(a$metrics$ll, b$metrics$ll, tolerance = 1e-4)
   expect_equal(a$growth$means[, 1], b$growth$means[, 1], tolerance = 1e-3)
@@ -555,7 +556,7 @@ test_that("classes are sorted by size with all three parameter blocks together",
 
   fit <- suppressWarnings(
     fit_gmm(Y, times = 4, n_classes = 2, psi = "free", residual_equal = FALSE,
-            n_init = 10, random_state = 5))
+            n_init = 10, random_state = 5, family = "gaussian"))
 
   expect_true(fit$weights[1] >= fit$weights[2])
   # The larger class is the one at zero, so after sorting the first row of every
@@ -570,9 +571,9 @@ test_that("print and plot work, with and without random effects", {
   set.seed(137)
   Y <- .sim_gmm(n = 400)
 
-  g <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 1)
+  g <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 1, family = "gaussian")
   l <- fit_gmm(Y, times = 4, n_classes = 2, random_effects = "none",
-               n_init = 5, random_state = 1)
+               n_init = 5, random_state = 1, family = "gaussian")
 
   out_g <- paste(capture.output(print(g)), collapse = "\n")
   out_l <- paste(capture.output(print(l)), collapse = "\n")
@@ -591,7 +592,7 @@ test_that("print and plot work, with and without random effects", {
 test_that("the BLRT generator draws whole correlated trajectories", {
   set.seed(139)
   Y <- .sim_gmm(n = 800)
-  fit <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 1)
+  fit <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 1, family = "gaussian")
 
   set.seed(11)
   N   <- 4000
@@ -618,7 +619,7 @@ test_that("predictors of class membership ride the existing machinery", {
 
   fit <- suppressMessages(
     fit_gmm(Y, times = 4, n_classes = 2, predictors = x, n_steps = 1,
-            n_init = 10, random_state = 2026))
+            n_init = 10, random_state = 2026, family = "gaussian"))
 
   # 12 measurement + 1 proportion becomes 12 + 2 regression parameters, since
   # the covariate model replaces the pooled class weights entirely.
@@ -634,7 +635,7 @@ test_that("predictors of class membership ride the existing machinery", {
 test_that("measurement_summary() returns the growth parameters as a table", {
   set.seed(141)
   Y <- .sim_gmm(n = 400)
-  fit <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 1)
+  fit <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 1, family = "gaussian")
 
   out <- capture.output(tab <- measurement_summary(fit))
   expect_s3_class(tab, "data.frame")
@@ -662,12 +663,12 @@ test_that("measurement_summary() returns the growth parameters as a table", {
   expect_equal(gv$estimate[gv$class == 1], gv$estimate[gv$class == 2])
   expect_match(paste(out, collapse = "\n"), "held equal across classes")
 
-  # And an LCGA gets the same treatment through the same method.
-  l <- fit_lcga(Y, times = 4, n_classes = 2, family = "gaussian", n_init = 5,
+  # And a (binary) LCGA gets the same treatment through the same method.
+  Yb <- matrix(rbinom(length(Y), 1, 0.4), nrow(Y))
+  l <- fit_lcga(Yb, times = 4, n_classes = 2, family = "binomial", n_init = 5,
                 random_state = 1)
   ltab <- capture.output(lt <- measurement_summary(l))
-  expect_setequal(unique(lt$parameter),
-                  c("growth_mean", "residual_variance", "fitted"))
+  expect_setequal(unique(lt$parameter), c("growth_mean", "fitted"))
   expect_equal(lt$estimate[lt$parameter == "growth_mean"],
                as.vector(l$growth$coefficients))
 })
@@ -678,7 +679,7 @@ test_that("compare_longitudinal() enumerates growth classes from one class up", 
 
   res <- suppressMessages(
     compare_longitudinal(Y, model = "gmm", times = 4, k_range = 1:2,
-                         n_init = 3, random_state = 1, verbose = FALSE))
+                         n_init = 3, random_state = 1, verbose = FALSE, family = "gaussian"))
 
   expect_equal(res$fit_table$Classes, 1:2)
   expect_named(res$models, c("K1", "K2"))
@@ -698,7 +699,7 @@ test_that("blrt() reads a growth specification off the fitted model", {
   Y <- .sim_gmm(n = 200)
   fit <- fit_gmm(Y, times = 4, n_classes = 2, psi = "free",
                  residual = "constant", random_effects = "intercept",
-                 n_init = 3, random_state = 1)
+                 n_init = 3, random_state = 1, family = "gaussian")
 
   spec <- .blrt_growth_spec(fit)
   expect_equal(spec$measurement, "structured_normal")
@@ -708,12 +709,17 @@ test_that("blrt() reads a growth specification off the fitted model", {
   expect_equal(spec$args$residual, "constant")
   expect_equal(spec$args$random_effects, "intercept")
 
-  # An LCGA carries a family instead of a covariance structure.
-  l <- fit_lcga(Y, times = 4, n_classes = 2, family = "gaussian", n_init = 3,
+  # A discrete LCGA carries a family instead of a covariance structure; the
+  # continuous one is the structured normal with no random effects.
+  Yb <- matrix(rbinom(length(Y), 1, 0.4), nrow(Y))
+  l <- fit_lcga(Yb, times = 4, n_classes = 2, family = "binomial", n_init = 3,
                 random_state = 1)
   lspec <- .blrt_growth_spec(l)
   expect_equal(lspec$measurement, "lcga")
-  expect_equal(lspec$args$family, "gaussian")
+  expect_equal(lspec$args$family, "binomial")
+  g <- fit_lcga(Y, times = 4, n_classes = 2, family = "gaussian", n_init = 3,
+                random_state = 1)
+  expect_equal(.blrt_growth_spec(g)$measurement, "structured_normal")
 
   # Anything else is told where its specification does belong.
   X <- matrix(rbinom(200, 1, 0.5), 50, 4)
@@ -725,7 +731,7 @@ test_that("the BLRT runs end to end on a growth model", {
   skip_on_cran()
   set.seed(149)
   Y <- .sim_gmm(n = 200)
-  fit <- fit_gmm(Y, times = 4, n_classes = 1, n_init = 3, random_state = 1)
+  fit <- fit_gmm(Y, times = 4, n_classes = 1, n_init = 3, random_state = 1, family = "gaussian")
 
   res <- suppressMessages(suppressWarnings(
     blrt(k_small = 1, k_large = 2, from_fit = fit, n_reps = 3,
@@ -741,8 +747,8 @@ test_that("blrt(fits =) uses the observed fits as they are", {
   skip_on_cran()
   set.seed(149)
   Y  <- .sim_gmm(n = 200)
-  f1 <- fit_gmm(Y, times = 4, n_classes = 1, n_init = 3, random_state = 1)
-  f2 <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 3, random_state = 1)
+  f1 <- fit_gmm(Y, times = 4, n_classes = 1, n_init = 3, random_state = 1, family = "gaussian")
+  f2 <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 3, random_state = 1, family = "gaussian")
 
   res <- suppressMessages(suppressWarnings(
     blrt(k_small = 1, k_large = 2, fits = list(f1, f2), n_reps = 2,
@@ -762,7 +768,7 @@ test_that("a weighted growth-model BLRT rescales by the null model's design effe
   set.seed(149)
   Y <- .sim_gmm(n = 200)
   w <- exp(rnorm(200, 0, 0.5))
-  fit <- fit_gmm(Y, times = 4, n_classes = 1, n_init = 2, random_state = 1)
+  fit <- fit_gmm(Y, times = 4, n_classes = 1, n_init = 2, random_state = 1, family = "gaussian")
   res <- suppressWarnings(
     blrt(k_small = 1, k_large = 2, from_fit = fit, n_reps = 2,
          n_init_base = 2, n_init_boot = 1, verbose = FALSE, weights = w))
@@ -771,7 +777,7 @@ test_that("a weighted growth-model BLRT rescales by the null model's design effe
 
   # The factor is the weighted one-class fit's c = tr(A^-1 B) / p.
   f1 <- fit_gmm(Y, times = 4, n_classes = 1, n_init = 2, random_state = 1,
-                weights = w)
+                weights = w, family = "gaussian")
   expect_equal(res$scaling_factor,
                .scaling_pieces(.nested_fit_info(f1))$c, tolerance = 1e-6)
 })
@@ -779,8 +785,8 @@ test_that("a weighted growth-model BLRT rescales by the null model's design effe
 test_that("the VLMR test runs on a growth model", {
   set.seed(149)
   Y <- .sim_gmm(n = 200)
-  f1 <- fit_gmm(Y, times = 4, n_classes = 1, n_init = 2, random_state = 1)
-  f2 <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 3, random_state = 1)
+  f1 <- fit_gmm(Y, times = 4, n_classes = 1, n_init = 2, random_state = 1, family = "gaussian")
+  f2 <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 3, random_state = 1, family = "gaussian")
 
   # The step-one packing of a growth model and the finish's (R/qn_pack.R) are
   # two coordinates for one model; the test uses only eigenvalues, so it must

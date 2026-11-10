@@ -1,5 +1,29 @@
 # mixtureEM (development version)
 
+## One LCGA, two doors; `family` is required
+
+LCGA is a growth mixture model with no within-class variation in the growth
+factors, and the two functions now say so with one answer.
+`fit_lcga(family = "gaussian")` returns the fit of
+`fit_gmm(random_effects = "none")`: one curve per class, with one residual
+variance per occasion shared by the classes, the latent class growth model
+applied work fits. Before, it fitted one residual variance per class,
+constant over occasions, so **its numbers change**; that model is still
+available as `fit_gmm(random_effects = "none", residual = "constant",
+residual_equal = FALSE)` (also through `fit_lcga(family = "gaussian", ...)`,
+which passes those arguments on). The returned object is a GMM fit (class
+`"gmm"`), so `print()`, `plot()`, `summary()` and `growth_estimates()` show
+it as one. Symmetrically, `fit_gmm(family = "binomial", random_effects =
+"none")` no longer refuses and returns `fit_lcga(family = "binomial")`'s fit.
+`lcga_model(family = "gaussian")` now stops with a pointer to `fit_gmm()`.
+
+**`family` has no default** in `fit_lcga()` or `fit_gmm()`, which used to
+assume different outcome types (`"binomial"` and `"gaussian"`). A call
+without it stops and lists the choices, and so does
+`compare_longitudinal(model = "lcga")` or `model = "gmm"`. Code that relied
+on the default needs `family = "binomial"` in `fit_lcga()` and
+`family = "gaussian"` in `fit_gmm()` to keep its results.
+
 ## Outcome covariates are named in `summary()`
 
 The slope tables of a distal outcome's covariates printed them as `Z1`,

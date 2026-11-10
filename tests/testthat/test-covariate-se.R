@@ -427,21 +427,21 @@ test_that("an LCGA step 1 is packed and carries the correction", {
   n   <- 300
   cls <- sample(1:2, n, TRUE)
   Y   <- t(vapply(cls, function(k)
-    rnorm(4, (if (k == 1) 1 else -1) + (0:3) * (if (k == 1) .4 else -.2)),
+    rbinom(4, 1, plogis((if (k == 1) 1 else -1) +
+                          (0:3) * (if (k == 1) .4 else -.2))),
     numeric(4)))
   Z <- data.frame(z = rnorm(n))
 
   expect_no_warning(
     fit <- suppressMessages(fit_lcga(Y, n_classes = 2, times = 4,
-                                     family = "gaussian", predictors = Z,
+                                     family = "binomial", predictors = Z,
                                      n_steps = 3, correction = "ML",
                                      n_init = 3, random_state = 1)))
   th1 <- .step1_pack(fit)
-  expect_length(th1, length(fit$mm$parameters$coefs) + 2L + 1L)
+  expect_length(th1, length(fit$mm$parameters$coefs) + 1L)
   # Packing and unpacking at the fitted point reproduces the step-1 model.
   back <- .step1_unpack(fit, th1)
   expect_equal(back$mm$parameters$coefs, fit$mm$parameters$coefs)
-  expect_equal(back$mm$parameters$dispersion, fit$mm$parameters$dispersion)
   expect_match(fit$sm$parameters$V_method, "Bakk-Oberski-Vermunt")
 })
 

@@ -14,7 +14,7 @@
       y <- outer(icept, rep(1, 4)) + outer(slope, 0:3) +
         matrix(rnorm(n * 4, 0, 0.7), n, 4)
       fit <<- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, n_init = 3,
-                                       random_state = 1))
+                                       random_state = 1, family = "gaussian"))
     }
     fit
   }
@@ -86,7 +86,7 @@ test_that("a one-step continuous outcome's means are labelled for wald_test()", 
   dist <- rnorm(n, ifelse(cls == 1, 2, 0), 1)
   fit <- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, n_init = 3,
                                   random_state = 1, outcome = dist,
-                                  outcome_type = "continuous", n_steps = 1))
+                                  outcome_type = "continuous", n_steps = 1, family = "gaussian"))
   ge <- growth_estimates(fit)
   om <- ge[ge$parameter == "outcome_mean", ]
   ov <- ge[ge$parameter == "outcome_variance", ]

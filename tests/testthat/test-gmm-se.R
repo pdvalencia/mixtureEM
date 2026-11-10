@@ -22,7 +22,7 @@ test_that("growth_estimates() reproduces the inverse observed information", {
                                   random_state = 1,
                                   bayes_constants = list(categorical = 0,
                                                          latent = 0,
-                                                         variances = 0)))
+                                                         variances = 0), family = "gaussian"))
   ge  <- growth_estimates(fit, se = "hessian")
 
   L  <- cbind(1, 0:3)
@@ -64,7 +64,7 @@ test_that("growth_estimates() reproduces the inverse observed information", {
 test_that("the three estimators agree on a correctly specified model", {
   y   <- .gmm_se_data(n = 600, seed = 2)
   fit <- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, n_init = 5,
-                                  random_state = 1))
+                                  random_state = 1, family = "gaussian"))
   r <- growth_estimates(fit)
   h <- growth_estimates(fit, se = "hessian")
   o <- growth_estimates(fit, se = "opg")
@@ -90,7 +90,7 @@ test_that("growth regressions and a free Psi get standard errors", {
   y <- outer(icept, rep(1, 4)) + outer(slope, 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
   fit <- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, psi = "free",
                                   growth_predictors = data.frame(x = x),
-                                  n_init = 5, random_state = 1))
+                                  n_init = 5, random_state = 1, family = "gaussian"))
   ge <- growth_estimates(fit)
   reg <- ge[ge$parameter == "growth_regression", ]
   expect_true(nrow(reg) > 0L)
@@ -100,7 +100,7 @@ test_that("growth regressions and a free Psi get standard errors", {
   expect_lt(abs(b - 0.5), 4 * s)
 })
 
-test_that("growth_estimates() reproduces the information of a Gaussian LCGA", {
+test_that("growth_estimates() reproduces the information of a class-specific-variance LCGA", {
   set.seed(4)
   n   <- 400
   cls <- rbinom(n, 1, 0.4)
@@ -108,9 +108,13 @@ test_that("growth_estimates() reproduces the information of a Gaussian LCGA", {
     outer(ifelse(cls == 1, 0.5, 0.1), 0:3) + matrix(rnorm(n * 4, 0, 0.6), n, 4)
   # Without the priors the estimate is a stationary point of the likelihood, so
   # the information does not depend on whether a variance or its log is used.
-  fit <- suppressWarnings(fit_lcga(y, times = 4, n_classes = 2, family = "gaussian",
-                                   bayes_constants = list(latent = 0, variances = 0),
-                                   n_init = 5, random_state = 1))
+  # One residual variance per class, constant over occasions (0.8-A15: the
+  # model fit_lcga(family = "gaussian") used to fit).
+  fit <- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, family = "gaussian",
+                                  random_effects = "none", residual = "constant",
+                                  residual_equal = FALSE,
+                                  bayes_constants = list(latent = 0, variances = 0),
+                                  n_init = 5, random_state = 1))
   ge  <- growth_estimates(fit, se = "hessian")
 
   L  <- cbind(1, 0:3)
@@ -124,16 +128,17 @@ test_that("growth_estimates() reproduces the information of a Gaussian LCGA", {
     m <- apply(d, 1, max)
     sum(m + log(rowSums(exp(d - m))))
   }
-  B  <- fit$growth$coefficients
-  th <- c(B[1, ], B[2, ], fit$growth$residual_variance, qlogis(fit$weights[1]))
+  B  <- fit$growth$means
+  th <- c(B[1, ], B[2, ], fit$growth$residual_variance[, 1],
+          qlogis(fit$weights[1]))
   ref <- sqrt(diag(solve(-stats::optimHess(th, ll))))
 
   pick <- function(parameter, item, class)
     ge$se[ge$parameter == parameter & ge$item == item & ge$class == class]
   ours <- c(pick("growth_mean", "intercept", 1), pick("growth_mean", "linear", 1),
             pick("growth_mean", "intercept", 2), pick("growth_mean", "linear", 2),
-            pick("residual_variance", "Variance", 1),
-            pick("residual_variance", "Variance", 2),
+            pick("residual_variance", "T1", 1),
+            pick("residual_variance", "T1", 2),
             pick("class_logit", "log(p1/p2)", 1))
   expect_length(ours, 7L)
   expect_lt(max(abs(ours / ref - 1)), 2e-3)
@@ -147,7 +152,7 @@ test_that("a binary LCGA gets standard errors on the reported scale", {
     outer(ifelse(cls == 1, 1.1, -0.1), 0:3)
   y   <- matrix(rbinom(n * 4, 1, plogis(eta)), n, 4)
   fit <- suppressWarnings(fit_lcga(y, times = 4, n_classes = 2, n_init = 5,
-                                   random_state = 1))
+                                   random_state = 1, family = "binomial"))
   ge  <- growth_estimates(fit)
   expect_true(all(is.finite(ge$se)))
   expect_false("residual_variance" %in% ge$parameter)
@@ -160,7 +165,7 @@ test_that("a single-class growth model gets standard errors and no class logits"
   # orthogonal, so with complete data the growth means have the GLS
   # covariance (L' Sigma^-1 L)^-1 / n at the fitted Sigma.
   y   <- .gmm_se_data()
-  fit <- fit_gmm(y, times = 4, n_classes = 1, n_init = 1, random_state = 1)
+  fit <- fit_gmm(y, times = 4, n_classes = 1, n_init = 1, random_state = 1, family = "gaussian")
   ge  <- growth_estimates(fit, se = "hessian")
   expect_false("class_logit" %in% ge$parameter)
   L <- cbind(1, 0:3)
@@ -178,7 +183,7 @@ test_that("one-step predictors and a categorical outcome are reported with SEs",
     outer(ifelse(cls == 1, 0.8, 0.1), 0:3) + matrix(rnorm(n * 4, 0, 0.6), n, 4)
   fp <- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, n_init = 5,
                                  random_state = 1, n_steps = 1,
-                                 predictors = data.frame(x = x)))
+                                 predictors = data.frame(x = x), family = "gaussian"))
   ge <- growth_estimates(fp)
   cr <- ge[ge$parameter == "class_regression", ]
   expect_equal(cr$item, c("Intercept", "x"))
@@ -195,7 +200,7 @@ test_that("one-step predictors and a categorical outcome are reported with SEs",
   z  <- rbinom(n, 1, ifelse(cls == 1, 0.7, 0.2))
   fo <- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, n_init = 5,
                                  random_state = 1, n_steps = 1, outcome = z,
-                                 outcome_type = "categorical"))
+                                 outcome_type = "categorical", family = "gaussian"))
   ge <- growth_estimates(fo)
   ol <- ge[ge$parameter == "outcome_logit", ]
   expect_equal(ol$item, c("outcome=2", "outcome=2"))

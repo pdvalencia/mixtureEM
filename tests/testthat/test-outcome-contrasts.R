@@ -307,7 +307,7 @@ test_that("a one-step growth outcome contrasts from the joint sandwich", {
   dist <- rnorm(n, ifelse(cls == 1, 2, 0), 1)
   fit <- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, n_init = 3,
                                   random_state = 1, outcome = dist,
-                                  outcome_type = "continuous", n_steps = 1))
+                                  outcome_type = "continuous", n_steps = 1, family = "gaussian"))
   ge <- growth_estimates(fit, se = "robust")
   im <- which(ge$parameter == "outcome_mean")
   V  <- attr(ge, "vcov")[im, im]

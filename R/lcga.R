@@ -45,8 +45,9 @@
 #' @param n_components Integer. The number of latent classes to estimate.
 #' @param design Numeric matrix with one row per occasion and one column per
 #'   growth coefficient, as built by the polynomial in the time scores.
-#' @param family Character. `"binomial"`, `"gaussian"`, `"poisson"`, `"zip"`
-#'   or `"negbin"`.
+#' @param family Character. `"binomial"`, `"poisson"`, `"zip"` or `"negbin"`.
+#'   A continuous outcome's LCGA is a growth mixture model with no random
+#'   effects ([`fit_gmm()`] with `random_effects = "none"`).
 #' @param dispersion_structure Character. For `family = "negbin"`, whether the
 #'   overdispersion is one value per occasion shared by the classes
 #'   (`"occasion"`) or one per class constant over occasions (`"class"`).
@@ -61,6 +62,10 @@
 lcga_model <- function(n_components, design, family = "binomial",
                        dispersion_structure = "occasion",
                        inflation_design = NULL, ...) {
+  if (identical(family, "gaussian"))
+    stop(paste0("A continuous LCGA is fitted by fit_gmm(random_effects = ",
+                "\"none\"), or fit_lcga(family = \"gaussian\"), which calls it."),
+         call. = FALSE)
   state <- list(
     n_components = n_components,
     design       = design,
@@ -75,16 +80,10 @@ lcga_model <- function(n_components, design, family = "binomial",
     # Which cells of the K x T overdispersion matrix share one free value.
     dispersion_structure = if (identical(family, "negbin"))
       match.arg(dispersion_structure, c("occasion", "class")),
-    # The Gaussian family's EM is accelerated (.em_squarem(), R/em_core.R) when
-    # nothing but the measurement model is estimated: a start that wanders to
-    # a poor maximum took hundreds of iterations to get there. On simulated
-    # stress sets it reaches plain EM's maximum and parameters (to 1e-8); a
-    # class regression was not among them, so that model keeps plain EM.
-    # Binomial and Poisson keep it too: on their stress sets the accelerated
-    # search reached the same maxima but replicated fewer starts where a
-    # class sits near probability 0 or 1, along the flat ridge such a class
-    # has.
-    em_squarem   = if (identical(family, "gaussian")) "unconditional",
+    # No accelerated EM (.em_squarem(), R/em_core.R): on the binomial and
+    # Poisson stress sets it reached the same maxima but replicated fewer
+    # starts where a class sits near probability 0 or 1, along the flat ridge
+    # such a class has.
     # A zero-inflated start still climbing after 50 EM iterations is handed to
     # the Newton-type finish (fit_single_init(), R/em_core.R), which has this
     # family's scores in closed form (R/qn_scores.R): EM crawls here, ~700
@@ -144,9 +143,8 @@ lcga_model <- function(n_components, design, family = "binomial",
 # design points, so a class gains alpha / K pseudo-cases in all, whatever the
 # number of occasions. A Poisson row of weight alpha / (K U m) adds
 # (alpha / (K U)) [log lambda - lambda / m], the gamma prior that adds alpha / K
-# events to each class at the pooled rate. The Gaussian family puts no prior on
-# its coefficients (its prior is on the residual variance, m_step.lcga()), and a
-# constant of zero switches either prior off.
+# events to each class at the pooled rate. A constant of zero switches either
+# prior off.
 .lcga_prior_rows <- function(mm, cen) {
   D <- mm$design[cen$occ, , drop = FALSE]
   U <- nrow(D)
@@ -173,10 +171,8 @@ lcga_model <- function(n_components, design, family = "binomial",
 # the design, so a class starts on a smooth polynomial rather than a jagged one,
 # and both level and shape are perturbed.
 #
-# The perturbation scale is one unit on the link scale for binomial and poisson,
-# where logits and log rates are absolute, and the outcome's own standard
-# deviation for gaussian, where the identity link means the linear predictor is
-# measured in the units of y.
+# The perturbation scale is one unit on the link scale, where logits and log
+# rates are absolute.
 #' @exportS3Method
 init_params.lcga <- function(model_state, X, resp, random_state = NULL, ...) {
   if (!is.null(random_state)) set.seed(random_state)
@@ -194,14 +190,9 @@ init_params.lcga <- function(model_state, X, resp, random_state = NULL, ...) {
   pooled <- .wglm_fit(lng$D, lng$y, as.numeric(lng$observed) * rc, fam)
   eta0   <- as.vector(model_state$design %*% pooled$coefficients)
 
-  s <- if (fam$name == "gaussian") {
-    sd_y <- stats::sd(lng$y[lng$observed])
-    if (is.finite(sd_y) && sd_y > 0) sd_y else 1
-  } else 1
-
   coefs <- matrix(0, nrow = K, ncol = p)
   for (k in seq_len(K)) {
-    eta_k <- eta0 + stats::rnorm(length(eta0), 0, s)
+    eta_k <- eta0 + stats::rnorm(length(eta0), 0, 1)
     coefs[k, ] <- qr.solve(model_state$design, eta_k)
   }
 
@@ -237,20 +228,13 @@ init_params.lcga <- function(model_state, X, resp, random_state = NULL, ...) {
 
 # M-step: one posterior-weighted GLM per class, with each family's prior taken
 # from its own `bayes_constants` entry: `categorical` for binomial, `poisson`
-# for Poisson (both as pseudo-rows, .lcga_prior_rows()), and `variances` for the
-# Gaussian residual variance. The variance prior is the inverse-gamma term
-# -(1/2)(alpha / K)[log sigma2 + s2 / sigma2], s2 the pooled variance of the
-# outcome: alpha / K pseudo-observations one pooled standard deviation from the
-# class mean, so the update is (RSS + (alpha / K) s2) / (N + alpha / K) and a
-# class cannot shrink its variance to zero.
+# for the count families (both as pseudo-rows, .lcga_prior_rows()).
 #' @exportS3Method
 m_step.lcga <- function(model_state, X, resp, weights = NULL, ...) {
   if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
 
   K   <- model_state$n_components
   fam <- model_state$fam
-  if (fam$name == "gaussian")
-    return(.lcga_gaussian_m_step(model_state, X, resp, weights))
   if (fam$name %in% c("binomial", "poisson", "zip"))
     return(.lcga_count_m_step(model_state, X, resp, weights))
   # What is left is the negative binomial: ECM. Each class's rate at the
@@ -306,58 +290,8 @@ m_step.lcga <- function(model_state, X, resp, weights = NULL, ...) {
   model_state
 }
 
-# The Gaussian M-step of m_step.lcga(), on the n x T matrix itself rather than
-# its occasion-stacked records. Every case shares the design row of its
-# occasion, so the weighted least-squares normal equations D'W(y - D b) = 0 of a
-# class depend on the data only through its total weight and weighted response
-# sum at each occasion: two T x K cross-products for all the classes at once,
-# then a solve on T rows. The trajectory is the one the records give (to
-# rounding), and the cost no longer grows with n beyond the cross-products. The
-# residual variance needs the spread within each occasion, which those sums do
-# not carry, so it is read off the cases. `resp` arrives already multiplied by
-# the case weights (m_step.lcga()); `weights` is read only for the prior's
-# pooled variance.
-.lcga_gaussian_m_step <- function(model_state, X, resp, weights = NULL) {
-  K     <- model_state$n_components
-  n     <- nrow(X)
-  D     <- model_state$design
-  a_var <- .bayes_alpha(model_state, "variances") / K
-  cen   <- if (a_var > 0) .lcga_marginal(X, weights)
-
-  obs <- !is.na(X)
-  X0  <- replace(X, !obs, 0)
-  W   <- crossprod(obs * 1, resp)                   # T x K weight by occasion
-  S   <- crossprod(X0, resp)                        # T x K weighted sums
-
-  coefs      <- model_state$parameters$coefs
-  dispersion <- model_state$parameters$dispersion
-  for (k in seq_len(K)) {
-    ok <- is.finite(W[, k]) & W[, k] > 0
-    # .wglm_fit()'s answer for a class with no weight anywhere: unchanged.
-    if (!any(ok)) { dispersion[k] <- 1; next }
-    # The rank tolerance glm.fit() uses at .wglm_fit()'s epsilon of 1e-10.
-    beta <- stats::lm.wfit(D[ok, , drop = FALSE], S[ok, k] / W[ok, k],
-                           W[ok, k], tol = 1e-13)$coefficients
-    beta[!is.finite(beta)] <- 0
-    names(beta) <- NULL
-    coefs[k, ] <- beta
-
-    E <- X0 - rep(as.vector(D %*% beta), each = n)
-    E[!obs] <- 0
-    rss <- sum(resp[, k] * rowSums(E * E))
-    nk  <- sum(W[, k])
-    dispersion[k] <- if (a_var > 0)
-      max((rss + a_var * cen$s2) / (nk + a_var), 1e-6)
-    else max(rss / nk, 1e-6)
-  }
-  model_state$parameters$coefs      <- coefs
-  model_state$parameters$dispersion <- dispersion
-  model_state
-}
-
 # The binomial, Poisson and zero-inflated Poisson M-step of m_step.lcga(), on
-# the occasion sums for the reason the Gaussian one is: a class's weighted
-# log-likelihood depends on the data only through its total weight W and
+# the occasion sums: a class's weighted log-likelihood depends on the data only through its total weight W and
 # weighted response sum S at each occasion, two T x K cross-products for all
 # the classes at once. The prior's pseudo-rows (.lcga_prior_rows()) sit on the
 # observed occasions with response m, so they add their weight to W and
@@ -483,21 +417,6 @@ log_likelihood.lcga <- function(model_state, X, ...) {
   eta <- model_state$design %*% t(model_state$parameters$coefs)   # T x K
   log_eps <- matrix(0, nrow = n, ncol = K)
 
-  # Gaussian: the normal log density summed over a case's observed occasions,
-  # written out rather than evaluated cell by cell through dnorm(); the same
-  # value to rounding, at a fraction of the cost on a large n.
-  if (fam$name == "gaussian") {
-    obs   <- !is.na(X)
-    X0    <- replace(X, !obs, 0)
-    n_obs <- rowSums(obs)
-    for (k in seq_len(K)) {
-      s2 <- model_state$parameters$dispersion[k]
-      E  <- X0 - rep(eta[, k], each = n)
-      E[!obs] <- 0
-      log_eps[, k] <- -0.5 * (n_obs * log(2 * base::pi * s2) + rowSums(E * E) / s2)
-    }
-    return(log_eps)
-  }
   todo <- seq_len(K)
   # Binomial, Poisson and zero-inflated Poisson the same way: a case's sum
   # over its observed occasions is a few matrix products for all the classes,
@@ -564,8 +483,6 @@ log_likelihood.lcga <- function(model_state, X, ...) {
 #' @exportS3Method
 n_parameters.lcga <- function(model_state, ...) {
   np <- length(model_state$parameters$coefs)
-  if (isTRUE(model_state$fam$has_dispersion))
-    np <- np + length(model_state$parameters$dispersion)
   np + length(model_state$parameters$inflation) + .lcga_n_overdispersion(model_state)
 }
 
@@ -678,19 +595,18 @@ n_parameters.lcga <- function(model_state, ...) {
 #'   exceed `times - 2`. In practice that means three time points support a
 #'   linear pattern, four a quadratic as well, and five a cubic (Berlin et al.,
 #'   2014, p. 191).
-#' @param family Distribution of the outcome given class, which also sets the
-#'   link the trajectory is linear on:
+#' @param family Required. Distribution of the outcome given class, which also
+#'   sets the link the trajectory is linear on. There is no default: the
+#'   outcome's distribution is the model's most consequential choice.
 #'   * `"binomial"` — a binary outcome in `{0, 1}`, logit link. The trajectory
 #'     is a curve in the probability of the event.
 #'   * `"gaussian"` — a continuous outcome, identity link. The trajectory is a
-#'     curve in the mean, and each class also carries a residual variance,
-#'     constant across occasions. This is LCGA in the sense of Nagin's
-#'     censored-normal model without the censoring, and the no-random-effects
-#'     special case of a growth mixture model. A class with more than 90% of
-#'     its scores, over all occasions, on one value (a floor of zeros, say) has
-#'     no residual spread left; a start that ends there is set aside, as in
-#'     every model the package fits, and a warning is given only if every start
-#'     did.
+#'     curve in the mean, with one residual variance per occasion, the same in
+#'     every class. LCGA is a GMM with no within-class variation in the growth
+#'     factors, so this is fitted by [`fit_gmm()`] with `random_effects =
+#'     "none"`, and the result is that function's (class `"gmm"`). Its options
+#'     pass through `...`: `residual = "constant", residual_equal = FALSE`
+#'     gives one residual variance per class, constant over occasions.
 #'   * `"poisson"` — a count outcome, log link. The trajectory is a curve in the
 #'     event rate. Counts must be whole and non-negative. A Poisson count's
 #'     variance equals its mean; for counts that spread more, use `"negbin"`.
@@ -740,10 +656,11 @@ n_parameters.lcga <- function(model_state, ...) {
 #'   and its companions, `n_init`, `random_state`, `weights`, `strata` or
 #'   `cluster`.
 #'
-#' @return An object of class `c("lcga", "mixture_model")`. In addition to the
+#' @return An object of class `c("lcga", "mixture_model")`; for
+#'   `family = "gaussian"`, the [`fit_gmm()`] fit (class `c("gmm",
+#'   "mixture_model")`). In addition to the
 #'   usual fields it carries `$growth`, holding the design matrix, time scores,
 #'   family, per-class coefficients, the fitted trajectories, and — for
-#'   `family = "gaussian"` — the per-class residual variance, or — for
 #'   `family = "zip"` — the per-class inflation logits (`inflation`, one
 #'   column per inflation coefficient) and the probability of a structural
 #'   zero they imply (`inflation_probability`: one per class, or a K x T
@@ -766,7 +683,8 @@ n_parameters.lcga <- function(model_state, ...) {
 #' eta <- outer(ifelse(cls == 1, 0.0, -0.8), rep(1, 4)) +
 #'   outer(ifelse(cls == 1, 1.1, -0.1), 0:3)
 #' y <- matrix(rbinom(n * 4, 1, plogis(eta)), n, 4)
-#' fit <- fit_lcga(y, times = 4, n_classes = 2, n_init = 5, random_state = 1)
+#' fit <- fit_lcga(y, times = 4, n_classes = 2, family = "binomial",
+#'                 n_init = 5, random_state = 1)
 #' fit
 #' }
 #' @references
@@ -815,7 +733,7 @@ fit_lcga <- function(indicator,
                      times = NULL,
                      degree = 1,
                      family = c("binomial", "gaussian", "poisson", "zip",
-                                "negbin"),
+                                "negbin"),  # required: see the check below
                      dispersion = c("occasion", "class"),
                      inflation_degree = 0,
                      time_scores = NULL,
@@ -826,9 +744,34 @@ fit_lcga <- function(indicator,
                      ...) {
 
   .refuse_wrapper_dots("fit_lcga", names(match.call(expand.dots = FALSE)$...))
+  # The outcome's distribution is the model's most consequential choice and
+  # no default is right for most data, so it is never assumed.
+  if (missing(family))
+    stop(paste0("`family` is required: \"binomial\" (0/1 outcome), ",
+                "\"gaussian\" (continuous), \"poisson\", \"zip\" or \"negbin\" ",
+                "(counts)."), call. = FALSE)
   family <- match.arg(family)
+  dispersion_given <- !missing(dispersion)
   dispersion <- match.arg(dispersion)
   layout <- match.arg(layout)
+
+  # A continuous LCGA is a growth mixture model whose growth factors do not
+  # vary within a class, so it is fitted as one: fit_gmm(random_effects =
+  # "none"), with occasion-specific residual variances held equal across
+  # classes. Both doors return the same fit.
+  if (family == "gaussian") {
+    if (dispersion_given || inflation_degree != 0)
+      stop(paste0("`dispersion` and `inflation_degree` are for count ",
+                  "families. A continuous LCGA's residual variances are set ",
+                  "by fit_gmm()'s `residual` and `residual_equal`, passed ",
+                  "through `...`."), call. = FALSE)
+    mc <- match.call()
+    mc[[1L]] <- fit_gmm      # the object, so it resolves unattached too
+    mc$random_effects <- "none"
+    fit <- eval(mc, parent.frame())
+    fit$call <- match.call()
+    return(fit)
+  }
 
   prep <- .prepare_longitudinal(indicator, times = times, items = item,
                                 layout = layout, id = id, time = time,
@@ -908,11 +851,6 @@ fit_lcga <- function(indicator,
     fitted      = .lcga_fitted(fit$mm),
     wave_missing = prep$wave_missing
   )
-  # Carried only where it means something: the other two families have no free
-  # dispersion, and the emission holds a placeholder 1 for them that would read
-  # as an estimate if it were reported.
-  if (family == "gaussian")
-    fit$growth$residual_variance <- fit$mm$parameters$dispersion
   if (family == "zip") {
     fit$growth$inflation_degree <- inflation_degree
     fit$growth$inflation_design <- inflation_design
@@ -970,17 +908,10 @@ plot.lcga <- function(x, observed = c("means", "cases", "none"), main = NULL,
   # across figures. A rate is anchored at zero, because how close a class sits to
   # "no events" is the thing being read. A mean is anchored at nothing: forcing
   # zero in would squash every curve into a corner of an outcome measured around,
-  # say, 100, so the panel is the range of the curves with a margin.
+  # say, 100, which is why a continuous LCGA is drawn by plot.gmm().
   ylim <- switch(g$family,
                  binomial = c(0, 1),
-                 poisson  = , zip = , negbin = range(c(0, ft, orng), na.rm = TRUE),
-                 gaussian = {
-                   r <- range(c(ft, orng), na.rm = TRUE)
-                   # A single flat class gives a zero-width range, which is not
-                   # a drawable panel.
-                   pad <- if (diff(r) > 0) 0.05 * diff(r) else max(abs(r[1]), 1) * 0.05
-                   r + c(-pad, pad)
-                 })
+                 poisson  = , zip = , negbin = range(c(0, ft, orng), na.rm = TRUE))
 
   matplot(g$time_scores, t(ft), type = "n", ylim = ylim, xaxt = "n", las = 1,
           bty = "l", xlab = "Occasion", ylab = x$mm$fam$scale_label,
@@ -1013,8 +944,7 @@ print.lcga <- function(x, ...) {
               length(g$time_scores),
               paste(format(g$time_scores, trim = TRUE), collapse = ", ")))
   cat(sprintf("Trajectory         : %s, %s link\n", shape,
-              switch(g$family, binomial = "logit", poisson = , zip = , negbin = "log",
-                     gaussian = "identity")))
+              switch(g$family, binomial = "logit", poisson = , zip = , negbin = "log")))
   if (any(g$wave_missing))
     cat(sprintf("Wave attrition     : %d case-occasions unobserved\n",
                 sum(g$wave_missing)))
@@ -1028,17 +958,6 @@ print.lcga <- function(x, ...) {
   ft <- g$fitted
   dimnames(ft) <- list(paste("Class", seq_len(nrow(ft))), g$time_labels)
   print(round(ft, 3))
-
-  # The residual variance is a reported quantity in a continuous LCGA: it is
-  # what the trajectory does not explain, and the ratio between classes says
-  # whether one is tighter around its curve than another.
-  if (!is.null(g$residual_variance)) {
-    cat("\nRESIDUAL VARIANCE (within class, constant over occasions)\n")
-    rv <- matrix(g$residual_variance, nrow = 1,
-                 dimnames = list("Variance",
-                                 paste("Class", seq_along(g$residual_variance))))
-    print(round(rv, 3))
-  }
 
   if (!is.null(g$inflation_probability)) {
     ip <- g$inflation_probability

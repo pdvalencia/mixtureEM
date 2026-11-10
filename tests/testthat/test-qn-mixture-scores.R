@@ -214,7 +214,8 @@ test_that("growth mixture scores equal central differences", {
   fx <- data.frame(parameter = "growth_variance", item = "linear", class = 2,
                    value = 0.05)
   gm <- function(Y, ...) .sc_q(fit_gmm(Y, times = 4, n_classes = 2, n_init = 2,
-                                       random_state = 1, n_cores = 1, ...))
+                                       random_state = 1, n_cores = 1,
+                                       family = "gaussian", ...))
   .sc_check(gm(Y), "growth, psi equal")
   .sc_check(gm(Ym, psi = "free"), "growth, psi free NA")
   .sc_check(gm(Y, psi = "variances", fix = fx), "growth, psi variances fixed")
@@ -268,7 +269,8 @@ test_that("growth mixture curvature equals differenced scores", {
                    value = 0.05)
   off <- list(latent = 0, categorical = 0, poisson = 0, variances = 0)
   gm <- function(Y, ...) .sc_q(fit_gmm(Y, times = 4, n_classes = 2, n_init = 2,
-                                       random_state = 1, n_cores = 1, ...))
+                                       random_state = 1, n_cores = 1,
+                                       family = "gaussian", ...))
   grad <- function(pr, X, p) {
     st <- pr$unpack(p)
     e  <- .qn_mixture_estep(st, pr$lay, X, NULL)
