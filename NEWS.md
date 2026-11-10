@@ -1,5 +1,22 @@
 # mixtureEM (development version)
 
+## Three small corrections
+
+* `blrt(from_fit = )` now refits the bootstrap's models with the fitted
+  model's own prior strengths (`bayes_constants`), so a model fitted by plain
+  maximum likelihood is bootstrapped as one. Before, the refits fell back to
+  the default priors unless the constants were passed again, which moved the
+  observed statistic. **The BLRT of a growth model fitted with non-default
+  priors changes**; a constant passed to `blrt()` explicitly still wins.
+* Wide longitudinal data whose columns name the occasion before the item
+  (`t1_i1 t1_i2 t1_i3 t2_i1 ...`) are read as items `i1, i2, i3`. Before,
+  only the first item lost its marker, so the items were named `t1, t1_i2,
+  t1_i3` and `predictors_items` could not name them. The marker is stripped
+  only when every item carries it and the second occasion's names agree.
+* `outcome_contrasts()` on a two-step fit names its covariance as the
+  two-step pseudo-maximum-likelihood one rather than a sandwich. The numbers
+  are unchanged.
+
 ## One LCGA, two doors; `family` is required
 
 LCGA is a growth mixture model with no within-class variation in the growth

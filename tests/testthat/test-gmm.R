@@ -708,6 +708,13 @@ test_that("blrt() reads a growth specification off the fitted model", {
   expect_equal(spec$args$psi, "free")
   expect_equal(spec$args$residual, "constant")
   expect_equal(spec$args$random_effects, "intercept")
+  # The fit's own priors travel with it, so a plain-ML fit is bootstrapped as
+  # plain ML (0.8-8).
+  off <- list(latent = 0, variances = 0)
+  f0 <- fit_gmm(Y, times = 4, n_classes = 1, n_init = 2, random_state = 1,
+                family = "gaussian", bayes_constants = off)
+  expect_false(is.null(f0$bayes_constants))
+  expect_equal(.blrt_growth_spec(f0)$args$bayes_constants, f0$bayes_constants)
 
   # A discrete LCGA carries a family instead of a covariance structure; the
   # continuous one is the structured normal with no random effects.

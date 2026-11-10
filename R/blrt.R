@@ -210,6 +210,12 @@ generate_synthetic_data <- function(mm, classes, N) {
          growth_covariates       = fit$mm$xmat,
          growth_covariates_equal = isTRUE(g$covariate_equal))
 
+  # The fit's own prior strengths, so the bootstrap refits the model the
+  # user fitted (a plain-ML fit stays plain ML); anything passed to blrt()
+  # explicitly still wins.
+  if (!is.null(fit$bayes_constants))
+    args$bayes_constants <- fit$bayes_constants
+
   list(indicators  = fit$data,
        measurement = if (inherits(fit, "lcga")) "lcga" else
                      if (binary) "binary_growth" else "structured_normal",

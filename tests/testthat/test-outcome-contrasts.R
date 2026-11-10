@@ -61,6 +61,17 @@ test_that("the standard error carries the covariance between the class means", {
                                 sqrt(S[2, 2] + S[1, 1]))))
   expect_identical(attr(oc, "method"),
                    "sandwich covariance of the class means")
+
+  # A two-step fit's covariance is the pseudo-ML one, and says so (0.8-8).
+  set.seed(7)
+  z  <- rbinom(400, 1, 0.5)
+  it <- matrix(rbinom(400 * 5, 1, ifelse(z == 1, 0.85, 0.15)), nrow = 400)
+  f2 <- suppressMessages(add_outcome(
+    fit_mixture(it, n_classes = 2, measurement = "binary", n_init = 5,
+                random_state = 1),
+    rnorm(400, 10 + 3 * z), outcome_type = "continuous", steps = 2))
+  expect_match(attr(outcome_contrasts(f2, ref = 1), "method"),
+               "^two-step pseudo-ML|^step 2 observed")
 })
 
 test_that("the reference contrasts reproduce the omnibus Wald statistic", {

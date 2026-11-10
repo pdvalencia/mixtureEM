@@ -115,13 +115,8 @@
     if (is.null(item_names)) {
       raw <- if (!is.null(orig_names)) orig_names[seq_len(J)] else
         paste0("Item", seq_len(J))
-      # Drop the occasion marker the columns carry, so that "drug_t1" and
-      # "drug_t2" both display as "drug". A separator is required, otherwise
-      # "item1" would be stripped down to nothing; the marker itself may be any
-      # short label ("_t1", "_v1", ".wave1") or absent ("_1").
-      item_names <- sub("[._ -][A-Za-z]{0,4}0*1$", "", raw)
-      if (any(duplicated(item_names)) || any(!nzchar(item_names)))
-        item_names <- raw
+      raw2 <- if (!is.null(orig_names)) orig_names[J + seq_len(J)]
+      item_names <- .strip_occasion_marker(raw, raw2)
     }
     if (is.null(time_labels)) time_labels <- paste0("T", seq_len(Tn))
   }
@@ -203,4 +198,29 @@
             "the others.")
   }
   list(X = X, map = map)
+}
+
+# Drop the occasion marker the first occasion's column names carry, so that
+# "drug_t1" and "drug_t2" both display as "drug". A separator is required,
+# otherwise "item1" would be stripped down to nothing; the marker may be any
+# short label ("_t1", "_v1", ".wave1") or bare ("_1"), after the item name or
+# before it ("t1_drug"). A rule counts only when every item carries the
+# marker and the second occasion's names, stripped of the matching "2"
+# marker, give the same item names: "t1_i1 t1_i2 t1_i3" is read as items
+# "i1 i2 i3", never as "t1, t1_i2, t1_i3" (the trailing "_i1" of the first
+# item looks like a marker on its own). Otherwise the names are kept whole.
+.strip_occasion_marker <- function(raw, raw2 = NULL) {
+  ok <- function(x) !anyNA(x) && all(nzchar(x)) && !any(duplicated(x))
+  try_rule <- function(p1, p2) {
+    if (!all(grepl(p1, raw))) return(NULL)
+    out <- sub(p1, "", raw)
+    if (!is.null(raw2)) {
+      if (!all(grepl(p2, raw2)) || !identical(out, sub(p2, "", raw2)))
+        return(NULL)
+    }
+    if (ok(out)) out else NULL
+  }
+  try_rule("[._ -][A-Za-z]{0,4}0*1$", "[._ -][A-Za-z]{0,4}0*2$") %||%
+    try_rule("^[A-Za-z]{0,4}0*1[._ -]", "^[A-Za-z]{0,4}0*2[._ -]") %||%
+    raw
 }

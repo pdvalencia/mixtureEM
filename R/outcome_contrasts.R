@@ -422,6 +422,12 @@ outcome_contrasts <- function(fit, ref = NULL,
       method <- "observed information of the one-step model"
     } else if (startsWith(cont$parameters$V_method %||% "", "Sandwich (one step")) {
       method <- "robust sandwich covariance of the one-step model"
+    } else if (startsWith(cont$parameters$V_method %||% "", "Two-step pseudo-ML")) {
+      # The two-step's covariance is Bakk and Kuha's pseudo-ML one, not a
+      # sandwich (R/twostep_variance.R).
+      method <- "two-step pseudo-ML covariance of the class means"
+    } else if (startsWith(cont$parameters$V_method %||% "", "Two-step observed")) {
+      method <- "step 2 observed information of the class means"
     } else {
       method <- "sandwich covariance of the class means"
     }
