@@ -432,7 +432,8 @@
 #'   its responses still inform the measurement model and the classification
 #'   error, and gives it weight zero in the step that fits the initial-status
 #'   and transition regressions; it keeps its step-1 posterior. A missing
-#'   `predictors_items` value is completed in either case.
+#'   `predictors_items` value is completed in either case. `print()` says
+#'   how many cases each step used ([missing_data]).
 #' @param ... Ignored.
 #'
 #' @return An object of class `"lta_model"` with components including `delta`,
@@ -955,6 +956,7 @@ fit_lta <- function(indicators,
   # any regression. The two-step keeps the case in step 1 and weighs it zero in
   # step 2 (below, after step 1 is fitted); the three-step does the same in
   # step 3 (.lta_threestep()).
+  n_listwise_1 <- 0L
   if (n_steps == 1L) {
     n_now    <- nrow(prep$X)
     miss <- .lta_covariate_missing(list(predictors_initial,
@@ -964,6 +966,7 @@ fit_lta <- function(indicators,
     cov_keep <- if (any(miss))
       .predictor_keep(matrix(ifelse(miss, NA_real_, 0)), missing_predictors,
                       whole_case = TRUE, noun = "covariate")
+    n_listwise_1 <- if (is.null(cov_keep)) 0L else sum(!cov_keep)
     if (!is.null(cov_keep)) {
       if (!is.null(weights) && length(weights) != n_now)
         stop("`weights` must have one entry per case.", call. = FALSE)
@@ -1388,6 +1391,7 @@ fit_lta <- function(indicators,
   # its step 2 is still taken to the maximum over the structural blocks.
   finish_on <- isTRUE(refine)
   twostep_keep <- NULL
+  twostep_counts <- NULL
   # `.twostep_independent` is the joint model's step 1 (fit_joint_classes()):
   # the measurement is fitted with the occasions independent, which is the two
   # separate LCAs, and step 2 then estimates the association itself, so a
@@ -1481,6 +1485,9 @@ fit_lta <- function(indicators,
     twostep_keep <- if (any(miss2))
       .predictor_keep(matrix(ifelse(miss2, NA_real_, 0)), missing_predictors,
                       what = "transition model", noun = "covariate")
+    # For the printed "Step 2 n" line (R/case_counts.R).
+    twostep_counts <- .lta_step_counts(n, miss2, twostep_keep,
+                                       missing_predictors, step = 2L)
     if (!is.null(twostep_keep)) {
       w <- w * twostep_keep
       state$weights_vec <- w
@@ -2022,8 +2029,13 @@ fit_lta <- function(indicators,
   best$missing_data <- list(
     n_empty_rows = length(empty_rows),
     empty_rows   = empty_rows,
-    n_input_rows = n_input_rows
+    n_input_rows = n_input_rows,
+    # For the printed Observations line (R/case_counts.R): cases kept with a
+    # missing item or occasion, and a one-step model's listwise deletions.
+    n_incomplete = sum(!stats::complete.cases(X)),
+    n_listwise   = n_listwise_1
   )
+  best$step3_counts <- twostep_counts
   class(best) <- "lta_model"
 
   # A binary random-intercept fit's item table is rebuilt from the factor

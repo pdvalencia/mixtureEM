@@ -1107,5 +1107,15 @@
                         alignment            = s12$alignment,
                         bch_weights          = bch_w)
   if (!is.null(fit$mm$distal)) fit$distal <- .lta_distal_table(fit)
+  # For the printed "Step 3 n" lines (R/case_counts.R): the distal on step 1's
+  # rows, cut the way .lta_threestep_Z()'s caller cuts it.
+  distal <- if (is.null(cl$distal)) NULL else as.data.frame(eval(cl$distal, env))
+  md1 <- s12$step1$missing_data
+  if (!is.null(distal) && length(md1$empty_rows) &&
+      nrow(distal) == md1$n_input_rows)
+    distal <- distal[-md1$empty_rows, , drop = FALSE]
+  fit$step3_counts <- .lta_step_counts(length(miss), miss, s12$keep, mp,
+                                       step = 3L, distal = distal,
+                                       correction = s12$correction)
   fit
 }

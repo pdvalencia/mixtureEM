@@ -67,7 +67,7 @@ several columns -- are recognised as one term by the omnibus Wald test in
 
 \item{missing_predictors}{What to do with a case missing a predictor.
 \code{"listwise"} (the default) leaves it out of the class-membership
-regression, with a message saying how many cases that was; \code{"mean"}
+regression (\code{print()} says how many, see \link{missing_data}); \code{"mean"}
 keeps it and completes the missing value under the class-invariant
 Gaussian marginal of the predictors (Sterba, 2014), which for a single
 predictor is its mean. See "Missing predictors" below.}

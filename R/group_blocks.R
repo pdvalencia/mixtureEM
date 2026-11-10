@@ -100,6 +100,7 @@ group_blocks_model <- function(n_components, n_items, n_groups,
   md$per_item         <- item_missing
   md$n_items_affected <- sum(item_missing > 0)
   md$handled_by       <- if (anyNA(Xu)) "FIML (MAR assumption)" else NA_character_
+  md$n_incomplete     <- sum(!stats::complete.cases(Xu))
   # Named so print() and measurement_summary() can say what the blocks are
   # instead of describing them as absent data.
   md$group_blocks     <- list(n_groups = nlevels(group_info$factor),

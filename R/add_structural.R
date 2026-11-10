@@ -231,7 +231,8 @@
                                  se = se, assignment = assignment)
   # order_by_size = FALSE: re-sorting here could relabel classes relative to
   # the unconditional fit the user has already inspected and reported.
-  .finalize_model_state(fit, X = fit$data, Y = Y_use, order_by_size = FALSE)
+  fit <- .finalize_model_state(fit, X = fit$data, Y = Y_use, order_by_size = FALSE)
+  .attach_step3_counts(fit, engine, Y_use, missing_predictors)
 }
 
 #' Examine Predictors of Class Membership on a Fitted Model
@@ -284,7 +285,7 @@
 #'   [analytical_wald_test()].
 #' @param missing_predictors What to do with a case missing a predictor.
 #'   `"listwise"` (the default) leaves it out of the class-membership
-#'   regression, with a message saying how many cases that was; `"mean"`
+#'   regression (`print()` says how many, see [missing_data]); `"mean"`
 #'   keeps it and completes the missing value under the class-invariant
 #'   Gaussian marginal of the predictors (Sterba, 2014), which for a single
 #'   predictor is its mean. See "Missing predictors" below.
@@ -560,7 +561,7 @@ add_covariates <- function(fit, predictors,
 #'   sex`) or a vector of column names.
 #' @param missing_predictors What to do with a case missing one of
 #'   `covariates` or `predictors`. `"listwise"` (the default) leaves it out of
-#'   the step-3 model, with a message saying how many cases that was; `"mean"`
+#'   the step-3 model (`print()` says how many, see [missing_data]); `"mean"`
 #'   keeps it and completes the missing value under the class-invariant
 #'   Gaussian marginal of the covariates, which for a single covariate is its
 #'   mean. A missing *outcome* is never deleted for this reason: that case

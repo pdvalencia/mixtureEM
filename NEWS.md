@@ -1,5 +1,25 @@
 # mixtureEM (development version)
 
+## Printouts say how many cases each step used
+
+`print()` of every fit now has an `Observations` line: the number of cases
+analysed, and how many of them were kept with a missing value and handled by
+full-information maximum likelihood (`600 (40 incomplete, FIML)`), or
+`complete`. The cases removed for having no observed indicator get a short
+line of their own. A stepwise fit adds one line for the structural step:
+`Step 3 n : 540 of 600 (60 listwise)` for a class-membership regression that
+left out cases missing a predictor, `510 of 600 (90 no outcome)` under BCH,
+`600 (90 no outcome, kept)` under the ML step 3, which keeps those cases for
+the class sizes, and one line per block of a joint model. The same counts
+come from `add_covariates()`, `add_outcome()`, `fit_mixture()`, the two-step
+method and `fit_lta(n_steps = 2 or 3)`; a one-step fit's line counts its own
+listwise deletions. The ML step 3's re-estimated class sizes print beside
+step 1's, and the size table of a stepwise fit says it is step 1's.
+`summary()` repeats the lines, and `report_methods()` writes them as a
+sentence. What each word means is on the new help page `?missing_data`. The
+counts are stored on the fit (`missing_data$n_incomplete`, `step3_counts`).
+No estimate, standard error or p-value changes.
+
 ## The bootstrap likelihood-ratio test as a column of the enumeration table
 
 `compare_mixtures()` and `compare_longitudinal()` take `blrt = TRUE` (with

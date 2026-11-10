@@ -493,7 +493,8 @@ Under \code{n_steps = 2} or \code{3}, \code{"listwise"} keeps the case in step 1
 its responses still inform the measurement model and the classification
 error, and gives it weight zero in the step that fits the initial-status
 and transition regressions; it keeps its step-1 posterior. A missing
-\code{predictors_items} value is completed in either case.}
+\code{predictors_items} value is completed in either case. \code{print()} says
+how many cases each step used (\link{missing_data}).}
 
 \item{...}{Ignored.}
 }

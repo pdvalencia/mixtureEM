@@ -168,7 +168,10 @@
     k           = if (lta) x$n_statuses else x$n_components,
     n_input     = n_input,
     n_removed   = n_removed,
-    n_analysed  = n_input - n_removed,
+    n_listwise  = md$n_listwise %||% 0L,
+    n_analysed  = n_input - n_removed - (md$n_listwise %||% 0L),
+    # How many cases the structural step used (R/case_counts.R).
+    step3_counts = x$step3_counts,
     n_eff       = n_eff,
     weighted    = !is.null(w) && any(w != 1) &&
                   !identical(x$weight_type, "frequency"),
@@ -280,6 +283,11 @@
                            f$n_input, f$n_removed,
                            .plural(f$n_removed, "case had", "cases had"),
                            .plural(f$n_removed, "was", "were")))
+  if (isTRUE(f$n_listwise > 0L))
+    s <- paste0(s, sprintf("; %d %s a missing predictor and %s left out",
+                           f$n_listwise,
+                           .plural(f$n_listwise, "case had", "cases had"),
+                           .plural(f$n_listwise, "was", "were")))
   s <- paste0(s, ". ")
   ind <- if (f$family %in% c("gmm", "lcga"))
     sprintf("The outcome was measured on %d occasions (time scores %s).",
@@ -419,6 +427,48 @@
 }
 
 .para_structural <- function(f) {
+  p <- .para_structural_core(f)
+  if (is.null(p)) return(NULL)
+  n3 <- .step3_sentence(f$step3_counts)
+  if (nzchar(n3)) p$text <- paste(p$text, n3)
+  p
+}
+
+# The structural step's sample, as the sentence a paper needs: how many cases
+# it used, and why the others were left out or kept (R/case_counts.R).
+.step3_sentence <- function(counts) {
+  if (is.null(counts) || !nrow(counts)) return("")
+  one <- function(r, what) {
+    lead <- if (r$n < r$of) sprintf("%s used %d of the %d cases", what, r$n, r$of)
+            else sprintf("%s used all %d cases", what, r$n)
+    why <- c(
+      if (r$listwise > 0L) sprintf("%d %s a missing predictor or covariate and %s left out",
+                                   r$listwise, .plural(r$listwise, "case had", "cases had"),
+                                   .plural(r$listwise, "was", "were")),
+      if (r$mean_fill > 0L) sprintf("%d %s a missing predictor completed at its mean",
+                                    r$mean_fill, .plural(r$mean_fill, "case had", "cases had")),
+      if (r$no_outcome > 0L && r$kept)
+        sprintf("%d %s no observed outcome and %s kept for the class sizes",
+                r$no_outcome, .plural(r$no_outcome, "case had", "cases had"),
+                .plural(r$no_outcome, "was", "were")),
+      if (r$no_outcome > 0L && !r$kept)
+        sprintf("%d %s no observed outcome and %s left out",
+                r$no_outcome, .plural(r$no_outcome, "case had", "cases had"),
+                .plural(r$no_outcome, "was", "were")))
+    paste0(lead, if (length(why)) paste0(" (", paste(why, collapse = "; "), ")"), ".")
+  }
+  what <- vapply(counts$label, function(l) if (!nzchar(l))
+      (if (identical(attr(counts, "step"), 2L)) "The second step" else "The third step")
+    else switch(l,
+    class     = "The class-membership model",
+    statuses  = "The status model",
+    outcome   = "The outcome model",
+    sprintf("The model for outcome %s", sub("^outcome", "", l))), character(1))
+  paste(vapply(seq_len(nrow(counts)), function(i) one(counts[i, ], what[i]),
+               character(1)), collapse = " ")
+}
+
+.para_structural_core <- function(f) {
   if (is.null(f$structural) && f$n_steps == 1L) return(NULL)
   what <- switch(f$structural %||% "", predictors = "class membership to the predictors",
                  outcome = "the distal outcome to class membership",

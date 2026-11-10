@@ -133,7 +133,7 @@ whose classes were assigned that way.}
 
 \item{missing_predictors}{What to do with a case missing one of
 \code{covariates} or \code{predictors}. \code{"listwise"} (the default) leaves it out of
-the step-3 model, with a message saying how many cases that was; \code{"mean"}
+the step-3 model (\code{print()} says how many, see \link{missing_data}); \code{"mean"}
 keeps it and completes the missing value under the class-invariant
 Gaussian marginal of the covariates, which for a single covariate is its
 mean. A missing \emph{outcome} is never deleted for this reason: that case

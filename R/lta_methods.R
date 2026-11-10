@@ -1105,10 +1105,10 @@ print.lta_model <- function(x, ...) {
               x$converged, x$n_iter))
   # Deleted cases print ahead of the attrition line, which describes only the
   # analysed cases, so the reported n can be reconciled with the input data.
-  if (isTRUE(x$missing_data$n_empty_rows > 0L))
-    cat(sprintf("Cases Removed      : %d of %d with no observed indicator (n = %d analysed)\n",
-                x$missing_data$n_empty_rows, x$missing_data$n_input_rows,
-                x$missing_data$n_input_rows - x$missing_data$n_empty_rows))
+  # How many cases each step used (R/case_counts.R; ?missing_data). A
+  # three-step fit's step-1 sample is its measurement model's.
+  .print_case_counts(x, s1 = if (.is_threestep_lta(x) && !is.null(x$step1))
+                               x$step1 else x)
   if (any(lg$wave_missing))
     cat(sprintf("Wave attrition     : %d case-occasions carried by FIML\n",
                 sum(lg$wave_missing)))
@@ -1184,6 +1184,11 @@ summary.lta_model <- function(object, digits = 3, ...) {
   .print_replication_note(
     if (.is_threestep_lta(object) && !is.null(object$step1)) object$step1
     else object)
+  # A stepwise fit's two samples, in print()'s form (R/case_counts.R).
+  if (!is.null(object$step3_counts))
+    .summary_case_counts(object,
+      s1 = if (.is_threestep_lta(object) && !is.null(object$step1))
+             object$step1 else object)
   cat("\n")
 
   if (C > 1L) {

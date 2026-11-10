@@ -1597,6 +1597,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
       keep <- c(if (j == 1L) others, blocks[[j]])
       v$sm$models            <- v$sm$models[keep]
       v$sm$columns_per_model <- v$sm$columns_per_model[keep]
+      v$step3_counts         <- .subset_step3_counts(v$step3_counts, keep)
       names(v$sm$models)[length(keep)]            <- "distal"
       names(v$sm$columns_per_model)[length(keep)] <- "distal"
       cat(sprintf("\nDistal outcome %d of %d: %s\n", j, length(blocks),
@@ -1622,6 +1623,8 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
   cat("             STRUCTURAL MODEL SUMMARY                    \n")
   cat("=========================================================\n")
   .print_replication_note(object)
+  # The sample of each step, in print()'s form (R/case_counts.R).
+  out$n <- .summary_case_counts(object)
 
   # A. Covariate model
   sm_sub <- NULL
@@ -2543,6 +2546,13 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
       list(Y, missing_predictors, whole_case = n_steps == 1, cols = cov_cols),
       .structural_keep_words(structural)))
   listwise_cov <- !is.null(struct_keep)
+  # For the printed Observations line (R/case_counts.R): a one-step model's
+  # sample is the cases left after its listwise deletion, and a predictor
+  # completed under the mean rule is counted, never silent.
+  n_listwise_1 <- if (!is.null(struct_keep) && n_steps == 1) sum(!struct_keep) else 0L
+  n_filled_1   <- if (n_steps == 1 && identical(missing_predictors, "mean") &&
+                      length(cov_cols))
+    sum(!stats::complete.cases(Y[, cov_cols, drop = FALSE])) else 0L
   if (!is.null(struct_keep) && n_steps == 1) {
     if (!is.null(weights) && length(weights) != nrow(X))
       stop(sprintf("`weights` must have one entry per case (expected %d, got %d).",
@@ -2627,7 +2637,15 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
     # the FIML summary above, which describes only the analysed cases.
     n_empty_rows     = length(empty_rows),
     empty_rows       = empty_rows,
-    n_input_rows     = n_input_rows
+    n_input_rows     = n_input_rows,
+    # Cases (not cells) kept with a missing value and handled in the
+    # likelihood: an indicator, or a one-step model's outcome. Counted for the
+    # printed Observations line (R/case_counts.R).
+    n_incomplete     = sum(!stats::complete.cases(X) |
+      (if (n_steps == 1 && !is.null(Y))
+         .rows_missing_outcome(structural, Y) else FALSE)),
+    n_listwise       = n_listwise_1,
+    n_mean_filled    = n_filled_1
   )
 
   # Validate binary data when a Bernoulli family is requested.
@@ -2818,6 +2836,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   # Class sorting, display names, and combined-model metrics (see
   # .finalize_model_state in R/stepwise.R).
   model_state <- .finalize_model_state(model_state, X, Y, order_by_size)
+  if (n_steps %in% c(2L, 3L) && !is.null(Y))
+    model_state <- .attach_step3_counts(model_state, structural, Y,
+                                        missing_predictors)
 
   # Collapsed-variance check, after sorting so the class numbers it reports are
   # the ones the user will see. See R/gaussian_boundary.R.
@@ -3990,7 +4011,8 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   default) leaves it out: a one-step model (\code{n_steps = 1}) is fitted
 #'   without that case at all, and a stepwise one keeps it in step 1 and
 #'   leaves it out of the class-membership or outcome regression only, with a
-#'   message either way saying how many cases that was. \code{"mean"} keeps
+#'   message either way saying how many cases that was (\code{print()} repeats
+#'   it; see \code{\link{missing_data}}). \code{"mean"} keeps
 #'   every case and completes the missing values under the class-invariant
 #'   Gaussian marginal of the covariates (Sterba, 2014). A missing
 #'   \code{outcome} is not a reason to delete a case. Why listwise is the
@@ -4851,10 +4873,9 @@ print.mixture_model <- function(x, ...) {
     cat(sprintf("Item Covariates    : %s (item probabilities are for %s = 0; see dif_effects())\n",
                 paste(x$mm$dif$covariates, collapse = ", "),
                 paste(x$mm$dif$covariates, collapse = " = ")))
-  if (isTRUE(x$missing_data$n_empty_rows > 0L))
-    cat(sprintf("Cases Removed      : %d of %d with no observed indicator (n = %d analysed)\n",
-                x$missing_data$n_empty_rows, x$missing_data$n_input_rows,
-                x$missing_data$n_input_rows - x$missing_data$n_empty_rows))
+  # How many cases each step used, and why any were left out
+  # (R/case_counts.R; the words are explained in ?missing_data).
+  .print_case_counts(x)
   # A group-varying measurement model is estimated as one block per group. That
   # is a fact about the model, and is stated as one; it is not missingness, even
   # though the estimator reaches it through the same FIML machinery.
@@ -4895,10 +4916,22 @@ print.mixture_model <- function(x, ...) {
                 as.integer(x$metrics$n_params_knownclass)))
   cat("---------------------------------------------------------\n")
   by_group_gamma <- .group_gamma_matrix(x)
-  cat(if (is.null(by_group_gamma)) "Class Weights (Sizes):\n"
-      else "Class Weights (Sizes, pooled across groups):\n")
-  for (i in seq_along(x$weights))
-    cat(sprintf("  Class %d: %.2f%%\n", i, x$weights[i] * 100))
+  # On a stepwise fit the sizes are step 1's; the ML step 3 re-estimates them
+  # (R/case_counts.R, .step3_sizes()) and prints its own beside them.
+  sizes3 <- attr(x$step3_counts, "sizes")
+  stepwise <- !is.null(x$step1_metrics)
+  if (!is.null(sizes3) && length(sizes3) == length(x$weights)) {
+    cat("Class Sizes          Step 1    Step 3\n")
+    for (i in seq_along(x$weights))
+      cat(sprintf("  Class %-2d          %6.2f%%   %6.2f%%\n", i,
+                  x$weights[i] * 100, sizes3[i] * 100))
+  } else {
+    cat(if (!is.null(by_group_gamma)) "Class Weights (Sizes, pooled across groups):\n"
+        else if (stepwise) "Class Sizes (Step 1):\n"
+        else "Class Weights (Sizes):\n")
+    for (i in seq_along(x$weights))
+      cat(sprintf("  Class %d: %.2f%%\n", i, x$weights[i] * 100))
+  }
   if (!is.null(by_group_gamma))
     cat("  (Prevalence varies by group; see class_sizes(model) for the by-group breakdown.)\n")
   cat("=========================================================\n")

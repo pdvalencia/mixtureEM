@@ -289,6 +289,7 @@ link_models <- function(models,
     loglik               = loglik,
     n_parameters         = npar,
     n_obs                = sum(weights),
+    n_cases              = n,
     bic                  = -2 * loglik + npar * log(sum(weights)),
     coefficients         = best,
     vcov                 = vc,
@@ -331,6 +332,10 @@ print.linked_model <- function(x, digits = 3, ...) {
   cat(sprintf("Three-step link of %d mixture models (%s); classes %s\n",
               length(x$n_classes), paste(x$labels, collapse = ", "),
               paste(x$n_classes, collapse = " -> ")))
+  # Every model was fitted to the same cases (checked when linking), so one
+  # count describes every step (?missing_data).
+  if (!is.null(x$n_cases))
+    cat(sprintf("Cases: %d, the same in every model\n", x$n_cases))
   cat(sprintf("Log-likelihood %.3f, %d parameters, BIC %.3f\n\n",
               x$loglik, x$n_parameters, x$bic))
   tab <- cbind(Estimate = x$coefficients,
