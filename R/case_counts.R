@@ -182,6 +182,33 @@
   list(label = lab, value = val)
 }
 
+# The names of an outcome block's covariates, for summary()'s slope tables:
+# the last `D` columns of that block's structural data (the outcome comes
+# first, then its covariates). `block` is the block's name in a nested model
+# ("distal", "distal2", ...). A summary view of one outcome of several carries
+# its own block's column names (`.outcome_block_names`, set where the view
+# is built). Falls back to
+# Z1, Z2, ... only when the data carry no usable names.
+.outcome_cov_names <- function(object, D, block = "distal") {
+  if (D <= 0L) return(character(0))
+  nm <- if (!is.null(object$.outcome_block_names))
+    utils::tail(object$.outcome_block_names, D)
+  if (is.null(nm) && !is.null(object$Y)) {
+    cn  <- colnames(as.matrix(object$Y))
+    cpm <- object$sm$columns_per_model
+    if (!is.null(cn)) {
+      cols <- if (inherits(object$sm, "nested") && !is.null(cpm) &&
+                  block %in% names(cpm)) {
+        pos <- match(block, names(cpm))
+        sum(cpm[seq_len(pos - 1L)]) + seq_len(cpm[[pos]])
+      } else seq_along(cn)
+      nm <- utils::tail(cn[cols], D)
+    }
+  }
+  if (length(nm) == D && !anyNA(nm) && all(nzchar(nm))) nm
+  else paste0("Z", seq_len(D))
+}
+
 # A joint model's summary shows one outcome at a time (summary.mixture_model's
 # view); its counts are cut to the blocks in that view.
 .subset_step3_counts <- function(counts, blocks) {

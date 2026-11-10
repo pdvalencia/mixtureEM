@@ -1598,6 +1598,13 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
       v$sm$models            <- v$sm$models[keep]
       v$sm$columns_per_model <- v$sm$columns_per_model[keep]
       v$step3_counts         <- .subset_step3_counts(v$step3_counts, keep)
+      # The outcome's own columns, so its slopes are named after its own
+      # covariates once the block is renamed "distal" (.outcome_cov_names()).
+      cpm <- object$sm$columns_per_model
+      pos <- match(blocks[[j]], names(cpm))
+      if (!is.na(pos) && !is.null(colnames(object$Y)))
+        v$.outcome_block_names <- colnames(object$Y)[
+          sum(cpm[seq_len(pos - 1L)]) + seq_len(cpm[[pos]])]
       names(v$sm$models)[length(keep)]            <- "distal"
       names(v$sm$columns_per_model)[length(keep)] <- "distal"
       cat(sprintf("\nDistal outcome %d of %d: %s\n", j, length(blocks),
@@ -1799,7 +1806,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     D_cov     <- ncol(beta_mat) - K_distal
     M         <- M_minus_1 + 1L
     Sigma     <- pinv(-pooled_sub$parameters$hessian)
-    var_names <- if (D_cov > 0) paste0("Z", seq_len(D_cov)) else character(0)
+    var_names <- .outcome_cov_names(object, D_cov)
 
     if (M_minus_1 > 0L) {
 
@@ -1902,7 +1909,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     if (M_minus_1 == 0L) {
       cat("  (Constant outcome - no parameters to display)\n")
     } else {
-      var_names <- c("Intercept", paste0("Z", seq_len(D_distal - 1L)))
+      var_names <- c("Intercept", .outcome_cov_names(object, D_distal - 1L))
       cov_note  <- if (D_distal > 1L) " (covariates held at zero)" else ""
 
       # --- Predicted probabilities (primary display) ---
@@ -2047,7 +2054,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     ses       <- cont_reg_sub$parameters$ses
     D         <- ncol(betas)
     var_names <- if (!is.null(colnames(betas))) colnames(betas) else
-      c("Intercept", paste0("Z", seq_len(D - 1L)))
+      c("Intercept", .outcome_cov_names(object, D - 1L))
     disp      <- .shorten_labels(var_names)
     label_w   <- .label_width(disp, min = 13L)
     hdr_pad   <- strrep(" ", 17L + label_w - 13L)
@@ -2146,10 +2153,11 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 
     # Use stored column names when available; fall back to Z1, Z2, ...
     stored_names <- colnames(cont_pool_sub$parameters$beta_pooled)
-    var_names <- if (!is.null(stored_names) && length(stored_names) > K_distal + D_cov)
+    # `>=`: with pooled slopes only, the names are exactly K + D_cov long.
+    var_names <- if (!is.null(stored_names) && D_cov > 0 &&
+                     length(stored_names) >= K_distal + D_cov)
       stored_names[(K_distal + 1L):(K_distal + D_cov)]
-    else if (D_cov > 0) paste0("Z", seq_len(D_cov))
-    else character(0)
+    else .outcome_cov_names(object, D_cov)
     mod_block_names <- if (!is.null(stored_names) && D_mod > 0)
       stored_names[(K_distal + D_cov + 1L):length(stored_names)]
     else character(0)

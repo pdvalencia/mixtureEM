@@ -1,5 +1,14 @@
 # mixtureEM (development version)
 
+## Outcome covariates are named in `summary()`
+
+The slope tables of a distal outcome's covariates printed them as `Z1`,
+`Z2`, ... in three of four cases: a continuous outcome with pooled slopes,
+and a categorical outcome with pooled or class-specific slopes, alone or in
+a joint model with class predictors. They now carry the covariates' names
+(`age`, `sex`), in the printout and in the `term` column `summary()` returns.
+Labels only; no estimate changes.
+
 ## Printouts say how many cases each step used
 
 `print()` of every fit now has an `Observations` line: the number of cases
