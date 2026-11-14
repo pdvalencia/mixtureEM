@@ -587,8 +587,9 @@ n_parameters.binary_growth <- function(model_state, ...)
 # (RECORDS.md, "Part 54 E1.2"). So half the starts take the latent class
 # growth model's trajectories at the same number of classes (`start_pool`,
 # .bg_start_pool()), which hold such classes when the data have them, jittered
-# by 0.5 on the logit scale; the other half perturb the pooled trajectory and
-# then, with probability one half per class, replace the class by a curve
+# by 0.5 on the logit scale; the other half perturb the pooled trajectory by
+# one unit along every shape (.lcga_start_basis(), as init_params.lcga() does)
+# and then, with probability one half per class, replace the class by a curve
 # through one observed response pattern, chosen uniformly among the distinct
 # patterns so that rare ones are drawn as often as common ones: +-A on the
 # logit scale where the pattern answers 1 or 0, A uniform on (2, 10), fitted by
@@ -614,8 +615,9 @@ init_params.binary_growth <- function(model_state, X, resp, random_state = NULL,
     pooled <- .wglm_fit(lng$D, lng$y, as.numeric(lng$observed) * rc, model_state$fam)
     eta0 <- as.vector(D %*% pooled$coefficients)
     coefs <- matrix(0, K, ncol(D))
+    Qd <- .lcga_start_basis(D)
     for (k in seq_len(K))
-      coefs[k, ] <- qr.solve(D, eta0 + stats::rnorm(length(eta0)))
+      coefs[k, ] <- qr.solve(D, eta0 + as.vector(Qd %*% stats::rnorm(ncol(D))))
     pat <- .bg_patterns(X)
     for (k in seq_len(K)) {
       if (stats::runif(1) >= 0.5) next

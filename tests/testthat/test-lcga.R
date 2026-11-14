@@ -109,6 +109,29 @@ test_that("a degree-d trajectory has d + 1 coefficients per class", {
   expect_equal(quad$metrics$n_params, 7)
 })
 
+test_that("starting values perturb every trajectory shape by one unit", {
+  # A start moves the pooled curve by a standard normal weight on each column
+  # of this basis. Each column must span the design and move the linear
+  # predictor by one unit in root mean square, whatever the number of
+  # occasions: the old per-occasion draw, projected onto the design, shrank
+  # every shape by sqrt(p / T) and left steep classes out of reach.
+  for (T in c(4, 7, 12)) {
+    D <- .lcga_design(seq_len(T) - 1, 2)
+    Q <- .lcga_start_basis(D)
+    expect_equal(crossprod(Q) / T, diag(ncol(D)), tolerance = 1e-12)
+    expect_equal(qr(cbind(D, Q))$rank, ncol(D))
+  }
+
+  set.seed(11)
+  y <- matrix(rpois(300 * 6, 2), 300, 6)
+  ms <- lcga_model(3, .lcga_design(0:5, 1), family = "poisson")
+  slopes <- unlist(lapply(1:40, function(s)
+    init_params(ms, y, NULL, random_state = s)$parameters$coefs[, 2]))
+  # A slope weight of one unit of root mean square over occasions 0..5 is a
+  # slope of sqrt(6 / 17.5) ~ 0.59; the projected per-occasion draw gave 0.24.
+  expect_gt(stats::sd(slopes), 0.45)
+})
+
 test_that("fit_lcga() rejects inputs it cannot model", {
   y <- matrix(rbinom(200 * 4, 1, 0.5), 200, 4)
 

@@ -162,6 +162,12 @@ lcga_model <- function(n_components, design, family = "binomial",
   list(D = D, y = rep(cen$m, U), w = rep(w, U))
 }
 
+# An orthonormal basis of the occasion design, each column scaled to a root
+# mean square of one over the occasions, so that a standard normal weight on
+# a column moves the linear predictor by one unit along that shape.
+.lcga_start_basis <- function(design)
+  qr.Q(qr(design)) * sqrt(nrow(design))
+
 # Starting values: the pooled trajectory, perturbed once per class.
 #
 # A pooled GLM puts every class on the data's own scale, which matters because
@@ -172,7 +178,17 @@ lcga_model <- function(n_components, design, family = "binomial",
 # and both level and shape are perturbed.
 #
 # The perturbation scale is one unit on the link scale, where logits and log
-# rates are absolute.
+# rates are absolute, and it is one unit along every shape the design can
+# draw: a random combination of the design's orthonormal columns, each scaled
+# to move the linear predictor by one unit in root mean square over the
+# occasions (.lcga_start_basis()). Drawing one unit of noise per occasion and
+# projecting it onto the design instead keeps only p of the T draws, so each
+# shape moves by sqrt(p / T) units: on five occasions a linear slope moved by
+# about 0.3 per occasion, and a class that starts high and falls away fast (a
+# log-rate slope of -1.3 against a pooled slope of 0) was four standard
+# deviations from every start. Fifty such starts never reached it; the shapes
+# perturbed at full scale reach it on about one start in five (RECORDS.md,
+# "0.8-8: the search misses at an equal start budget").
 #' @exportS3Method
 init_params.lcga <- function(model_state, X, resp, random_state = NULL, ...) {
   if (!is.null(random_state)) set.seed(random_state)
@@ -191,8 +207,9 @@ init_params.lcga <- function(model_state, X, resp, random_state = NULL, ...) {
   eta0   <- as.vector(model_state$design %*% pooled$coefficients)
 
   coefs <- matrix(0, nrow = K, ncol = p)
+  Qd <- .lcga_start_basis(model_state$design)
   for (k in seq_len(K)) {
-    eta_k <- eta0 + stats::rnorm(length(eta0), 0, 1)
+    eta_k <- eta0 + as.vector(Qd %*% stats::rnorm(p, 0, 1))
     coefs[k, ] <- qr.solve(model_state$design, eta_k)
   }
 

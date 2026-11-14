@@ -28,6 +28,19 @@
 
 ## Small corrections
 
+* The random starts of `fit_lcga()` (binary and count outcomes) and of
+  `fit_gmm(family = "binomial")` now perturb every shape of the starting
+  trajectory (level, slope, curvature) by one unit on the link scale. The
+  old perturbation was drawn per occasion and then smoothed onto the
+  trajectory, which shrank the slope's share of it to about a third of a
+  unit on five occasions, so a small class that starts high and falls
+  quickly was out of reach of every start. On a simulated 1,500-case count
+  trajectory model with a 0.5% class of that shape, none of 50 starts found
+  it before; about one in five does now, and the reported maximum is 1.5
+  log-likelihood units higher. The number of starts is unchanged. **Fits
+  whose search had missed such a class change**; on 17 other stress sets
+  every estimate is the same to six decimals. Because the starts differ, a
+  seeded fit can report a different number of replicated starts.
 * `link_models()` standard errors now include the uncertainty of each
   linked model's own estimates (Bakk, Oberski & Vermunt, 2014), through its
   classification-error table, by default (`se = "corrected"`). They used to
