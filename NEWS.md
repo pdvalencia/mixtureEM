@@ -28,6 +28,13 @@
 
 ## Small corrections
 
+* `link_models()` standard errors now include the uncertainty of each
+  linked model's own estimates (Bakk, Oberski & Vermunt, 2014), through its
+  classification-error table, by default (`se = "corrected"`). They used to
+  treat those tables as known, which is too narrow when the classes are
+  poorly separated: on a 500-case example one standard error goes from 0.26
+  to 0.65. `se = "hessian"` gives the old ones. **Standard errors of
+  `link_models()` change**; estimates do not.
 * `outcome_contrasts(effect_size = TRUE)` now works for a continuous outcome
   fitted in one step 3 with class predictors (`add_outcome(predictors = )`),
   which used to stop. Each case has its own class probabilities there, so

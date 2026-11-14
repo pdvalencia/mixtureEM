@@ -59,9 +59,17 @@
 #' @param n_init Number of starting points for step 3; the first is all
 #'   coefficients zero, the rest random.
 #' @param random_state Optional seed for the random starts.
-#' @param standard_errors Logical; compute standard errors from the observed
-#'   information of step 3. They treat the error tables as known, so they do
-#'   not include the uncertainty of the step-1 estimates.
+#' @param standard_errors Logical; compute standard errors.
+#' @param se `"corrected"` (default) adds to the inverse observed information
+#'   of step 3 the uncertainty of each model's step-1 estimates, carried
+#'   through its classification-error table (Bakk, Oberski & Vermunt, 2014).
+#'   The models are fitted separately, so their step-1 estimates enter as
+#'   independent blocks. `"hessian"` treats the error tables as known. A
+#'   model whose step-1 estimates cannot be perturbed one by one (see
+#'   [covariate_se] for the families that can) or that carries a structural
+#'   model of its own cannot be corrected; the standard errors are then the
+#'   `"hessian"` ones, with a warning. With `correction = "none"` there is no
+#'   error table to correct and `se` is ignored.
 #'
 #' @return An object of class `linked_model` with the step-3 log-likelihood
 #'   (`loglik`), the number of parameters, BIC, the coefficients and their
@@ -73,6 +81,10 @@
 #' @references
 #' Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
 #' three-step approaches. *Political Analysis*, 18(4), 450-469.
+#'
+#' Bakk, Z., Oberski, D. L., & Vermunt, J. K. (2014). Relating latent class
+#' assignments to external variables: Standard errors for correct inference.
+#' *Political Analysis*, 22(4), 520-540.
 #'
 #' Bakk, Z., Tekle, F. B., & Vermunt, J. K. (2013). Estimating the association
 #' between latent class membership and external variables using bias-adjusted
@@ -107,8 +119,10 @@ link_models <- function(models,
                         weights               = NULL,
                         n_init                = 10,
                         random_state          = NULL,
-                        standard_errors       = TRUE) {
+                        standard_errors       = TRUE,
+                        se                    = c("corrected", "hessian")) {
   correction <- match.arg(correction)
+  se         <- match.arg(se)
   if (!is.list(models) || inherits(models, "mixture_model") || length(models) < 2L)
     stop("`models` must be a list of at least two fitted models, one per ",
          "occasion.", call. = FALSE)
@@ -147,9 +161,71 @@ link_models <- function(models,
                      prep(predictors_transition, "predictors_transition"),
                      weights, n_init = n_init, random_state = random_state,
                      standard_errors = standard_errors, labels = labels)
+  score_with <- fit$score_with
+  fit$score_with <- NULL
+  fit$se_method <- if (is.null(fit$vcov)) NULL else
+    "Inverse observed information of step 3 (classification error known)"
+  if (!is.null(fit$vcov) && correction == "ML" && se == "corrected") {
+    corr <- .link_step1_term(models, W, weights, fit$classification_error,
+                             fit$vcov, score_with)
+    if (is.null(corr)) {
+      warning("The step-1 correction is not available for at least one ",
+              "of these models (its family, or a structural model of its ",
+              "own); the standard errors treat the classification error as ",
+              "known (se = \"hessian\"). See ?link_models.", call. = FALSE)
+    } else {
+      fit$vcov <- fit$vcov + corr
+      fit$se   <- sqrt(pmax(diag(fit$vcov), 0))
+      fit$se_method <- paste("Bakk-Oberski-Vermunt corrected: step 3's inverse",
+                             "observed information plus each model's step-1",
+                             "uncertainty")
+    }
+  }
   fit$correction <- correction
   fit$models     <- models
   fit
+}
+
+# The step-1 term of the corrected variance, sum over models of J_t D1_t J_t'
+# with J_t = (-H3)^-1 C_t and C_t = d(total step-3 score) / d theta1_t' (Bakk,
+# Oberski & Vermunt, 2014, eq. 17). Moving model t's step-1 estimates moves
+# its posteriors and so its error table, with the modal classes held where
+# step 2 put them; the other tables stay at `D0`, the ones step 3 used. The
+# models are separate fits, so their step-1 covariances are independent
+# blocks. `B_inv` is (-H3)^-1;
+# `score_with(Dlist)` is the total step-3 score at the estimates. NULL when a
+# model has no step-1 packing (.step1_pack()) or a structural model of its own.
+.link_step1_term <- function(models, W, weights, D0, B_inv, score_with) {
+  V <- 0
+  for (t in seq_along(models)) {
+    m  <- models[[t]]
+    X  <- m$data
+    if (!is.null(m$sm) || is.null(X)) return(NULL)
+    th1 <- .step1_pack(m)
+    if (is.null(th1) || !length(th1)) return(NULL)
+    p1 <- length(th1)
+    h1 <- .step1_fd_step * pmax(1, abs(th1))
+    score_of <- function(v) {
+      ms <- .step1_unpack(m, v)
+      r  <- exp(e_step(ms, X, NULL)$log_resp)
+      Dl <- D0
+      Dl[[t]] <- .classification_error(r, assignment = "modal",
+                                       weights = weights, assigned = W[, t])$D
+      score_with(Dl)
+    }
+    C <- vapply(seq_len(p1), function(j) {
+      a <- th1; a[j] <- a[j] + h1[j]
+      b <- th1; b[j] <- b[j] - h1[j]
+      (score_of(a) - score_of(b)) / (2 * h1[j])
+    }, numeric(nrow(B_inv)))
+    dim(C) <- c(nrow(B_inv), p1)
+    S1 <- .step1_case_scores(m, X, th1, weights)
+    d1 <- .step1_variance(m, X, th1, S1, weights,
+                          if (p1 <= .step1_hessian_max) "hessian" else "outer")
+    J  <- B_inv %*% C
+    V  <- V + J %*% d1$V %*% t(J)
+  }
+  V
 }
 
 # Step 3 on the assigned classes. `W` is n x T (modal classes), `D` a list of
@@ -212,19 +288,19 @@ link_models <- function(models,
 
   # Forward recursion over the occasions: la[i, s] is the log of the joint
   # probability of the assignments so far and true class s now.
-  ll_pattern <- function(par) {
-    la <- log_init(par) + logD[[1L]]
+  ll_pattern <- function(par, lD = logD) {
+    la <- log_init(par) + lD[[1L]]
     for (t in seq_len(Tn - 1L)) {
       nxt <- matrix(-Inf, P, K[t + 1L])
       terms <- lapply(seq_len(K[t]), function(k) la[, k] + log_tau(par, t, k))
       for (j in seq_len(K[t + 1L]))
         nxt[, j] <- logsumexp(vapply(terms, function(x) x[, j], numeric(P)))
-      la <- nxt + logD[[t + 1L]]
+      la <- nxt + lD[[t + 1L]]
     }
     logsumexp(la)
   }
-  ll <- function(par) {
-    v <- sum(w * ll_pattern(par))
+  ll <- function(par, lD = logD) {
+    v <- sum(w * ll_pattern(par, lD))
     if (is.finite(v)) v else -1e300
   }
 
@@ -300,7 +376,12 @@ link_models <- function(models,
     modal                = W,
     n_classes            = K,
     labels               = labels,
-    start_loglik         = lls),
+    start_loglik         = lls,
+    # The total step-3 score at the estimates with other error tables in place
+    # of `D`: what the step-1 term of the corrected variance differences.
+    score_with           = function(Dl) .link_grad(function(p) ll(p,
+      lapply(seq_len(Tn), function(t)
+        log(pmax(Dl[[t]], 1e-300))[Wp[, t], , drop = FALSE])), best)),
     class = "linked_model")
 }
 

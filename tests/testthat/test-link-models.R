@@ -41,6 +41,28 @@ test_that("link_models() fits the saturated K1 x K2 table", {
   expect_equal(cov$n_parameters, 5L + 2L + 1L)
 })
 
+test_that("the corrected standard errors add each model's step-1 uncertainty", {
+  d <- .link_sim()
+  a <- suppressMessages(fit_mixture(d$X1, n_classes = 3, measurement = "binary",
+                                    n_init = 5, random_state = 1))
+  b <- suppressMessages(fit_mixture(d$X2, n_classes = 2,
+                                    measurement = "continuous",
+                                    n_init = 5, random_state = 1))
+  fc <- link_models(list(a, b), random_state = 1)
+  fh <- link_models(list(a, b), random_state = 1, se = "hessian")
+  expect_equal(fc$coefficients, fh$coefficients)
+  # The step-1 term is a covariance: positive semi-definite and not zero.
+  ev <- eigen(fc$vcov - fh$vcov, symmetric = TRUE)$values
+  expect_gt(max(ev), 1e-6)
+  expect_gt(min(ev), -1e-8)
+  expect_true(all(fc$se >= fh$se))
+  expect_match(fc$se_method, "corrected")
+  expect_null(fc$score_with)
+  # Without an error table there is nothing to correct.
+  fn <- link_models(list(a, b), correction = "none", random_state = 1)
+  expect_match(fn$se_method, "known")
+})
+
 test_that("link_models() refuses models fitted on different cases", {
   d <- .link_sim(n = 200)
   a <- suppressMessages(fit_mixture(d$X1, n_classes = 2, measurement = "binary",

@@ -12,7 +12,8 @@ link_models(
   weights = NULL,
   n_init = 10,
   random_state = NULL,
-  standard_errors = TRUE
+  standard_errors = TRUE,
+  se = c("corrected", "hessian")
 )
 }
 \arguments{
@@ -35,9 +36,18 @@ coefficients zero, the rest random.}
 
 \item{random_state}{Optional seed for the random starts.}
 
-\item{standard_errors}{Logical; compute standard errors from the observed
-information of step 3. They treat the error tables as known, so they do
-not include the uncertainty of the step-1 estimates.}
+\item{standard_errors}{Logical; compute standard errors.}
+
+\item{se}{\code{"corrected"} (default) adds to the inverse observed information
+of step 3 the uncertainty of each model's step-1 estimates, carried
+through its classification-error table (Bakk, Oberski & Vermunt, 2014).
+The models are fitted separately, so their step-1 estimates enter as
+independent blocks. \code{"hessian"} treats the error tables as known. A
+model whose step-1 estimates cannot be perturbed one by one (see
+\link{covariate_se} for the families that can) or that carries a structural
+model of its own cannot be corrected; the standard errors are then the
+\code{"hessian"} ones, with a warning. With \code{correction = "none"} there is no
+error table to correct and \code{se} is ignored.}
 }
 \value{
 An object of class \code{linked_model} with the step-3 log-likelihood
@@ -83,6 +93,10 @@ link
 \references{
 Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
 three-step approaches. \emph{Political Analysis}, 18(4), 450-469.
+
+Bakk, Z., Oberski, D. L., & Vermunt, J. K. (2014). Relating latent class
+assignments to external variables: Standard errors for correct inference.
+\emph{Political Analysis}, 22(4), 520-540.
 
 Bakk, Z., Tekle, F. B., & Vermunt, J. K. (2013). Estimating the association
 between latent class membership and external variables using bias-adjusted
