@@ -193,3 +193,22 @@ test_that("the prior shrinks both the coefficients and their standard errors", {
   expect_true(all(abs(b_on[free]) < abs(b_off[free])))
   expect_true(all(.free_cov_se(on) < .free_cov_se(off)))
 })
+
+test_that("the ML step 3 of a lone outcome is finished to the maximum EM crawls toward", {
+  # Three EM iterations leave it far short; the finish on the step-3
+  # likelihood carries it to the point a full EM run reaches.
+  d  <- .sim_assignment_data(n = 400, seed = 7)
+  set.seed(8)
+  u  <- sample(1:3, 400, TRUE)
+  f1 <- suppressMessages(suppressWarnings(fit_mixture(d$items, n_classes = 2,
+          measurement = "binary", n_init = 3, random_state = 1)))
+  ml <- function(y, mi, ...) suppressMessages(suppressWarnings(add_outcome(
+    f1, y, correction = "ML", assignment = "modal", max_iter = mi, ...)))
+  for (args in list(list(u, outcome_type = "categorical"), list(d$bmi))) {
+    a <- do.call(ml, c(args, mi = 3)); b <- do.call(ml, c(args, mi = 1000))
+    pa <- a$sm$parameters; pb <- b$sm$parameters
+    expect_equal(c(pa$beta_pooled, pa$means), c(pb$beta_pooled, pb$means),
+                 tolerance = 1e-5)
+    expect_equal(a$metrics$ll, b$metrics$ll, tolerance = 1e-8)
+  }
+})

@@ -294,7 +294,7 @@ fit_bch <- function(model_state, X, Y, assignment = "proportional",
 # W sums to 1 per row and is passed to m_step as classification weights.
 # Convergence LL = sum_i w_i * sum_k resp1[i,k] * log Z_mat[i,k].
 fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
-                   rel_tol = 1e-10, se = "corrected",
+                   rel_tol = 0, se = "corrected",
                    assignment = "proportional") {
 
   if (inherits(model_state$sm, c("distal_continuous", "distal_continuous_regression"))) {
@@ -463,6 +463,22 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
       .bayes_alpha(model_state$sm, "latent"))
     e <- step3_e(model_state$sm)
     W <- e$W; ll_case <- e$ll_case; current_ll <- e$current_ll
+  }
+
+  # A lone outcome's step-3 EM crawls where the likelihood is flat (a small
+  # class): it stops on a per-iteration change below abs_tol while still short
+  # of the maximum. The quasi-Newton finish on the same step-3 likelihood,
+  # over (size logits, outcome parameters), takes it the rest of the way
+  # (.step3_outcome_polish()). Kept only when it gains.
+  if (max_iter > 0 && (cat_out || cont_out)) {
+    pol <- .step3_outcome_polish(model_state$sm, Y_clean, A1, C_row_norm, w_s,
+                                 if (cat_out) pi_k_clean else pi_step3)
+    if (!is.null(pol)) {
+      model_state$sm <- pol$sm
+      if (cat_out) pi_k_clean <- pol$pi else pi_step3 <- pol$pi
+      e <- step3_e(model_state$sm)
+      W <- e$W; ll_case <- e$ll_case; current_ll <- e$current_ll
+    }
   }
 
   # With max_iter = 0 the loop never ran: take one E-step at the start so the
@@ -723,6 +739,42 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   sm$parameters$pk_step3 <- to_pmv(par)[seq_len(K)]
   sm$parameters$V_method <- V_method
   sm
+}
+
+# The quasi-Newton finish (.qn_finish(), R/qn_finish.R) on the ML step-3
+# likelihood of a lone outcome, l_i = sum_s a_is log sum_k pi_k f(o_i | k)
+# C[k, s] (Vermunt, 2010, eq. 14), over (size logits, .qn_pack_sm()'s outcome
+# vector), with the outcome prior the M-step adds (.qn_sm_prior()). The
+# densities are shifted by their row maximum, which adds the same constant to
+# both sides since each row of A1 sums to one. Returns the finished
+# structural model and class sizes, or NULL when the finish is unavailable or
+# gains nothing over the EM point.
+.step3_outcome_polish <- function(sm, Y, A1, Cn, w, pk) {
+  K  <- length(pk)
+  pq <- .qn_pack_sm(sm)
+  if (is.null(pq) || !length(pq$par) || K < 2L) return(NULL)
+  pk <- pmax(pk, 1e-12)
+  ia <- seq_len(K - 1L)
+  par0 <- c(log(pk[-K] / pk[K]), pq$par)
+  kind <- c(rep("free", K - 1L), pq$kind)
+  sizes <- function(th) { a <- c(th[ia], 0); p <- exp(a - max(a)); p / sum(p) }
+  case_ll <- function(th) {
+    ls  <- log_likelihood(.qn_unpack_sm(sm, th[-ia]), Y)
+    lsh <- .row_max(ls)
+    Z   <- sweep(exp(ls - lsh), 2, sizes(th), "*") %*% Cn
+    rowSums(A1 * log(pmax(Z, 1e-300))) + as.vector(lsh)
+  }
+  lp <- .qn_sm_prior(sm, Y, w)
+  prior <- function(th) lp(.qn_unpack_sm(sm, th[-ia]))
+  v0 <- sum(w * case_ll(par0)) + prior(par0)
+  # Central-difference scores: the finish's rule for a differenced gradient.
+  # Where EM already stopped at the maximum the first iteration ends it.
+  r  <- tryCatch(.qn_finish(case_ll, w, par0, prior = prior, kind = kind,
+                            gtol_stop = .qn_gtol_stop_fd),
+                 error = function(e) NULL)
+  if (is.null(r) || !is.finite(r$value) || !is.finite(v0) || r$value <= v0)
+    return(NULL)
+  list(sm = .qn_unpack_sm(sm, r$par[-ia]), pi = sizes(r$par))
 }
 
 # The ML step-3 sandwich of a lone categorical outcome. The per-case

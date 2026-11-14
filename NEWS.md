@@ -54,6 +54,13 @@
   class-specific slopes, equal or class-specific variances) and categorical
   ones (common or class-specific slopes) all keep their estimates; their
   standard errors, which were the M-step's, grow.
+* The ML step 3 of a lone outcome (`add_outcome(correction = "ML")`) is
+  now finished to the maximum. Its EM stopped on a relative change of
+  1e-10 in the log-likelihood, 1e-5 to 1e-4 short in the estimates, and on a
+  very small class it could crawl a flat stretch and stop several hundredths
+  short; it now runs on an absolute rule and a Newton-type finish completes
+  it. **Estimates and standard errors of ML step-3 outcomes move**, almost
+  always in the fifth decimal.
 * A fit whose final polish held a parameter at its safety bound now reports
   `converged = FALSE` when the likelihood would rise by moving that
   parameter back inside: the bound was not where the maximum is. A parameter
