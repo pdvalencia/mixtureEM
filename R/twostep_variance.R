@@ -781,8 +781,9 @@
                  error = function(e) NULL)
   Hd <- if (!is.null(Hd) && all(is.finite(Hd))) (Hd + t(Hd)) / 2 else
     .step1_fd_hessian(ll, red$r0)
-  V <- .psd_pinv(-(Hd + Hp))
-  list(V = (V + t(V)) / 2, Hp = Hp, red = red)
+  Ht <- Hd + Hp
+  V <- .psd_pinv(-Ht)
+  list(V = (V + t(V)) / 2, Hp = Hp, Ht = Ht, red = red)
 }
 
 # Standard errors of a transition-free fit with no transition regression: the
@@ -818,6 +819,84 @@
        method = if (isTRUE(robust))
          "Robust sandwich around the observed information"
        else "Observed information")
+}
+
+# The two-step form of .lta_shared_standard_errors(): a transition-free fit
+# with no transition regression (fit_joint_classes(association = "none",
+# n_steps = 2), with or without a class regression on `ca`). The curvature of
+# the objective on the reduced vector is split into the measurement block,
+# which step 2 left at step 1's values, and the structural block step 2
+# estimated; the structural block gets the pseudo-ML variance of Bakk and
+# Kuha (2018, eq. 5), V2 + V2 H21 S11 H12 V2, with S11 step 1's own variance
+# of the measurement parameters, read the way .lta_twostep_vcov() reads a
+# transition-free step 1. The measurement block reports S11 and the two
+# blocks' covariance is zero, as in .lta_standard_errors(). Everything is
+# expanded back onto the ordinary packing through `red$src`. NULL when the
+# step-1 fit does not line up with step 2's measurement block.
+.lta_shared_twostep_standard_errors <- function(state, X, step1, alpha = 0,
+                                                n_cores = 1L) {
+  if (is.null(step1) || !inherits(step1, "lta_model")) return(NULL)
+  cv <- tryCatch(.lta_shared_curvature(state, X, alpha, n_cores = n_cores),
+                 error = function(e) NULL)
+  if (is.null(cv) || is.null(cv$Ht) || !all(is.finite(cv$Ht))) return(NULL)
+  red <- cv$red
+  sc  <- .lta_score_matrix(red$state, X, shared_ok = TRUE)
+  if (is.null(sc) || ncol(sc$S) != length(red$src)) return(NULL)
+  split <- .lta_par_split(red$layout)
+  r1 <- red$src[split$measurement]
+  r2 <- sort(unique(red$src[split$structural]))
+  if (!length(r1) || !length(r2) || anyDuplicated(r1) || length(intersect(r1, r2)))
+    return(NULL)
+
+  # Step 1's variance of the measurement parameters, on its own reduction if
+  # it is transition-free too, else on its ordinary packing; the alignment
+  # check is .lta_twostep_vcov()'s freeze invariant.
+  if (isTRUE(step1$tau_independent)) {
+    red1 <- .qn_lta_reduction(step1)
+    if (is.null(red1)) return(NULL)
+    j1 <- red1$src[.lta_par_split(red1$layout)$measurement]
+    if (length(j1) != length(r1) || max(abs(red$r0[r1] - red1$r0[j1])) > 1e-6)
+      return(NULL)
+    S1r <- .lta_shared_curvature(step1, as.matrix(step1$data), alpha, red1,
+                                 n_cores)$V
+    S11 <- S1r[j1, j1, drop = FALSE]
+  } else {
+    if (!.lta_par_packable(step1)) return(NULL)
+    layout1 <- .lta_par_layout(step1)
+    par1    <- .lta_par_pack(step1, layout1)
+    j1      <- .lta_par_split(layout1)$measurement
+    if (length(j1) != length(r1) || max(abs(red$r0[r1] - par1[j1])) > 1e-6)
+      return(NULL)
+    se1 <- step1$se
+    if (is.null(se1) || is.null(se1$vcov))
+      se1 <- tryCatch(.lta_standard_errors(step1, X, alpha = alpha),
+                      error = function(e) NULL)
+    if (is.null(se1) || is.null(se1$vcov) || nrow(se1$vcov) != length(par1))
+      return(NULL)
+    S11 <- se1$vcov[j1, j1, drop = FALSE]
+  }
+
+  Ht  <- (cv$Ht + t(cv$Ht)) / 2
+  V2  <- .psd_pinv(-Ht[r2, r2, drop = FALSE])
+  V2  <- (V2 + t(V2)) / 2
+  H12 <- Ht[r1, r2, drop = FALSE]
+  V   <- V2 + V2 %*% t(H12) %*% S11 %*% H12 %*% V2
+  V   <- (V + t(V)) / 2
+  if (!all(is.finite(V))) return(NULL)
+
+  nr <- length(red$r0)
+  Vr <- matrix(0, nr, nr)
+  Vr[r2, r2] <- V
+  Vr[r1, r1] <- S11
+  V2r <- matrix(0, nr, nr)
+  V2r[r2, r2] <- V2
+  Vf <- Vr[red$src, red$src, drop = FALSE]
+  i2 <- split$structural
+  list(vcov = Vf, blocks = sc$blocks, prob_se = .lta_prob_se(sc$blocks, Vf),
+       loading_se = NULL, conditional = sc$conditional, design_based = FALSE,
+       robust = FALSE, twostep = TRUE,
+       twostep_V2 = V2r[red$src[i2], red$src[i2], drop = FALSE],
+       method = "Two-step pseudo-ML (Bakk and Kuha, 2018)")
 }
 
 # Pseudo-maximum-likelihood variance of a two-step latent transition fit.

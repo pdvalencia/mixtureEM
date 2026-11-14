@@ -1509,6 +1509,47 @@ class_assignments.default <- function(object,
   list(stat = W, df = n_ctr, p = p)
 }
 
+# The same hypothesis as .wald_omnibus_pooled() for a categorical outcome with
+# no covariate (beta_mat (M-1) x K), tested on the class probabilities
+# themselves: H0 P(category m | class k) = P(category m | class ref) for every
+# m >= 2 and k != ref. Equal logits and equal probabilities are the same
+# null, but a Wald statistic is not invariant to the scale it is formed on;
+# the probability form is the question the printed table of predicted
+# probabilities answers, and is finite where a logit runs off to a boundary
+# (a class with no case in a category). Probabilities
+# are a softmax of (0, beta[, k]), and their covariance follows by the delta
+# method from the same Hessian. Any M - 1 of the M categories give the same
+# statistic, since the dropped one is a linear function of the rest.
+.wald_omnibus_probs <- function(beta_mat, Hessian, K, ref_class) {
+  Mm1 <- nrow(beta_mat)
+  if (Mm1 == 0L || K <= 1L) return(list(stat = NA_real_, df = 0L, p = NA_real_))
+  Sigma <- pinv(-Hessian)
+  P <- matrix(0, Mm1, K)
+  J <- matrix(0, Mm1 * K, Mm1 * K)
+  for (k in seq_len(K)) {
+    e <- exp(c(0, beta_mat[, k]) - max(0, beta_mat[, k]))
+    p <- (e / sum(e))[-1L]
+    P[, k] <- p
+    idx <- (seq_len(Mm1) - 1L) * K + k
+    J[idx, idx] <- diag(p, Mm1) - tcrossprod(p)
+  }
+  Vp <- J %*% Sigma %*% t(J)
+  non_ref <- setdiff(seq_len(K), ref_class)
+  n_ctr <- Mm1 * (K - 1L)
+  R <- matrix(0, n_ctr, Mm1 * K)
+  i <- 0L
+  for (m in seq_len(Mm1)) for (k in non_ref) {
+    i <- i + 1L
+    R[i, (m - 1L) * K + k] <- 1
+    R[i, (m - 1L) * K + ref_class] <- -1
+  }
+  r <- R %*% as.vector(t(P))
+  W <- tryCatch(as.numeric(t(r) %*% pinv(R %*% Vp %*% t(R)) %*% r),
+                error = function(e) NA_real_)
+  list(stat = W, df = n_ctr,
+       p = if (is.na(W)) NA_real_ else pchisq(W, n_ctr, lower.tail = FALSE))
+}
+
 # Predicted outcome probabilities for one class in a distal_pooled model,
 # evaluated at covariates = 0 (i.e., the class intercept only).
 .pred_probs_pooled <- function(beta_mat, K, D_cov, k) {
@@ -1549,6 +1590,13 @@ class_assignments.default <- function(object,
 #'   distal outcome is present, \code{$outcome} (predicted probabilities or
 #'   class means/estimates with their tests). Returns \code{NULL} when the
 #'   model has no structural part.
+#'
+#'   For a categorical outcome with no covariate, the printed omnibus test
+#'   asks whether the classes' outcome probabilities are equal, and is formed
+#'   on those probabilities (delta method). It is kept in
+#'   \code{$outcome$omnibus}; the same hypothesis tested on the log-odds
+#'   scale, which gives a different value in finite samples, is in
+#'   \code{$outcome$omnibus_logit}.
 #'
 #' @examples
 #' set.seed(1)
@@ -1728,9 +1776,12 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     } else {
       Sigma <- pinv(-cat_sub$parameters$hessian)
 
-      # --- Omnibus test ---
-      omni <- .wald_omnibus_pooled(beta_mat, cat_sub$parameters$hessian,
-                                   K_distal, D_cov, ref_class)
+      # --- Omnibus test, on the class probabilities (.wald_omnibus_probs());
+      #     the logit form is kept on the returned object ---
+      omni_logit <- .wald_omnibus_pooled(beta_mat, cat_sub$parameters$hessian,
+                                         K_distal, D_cov, ref_class)
+      omni <- .wald_omnibus_probs(beta_mat, cat_sub$parameters$hessian,
+                                  K_distal, ref_class)
       if (!is.na(omni$stat)) {
         cat(sprintf(
           "\nOmnibus test (class differences): Wald chi^2(%d) = %.2f, p%s\n",
@@ -1781,6 +1832,8 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
       out$outcome <- list(
         type    = "categorical",
         omnibus = data.frame(chi2 = omni$stat, df = omni$df, p = omni$p),
+        omnibus_logit = data.frame(chi2 = omni_logit$stat, df = omni_logit$df,
+                                   p = omni_logit$p),
         predicted_probabilities = pp,
         odds_ratios = .rbind_tidy(or_rows))
     }

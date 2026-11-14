@@ -2119,14 +2119,18 @@ fit_lta <- function(indicators,
   # (fit_joint_classes()); the internal step-1 fits of that shape ask for no
   # standard errors. With a transition regression its origin-free design packs
   # as it is; without one the shared prevalence vector is read through the
-  # reduction (.lta_shared_standard_errors(), R/twostep_variance.R), which has
-  # no two-step form.
+  # reduction (.lta_shared_standard_errors(), R/twostep_variance.R), whose
+  # two-step form is .lta_shared_twostep_standard_errors(). A robust request
+  # keeps the sandwich over the whole vector, as the packable two-step does.
   if (!identical(standard_errors, FALSE)) {
     robust_se <- identical(standard_errors, "robust")
     best$se <- if (isTRUE(best$tau_independent) && is.null(best$tau_beta)) {
-      if (n_steps == 2L) NULL
-      else .lta_shared_standard_errors(best, X, robust = robust_se, alpha = alpha,
-                                       n_cores = n_cores)
+      if (n_steps == 2L && !robust_se)
+        tryCatch(.lta_shared_twostep_standard_errors(best, X, step1, alpha,
+                                                     n_cores),
+                 error = function(e) NULL)
+      else .lta_shared_standard_errors(best, X, robust = robust_se,
+                                       alpha = alpha, n_cores = n_cores)
     } else {
       se_state <- best
       if (isTRUE(best$tau_independent)) se_state$tau_regression_se <- TRUE

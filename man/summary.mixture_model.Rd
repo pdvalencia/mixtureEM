@@ -23,6 +23,13 @@ covariate: estimate, SE, p, odds ratio and its confidence limits),
 distal outcome is present, \code{$outcome} (predicted probabilities or
 class means/estimates with their tests). Returns \code{NULL} when the
 model has no structural part.
+
+For a categorical outcome with no covariate, the printed omnibus test
+asks whether the classes' outcome probabilities are equal, and is formed
+on those probabilities (delta method). It is kept in
+\code{$outcome$omnibus}; the same hypothesis tested on the log-odds
+scale, which gives a different value in finite samples, is in
+\code{$outcome$omnibus_logit}.
 }
 \description{
 Prints a detailed summary of the structural model parameters. Depending on

@@ -144,6 +144,28 @@ test_that("the categorical reference contrasts reproduce their omnibus too", {
   expect_equal(W, omni$stat, tolerance = 1e-8)
 })
 
+test_that("summary() tests a categorical outcome's class probabilities equal", {
+  fo <- .sim_outcome_fit(seed = 8, n = 500, outcome = "categorical")
+  ps <- .distal_submodel(fo$sm, "distal_pooled")
+  b  <- ps$parameters$beta_pooled          # binary outcome: one row, K logits
+  K  <- fo$n_components
+  V  <- pinv(-ps$parameters$hessian)
+  p  <- stats::plogis(b[1, ])
+  D  <- diag(p * (1 - p)); Vp <- D %*% V %*% D
+  R  <- cbind(-1, diag(K - 1L))
+  rv <- R %*% p
+  W  <- drop(t(rv) %*% solve(R %*% Vp %*% t(R)) %*% rv)
+  s  <- NULL
+  utils::capture.output(s <- summary(fo))
+  expect_equal(s$outcome$omnibus$chi2, W, tolerance = 1e-8)
+  expect_equal(s$outcome$omnibus$df, K - 1L)
+  expect_equal(s$outcome$omnibus_logit$chi2,
+               .wald_omnibus_pooled(b, ps$parameters$hessian, K, 0L, 1L)$stat,
+               tolerance = 1e-8)
+  # Same null, different scale: the two statistics differ.
+  expect_gt(abs(s$outcome$omnibus$chi2 - s$outcome$omnibus_logit$chi2), 1e-3)
+})
+
 # ------------------------------------------------------------------------------
 # Arguments and refusals
 # ------------------------------------------------------------------------------

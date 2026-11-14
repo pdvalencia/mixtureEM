@@ -26,8 +26,20 @@
   n_init_boot = 50)`) reaches the bootstrap. It used to be dropped, and the
   draws ran on the default 10.
 
-## Three small corrections
+## Small corrections
 
+* `fit_joint_classes(association = "none", n_steps = 2)` with covariates on
+  `x` only (`predictors_x`, no `predictors_y`) now reports standard errors.
+  It returned none: the `y` side is a single prevalence vector, which the
+  two-step variance could not read. They are the two-step pseudo-maximum-
+  likelihood standard errors every other two-step joint fit reports, with
+  step 1's uncertainty included. No estimate changes.
+* `summary()` of a categorical outcome with no covariate now tests whether
+  the classes' outcome probabilities are equal on the probability scale
+  (delta method from the same covariance), instead of on the log-odds
+  scale. The hypothesis is the same; the Wald statistic is not invariant to
+  the scale, so **the printed omnibus statistic and p-value change**. The
+  log-odds form is kept in `$outcome$omnibus_logit`.
 * `blrt(from_fit = )` now refits the bootstrap's models with the fitted
   model's own prior strengths (`bayes_constants`), so a model fitted by plain
   maximum likelihood is bootstrapped as one. Before, the refits fell back to

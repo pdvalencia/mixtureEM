@@ -283,6 +283,26 @@ test_that("no association, two-step: tested against the association on one step 
   expect_equal(lr_test(g0, f1)$df, 3)
 })
 
+test_that("no association, two-step, covariates on x only: the two-step SEs", {
+  # The y side is one shared prevalence vector, outside the ordinary packing;
+  # its two-step variance is taken on the reduced vector.
+  d <- sim_joint(500, 3, 2, 5, 4, seed = 31)
+  z <- data.frame(w = rbinom(500, 1, 0.5))
+  f <- fit_joint_classes(d$A, d$S, n_x = 3, n_y = 2, n_steps = 2,
+                         predictors_x = z, association = "none", n_init = 5,
+                         random_state = 9, smoothing = 0,
+                         bayes_constants = list(categorical = 0))
+  expect_false(is.null(f$se))
+  expect_true(isTRUE(f$se$twostep))
+  expect_match(f$se$method, "Two-step pseudo-ML")
+  idx2 <- .lta_par_split(.lta_par_layout(f))$structural
+  v <- diag(f$se$vcov)[idx2]
+  expect_true(all(is.finite(v)))
+  # The x regression's corrected variance carries step 1's uncertainty.
+  expect_true(all(v >= diag(f$se$twostep_V2) - 1e-12))
+  expect_true(all(is.finite(f$association$se) & f$association$se > 0))
+})
+
 test_that("two-step: a step 1 handed over is reused, or continued from the two LCAs", {
   d <- sim_joint(500, 3, 2, 5, 4, seed = 33)
   z <- data.frame(w = rbinom(500, 1, 0.5))
