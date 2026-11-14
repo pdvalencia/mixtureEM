@@ -147,6 +147,35 @@ test_that("each outcome can be contrasted and summarised", {
   expect_named(sm$outcomes, c("y1", "y2"))
 })
 
+test_that("effect sizes beside class predictors weigh the classes by their average probability", {
+  s   <- .joint_sim()
+  fit <- fit_mixture(s$X, n_classes = 2, measurement = "binary", n_init = 5,
+                     random_state = 1, n_cores = 1)
+  j <- suppressMessages(add_outcome(fit, s$d$y1, predictors = s$d["z"],
+                                    variances = "class_specific",
+                                    correction = "ML", se = "hessian"))
+  oc <- outcome_contrasts(j, effect_size = TRUE)
+  o  <- j$sm$models$distal$parameters
+  B  <- j$sm$models$predictor$parameters$beta
+  Z  <- cbind(1, s$d$z)
+  pk_of <- function(B) { e <- exp(Z %*% t(B)); colMeans(e / rowSums(e)) }
+  expect_equal(o$pk_step3, pk_of(B), tolerance = 1e-12)
+  expect_equal(oc$d, (o$means[2, 1] - o$means[1, 1]) /
+                 sqrt(mean(o$covariances[, 1])), tolerance = 1e-8)
+  # The sizes' covariance is the delta method over the free class-regression
+  # row; the means' block is the means' own covariance.
+  V  <- j$sm$parameters$vcov_joint
+  a  <- .covariate_anchor(B); fr <- setdiff(1:2, a)
+  G  <- vapply(1:2, function(dd) {
+    h <- 1e-6; Bp <- B; Bm <- B
+    Bp[fr, dd] <- Bp[fr, dd] + h; Bm[fr, dd] <- Bm[fr, dd] - h
+    (pk_of(Bp) - pk_of(Bm)) / (2 * h)
+  }, numeric(2))
+  expect_equal(o$V_pmv[1:2, 1:2], G %*% V[1:2, 1:2] %*% t(G), tolerance = 1e-6)
+  expect_equal(o$V_pmv[3:4, 3:4], o$Sigma_mu, tolerance = 1e-10)
+  expect_true(attr(oc, "omega")$standardized$se > 0 && oc$d_se > 0)
+})
+
 test_that("the sandwich and the Hessian share the estimates", {
   s  <- .joint_sim()
   jh <- .joint_fit(s, se = "hessian")

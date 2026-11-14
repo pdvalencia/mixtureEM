@@ -28,6 +28,13 @@
 
 ## Small corrections
 
+* `outcome_contrasts(effect_size = TRUE)` now works for a continuous outcome
+  fitted in one step 3 with class predictors (`add_outcome(predictors = )`),
+  which used to stop. Each case has its own class probabilities there, so
+  the class sizes in LTB-omega are their average over the cases analysed,
+  and the standard errors come from the joint model's covariance, of the
+  `se` it was fitted with. Cohen's d is the same formula as before. No
+  existing number changes.
 * `fit_joint_classes()` with paired items of different category counts (a
   binary item beside a three-category one, which the fit lays out with each
   variable's items at their own occasion) now applies the default prior to

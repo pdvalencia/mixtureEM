@@ -273,6 +273,7 @@
     }
     sm$models[[j]] <- m
   }
+  if (!lone) sm <- .nested_effect_size_inputs(sm, Y, V, lens, w)
 
   if (lone) {
     sm <- sm$models[[1L]]
@@ -331,4 +332,67 @@
 
   J <- B_inv %*% Cmat
   list(V = J %*% d1$V %*% t(J), method = d1$method, fallback = d1$fallback)
+}
+
+# The effect sizes' inputs for each continuous outcome of a joint step 3 with
+# class predictors (outcome_contrasts(effect_size = TRUE)): the class sizes,
+# means and variances, and their covariance. With predictors the class size is
+# no longer one parameter but each case's own probability P(k | z_i), so the
+# size that LTB-omega weighs the classes by is the sample's average of them,
+#
+#   pi_k = sum_i w_i P(k | z_i) / sum_i w_i,
+#
+# over the cases step 3 analysed (a case dropped for a missing predictor
+# weighs zero). Its covariance comes from the joint one by the delta method,
+# d pi_k / d beta_jd = sum_i w_i P_ik (1[k = j] - P_ij) z_id / sum_i w_i over
+# the free rows j of the class regression; the means and variances are carried
+# as they are. Stored as `pk_step3` and `V_pmv`, the slots a lone outcome's
+# step 3 fills. Needs exactly one class regression; an outcome regressed on
+# covariates of its own (`distal_continuous_pooled`) has no single class mean
+# and gets nothing.
+.nested_effect_size_inputs <- function(sm, Y, V, lens, w) {
+  cov_j <- which(vapply(sm$models, inherits, logical(1), "covariate"))
+  if (length(cov_j) != 1L) return(sm)
+  ends  <- cumsum(lens)
+  idx_of <- function(j) (ends[j] - lens[j] + 1L):ends[j]
+  cols  <- sm$columns_per_model
+  first <- cumsum(c(1L, unlist(cols[names(sm$models)], use.names = FALSE)))
+  m  <- sm$models[[cov_j]]
+  B  <- m$parameters$beta
+  K  <- nrow(B); D <- ncol(B)
+  Z  <- .covariate_design(m, Y[, first[cov_j]:(first[cov_j + 1L] - 1L),
+                               drop = FALSE])
+  eta <- Z %*% t(B)
+  P  <- exp(eta - .row_max(eta)); P <- P / rowSums(P)
+  sw <- sum(w)
+  pk <- colSums(w * P) / sw
+  free <- setdiff(seq_len(K), .covariate_anchor(B))
+  # Columns in .nested_block_pack()'s order: row-major over the free rows.
+  Jb <- matrix(0, K, length(free) * D)
+  for (r in seq_along(free)) {
+    jr <- free[r]
+    for (k in seq_len(K)) {
+      g <- w * P[, k] * ((k == jr) - P[, jr])
+      Jb[k, (r - 1L) * D + seq_len(D)] <- colSums(g * Z) / sw
+    }
+  }
+  for (j in seq_along(sm$models)) {
+    o <- sm$models[[j]]
+    if (!inherits(o, "distal_continuous") ||
+        inherits(o, "distal_continuous_pooled") || ncol(o$parameters$means) != 1L)
+      next
+    io <- idx_of(j)
+    nv <- length(io) - K
+    J  <- matrix(0, 3L * K, ncol(V))
+    J[seq_len(K), idx_of(cov_j)] <- Jb
+    J[K + seq_len(K), io[seq_len(K)]] <- diag(K)
+    J[2L * K + seq_len(K), io[K + seq_len(nv)]] <-
+      if (nv == 1L) matrix(1, K, 1L) else diag(K)
+    Vp <- J %*% V %*% t(J)
+    dimnames(Vp) <- NULL
+    o$parameters$pk_step3 <- pk
+    o$parameters$V_pmv    <- Vp
+    sm$models[[j]] <- o
+  }
+  sm
 }

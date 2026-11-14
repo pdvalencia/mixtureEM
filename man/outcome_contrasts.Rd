@@ -116,7 +116,11 @@ covariance is stored by a one-step \code{\link[=fit_gmm]{fit_gmm()}} or \code{\l
 for an outcome without covariates. Under both corrections it treats step
 1's estimates as known, whatever \code{se} the outcome was fitted with; under
 BCH it is the sandwich of the BCH-weighted sizes, means and variances,
-and it is not formed under sampling weights. For other outcome models
+and it is not formed under sampling weights. With class predictors in
+the same step 3 (\code{add_outcome(predictors = )}), each case has its own
+class probabilities, so \eqn{\pi_k} is their average over the cases
+analysed, and the covariance is the joint model's, of the \code{se} it was
+fitted with. For other outcome models
 \code{effect_size = TRUE} is an error. No thresholds such as
 "small" or "large" are attached: what size of difference matters depends on
 the outcome and the field.
