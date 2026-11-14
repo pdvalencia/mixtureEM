@@ -458,8 +458,11 @@ tighter stopping rule instead and is the whole estimator for them. Where
 the pass does run it is worth very little, because EM has already
 converged before it starts: on two models graded against outside
 implementations it moved the log-likelihood by 0 and by 0.0001. Setting
-\code{refine = FALSE} is therefore a safe way to save time, and is what
-\code{blrt()} does for its bootstrap replicates.
+\code{refine = FALSE} is therefore a safe way to save time when the
+estimates are what you need. It is not a safe way to compute a
+likelihood-ratio statistic near zero, where EM stopped at its tolerance
+can land on either side of it, so \code{blrt()} keeps the refinement on
+for its bootstrap replicates.
 
 A mixture likelihood usually has several local maxima, so a single start is
 a coin toss rather than an estimate; the fit reports how many of the starts

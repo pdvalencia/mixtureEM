@@ -1167,8 +1167,8 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
     # dependence on class or response that generated the real gaps.
     X_gen[is.na(object$data)] <- NA
 
-    # refine = FALSE for the same reason blrt() uses it: a replicate needs a
-    # residual, not polished estimates, and the refinement is the expensive part.
+    # refine = FALSE: a replicate needs a residual, not polished estimates, and
+    # the refinement is the expensive part.
     rep_fit <- try(do.call(fit_mixture_internal, c(list(
       X = X_gen, n_components = K,
       measurement = object$measurement_descriptor,

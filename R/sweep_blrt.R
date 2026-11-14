@@ -19,12 +19,30 @@
   if (!is.list(control))
     stop("`blrt_control` takes a list, such as list(n_init_boot = 10).",
          call. = FALSE)
-  bad <- setdiff(names(control), c("n_init_boot", "random_state"))
+  bad <- setdiff(names(control), c("n_init_boot", "random_state", "sequential"))
   if (length(bad))
-    stop(sprintf("`blrt_control` takes `n_init_boot` and `random_state`; not %s.",
+    stop(sprintf(paste0("`blrt_control` takes `n_init_boot`, `random_state` ",
+                        "and `sequential`; not %s."),
                  paste(sprintf("`%s`", bad), collapse = ", ")), call. = FALSE)
   list(reps = as.integer(reps), n_init_boot = control$n_init_boot %||% 10L,
-       random_state = control$random_state %||% 1L)
+       random_state = control$random_state %||% 1L,
+       sequential = !isFALSE(control$sequential))
+}
+
+# `n_init_boot` named at the top level of a sweep, as blrt() takes it, is the
+# bootstrap's setting: it used to fall into `...`, reach the fitting function
+# and be dropped there, so the draws ran on the default while the call read as
+# if they had not.
+.sweep_n_init_boot <- function(n_init_boot, blrt, control) {
+  if (is.null(n_init_boot)) return(control)
+  if (is.list(control) && !is.null(control$n_init_boot))
+    stop("`n_init_boot` is given twice, on its own and in `blrt_control`; ",
+         "give it once.", call. = FALSE)
+  if (!isTRUE(blrt))
+    warning("`n_init_boot` sets the bootstrap's restarts and does nothing ",
+            "without `blrt = TRUE`.", call. = FALSE)
+  if (is.list(control)) control$n_init_boot <- n_init_boot
+  control
 }
 
 # Why one pair cannot be bootstrapped, or NULL. Every check reads the fits
@@ -68,7 +86,7 @@
   base <- list(k_small = f0$n_components, k_large = f1$n_components,
                fits = list(f0, f1), n_reps = ctl$reps,
                n_init_boot = ctl$n_init_boot, n_cores = n_cores,
-               verbose = FALSE)
+               verbose = FALSE, sequential = ctl$sequential)
   if (inherits(f0, c("gmm", "lcga"))) return(base)
   dots <- spec$dots
   # The replicates are fitted as the observed models were: under the same
@@ -193,14 +211,14 @@
 
 # The draws per comparison, read off the detail list (NULL when no pair ran).
 .blrt_reps_used <- function(x) {
-  r <- unlist(lapply(x$blrt, function(e) e$n_reps))
+  r <- unlist(lapply(x$blrt, function(e) e$n_reps_max %||% e$n_reps))
   if (length(r)) max(r) else NULL
 }
 
 # blrt(x) on a comparison already in hand.
 .blrt_comparison <- function(x, k = NULL, n_reps = 100, n_init_boot = 10,
                              n_cores = .default_n_cores(), verbose = TRUE,
-                             random_state = 1L, ...) {
+                             random_state = 1L, sequential = TRUE, ...) {
   spec <- attr(x, "blrt_spec")
   if (is.null(spec))
     stop("This comparison does not carry what the bootstrap needs; it was ",
@@ -211,6 +229,7 @@
                  paste(x$fit_table$Classes[-1L], collapse = ", ")),
          call. = FALSE)
   .sweep_blrt(x, spec, n_reps,
-              list(n_init_boot = n_init_boot, random_state = random_state),
+              list(n_init_boot = n_init_boot, random_state = random_state,
+                   sequential = sequential),
               n_cores, k = k, verbose = verbose)
 }

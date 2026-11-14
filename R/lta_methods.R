@@ -627,7 +627,8 @@ lta_g2 <- function(object) {
 #' @param blrt_reps Number of bootstrap draws per pair (see [`blrt()`]'s
 #'   `n_reps`). Default `100`.
 #' @param blrt_control A list of further settings: `n_init_boot` ([`blrt()`]'s,
-#'   default `10`) and `random_state` (default `1`). The pair ending at K is
+#'   default `10`), `random_state` (default `1`) and `sequential` ([`blrt()`]'s,
+#'   default `TRUE`). The pair ending at K is
 #'   drawn from seed `random_state + K`, so one row can be reproduced alone
 #'   with `set.seed(random_state + K)` and `blrt(fits = )`.
 #'   Available for the growth models; the LTA and RMLCA rows come back `NA`.
@@ -690,6 +691,7 @@ compare_longitudinal <- function(indicators, k_range = NULL,
   model <- match.arg(model)
   vlmr  <- match.arg(vlmr)
   alongside <- .alongside_rows(alongside)
+  blrt_control <- .sweep_n_init_boot(list(...)$n_init_boot, blrt, blrt_control)
   if (isTRUE(blrt)) .blrt_sweep_control(blrt_reps, blrt_control)
   growth <- model %in% c("gmm", "lcga")
   # fit_gmm() and fit_lcga() assume no outcome distribution, so the sweep

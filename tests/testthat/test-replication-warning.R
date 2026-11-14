@@ -245,10 +245,87 @@ test_that("the BLRT warns when 100 draws cannot resolve the decision", {
   expect_no_warning(.blrt_check_granularity(0.0495, 999L))
 })
 
-test_that("the BLRT warns on a negative bootstrap statistic", {
-  w <- tryCatch(.blrt_check_negative(3L, 100L, 2L, 3L), warning = function(w) w)
-  expect_match(conditionMessage(w), "n_init_boot = 50", fixed = TRUE)
-  expect_no_warning(.blrt_check_negative(0L, 100L, 2L, 3L))
+test_that("the BLRT warns when a deeper search crossed, naming the setting", {
+  w <- tryCatch(.blrt_check_crossed(2L, 5L, 2L, 3L, 25L),
+                warning = function(w) w)
+  expect_match(conditionMessage(w), "n_init_boot = 25", fixed = TRUE)
+  expect_match(conditionMessage(w), "2 of the 5 draws", fixed = TRUE)
+  expect_lt(nchar(conditionMessage(w)), 300)
+  expect_no_warning(.blrt_check_crossed(0L, 5L, 2L, 3L, 25L))
+})
+
+test_that("stopping the BLRT early never changes its conclusion", {
+  expect_identical(.blrt_stop_count(100L), 5L)
+  expect_identical(.blrt_stop_count(999L), 50L)
+  expect_true(is.na(.blrt_stop_count(19L)))
+  set.seed(11)
+  for (B in c(20L, 99L, 100L, 999L)) for (r in 1:200) {
+    stat <- rexp(B) * sample(c(0.2, 1, 3), 1)
+    full <- (sum(stat >= 1) + 1) / (B + 1)
+    s <- .blrt_settle(stat, 1, B, .blrt_stop_count(B))
+    expect_identical(s$p < .05, full < .05)
+    if (full < .05) expect_equal(s$p, full)
+    if (s$stopped) expect_gte(s$p, .05)
+  }
+})
+
+test_that("the re-search covers exactly the draws that could undo p < .05", {
+  # 0 of 100 reach the statistic: p = 1/101, and 5 crossing give 6/101.
+  expect_identical(.blrt_crossings_to_undo(0L, 100L), 5L)
+  expect_identical(.blrt_crossings_to_undo(4L, 100L), 1L)
+  expect_identical(.blrt_crossings_to_undo(9L, 100L), 0L)
+  for (c in 0:4) {
+    n <- .blrt_crossings_to_undo(c, 100L)
+    expect_lt((c + n) / 101, .05)            # one fewer still significant
+    expect_gte((c + n + 1) / 101, .05)       # that many undo it
+  }
+})
+
+test_that("the draws go out in batches sized by how near a stop is", {
+  expect_identical(.blrt_batch_size(0, 0, 100L, 5L, 1L), 1L)
+  expect_identical(.blrt_batch_size(0, 0, 100L, NA_integer_, 4L), 100L)
+  expect_identical(.blrt_batch_size(4, 8, 100L, 5L, 4L), 8L)   # stop is near
+  expect_gt(.blrt_batch_size(0, 8, 100L, 5L, 4L), 8L)          # stop is far
+  expect_identical(.blrt_batch_size(0, 96, 100L, 5L, 4L), 4L)  # never past n_reps
+  for (r in 0:4) expect_identical(.blrt_batch_size(r, 16, 100L, 5L, 4L) %% 4L, 0L)
+})
+
+test_that("a sequential BLRT is the full one cut short, on any number of cores", {
+  set.seed(3)  # LR 2.4: well inside the null
+  X <- matrix(rbinom(150 * 4, 1, 0.5), ncol = 4)
+  f <- lapply(1:2, function(k) fit_mixture(X, k, measurement = "binary",
+                                           n_init = 5, verbose = FALSE))
+  run <- function(...) {
+    set.seed(9)
+    blrt(X, 1, 2, measurement = "binary", fits = f, n_reps = 40,
+         n_init_boot = 2, verbose = FALSE, ...)
+  }
+  s1   <- run(n_cores = 1)
+  full <- run(n_cores = 1, sequential = FALSE)
+  expect_true(s1$stopped_early)
+  expect_lt(s1$n_reps, 40L)
+  expect_identical(s1$n_reps_max, 40L)
+  expect_gte(s1$p_value, .05)
+  expect_gte(full$p_value, .05)
+  expect_equal(s1$null_dist, full$null_dist[seq_len(s1$n_reps)])
+  expect_identical(run(n_cores = 2)$null_dist, s1$null_dist)
+  expect_output(print(s1), "of 40 (stopped", fixed = TRUE)
+})
+
+test_that("a significant BLRT searches its nearest draws again first", {
+  set.seed(4)  # LR 19.6: beyond every draw
+  X <- matrix(rbinom(150 * 4, 1, 0.5), ncol = 4)
+  f <- lapply(1:2, function(k) fit_mixture(X, k, measurement = "binary",
+                                           n_init = 5, verbose = FALSE))
+  set.seed(9)
+  r <- blrt(X, 1, 2, measurement = "binary", fits = f, n_reps = 40,
+            n_init_boot = 2, n_cores = 1, verbose = FALSE)
+  expect_lt(r$p_value, .05)
+  expect_false(r$stopped_early)
+  expect_identical(r$n_reps, 40L)
+  # 0 of 40 reach the statistic: 2 crossing would give 3/41 >= .05.
+  expect_identical(r$n_researched, 2L)
+  expect_identical(r$n_crossed, 0L)
 })
 
 test_that("compare_mixtures() gains the same column and still prints", {

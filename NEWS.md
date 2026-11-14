@@ -1,5 +1,31 @@
 # mixtureEM (development version)
 
+## The bootstrap test spends its draws where they decide something
+
+* `blrt()` stops drawing once the test can no longer reach p < .05: when 5
+  of its 100 draws (in general, 5% of `n_reps`) reach the observed
+  statistic, and reports the p-value of the draws it ran (Besag & Clifford,
+  1991). The conclusion is always the one all `n_reps` draws would give, and
+  a significant p-value is unchanged; a non-significant pair, typically one
+  past the number of classes the data support, costs a fraction of what it
+  did. `sequential = FALSE` (or `blrt_control = list(sequential = FALSE)` in
+  a sweep) runs every draw.
+* Both fits of every replicate are now taken to their maximum, and the
+  larger one also starts from the observed larger model's estimates. Under
+  the null the extra class barely moves the likelihood, and EM stopped at its
+  tolerance could land a few hundredths below zero; such draws were reported
+  as a failed search when they were not one. **Bootstrap p-values change by
+  Monte Carlo error.**
+* The negative-draw warning is gone. In its place, before a significant
+  result is returned, the few draws that would have to cross the observed
+  statistic to undo it (5 at 100 draws), nearest it first, are searched
+  again with four times the restarts. The p-value counts any that cross,
+  and only then does a warning ask for a larger `n_init_boot`, naming the
+  value in use (the old one said 50 whatever was set).
+* A sweep's top-level `n_init_boot` (`compare_mixtures(..., blrt = TRUE,
+  n_init_boot = 50)`) reaches the bootstrap. It used to be dropped, and the
+  draws ran on the default 10.
+
 ## Three small corrections
 
 * `blrt(from_fit = )` now refits the bootstrap's models with the fitted

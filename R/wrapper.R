@@ -3818,8 +3818,11 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   the pass does run it is worth very little, because EM has already
 #'   converged before it starts: on two models graded against outside
 #'   implementations it moved the log-likelihood by 0 and by 0.0001. Setting
-#'   \code{refine = FALSE} is therefore a safe way to save time, and is what
-#'   \code{blrt()} does for its bootstrap replicates.
+#'   \code{refine = FALSE} is therefore a safe way to save time when the
+#'   estimates are what you need. It is not a safe way to compute a
+#'   likelihood-ratio statistic near zero, where EM stopped at its tolerance
+#'   can land on either side of it, so \code{blrt()} keeps the refinement on
+#'   for its bootstrap replicates.
 #'
 #'   A mixture likelihood usually has several local maxima, so a single start is
 #'   a coin toss rather than an estimate; the fit reports how many of the starts
@@ -5121,7 +5124,8 @@ print.mixture_model <- function(x, ...) {
 #' @param blrt_reps Number of bootstrap draws per pair (see [`blrt()`]'s
 #'   `n_reps`). Default `100`.
 #' @param blrt_control A list of further settings: `n_init_boot` ([`blrt()`]'s,
-#'   default `10`) and `random_state` (default `1`). The pair ending at K is
+#'   default `10`), `random_state` (default `1`) and `sequential` ([`blrt()`]'s,
+#'   default `TRUE`). The pair ending at K is
 #'   drawn from seed `random_state + K`, so one row can be reproduced alone
 #'   with `set.seed(random_state + K)` and `blrt(fits = )`.
 #' @param ... Additional arguments passed to \code{\link{fit_mixture}}. With
@@ -5291,6 +5295,7 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
                              blrt_control = list(), ...) {
   if (missing(measurement)) .require_measurement(X)
   vlmr <- match.arg(vlmr)
+  blrt_control <- .sweep_n_init_boot(list(...)$n_init_boot, blrt, blrt_control)
   # Checked before any K is fitted, as `alongside` is below.
   blrt_opt <- if (isTRUE(blrt)) {
     .blrt_sweep_control(blrt_reps, blrt_control)
@@ -5310,6 +5315,7 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
          "stepwise step 1 is fitted without them, so the table would be ",
          "the one without `predictors`. Use `n_steps = 1`.", call. = FALSE)
   dots <- list(...)
+  dots$n_init_boot <- NULL       # the bootstrap's, routed above
   # With `covariance_types`, a factor mixture named in `...` is one more
   # within-class structure beside the profile types (Lubke & Muthen, 2005):
   # its own sweep, whose one-class row is the factor model. The profile types
@@ -5848,8 +5854,12 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
                 .replication_advice(m1$n_requested %||% m1$n_starts)))
   }
   unit <- attr(x, "unit") %||% "classes"
-  if (!is.null(reps))
-    cat(sprintf("\nBLRT p from %d bootstrap draws per comparison.\n", reps))
+  if (!is.null(reps)) {
+    stopped <- any(vapply(x$blrt, function(e) isTRUE(e$stopped_early), NA))
+    cat(sprintf("\nBLRT p from %s%d bootstrap draws per comparison%s.\n",
+                if (stopped) "up to " else "", reps,
+                if (stopped) ", fewer once p >= .05 is settled" else ""))
+  }
   if (any(nogain))
     cat(sprintf(paste0(
       "\n! No better than K - 1 at K = %s: a copied or empty %s, so not a ",

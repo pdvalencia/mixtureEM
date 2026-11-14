@@ -62,7 +62,8 @@ finished sweep gets the column later with \code{blrt(x)}.}
 \code{n_reps}). Default \code{100}.}
 
 \item{blrt_control}{A list of further settings: \code{n_init_boot} (\code{\link[=blrt]{blrt()}}'s,
-default \code{10}) and \code{random_state} (default \code{1}). The pair ending at K is
+default \code{10}), \code{random_state} (default \code{1}) and \code{sequential} (\code{\link[=blrt]{blrt()}}'s,
+default \code{TRUE}). The pair ending at K is
 drawn from seed \code{random_state + K}, so one row can be reproduced alone
 with \code{set.seed(random_state + K)} and \code{blrt(fits = )}.
 Available for the growth models; the LTA and RMLCA rows come back \code{NA}.

@@ -294,7 +294,9 @@ generate_synthetic_data <- function(mm, classes, N) {
 #'   are already the best available start; see
 #'   \code{vignette("estimation")}). \code{blrt()} gives the alternative
 #'   \code{2 * n_init_boot} restarts, spending on it what the null no longer
-#'   needs. Default \code{10} (so \code{20} restarts per replicate on the
+#'   needs, plus one start from the observed alternative fit's own
+#'   parameters; both replicate fits are taken to the maximum, as the observed
+#'   fits are. Default \code{10} (so \code{20} restarts per replicate on the
 #'   alternative). This is a compute compromise rather than a recommended
 #'   value: this is where the cost of the test lives. Dziak et al. (2014) used
 #'   50 and note that too few restarts under the alternative can make the
@@ -330,21 +332,43 @@ generate_synthetic_data <- function(mm, classes, N) {
 #'   [`compare_longitudinal()`] as the first argument: the larger K of each
 #'   pair to test (`k = 3:4` tests 2 vs 3 and 3 vs 4). `NULL`, the default,
 #'   tests every pair.
-#' @section A finished class-enumeration sweep:
-#' `blrt(x)` with a comparison from [`compare_mixtures()`] or
-#' [`compare_longitudinal()`] as `x` returns the same comparison with its
-#' `BLRT_p` column filled, exactly as the sweep's `blrt = TRUE` would have:
-#' each pair is bootstrapped on the sweep's own fits (never refitted), row K
-#' holds K - 1 against K, and the pair ending at K is drawn from seed
-#' `random_state + K` (`random_state`, default `1`, passed in `...`). `k`
-#' restricts it to some pairs; rows outside `k` keep what they had, so the
-#' column can be filled a few pairs at a time. The usual `n_reps`,
-#' `n_init_boot`, `n_cores` and `verbose` apply.
+#' @param sequential Logical; stop drawing once the test cannot reach
+#'   \eqn{p < .05}. Default \code{TRUE}. See "How many draws are run".
+#' @section How many draws are run:
+#' \code{n_reps} is the most the test draws. The draws are taken in order and
+#' stop as soon as \eqn{h = \lceil .05 \times} \code{n_reps}\eqn{\rceil} of
+#' them (5 of 100) reach the observed statistic: from there no remaining draw
+#' could bring the p-value below .05. The p-value is then \eqn{h/L} for the
+#' \eqn{L} draws run, the sequential Monte Carlo p-value of Besag and Clifford
+#' (1991), which is exact. The conclusion is always the one all \code{n_reps}
+#' draws would give, and a significant result always uses all of them, so its
+#' p-value is the fixed-count one too. What is saved is the cost of the pairs
+#' that are clearly not significant, typically the comparisons past the
+#' number of classes the data support; a stopped pair's p-value is coarse (5
+#' out of 12 draws prints as .417), which is all a non-significant result
+#' needs. Set \code{sequential = FALSE} for the whole null distribution.
+#'
+#' A draw is a difference of two maxima, and a search can stop short of the
+#' larger one, which makes the draw too small and the p-value with it. Before
+#' a significant result is returned, the draws that would have to cross the
+#' observed statistic to undo it (\eqn{c} of them, the fewest that would lift
+#' the p-value to .05) are searched again with four times the restarts,
+#' nearest the statistic first, since a search that fell short by a little
+#' is the plausible failure. When one of them crosses, the next nearest are
+#' searched too. The p-value counts every draw that crossed; a warning says
+#' so, because it means the replicate search at this \code{n_init_boot} misses
+#' maxima that decide the test. Re-searching costs at most \eqn{c} extra fits
+#' (5 at 100 draws) unless draws cross.
 #'
 #' @return An object of class \code{blrt_test}: a list with \code{p_value},
 #'   \code{obs_diff} (the observed \eqn{2\,\Delta\ell} statistic),
 #'   \code{null_dist} (the bootstrap null distribution), \code{n_negative} (how
-#'   many draws produced a statistic more than 0.01 below zero), the
+#'   many draws produced a statistic more than 0.01 below zero),
+#'   \code{n_researched} and \code{n_crossed} (how many draws were searched
+#'   again before a significant result was returned, and how many of them
+#'   reached the observed statistic only then), \code{n_reps} (the draws
+#'   run), \code{n_reps_max} (the most that could have been),
+#'   \code{stopped_early}, the
 #'   compared class counts, \code{scaled} (whether the draws were rescaled for a survey design) and
 #'   \code{scaling_factor} (the design effect used, \code{NA} when not).
 #'   It has \code{print} and \code{plot} methods.
@@ -388,6 +412,9 @@ generate_synthetic_data <- function(mm, classes, N) {
 #' \emph{Structural Equation Modeling}, \emph{12}(3), 411-434.
 #' \doi{10.1207/s15328007sem1203_4}
 #'
+#' Besag, J., & Clifford, P. (1991). Sequential Monte Carlo p-values.
+#' \emph{Biometrika}, \emph{78}(2), 301-304. \doi{10.1093/biomet/78.2.301}
+#'
 #' Davison, A. C., & Hinkley, D. V. (1997). \emph{Bootstrap Methods and Their
 #' Application} (ch. 4). Cambridge University Press.
 #'
@@ -420,13 +447,13 @@ blrt <- function(indicators, k_small, k_large, measurement,
                  n_reps = 100, n_init_base = 20, n_init_boot = 10,
                  n_cores = .default_n_cores(),
                  verbose = TRUE, ..., from_fit = NULL, X = NULL,
-                 fits = NULL, k = NULL) {
+                 fits = NULL, k = NULL, sequential = TRUE) {
 
   # A finished sweep: the BLRT column for its pairs, on its own fits.
   if (!missing(indicators) && inherits(indicators, "mixture_comparison"))
     return(.blrt_comparison(indicators, k = k, n_reps = n_reps,
                             n_init_boot = n_init_boot, n_cores = n_cores,
-                            verbose = verbose, ...))
+                            verbose = verbose, sequential = sequential, ...))
 
   if (!is.null(fits)) {
     fits <- .blrt_check_fits(fits, k_small, k_large)
@@ -593,14 +620,24 @@ blrt <- function(indicators, k_small, k_large, measurement,
   # with a different set of draws, and the difference is Monte Carlo error.
   seeds <- sample.int(.Machine$integer.max, n_reps)
 
-  one_rep <- function(i) {
+  # A draw's synthetic data, from its own seed: the first pass and a
+  # re-search (below) see the same sample.
+  rep_data <- function(i) {
     set.seed(seeds[i])
     classes <- sample(seq_len(k_small), size = N, replace = TRUE,
                       prob = null_model$weights)
-    X_gen   <- generate_synthetic_data(null_model$mm, classes, N)
+    generate_synthetic_data(null_model$mm, classes, N)
+  }
 
-    # refine = FALSE: replicates only need the likelihood ratio, not polished
-    # estimates, which makes each draw far cheaper without affecting the p-value.
+  one_rep <- function(i) {
+    X_gen <- rep_data(i)
+
+    # Both replicate fits are taken to the maximum, as the observed fits are.
+    # The statistic is a difference of two maxima, and EM stopped at its
+    # tolerance is not one: under the null the larger model's extra class
+    # barely moves the likelihood, the surface is flat, and EM halts short of
+    # a statistic whose true value is a few hundredths. Unfinished, a draw
+    # could even come out below zero with no wrong basin anywhere.
     # `n_cores = 1L` is not the caller's value and must not be: this body is
     # itself what the workers are running, so a fit that spread its restarts
     # again would nest one cluster inside another.
@@ -609,42 +646,122 @@ blrt <- function(indicators, k_small, k_large, measurement,
     # parameters and runs no random restarts at all -- the same `warm_start`
     # device `refine_from` uses (`.mixture_refine_warm_start()`). The replicate
     # was generated from that null, so a re-search of it can only find the
-    # same basin. What that frees up goes to the alternative, which is the side
-    # that can actually land in a wrong basin: it gets twice the restarts a
-    # single currency (n_init_boot) used to spend on each side.
-    m_null_gen <- fit_engine(X_gen, k_small, n_init = 0L, refine = FALSE,
-                             n_cores = 1L,
+    # same basin. The alternative is seeded the same way from the observed
+    # larger fit, as one start alongside `2 * n_init_boot` random ones: a
+    # start that is already a solution of the larger model, and that competes
+    # on log-likelihood like the rest.
+    m_null_gen <- fit_engine(X_gen, k_small, n_init = 0L, n_cores = 1L,
                              warm_start = .mixture_refine_warm_start(null_model),
                              args = rep_extra)
     m_alt_gen  <- fit_engine(X_gen, k_large, n_init = 2L * n_init_boot,
-                             refine = FALSE, n_cores = 1L, args = rep_extra)
+                             n_cores = 1L,
+                             warm_start = .mixture_refine_warm_start(alt_model),
+                             args = rep_extra)
 
-    2 * (m_alt_gen$metrics$ll - m_null_gen$metrics$ll)
+    c(stat    = 2 * (m_alt_gen$metrics$ll - m_null_gen$metrics$ll),
+      ll_null = m_null_gen$metrics$ll)
   }
 
-  # Progress is reported only on the sequential path: a worker's messages do not
+  # The re-search of draw i: three times as many restarts again, all of them
+  # new (their own seed, a fixed transform of the draw's), on the same data,
+  # against the null fit the first pass already made. With the first pass's
+  # starts, the draw has then been searched from four times the usual number,
+  # with nothing run twice. One draw per worker, as in the first pass:
+  # spreading one draw's restarts over the cores instead was slower (the
+  # finish of its survivors runs on one core either way).
+  deep_rep <- function(i, ll_null) {
+    X_gen <- rep_data(i)
+    set.seed(bitwXor(seeds[i], 1540483477L))
+    m_alt <- fit_engine(X_gen, k_large, n_init = 6L * n_init_boot,
+                        n_cores = 1L, args = rep_extra)
+    2 * (m_alt$metrics$ll - ll_null)
+  }
+
+  # The draws run in index order, a batch at a time, and stop as soon as the
+  # answer is settled as not significant (Besag & Clifford, 1991): once
+  # `n_stop` draws reach the observed statistic, the p-value of all `n_reps`
+  # draws could not fall below .05 whatever the rest gave, and the p-value
+  # reported is n_stop / L for the L draws run, which is exact. The
+  # conclusion is always the one all `n_reps` draws would give, and so is the
+  # p-value whenever the test is significant. Each draw is a function of its
+  # own seed and the stop is read in index order, so the result does not
+  # depend on `n_cores` or the batch size. A significant result is never cut
+  # short: telling p < .05 apart from p = .05 takes the draws.
+  sf     <- if (is.finite(scaling_factor)) scaling_factor else 1
+  n_stop <- if (isTRUE(sequential)) .blrt_stop_count(n_reps) else NA_integer_
+  draws  <- vector("list", n_reps)
+  done   <- 0L
+  # Progress is reported only on the one-core path: a worker's messages do not
   # reach this session, and a count that stops at zero is worse than none.
-  if (n_cores > 1L) {
-    null_dist <- unlist(.par_lapply(seq_len(n_reps), one_rep, n_cores = n_cores))
-  } else {
-    null_dist <- numeric(n_reps)
-    for (i in seq_len(n_reps)) {
-      null_dist[i] <- one_rep(i)
-      if (verbose && (i %% max(1L, n_reps %/% 10L) == 0L))
-        message(sprintf("  %d / %d draws complete", i, n_reps))
-    }
+  reached <- logical(0)
+  while (done < n_reps) {
+    batch <- .blrt_batch_size(sum(reached), done, n_reps, n_stop, n_cores)
+    idx <- seq.int(done + 1L, min(n_reps, done + batch))
+    draws[idx] <- if (n_cores > 1L)
+      .par_lapply(idx, one_rep, n_cores = n_cores) else lapply(idx, one_rep)
+    if (verbose && n_cores <= 1L &&
+        any(idx %% max(1L, n_reps %/% 10L) == 0L))
+      message(sprintf("  %d / %d draws complete", max(idx), n_reps))
+    done <- max(idx)
+    reached <- vapply(draws[seq_len(done)], `[[`, numeric(1), "stat") * sf >=
+      obs_diff
+    if (!is.na(n_stop) && sum(reached) >= n_stop) break
   }
-  # A negative draw is a search failure whatever the scale, so it is counted
-  # before the design rescaling. A wrong basin costs units of LR; a draw a few
-  # thousandths below zero is the two replicate fits stopping a hair short of
-  # one shared maximum (unpolished, or a prior that pulls the larger model's
-  # likelihood just under the nested one's), which no extra start repairs.
-  n_negative <- sum(null_dist < -.blrt_negative_tol)
-  if (is.finite(scaling_factor)) null_dist <- null_dist * scaling_factor
-  p_val <- (sum(null_dist >= obs_diff) + 1) / (n_reps + 1)
+  stat       <- vapply(draws[seq_len(done)], `[[`, numeric(1), "stat")
+  ll_null    <- vapply(draws[seq_len(done)], `[[`, numeric(1), "ll_null")
+  settled    <- .blrt_settle(stat * sf, obs_diff, n_reps, n_stop)
 
-  .blrt_check_granularity(p_val, n_reps)
-  .blrt_check_negative(n_negative, n_reps, k_small, k_large)
+  # A draw whose larger fit fell short of its maximum is too small, and only
+  # that direction exists, so a shortfall can only make the p-value too
+  # small. It matters only to a significant result, and only through the
+  # draws closest below the observed statistic: undoing p < .05 takes
+  # `need` of them to cross it, and the nearest are the only plausible ones.
+  # Those `need` draws are searched again from three times as many new
+  # restarts (same data; the better of the two searches kept), and again
+  # for the next nearest whenever one crosses. Which draws are short cannot
+  # be read off the first search: on the flat surface the null gives the
+  # larger model, whether a second start reproduced the best solution
+  # neither finds the short draws nor clears the sound ones, so every draw
+  # below the statistic is a candidate, nearest first.
+  need_of <- function(settled)
+    if (settled$stopped || settled$p >= .blrt_alpha) 0L else
+      .blrt_crossings_to_undo(settled$n_reached, n_reps)
+  n_researched <- 0L
+  n_crossed    <- 0L
+  checked      <- rep(FALSE, length(stat))
+  repeat {
+    need <- need_of(settled)
+    cand <- which(stat * sf < obs_diff & !checked)
+    if (need <= 0L || !length(cand)) break
+    cand <- utils::head(cand[order(stat[cand], decreasing = TRUE)], need)
+    if (verbose)
+      message(sprintf("  Searching the %d draws nearest the statistic again",
+                      length(cand)))
+    deep <- .par_lapply(cand, function(i) deep_rep(i, ll_null[i]),
+                        n_cores = n_cores)
+    new_stat <- pmax(stat[cand], unlist(deep))
+    crossed  <- sum(new_stat * sf >= obs_diff)
+    stat[cand]    <- new_stat
+    checked[cand] <- TRUE
+    n_researched  <- n_researched + length(cand)
+    n_crossed     <- n_crossed + crossed
+    settled <- .blrt_settle(stat * sf, obs_diff, n_reps, n_stop)
+    if (!crossed) break
+  }
+  used       <- seq_len(settled$n_used)
+  stat       <- stat[used]
+  # A negative draw is a search failure whatever the scale, so it is counted
+  # before the design rescaling.
+  n_negative <- sum(stat < -.blrt_negative_tol)
+  null_dist  <- stat * sf
+  p_val      <- settled$p
+  if (verbose && settled$stopped)
+    message(sprintf(paste0("  Stopped after %d of %d draws: %d already reach ",
+                           "the statistic, so p cannot fall below .05."),
+                    settled$n_used, n_reps, n_stop))
+
+  .blrt_check_granularity(p_val, settled$n_used)
+  .blrt_check_crossed(n_crossed, n_researched, k_small, k_large, n_init_boot)
 
   result <- list(
     p_value    = p_val,
@@ -652,8 +769,12 @@ blrt <- function(indicators, k_small, k_large, measurement,
     null_dist  = null_dist,
     k_small    = k_small,
     k_large    = k_large,
-    n_reps     = n_reps,
+    n_reps     = settled$n_used,
+    n_reps_max = as.integer(n_reps),
+    stopped_early = settled$stopped,
     n_negative = n_negative,
+    n_researched = n_researched,
+    n_crossed  = n_crossed,
     ll_small   = null_model$metrics$ll,
     ll_large   = alt_model$metrics$ll,
     scaled         = is.finite(scaling_factor),
@@ -700,21 +821,70 @@ blrt <- function(indicators, k_small, k_large, measurement,
   invisible(NULL)
 }
 
-# A replicate whose k-class fit lands below the (k-1)-class model nested inside
-# it is not a feature of the null distribution; it is a search that stopped
-# short on the larger model. The statistic is biased downward on that draw, and
-# the p-value with it.
+# A draw is a difference of two maxima; a search that stops short of the
+# larger one understates it.
 .blrt_negative_tol <- 0.01
 
-.blrt_check_negative <- function(n_negative, n_reps, k_small, k_large) {
-  if (n_negative <= 0L) return(invisible(NULL))
+# The level the printed conclusion, the early stop and the re-search all read.
+.blrt_alpha <- 0.05
+
+# How many draws at or above the observed statistic settle a run of `n_reps`
+# as not significant: the smallest count h with h / n_reps >= .05. Stopped
+# there after L <= n_reps draws, the p-value h / L is at least .05, and a run
+# that never gets there has at most h - 1, the same conclusion all `n_reps`
+# draws give. NA when even no draw reaching the statistic could not give
+# p < .05, so there is nothing to stop for.
+.blrt_stop_count <- function(n_reps, alpha = .blrt_alpha) {
+  if (1 / (n_reps + 1) >= alpha) return(NA_integer_)
+  as.integer(ceiling(alpha * n_reps - 1e-9))
+}
+
+# How many more draws reaching the observed statistic would lift a
+# fixed-count p-value, (reached + 1) / (n_reps + 1), to .05 or above.
+.blrt_crossings_to_undo <- function(n_reached, n_reps, alpha = .blrt_alpha)
+  max(0L, as.integer(ceiling(alpha * (n_reps + 1) - 1 - 1e-9)) - n_reached)
+
+# How many draws to send out before looking again for the stop. Only speed
+# turns on it: the stop is read in draw order and the draws past it are
+# dropped, so the answer is the same at any size. Each look waits for the
+# slowest draw of the batch while the other workers idle, so a look is worth
+# taking only when a stop is near. The size is half the draws a stop is
+# expected to take at the rate seen so far (smoothed), in whole rounds of
+# the workers, two rounds at least. With no stop to look for, one batch.
+.blrt_batch_size <- function(reached, done, n_reps, n_stop, n_cores) {
+  left <- as.integer(n_reps - done)
+  if (n_cores <= 1L) return(1L)  # one look per draw costs nothing here
+  if (is.na(n_stop)) return(left)
+  expected <- (n_stop - reached) * (done + 2) / (reached + 1)
+  size <- n_cores * max(2, ceiling(expected / 2 / n_cores))
+  as.integer(min(left, size))
+}
+
+# The p-value of a run (Besag & Clifford, 1991): with `n_stop` reached at
+# draw L, n_stop / L over the first L draws; otherwise the fixed-count
+# (reached + 1) / (n_reps + 1) over all of them.
+.blrt_settle <- function(stat, obs_diff, n_reps, n_stop) {
+  reached <- cumsum(stat >= obs_diff)
+  L <- if (is.na(n_stop)) NA_integer_ else match(n_stop, reached)
+  if (!is.na(L))
+    return(list(p = n_stop / L, n_used = L, n_reached = n_stop,
+                stopped = TRUE))
+  list(p = (reached[length(stat)] + 1) / (n_reps + 1), n_used = length(stat),
+       n_reached = reached[length(stat)], stopped = FALSE)
+}
+
+# A deeper search lifted draws over the observed statistic: the p-value
+# counts them, but the replicate search at this `n_init_boot` misses maxima
+# that decide the test, and the draws not searched again may too.
+.blrt_check_crossed <- function(n_crossed, n_researched, k_small, k_large,
+                                n_init_boot) {
+  if (n_crossed <= 0L) return(invisible(NULL))
   warning(sprintf(paste0(
-    "%d of %d bootstrap draws produced a negative likelihood-ratio statistic, ",
-    "which means the %d-class replicate fitted worse than the %d-class model ",
-    "nested inside it. That is a local maximum in the replicate search rather ",
-    "than a null distribution: refit with `n_init_boot = 50`. Until then the ",
-    "p-value is biased and should not be reported."),
-    n_negative, n_reps, k_large, k_small), call. = FALSE)
+    "In the %d vs %d class BLRT, %d of the %d draws searched again with ",
+    "4x the restarts reached the observed statistic only then. The p-value ",
+    "counts them, but the search at `n_init_boot = %d` misses maxima that ",
+    "decide this test; rerun with a larger one before reporting it."),
+    k_small, k_large, n_crossed, n_researched, n_init_boot), call. = FALSE)
   invisible(NULL)
 }
 
@@ -745,15 +915,19 @@ print.blrt_test <- function(x, ...) {
   cat(sprintf("  Log-Likelihoods  : %.2f (%d-class) -> %.2f (%d-class)\n",
               x$ll_small, x$k_small, x$ll_large, x$k_large))
   cat(sprintf("  LR statistic     : %.2f\n", x$obs_diff))
-  cat(sprintf("  Bootstrap draws  : %d\n", x$n_reps))
+  if (isTRUE(x$stopped_early))
+    cat(sprintf("  Bootstrap draws  : %d of %d (stopped: p >= .05 settled)\n",
+                x$n_reps, x$n_reps_max))
+  else
+    cat(sprintf("  Bootstrap draws  : %d\n", x$n_reps))
   if (isTRUE(x$scaled))
     cat(sprintf("  Design effect    : %.3f (draws rescaled by it)\n",
                 x$scaling_factor))
   # Only when there are any: on a clean run this line would be a zero the reader
   # has to interpret.
-  if (isTRUE(x$n_negative > 0L))
-    cat(sprintf("  Negative draws   : %d (replicate search too shallow)\n",
-                x$n_negative))
+  if (isTRUE(x$n_crossed > 0L))
+    cat(sprintf("  Deeper search    : %d of %d draws crossed the statistic\n",
+                x$n_crossed, x$n_researched))
   cat("---------------------------------------------------------\n")
   cat(sprintf("  Bootstrap p      : p %s\n", p_fmt))
   cat(sprintf("  Conclusion       : %s.\n", decision))

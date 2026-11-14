@@ -19,7 +19,8 @@ blrt(
   from_fit = NULL,
   X = NULL,
   fits = NULL,
-  k = NULL
+  k = NULL,
+  sequential = TRUE
 )
 
 calc_blrt(
@@ -68,7 +69,9 @@ all -- the replicate was generated from that null, so its own parameters
 are already the best available start; see
 \code{vignette("estimation")}). \code{blrt()} gives the alternative
 \code{2 * n_init_boot} restarts, spending on it what the null no longer
-needs. Default \code{10} (so \code{20} restarts per replicate on the
+needs, plus one start from the observed alternative fit's own
+parameters; both replicate fits are taken to the maximum, as the observed
+fits are. Default \code{10} (so \code{20} restarts per replicate on the
 alternative). This is a compute compromise rather than a recommended
 value: this is where the cost of the test lives. Dziak et al. (2014) used
 50 and note that too few restarts under the alternative can make the
@@ -125,12 +128,20 @@ model, \code{from_fit} defaults to \code{fits[[1]]}.}
 \code{\link[=compare_longitudinal]{compare_longitudinal()}} as the first argument: the larger K of each
 pair to test (\code{k = 3:4} tests 2 vs 3 and 3 vs 4). \code{NULL}, the default,
 tests every pair.}
+
+\item{sequential}{Logical; stop drawing once the test cannot reach
+\eqn{p < .05}. Default \code{TRUE}. See "How many draws are run".}
 }
 \value{
 An object of class \code{blrt_test}: a list with \code{p_value},
 \code{obs_diff} (the observed \eqn{2\,\Delta\ell} statistic),
 \code{null_dist} (the bootstrap null distribution), \code{n_negative} (how
-many draws produced a statistic more than 0.01 below zero), the
+many draws produced a statistic more than 0.01 below zero),
+\code{n_researched} and \code{n_crossed} (how many draws were searched
+again before a significant result was returned, and how many of them
+reached the observed statistic only then), \code{n_reps} (the draws
+run), \code{n_reps_max} (the most that could have been),
+\code{stopped_early}, the
 compared class counts, \code{scaled} (whether the draws were rescaled for a survey design) and
 \code{scaling_factor} (the design effect used, \code{NA} when not).
 It has \code{print} and \code{plot} methods.
@@ -160,17 +171,32 @@ for comparing models that allow for different types of between-class
 differences" (Ram & Grimm, 2009, p. 571). Passing the fit guarantees it by
 construction.
 }
-\section{A finished class-enumeration sweep}{
+\section{How many draws are run}{
 
-\code{blrt(x)} with a comparison from \code{\link[=compare_mixtures]{compare_mixtures()}} or
-\code{\link[=compare_longitudinal]{compare_longitudinal()}} as \code{x} returns the same comparison with its
-\code{BLRT_p} column filled, exactly as the sweep's \code{blrt = TRUE} would have:
-each pair is bootstrapped on the sweep's own fits (never refitted), row K
-holds K - 1 against K, and the pair ending at K is drawn from seed
-\code{random_state + K} (\code{random_state}, default \code{1}, passed in \code{...}). \code{k}
-restricts it to some pairs; rows outside \code{k} keep what they had, so the
-column can be filled a few pairs at a time. The usual \code{n_reps},
-\code{n_init_boot}, \code{n_cores} and \code{verbose} apply.
+\code{n_reps} is the most the test draws. The draws are taken in order and
+stop as soon as \eqn{h = \lceil .05 \times} \code{n_reps}\eqn{\rceil} of
+them (5 of 100) reach the observed statistic: from there no remaining draw
+could bring the p-value below .05. The p-value is then \eqn{h/L} for the
+\eqn{L} draws run, the sequential Monte Carlo p-value of Besag and Clifford
+(1991), which is exact. The conclusion is always the one all \code{n_reps}
+draws would give, and a significant result always uses all of them, so its
+p-value is the fixed-count one too. What is saved is the cost of the pairs
+that are clearly not significant, typically the comparisons past the
+number of classes the data support; a stopped pair's p-value is coarse (5
+out of 12 draws prints as .417), which is all a non-significant result
+needs. Set \code{sequential = FALSE} for the whole null distribution.
+
+A draw is a difference of two maxima, and a search can stop short of the
+larger one, which makes the draw too small and the p-value with it. Before
+a significant result is returned, the draws that would have to cross the
+observed statistic to undo it (\eqn{c} of them, the fewest that would lift
+the p-value to .05) are searched again with four times the restarts,
+nearest the statistic first, since a search that fell short by a little
+is the plausible failure. When one of them crosses, the next nearest are
+searched too. The p-value counts every draw that crossed; a warning says
+so, because it means the replicate search at this \code{n_init_boot} misses
+maxima that decide the test. Re-searching costs at most \eqn{c} extra fits
+(5 at 100 draws) unless draws cross.
 }
 
 \section{Sampling weights and survey designs}{
@@ -214,6 +240,9 @@ res$p_value
 Asparouhov, T. (2005). Sampling weights in latent variable modeling.
 \emph{Structural Equation Modeling}, \emph{12}(3), 411-434.
 \doi{10.1207/s15328007sem1203_4}
+
+Besag, J., & Clifford, P. (1991). Sequential Monte Carlo p-values.
+\emph{Biometrika}, \emph{78}(2), 301-304. \doi{10.1093/biomet/78.2.301}
 
 Davison, A. C., & Hinkley, D. V. (1997). \emph{Bootstrap Methods and Their
 Application} (ch. 4). Cambridge University Press.
