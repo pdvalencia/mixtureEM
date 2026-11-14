@@ -114,7 +114,7 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
         G <- matrix(0, nrow = M - 1, ncol = D)
         for (m in 2:M) {
           diff       <- W_k * (Y_oh_valid[, m] - P[, m])
-          G[m - 1, ] <- t(Z_valid) %*% diff
+          G[m - 1, ] <- crossprod(Z_valid, diff)
         }
         G_flat <- as.vector(t(G))
         if (max(abs(G_flat)) < model_state$tol) break
@@ -125,7 +125,7 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
           for (m_prime in 2:M) {
             kronecker <- if (m == m_prime) 1 else 0
             r     <- W_k * P[, m] * (kronecker - P[, m_prime])
-            sub_H <- -t(Z_valid) %*% sweep(Z_valid, 1, r, "*")
+            sub_H <- -crossprod(Z_valid, Z_valid * r)
             idx_m       <- ((m - 2) * D + 1):((m - 1) * D)
             idx_m_prime <- ((m_prime - 2) * D + 1):((m_prime - 1) * D)
             H_nr[idx_m, idx_m_prime] <- sub_H
@@ -154,7 +154,7 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
       for (m_prime in 2:M) {
         kronecker <- if (m == m_prime) 1 else 0
         r     <- W_k * P_final[, m] * (kronecker - P_final[, m_prime])
-        sub_H <- -t(Z_valid) %*% sweep(Z_valid, 1, r, "*")
+        sub_H <- -crossprod(Z_valid, Z_valid * r)
         idx_m       <- ((m - 2) * D + 1):((m - 1) * D)
         idx_m_prime <- ((m_prime - 2) * D + 1):((m_prime - 1) * D)
         H_final[idx_m, idx_m_prime] <- sub_H
@@ -193,10 +193,12 @@ log_likelihood.distal_regression <- function(model_state, X, ...) {
     if (!is.matrix(beta_k))
       beta_k <- matrix(beta_k, nrow = M - 1, ncol = D)
 
-    P <- pmax(pmin(distal_forward(Z, beta_k), 1 - 1e-15), 1e-15)
+    # Only the observed category's probability is kept, so only it is clamped.
+    P <- distal_forward(Z, beta_k)
 
     prob_obs <- numeric(n)
-    if (any(valid)) prob_obs[valid] <- P[cbind(which(valid), Y[valid])]
+    if (any(valid))
+      prob_obs[valid] <- pmax(pmin(P[cbind(which(valid), Y[valid])], 1 - 1e-15), 1e-15)
     prob_obs[!valid] <- 1
 
     log_eps[, k] <- log(prob_obs)

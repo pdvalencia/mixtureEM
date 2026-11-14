@@ -409,3 +409,51 @@ test_that("a continuous outcome without covariates shares one variance by defaul
   # The class means are weighted averages either way.
   expect_equal(fe$sm$parameters$means, fc$sm$parameters$means, tolerance = 1e-8)
 })
+
+test_that("the ML step-3 sandwich of a categorical outcome has exact derivatives", {
+  # .step3_cat_info() takes the case scores and the curvature of the step-3
+  # likelihood in closed form, for .step3_cat_vcov() and the finish. On random
+  # inputs (three classes, three categories, a tenth of the outcomes missing,
+  # case weights) the scores match central differences of the likelihood and
+  # the curvature matches central differences of the summed scores, for every
+  # categorical outcome model and both assignment rules.
+  set.seed(11)
+  n <- 300; K <- 3L; M <- 3L
+  y <- sample(1:M, n, TRUE); y[sample(n, 30)] <- NA
+  z <- rnorm(n); w <- runif(n, 0.5, 1.5)
+  rdir <- function(n, K) { g <- matrix(rexp(n * K), n); g / rowSums(g) }
+  Cn <- rdir(K, K) * 0.4 + diag(0.6, K)
+  a0 <- c(0.4, -0.2)
+  models <- list(
+    categorical = list(sm = distal_categorical_model(K), Y = cbind(y),
+                       nm = "beta_pooled", B = matrix(rnorm((M - 1) * K), M - 1)),
+    pooled      = list(sm = distal_pooled_model(K), Y = cbind(y, z),
+                       nm = "beta_pooled", B = matrix(rnorm((M - 1) * (K + 1)), M - 1)),
+    regression  = list(sm = distal_regression_model(K), Y = cbind(y, z),
+                       nm = "betas", B = array(rnorm(K * (M - 1) * 2), c(K, M - 1, 2))))
+  for (m in names(models)) for (A1 in list(diag(K)[sample(1:K, n, TRUE), ], rdir(n, K))) {
+    sm <- models[[m]]$sm; sm$max_val <- M
+    nm <- models[[m]]$nm; sm$parameters[[nm]] <- models[[m]]$B
+    Y  <- models[[m]]$Y
+    put <- function(th) { s <- sm; s$parameters[[nm]][] <- th[-(1:2)]; s }
+    par <- c(a0, as.vector(models[[m]]$B)); np <- length(par)
+    case_ll <- function(th) {
+      a <- c(th[1:2], 0); p <- exp(a - max(a)); p <- p / sum(p)
+      Z <- sweep(exp(log_likelihood(put(th), Y)), 2, p, "*") %*% Cn
+      rowSums(A1 * log(Z))
+    }
+    info <- function(th) .step3_cat_info(put(th), Y, A1, Cn, w, th[1:2])
+    h <- 1e-5
+    S_fd <- vapply(seq_len(np), function(j) {
+      e <- replace(numeric(np), j, h); (case_ll(par + e) - case_ll(par - e)) / (2 * h)
+    }, numeric(n))
+    H_fd <- vapply(seq_len(np), function(j) {
+      e <- replace(numeric(np), j, h)
+      (colSums(w * info(par + e)$S) - colSums(w * info(par - e)$S)) / (2 * h)
+    }, numeric(np))
+    I0 <- info(par)
+    expect_lt(max(abs(I0$S - S_fd)), 1e-7, label = paste(m, "scores"))
+    expect_lt(max(abs(I0$H - H_fd)) / max(abs(H_fd)), 1e-8, label = paste(m, "curvature"))
+    expect_equal(I0$H, t(I0$H))
+  }
+})

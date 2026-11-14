@@ -530,12 +530,15 @@ distal_one_hot <- function(Y, max_val) {
 # The first category is the reference (fixed logit = 0).
 # @param Z        N x D design matrix
 # @param beta_matrix (M-1) x D coefficient matrix
+# A length-n vector recycles down the columns of an n-row matrix, so `x - v`
+# and `x / v` take row i's value from v[i]: the same arithmetic sweep() does,
+# without the transposed copy sweep() builds (this runs once per Newton step
+# of every categorical outcome's M-step).
 distal_forward <- function(Z, beta_matrix) {
   logits_active <- Z %*% t(beta_matrix)
   logits_full   <- cbind(0, logits_active)
-  max_logits    <- .row_max(logits_full)
-  exp_logits    <- exp(sweep(logits_full, 1, max_logits, "-"))
-  return(sweep(exp_logits, 1, rowSums(exp_logits), "/"))
+  exp_logits    <- exp(logits_full - as.vector(.row_max(logits_full)))
+  exp_logits / rowSums(exp_logits)
 }
 
 # ==============================================================================

@@ -1,5 +1,23 @@
 # mixtureEM (development version)
 
+## The ML step 3 of a categorical outcome is many times faster
+
+* `add_outcome(..., correction = "ML")` with a categorical outcome takes its
+  standard errors from the exact scores and curvature of the step-3
+  likelihood instead of differencing that likelihood over every pair of
+  parameters, and the finishing step takes Newton steps on that curvature
+  from the point the step-3 EM hands it, instead of waiting for EM to creep
+  to its tolerance. Without covariates, under modal assignment, the cases
+  sharing an assigned class and an outcome category are fitted as one
+  weighted record. On 20,000 cases a three-category outcome now takes 0.03 s
+  (was 2.0 s), 0.4-0.5 s with a covariate (was 2.6-3.3 s), 0.2 s under
+  proportional assignment (was 2.8 s); the categorical BCH step 3 is about
+  twice as fast. **Nothing a user sees changes**: estimates agree with the
+  previous version to 1e-8 and standard errors to 1e-6 (the old
+  differences' own error), except a coefficient with no finite estimate (a
+  category no member of a small class gives), which still stops wherever
+  the likelihood's climb ends.
+
 ## The bootstrap test spends its draws where they decide something
 
 * `blrt()` stops drawing once the test can no longer reach p < .05: when 5

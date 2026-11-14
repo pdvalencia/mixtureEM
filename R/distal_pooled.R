@@ -78,21 +78,30 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
   w_case <- if (is.null(weights)) rep(1, N) else weights
   if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
 
-  U <- matrix(0, nrow = N * K, ncol = L)
-  for (k in 1:K) {
-    idx <- ((k - 1) * N + 1):(k * N)
-    U[idx, k] <- 1
-    if (D_cov > 0) U[idx, (K + 1):L] <- Z
+  if (D_cov == 0L) {
+    # Without covariates a record's design row is its class indicator alone,
+    # so the records reduce to one row per (class, category) cell carrying the
+    # cell's summed weight: the gradient and Hessian sums below are the same
+    # sums, over K M rows instead of N K.
+    obs  <- !is.na(Y)
+    cnt  <- crossprod(resp[obs, , drop = FALSE], distal_one_hot(Y[obs], M))
+    U_valid    <- diag(K)[rep(seq_len(K), M), , drop = FALSE]
+    W_valid    <- as.vector(cnt)
+    Y_oh_valid <- diag(M)[rep(seq_len(M), each = K), , drop = FALSE]
+  } else {
+    U <- matrix(0, nrow = N * K, ncol = L)
+    for (k in 1:K) {
+      idx <- ((k - 1) * N + 1):(k * N)
+      U[idx, k] <- 1
+      U[idx, (K + 1):L] <- Z
+    }
+    W_flat       <- as.vector(resp)
+    Y_oh_flat    <- distal_one_hot(rep(Y, K), M)
+    valid_Y_flat <- rep(!is.na(Y), K)
+    U_valid    <- U[valid_Y_flat, , drop = FALSE]
+    W_valid    <- W_flat[valid_Y_flat]
+    Y_oh_valid <- Y_oh_flat[valid_Y_flat, , drop = FALSE]
   }
-
-  W_flat       <- as.vector(resp)
-  Y_oh_flat    <- do.call(rbind, replicate(K, distal_one_hot(Y, M),
-                                           simplify = FALSE))
-  valid_Y_flat <- rep(!is.na(Y), K)
-
-  U_valid    <- U[valid_Y_flat, , drop = FALSE]
-  W_valid    <- W_flat[valid_Y_flat]
-  Y_oh_valid <- Y_oh_flat[valid_Y_flat, , drop = FALSE]
   n_data     <- nrow(U_valid)
 
   # Dirichlet prior on the class-specific response probabilities, in the same
@@ -131,7 +140,7 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
     G <- matrix(0, nrow = M - 1, ncol = L)
     for (m in 2:M) {
       diff       <- W_valid * (Y_oh_valid[, m] - P[, m])
-      G[m - 1, ] <- t(U_valid) %*% diff
+      G[m - 1, ] <- crossprod(U_valid, diff)
     }
     G_flat <- as.vector(t(G))
 
@@ -152,7 +161,7 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
       for (m_prime in 2:M) {
         kronecker <- if (m == m_prime) 1 else 0
         r     <- W_valid * P[, m] * (kronecker - P[, m_prime])
-        sub_H <- -t(U_valid) %*% sweep(U_valid, 1, r, "*")
+        sub_H <- -crossprod(U_valid, U_valid * r)
         idx_m       <- ((m - 2) * L + 1):((m - 1) * L)
         idx_m_prime <- ((m_prime - 2) * L + 1):((m_prime - 1) * L)
         H_nr[idx_m, idx_m_prime] <- sub_H
@@ -189,7 +198,7 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
     for (m_prime in 2:M) {
       kronecker <- if (m == m_prime) 1 else 0
       r     <- W_final * P_final[, m] * (kronecker - P_final[, m_prime])
-      sub_H <- -t(U_final) %*% sweep(U_final, 1, r, "*")
+      sub_H <- -crossprod(U_final, U_final * r)
       idx_m       <- ((m - 2) * L + 1):((m - 1) * L)
       idx_m_prime <- ((m_prime - 2) * L + 1):((m_prime - 1) * L)
       H_final[idx_m, idx_m_prime] <- sub_H
@@ -217,24 +226,19 @@ log_likelihood.distal_pooled <- function(model_state, X, ...) {
   L     <- K + D_cov
   N     <- nrow(X)
 
-  U <- matrix(0, nrow = N * K, ncol = L)
+  # Class k's logits are its intercepts plus the shared slopes, so each class
+  # is one multinomial logit on (1, z); without covariates it is one row of
+  # probabilities shared by every case. A missing outcome contributes log 1.
+  B   <- model_state$parameters$beta_pooled
+  iv  <- which(!is.na(Y))
+  out <- matrix(0, nrow = N, ncol = K)
+  U   <- if (D_cov > 0) cbind(rep(1, N), Z) else matrix(1, 1L, 1L)
   for (k in 1:K) {
-    idx <- ((k - 1) * N + 1):(k * N)
-    U[idx, k] <- 1
-    if (D_cov > 0) U[idx, (K + 1):L] <- Z
+    P  <- distal_forward(U, B[, c(k, K + seq_len(D_cov)), drop = FALSE])
+    po <- if (D_cov > 0) P[cbind(iv, Y[iv])] else P[1L, Y[iv]]
+    out[iv, k] <- log(pmax(pmin(po, 1 - 1e-15), 1e-15))
   }
-
-  P_stacked <- pmax(pmin(
-    distal_forward(U, model_state$parameters$beta_pooled), 1 - 1e-15), 1e-15)
-
-  prob_obs_stacked                   <- numeric(N * K)
-  valid_Y_stacked                    <- rep(!is.na(Y), K)
-  Y_stacked                          <- rep(Y, K)
-  prob_obs_stacked[valid_Y_stacked]  <-
-    P_stacked[cbind(which(valid_Y_stacked), Y_stacked[valid_Y_stacked])]
-  prob_obs_stacked[!valid_Y_stacked] <- 1
-
-  return(log(matrix(prob_obs_stacked, nrow = N, ncol = K)))
+  out
 }
 
 #' @exportS3Method
