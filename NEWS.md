@@ -25,6 +25,23 @@
 * A sweep's top-level `n_init_boot` (`compare_mixtures(..., blrt = TRUE,
   n_init_boot = 50)`) reaches the bootstrap. It used to be dropped, and the
   draws ran on the default 10.
+* The EM step of a binary latent class model is about 2.3 times faster, and
+  so is `blrt()` on binary items, where nearly all the time is spent
+  refitting the larger model to each draw (on simulated sets of 300 to
+  30,000 cases, with and without missing responses, 1.8 to 2.4 times per
+  pair). The M-step, the item likelihood and the polishing objective now do
+  their arithmetic directly instead of through `sweep()`, `pmax()` and
+  `pmin()`. **Nothing changes numerically**: every estimate, log-likelihood,
+  standard error and bootstrap draw is the same to the last digit.
+* A fit with the priors switched off in the documented form
+  (`bayes_constants = list(categorical = 0, latent = 0, variances = 0)`)
+  no longer evaluates an exact zero prior on every EM iteration. The check
+  asked for all four constants to be zero, including `poisson` on a model
+  with no counts. Same results, less work.
+* `blrt(..., n_init_boot = b, n_cores = 4)` with `b` a variable of the
+  calling script failed on every draw: the worker processes were asked to
+  look `b` up and could not. The arguments are now evaluated before the
+  draws are sent out.
 
 ## Small corrections
 

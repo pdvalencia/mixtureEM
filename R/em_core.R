@@ -891,14 +891,33 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                              "negbin", "negbin_nan",
                              "gaussian_diag", "gaussian_diag_nan",
                              "gaussian_unit", "gaussian_unit_nan")
+#
+# Each family's term reads one constant, and only that one
+# (.em_flat_family_log_prior()), so a constant no family of the model reads
+# is not consulted: a binary fit with `categorical` and `latent` at zero has
+# a zero prior whatever `poisson` is. Asking for all four made plain ML
+# written as `list(categorical = 0, latent = 0, variances = 0)` -- the form
+# the documentation gives -- miss the shortcut, and evaluate an exact zero
+# on every iteration of every start.
+.em_prior_family_const <- function(fam) {
+  if (fam %in% c("bernoulli", "bernoulli_nan", "bernoulli_dif",
+                 "multinoulli", "multinoulli_nan",
+                 "ordinal", "ordinal_nan", "ordinal_dif")) return("categorical")
+  if (fam %in% c("poisson", "poisson_nan", "zip", "zip_nan",
+                 "negbin", "negbin_nan")) return("poisson")
+  if (fam %in% c("gaussian_diag", "gaussian_diag_nan")) return("variances")
+  character(0)
+}
 .em_prior_is_zero <- function(model_state) {
   mm   <- model_state$mm
   subs <- if (inherits(mm, "blocks")) mm$models else list(mm)
   zero <- function(x, nm) all(vapply(nm, function(n) .bayes_alpha(x, n) == 0, TRUE))
-  consts <- c("latent", "categorical", "poisson", "variances")
-  zero(mm, consts) &&
-    all(vapply(subs, function(s)
-      class(s)[1] %in% .em_prior_zero_families && zero(s, consts), TRUE)) &&
+  zero(mm, "latent") &&
+    all(vapply(subs, function(s) {
+      fam <- class(s)[1]
+      fam %in% .em_prior_zero_families &&
+        zero(s, c("latent", .em_prior_family_const(fam)))
+    }, TRUE)) &&
     (is.null(model_state$sm) || zero(model_state$sm, c("latent", "categorical")))
 }
 
@@ -1161,8 +1180,7 @@ refine_lbfgs <- function(model_state, X, Y = NULL, max_iter = 500,
     expand <- function(m) if (tied) m[, col_map, drop = FALSE] else m
 
     if (fam == "bernoulli") {
-      pis_free <- pmax(pmin(matrix(plogis(par[seq_len(K * P)]), K, P),
-                            1 - 1e-15), 1e-15)
+      pis_free <- .clamp_prob(matrix(plogis(par[seq_len(K * P)]), K, P))
       pis_p    <- expand(pis_free)
       if (has_na) {
         # Per-component sum with missing cells dropped (FIML). Slower than the
@@ -1170,8 +1188,8 @@ refine_lbfgs <- function(model_state, X, Y = NULL, max_iter = 500,
         log_lik <- matrix(0, nrow(X), K)
         for (k in seq_len(K))
           log_lik[, k] <- rowSums(
-            sweep(X, 2, log(pis_p[k, ]), "*") +
-              sweep(1 - X, 2, log(1 - pis_p[k, ]), "*"),
+            X * rep(log(pis_p[k, ]), each = nrow(X)) +
+              (1 - X) * rep(log(1 - pis_p[k, ]), each = nrow(X)),
             na.rm = TRUE)
       } else {
         # Vectorised log-likelihood: n×K  (matrix multiply — no R for-loop over k)
@@ -1201,10 +1219,14 @@ refine_lbfgs <- function(model_state, X, Y = NULL, max_iter = 500,
     }
 
     # ── Posterior responsibilities (needed for both value and gradient) ───────
-    log_joint <- sweep(log_lik, 2, log_w, "+")
+    # Every sweep() in this objective on the binary path is written as the
+    # arithmetic it is (a value per row recycled down the columns, a value per
+    # column repeated across the rows): the same numbers to the last bit,
+    # without the aperm() copy sweep() makes on each call.
+    log_joint <- log_lik + rep(log_w, each = nrow(log_lik))
     mx        <- .row_max(log_joint)
-    log_norm  <- mx + log(rowSums(exp(sweep(log_joint, 1, mx, "-"))))
-    R         <- exp(sweep(log_joint, 1, log_norm, "-"))   # n × K posteriors
+    log_norm  <- mx + log(rowSums(exp(log_joint - mx)))
+    R         <- exp(log_joint - log_norm)   # n × K posteriors
 
     # ── Observed-data log-likelihood (normalised by n_obs for scale-invariance) ─
     obs_ll <- sum(sw * log_norm) / n_obs
@@ -1229,7 +1251,7 @@ refine_lbfgs <- function(model_state, X, Y = NULL, max_iter = 500,
     val <- -(obs_ll + log_prior_w + log_prior_pis + log_prior_var)
 
     # ── Analytical gradient ───────────────────────────────────────────────────
-    swR <- sweep(R, 1, sw, "*")          # sw_i * R_ik,  n × K
+    swR <- R * sw                        # sw_i * R_ik,  n × K
     nk  <- colSums(swR)                  # Σ_i sw_i R_ik, length K
 
     grad <- numeric(length(par))
@@ -1248,12 +1270,13 @@ refine_lbfgs <- function(model_state, X, Y = NULL, max_iter = 500,
         nk_obs <- t(swR) %*% obs
         g_data <- t(swR) %*% X0 - pis_p * nk_obs
       } else {
-        g_data <- t(swR) %*% X - sweep(pis_p, 1, nk, "*")
+        g_data <- t(swR) %*% X - pis_p * nk
       }
       if (tied) g_data <- fold_cols(g_data)
       # d/d logit(p) of (a/K)[m log p + (1-m) log(1-p)] = (a/K)(m - p).
       g_pis <- g_data + alpha_cat *
-        sweep(matrix(marginal, K, P, byrow = TRUE) - pis_free, 2, prior_mult, "*") / K
+        ((matrix(marginal, K, P, byrow = TRUE) - pis_free) *
+           rep(prior_mult, each = K)) / K
       grad[seq_len(K * P)] <- as.vector(-g_pis) / n_obs
 
     } else if (fam == "gaussian_diag") {

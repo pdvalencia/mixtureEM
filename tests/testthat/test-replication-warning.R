@@ -312,6 +312,28 @@ test_that("a sequential BLRT is the full one cut short, on any number of cores",
   expect_output(print(s1), "of 40 (stopped", fixed = TRUE)
 })
 
+test_that("blrt() on workers takes its restart count from a variable of the caller", {
+  # Called from the global workspace, as a script calls it: an argument still
+  # a promise there was looked up on each worker, which does not have it.
+  set.seed(3)
+  X <- matrix(rbinom(150 * 4, 1, 0.5), ncol = 4)
+  f <- lapply(1:2, function(k) fit_mixture(X, k, measurement = "binary",
+                                           n_init = 5, verbose = FALSE))
+  g <- globalenv()
+  assign(".blrt_test_boot", 2, envir = g)
+  assign(".blrt_test_args", list(X = X, f = f), envir = g)
+  on.exit(rm(".blrt_test_boot", ".blrt_test_args", envir = g), add = TRUE)
+  set.seed(9)
+  r <- eval(quote(mixtureEM::blrt(.blrt_test_args$X, 1, 2,
+    measurement = "binary", fits = .blrt_test_args$f, n_reps = 8,
+    n_init_boot = .blrt_test_boot, n_cores = 2, verbose = FALSE,
+    sequential = FALSE)), g)
+  set.seed(9)
+  r1 <- blrt(X, 1, 2, measurement = "binary", fits = f, n_reps = 8,
+             n_init_boot = 2, n_cores = 1, verbose = FALSE, sequential = FALSE)
+  expect_identical(r$null_dist, r1$null_dist)
+})
+
 test_that("a significant BLRT searches its nearest draws again first", {
   set.seed(4)  # LR 19.6: beyond every draw
   X <- matrix(rbinom(150 * 4, 1, 0.5), ncol = 4)

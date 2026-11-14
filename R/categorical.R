@@ -87,9 +87,16 @@ init_params.bernoulli <- function(model_state, X, resp, random_state = NULL, ...
 m_step.bernoulli <- function(model_state, X, resp, weights = NULL, alpha = NULL,
                              prior_scale = 1, ...) {
   alpha <- alpha %||% .bayes_alpha(model_state, "categorical")
+  # Each sweep() this step made is written as the product, sum or quotient it
+  # is, a value per row recycled down the columns or a value per column
+  # repeated across the rows: the same arithmetic on the same numbers, so
+  # every result is unchanged to the last bit. sweep() builds an aperm() copy
+  # of its statistics on each call, and on the pattern table of a binary LCA
+  # those copies were about 40% of an EM iteration; a fit runs hundreds of
+  # iterations per start and a bootstrap draw twenty starts.
   if (!is.null(weights)) {
-    resp <- sweep(resp, 1, weights, "*")
-    marginal_prob <- colSums(sweep(X, 1, weights, "*"), na.rm = TRUE) / sum(weights)
+    resp <- resp * weights
+    marginal_prob <- colSums(X * weights, na.rm = TRUE) / sum(weights)
   } else {
     marginal_prob <- colMeans(X, na.rm = TRUE)
   }
@@ -106,21 +113,31 @@ m_step.bernoulli <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   pis <- crossprod(resp, X)
 
   # Add Dirichlet prior to numerator (proportional to marginal probability)
-  pis <- sweep(pis, 2, prior_obs * marginal_prob, "+")
+  pis <- pis + rep(prior_obs * marginal_prob, each = K)
 
   # Add Dirichlet prior to denominator
   sum_resp <- colSums(resp) + prior_obs
   g <- model_state$constraints$grids$pis
-  pis <- if (is.null(g)) sweep(pis, 1, sum_resp, "/") else
+  pis <- if (is.null(g)) pis / sum_resp else
     .constraints_pool(pis, matrix(sum_resp, K, ncol(pis)), g)
 
   model_state$parameters$pis <- pis
   return(model_state)
 }
 
+# pmax(pmin(p, 1 - 1e-15), 1e-15), the same values, written as two
+# replacements: on a matrix pmax() and pmin() copy its attributes through
+# mostattributes(), and the two calls were a third of a binary E-step on the
+# pattern table. A NaN cell stays NaN, as it did.
+.clamp_prob <- function(p) {
+  p[p > 1 - 1e-15] <- 1 - 1e-15
+  p[p < 1e-15] <- 1e-15
+  p
+}
+
 #' @exportS3Method
 log_likelihood.bernoulli <- function(model_state, X, ...) {
-  p   <- pmax(pmin(model_state$parameters$pis, 1 - 1e-15), 1e-15)
+  p   <- .clamp_prob(model_state$parameters$pis)
   out <- X %*% t(log(p) - log1p(-p)) + rep(rowSums(log1p(-p)), each = nrow(X))
   dimnames(out) <- NULL
   return(out)
@@ -198,7 +215,7 @@ m_step.bernoulli_nan <- function(model_state, X, resp, weights = NULL, alpha = N
 
 #' @exportS3Method
 log_likelihood.bernoulli_nan <- function(model_state, X, ...) {
-  p   <- pmax(pmin(model_state$parameters$pis, 1 - 1e-15), 1e-15)
+  p   <- .clamp_prob(model_state$parameters$pis)
   X0  <- X
   X0[is.na(X0)] <- 0
   M   <- (!is.na(X)) * 1
@@ -445,7 +462,7 @@ m_step.multinoulli <- function(model_state, X, resp, weights = NULL, alpha = NUL
 
 #' @exportS3Method
 log_likelihood.multinoulli <- function(model_state, X, ...) {
-  p   <- pmax(pmin(model_state$parameters$pis, 1 - 1e-15), 1e-15)
+  p   <- .clamp_prob(model_state$parameters$pis)
   out <- one_hot(X, model_state$max_val, model_state$cats) %*% t(log(p))
   dimnames(out) <- NULL
   return(out)

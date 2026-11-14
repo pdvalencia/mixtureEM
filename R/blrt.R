@@ -449,6 +449,13 @@ blrt <- function(indicators, k_small, k_large, measurement,
                  verbose = TRUE, ..., from_fit = NULL, X = NULL,
                  fits = NULL, k = NULL, sequential = TRUE) {
 
+  # Evaluated here, in the caller's session. `n_init_boot` is read only inside
+  # the draws, which run on workers: left as a promise, `n_init_boot = b` with
+  # `b` a variable of the caller's was looked up on each worker, where it does
+  # not exist, and every draw failed.
+  force(n_reps); force(n_init_base); force(n_init_boot); force(n_cores)
+  force(sequential)
+
   # A finished sweep: the BLRT column for its pairs, on its own fits.
   if (!missing(indicators) && inherits(indicators, "mixture_comparison"))
     return(.blrt_comparison(indicators, k = k, n_reps = n_reps,
