@@ -277,12 +277,33 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
     resp_pool <- do.call(rbind, lapply(seq_len(Bn), resp_at))
     w_pool    <- if (is.null(weights)) NULL else rep(weights, Bn)
     scale     <- if (inherits(model_state, "time_blocks")) Bn else 1L
-    pooled    <- m_step(model_state$models[[1]], X_pool, resp_pool,
+    po        <- model_state$prior_observed
+    if (is.null(po) || is.null(model_state$prior_statuses)) {
+      pooled  <- m_step(model_state$models[[1]], X_pool, resp_pool,
                         weights = w_pool, prior_scale = scale, ...)
-    for (b in seq_len(Bn))
-      model_state$models[[b]] <-
-        if (all_invariant) pooled
-        else .copy_item_params(model_state$models[[b]], pooled, inv)
+      for (b in seq_len(Bn))
+        model_state$models[[b]] <-
+          if (all_invariant) pooled
+          else .copy_item_params(model_state$models[[b]], pooled, inv)
+    } else {
+      # A joint model's invariant item (the stacked layout, fit_joint_classes())
+      # is one equation per occasion it is observed at, priced over that
+      # occasion's real classes (.lta_prior_occasions(), R/lta_core.R). Items
+      # sharing the same observed occasions share one pooled update.
+      key <- vapply(inv, function(j) paste(which(po[, j]), collapse = ","), "")
+      for (k in unique(key)) {
+        items <- inv[key == k]
+        occ   <- which(po[, items[1]])
+        sc    <- if (length(occ))
+          length(occ) * model_state$models[[1]]$n_components /
+            model_state$prior_statuses[occ[1]] else scale
+        pooled <- m_step(model_state$models[[1]], X_pool, resp_pool,
+                         weights = w_pool, prior_scale = sc, ...)
+        for (b in seq_len(Bn))
+          model_state$models[[b]] <-
+            .copy_item_params(model_state$models[[b]], pooled, items)
+      }
+    }
   }
 
   model_state

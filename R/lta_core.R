@@ -1354,6 +1354,16 @@
   seq_len(ps[t])
 }
 
+# The occasions of group `g` whose prior an item carries: every one, except in
+# a joint model, where an item is priced only at the occasions some case
+# answers it. The stacked joint layout (fit_joint_classes()) holds every item
+# equal across both occasions while each item is observed at one of them, so
+# the item is one measurement equation and carries one prior term, not two.
+.lta_prior_occasions <- function(state, g, j) {
+  po <- state$prior_observed
+  if (is.null(po)) g else g[po[g, j]]
+}
+
 .lta_log_prior <- function(state, X, alpha, marginals = NULL) {
   if (!is.null(state$ri))
     return(.lta_ri_log_prior(state, X, alpha, marginals))
@@ -1398,6 +1408,8 @@
     for (j in seq_len(state$n_items)) {
       grps <- if (j %in% inv) list(seq_len(Tn)) else lapply(seq_len(Tn), identity)
       for (g in grps) {
+        g <- .lta_prior_occasions(state, g, j)
+        if (!length(g)) next
         rows <- .lta_prior_rows(state, g[1], j)
         if (!length(rows)) next
         p  <- pmin(pmax(state$mm$models[[g[1]]]$parameters$pis[rows, j],
@@ -1420,6 +1432,8 @@
                                             state$n_items, Tn, j, Sj)
       grps <- if (j %in% inv) list(seq_len(Tn)) else lapply(seq_len(Tn), identity)
       for (g in grps) {
+        g <- .lta_prior_occasions(state, g, j)
+        if (!length(g)) next
         rows <- .lta_prior_rows(state, g[1], j)
         if (!length(rows)) next
         p <- pmin(pmax(state$mm$models[[g[1]]]$parameters$pis[rows, cols,
@@ -1513,8 +1527,9 @@
       # pools the occasions.
       # Over the statuses .lta_prior_rows() names (all K but in a joint
       # model); the padding's cells carry no prior and get a zero gradient.
-      rows  <- .lta_prior_rows(state, b$grp[1], b$j)
-      a_rho <- length(b$grp) * a_cat / max(length(rows), 1L)
+      occ   <- .lta_prior_occasions(state, b$grp, b$j)
+      rows  <- if (length(occ)) .lta_prior_rows(state, occ[1], b$j) else integer(0)
+      a_rho <- length(occ) * a_cat / max(length(rows), 1L)
       val <- val + a_rho * sum((mj * log(p) + (1 - mj) * log1p(-p))[rows])
       # On the logit scale the derivative collapses to a_rho * (m_j - rho).
       g[rows] <- (a_rho * (mj - p))[rows]
@@ -1617,9 +1632,10 @@
                                                                   drop = FALSE]
       mj  <- .lta_ri_item_marginal_ordinal(X, state$weights_vec,
                                            state$n_items, state$n_times, b$j, Sj)
-      rows  <- .lta_prior_rows(state, b$grp[1], b$j)
+      occ   <- .lta_prior_occasions(state, b$grp, b$j)
+      rows  <- if (length(occ)) .lta_prior_rows(state, occ[1], b$j) else integer(0)
       if (length(rows)) {
-        a_rho <- length(b$grp) * a_cat / length(rows)
+        a_rho <- length(occ) * a_cat / length(rows)
         term  <- .ordinal_theta_prior_term(theta_j[rows, , drop = FALSE], 0,
                                            mj, Sj)
         val   <- val + a_rho * term$value

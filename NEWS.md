@@ -28,6 +28,15 @@
 
 ## Small corrections
 
+* `fit_joint_classes()` with paired items of different category counts (a
+  binary item beside a three-category one, which the fit lays out with each
+  variable's items at their own occasion) now applies the default prior to
+  each item once, spread over its own variable's classes. It applied it
+  twice, and over the padded classes of the variable with fewer classes, so
+  the prior was about twice as strong as intended. **Estimates under the
+  default priors change slightly** (the log-likelihood by about 0.02 on a
+  2,000-case example). Fits with zero priors, with items of equal category
+  counts, or with item covariates (`predictors_items`) are unchanged.
 * `fit_joint_classes(association = "none", n_steps = 2)` with covariates on
   `x` only (`predictors_x`, no `predictors_y`) now reports standard errors.
   It returned none: the `y` side is a single prevalence vector, which the

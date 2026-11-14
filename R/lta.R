@@ -1326,6 +1326,7 @@ fit_lta <- function(indicators,
       colSums(!is.na(prep$X[, .time_block_cols(tt, prep$n_items),
                             drop = FALSE])) > 0L, logical(prep$n_items)),
       nrow = Tn, byrow = TRUE)
+    state$mm$prior_observed <- state$prior_observed
   }
 
   # A DIF slope only means something in the cumulative-logit parameterisation,

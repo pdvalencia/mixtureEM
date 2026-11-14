@@ -227,6 +227,34 @@ test_that("a binary item paired with a three-category one: no empty category", {
   expect_equal(f$n_params, 34)
 })
 
+test_that("the stacked layout prices each item's prior once, over its own classes", {
+  # Each item is one measurement equation, answered at one occasion, so it
+  # carries one prior term spread over its own variable's classes: the `x`
+  # items over 3, the `y` items over 2, never over the padded third `y` row.
+  d <- sim_joint(400, 3, 2, 5, 4, seed = 30)
+  d$A[, 1:2] <- d$A[, 1:2] + rbinom(400 * 2, 1, 0.3)
+  g <- fit_joint_classes(d$A, d$S, n_x = 3, n_y = 2,
+                         measurement_x = "ordinal", measurement_y = "binary",
+                         n_init = 2, random_state = 7, standard_errors = FALSE)
+  expect_true(g$joint_stacked)
+  X <- as.matrix(g$data)
+  m <- g$mm$models[[1]]
+  a <- .bayes_alpha(m, "categorical")
+  items <- cbind(d$A, d$S)
+  hand <- .lta_log_prior_dt(g, 1)
+  for (j in seq_len(ncol(items))) {
+    rows <- seq_len(if (j <= ncol(d$A)) 3 else 2)
+    v  <- items[, j]
+    mj <- tabulate(match(v, sort(unique(v)))) / sum(!is.na(v))
+    p  <- m$parameters$pis[rows, .ordinal_pis_cols(m$cats, j), drop = FALSE]
+    hand <- hand + (a / length(rows)) * sum(sweep(log(p), 2, mj, "*"))
+  }
+  expect_equal(.lta_log_prior(g, X, alpha = 1), hand, tolerance = 1e-10)
+  # The finish climbs the same number.
+  pen <- .lta_penalty(g, X, .lta_par_layout(g), 1)
+  expect_equal(pen$value, hand, tolerance = 1e-10)
+})
+
 test_that("no association: the two separate LCAs, tested on (K1 - 1)(K2 - 1) df", {
   d <- sim_joint(500, 3, 2, 5, 4, seed = 29)
   zero <- list(categorical = 0)

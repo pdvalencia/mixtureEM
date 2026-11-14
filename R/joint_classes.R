@@ -285,7 +285,7 @@ fit_joint_classes <- function(x_items, y_items,
                  predictors_items = predictors_items,
                  forbidden_transitions = forb,
                  .initial_statuses = if (n_x < K) n_x,
-                 .prior_statuses = if (!stacked && (n_x != n_y || Ja != Js))
+                 .prior_statuses = if (!dif && (stacked || n_x != n_y || Ja != Js))
                    c(n_x, n_y),
                  predictors_initial = predictors_x,
                  predictors_transition = predictors_y,
