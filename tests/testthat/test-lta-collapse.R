@@ -162,7 +162,7 @@ test_that("a covariate and DIF fit searches on the pattern table and lands where
     suppressWarnings(suppressMessages(
       fit_lta(d$X, n_statuses = 2, times = 2, measurement = "ordinal",
               predictors_initial = z,
-              predictors_items = list(t1 = z),
+              predictors_items = list(i1 = z),
               n_init = 3, n_cores = 1, random_state = 4,
               standard_errors = FALSE)))
   }

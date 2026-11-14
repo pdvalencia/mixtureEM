@@ -211,11 +211,57 @@
 }
 
 # The outcome models the distal two-step variance covers: a lone continuous
-# outcome (class means and variances) and a lone categorical one (class
-# logits). Outcomes with covariates keep the estimator their M-step attaches.
+# outcome (class means and variances), with or without covariates, and a lone
+# categorical one (class logits), with or without covariates.
 .twostep_distal_ok <- function(sm, Y) {
-  if (inherits(sm, "distal_continuous")) return(TRUE)
-  inherits(sm, "distal_categorical") && NCOL(Y) == 1L
+  if (inherits(sm, c("distal_continuous", "distal_continuous_pooled",
+                     "distal_continuous_regression", "distal_regression")))
+    return(TRUE)
+  if (inherits(sm, "distal_categorical")) return(NCOL(Y) == 1L)
+  inherits(sm, "distal_pooled")
+}
+
+# Where each coefficient of a categorical outcome sits in .qn_pack_sm()'s
+# vector (as.vector(), column-major), listed in the order its readers index
+# the outcome's Hessian: distal_pooled's (M-1) x L `beta_pooled` row by row,
+# element (m, j) at (m - 1) * L + j, as its M-step, summary() and
+# outcome_contrasts() read it; distal_regression's K x (M-1) x D `betas` class
+# by class, each class's (M-1) x D block row by row, as its M-step stores
+# `hessians[[k]]`. With one non-reference category and no covariate the two
+# orders coincide, which is why a mismatch showed only with three or more
+# categories.
+.distal_reader_order <- function(sm) {
+  p <- sm$parameters
+  if (inherits(sm, "distal_pooled")) {
+    B <- p$beta_pooled
+    return(as.vector(t(matrix(seq_along(B), nrow(B), ncol(B)))))
+  }
+  if (inherits(sm, "distal_regression")) {
+    b <- dim(p$betas)
+    A <- array(seq_len(prod(b)), b)
+    return(unlist(lapply(seq_len(b[1L]), function(k)
+      as.vector(t(matrix(A[k, , ], b[2L], b[3L]))))))
+  }
+  NULL
+}
+
+# A categorical outcome's variance V, given in .qn_pack_sm()'s order, written
+# where its readers look: distal_pooled's shared `hessian`, distal_regression's
+# per-class `hessians[[k]]`, both in .distal_reader_order()'s layout.
+.store_categorical_vcov <- function(sm, V) {
+  o  <- .distal_reader_order(sm)
+  Vr <- V[o, o, drop = FALSE]
+  if (inherits(sm, "distal_regression")) {
+    b  <- dim(sm$parameters$betas)
+    nk <- b[2L] * b[3L]
+    for (k in seq_len(b[1L])) {
+      ik <- (k - 1L) * nk + seq_len(nk)
+      sm$parameters$hessians[[k]] <- -pinv(Vr[ik, ik, drop = FALSE])
+    }
+  } else {
+    sm$parameters$hessian <- -pinv(Vr)
+  }
+  sm
 }
 
 # Variance-covariance matrix of a two-step distal outcome, on .qn_pack_sm()'s
@@ -294,12 +340,25 @@
 # Write a two-step distal variance where the step-3 readers look for one
 # (.attach_step3_distal_vcov(), R/corrections.R): a continuous outcome's
 # `Sigma_mu`, `ses` and the (sizes, means, variances) matrix `V_pmv` that
-# outcome_contrasts() takes its effect sizes from; a categorical outcome's
-# `hessian`, on the same as.vector(beta_pooled) layout.
+# outcome_contrasts() takes its effect sizes from; a continuous outcome with
+# covariates, its coefficients' `cov_theta`/`ses` as the ML step 3 writes
+# them; a categorical outcome's Hessian(s) (.store_categorical_vcov()).
 .store_twostep_distal <- function(sm, res, weights) {
   K <- sm$n_components
   V <- res$V
-  if (inherits(sm, "distal_continuous")) {
+  if (inherits(sm, c("distal_continuous_pooled",
+                     "distal_continuous_regression"))) {
+    pooled <- inherits(sm, "distal_continuous_pooled")
+    nb <- length(if (pooled) sm$parameters$beta_pooled else sm$parameters$betas)
+    b  <- seq_len(nb)
+    se_b <- sqrt(pmax(diag(V)[b], 0))
+    if (pooled) {
+      sm$parameters$cov_theta <- V[b, b, drop = FALSE]
+      sm$parameters$ses       <- matrix(se_b, nrow = 1)
+    } else {
+      sm$parameters$ses[] <- se_b
+    }
+  } else if (inherits(sm, "distal_continuous")) {
     m <- seq_len(K)
     sm$parameters$Sigma_mu <- V[m, m, drop = FALSE]
     sm$parameters$ses      <- matrix(sqrt(pmax(diag(V)[m], 0)), ncol = 1)
@@ -320,7 +379,7 @@
     sm$parameters$V_pmv    <- J %*% res$Vq %*% t(J)
     sm$parameters$pk_step3 <- to_pmv(par)[seq_len(K)]
   } else {
-    sm$parameters$hessian <- -pinv(V)
+    sm <- .store_categorical_vcov(sm, V)
   }
   sm$parameters$V_method <- res$method
   sm

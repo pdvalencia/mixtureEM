@@ -219,3 +219,24 @@ test_that("a Hessian that is not negative definite is not used", {
   v0 <- sum(p$case_ll(p$par0)) + p$prior(p$par0)
   expect_gt(r$value, v0)
 })
+
+test_that("a walled coordinate whose maximum is inside does not count as converged", {
+  # Two Bernoulli logits from weighted counts: the first's maximum is
+  # log(1e5) = 11.5, inside the wall at 15, but it starts at 16, past it, and
+  # is held there; the second is free with its maximum at log(1.5).
+  w  <- c(1e5, 1, 30, 20)
+  ll <- function(p) c(plogis(p[1], log.p = TRUE), plogis(-p[1], log.p = TRUE),
+                      plogis(p[2], log.p = TRUE), plogis(-p[2], log.p = TRUE))
+  r  <- .qn_finish(ll, w, c(16, 0.3), kind = c("logit", "logit"))
+  expect_equal(r$n_walled, 1L)
+  expect_lt(abs(r$par[2] - log(1.5)), 1e-6)
+  # The free gradient is zero, but the held logit's points back inside.
+  expect_lt(r$max_gradient, 1e-6 * sum(w))
+  expect_gt(r$wall_gradient, 1e-6 * sum(w))
+  expect_false(r$converged)
+  # At a true boundary maximum (no zero in 1e5) the pull is outward: converged.
+  w0 <- c(1e5, 0, 30, 20)
+  r0 <- .qn_finish(ll, w0, c(16, 0.3), kind = c("logit", "logit"))
+  expect_equal(r0$wall_gradient, 0)
+  expect_true(r0$converged)
+})

@@ -554,28 +554,21 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
                                        model_state$cluster[keep],
                                        isTRUE(model_state$has_survey_design),
                                        n = .meat_n(w_s, wtype))
-    if (inherits(model_state$sm, "distal_pooled")) {
-      bp_dim <- dim(model_state$sm$parameters$beta_pooled)
-      V <- .step3_cat_vcov(
-        model_state$sm, Y_clean, A1, C_row_norm, w_s, pi_k_clean,
-        as.vector(model_state$sm$parameters$beta_pooled),
-        function(sm, th) {
-          sm$parameters$beta_pooled <- matrix(th, bp_dim[1], bp_dim[2]); sm },
-        meat_fn)
-      model_state$sm$parameters$hessian <- -pinv(V)
-    } else {
-      b_dim <- dim(model_state$sm$parameters$betas)          # c(K, M-1, D)
-      V <- .step3_cat_vcov(
-        model_state$sm, Y_clean, A1, C_row_norm, w_s, pi_k_clean,
-        as.vector(model_state$sm$parameters$betas),
-        function(sm, th) { sm$parameters$betas <- array(th, b_dim); sm },
-        meat_fn)
-      cls <- slice.index(model_state$sm$parameters$betas, 1L)
-      for (kk in seq_len(b_dim[1])) {
-        ik <- which(cls == kk)
-        model_state$sm$parameters$hessians[[kk]] <- -pinv(V[ik, ik, drop = FALSE])
-      }
-    }
+    # The sandwich is taken on .qn_pack_sm()'s vector and written in the
+    # layout the outcome's readers index (.store_categorical_vcov(),
+    # R/twostep_variance.R). It used to be stored in the packing's own,
+    # column-major order, which differs from the readers' as soon as the
+    # outcome has three or more categories (or, class-specific, covariates
+    # beside two or more logits).
+    pooled <- inherits(model_state$sm, "distal_pooled")
+    nm  <- if (pooled) "beta_pooled" else "betas"
+    dm  <- dim(model_state$sm$parameters[[nm]])
+    V <- .step3_cat_vcov(
+      model_state$sm, Y_clean, A1, C_row_norm, w_s, pi_k_clean,
+      as.vector(model_state$sm$parameters[[nm]]),
+      function(sm, th) { sm$parameters[[nm]] <- array(th, dm); sm },
+      meat_fn)
+    model_state$sm <- .store_categorical_vcov(model_state$sm, V)
   }
 
   # The written-back posteriors are W itself, not a fresh recombination.

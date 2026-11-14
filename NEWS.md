@@ -40,6 +40,26 @@
   scale. The hypothesis is the same; the Wald statistic is not invariant to
   the scale, so **the printed omnibus statistic and p-value change**. The
   log-odds form is kept in `$outcome$omnibus_logit`.
+* **Standard errors of a categorical outcome with three or more categories
+  were read from the wrong cells** of their covariance matrix under
+  `add_outcome(correction = "ML")` and under the two-step
+  (`add_outcome(steps = 2)`): the matrix was stored column by column and
+  read row by row. A binary outcome without covariates was unaffected (the
+  two orders coincide); a three-category outcome's printed standard errors,
+  odds-ratio intervals, omnibus test and `outcome_contrasts()` change. The
+  one-step fit, BCH and the joint (`predictors =`) step 3 were already right.
+* The two-step (`steps = 2`) now gives an outcome **with covariates** its
+  two-step standard errors, step 1's uncertainty included, as it already did
+  for an outcome without them. Continuous outcomes (common or
+  class-specific slopes, equal or class-specific variances) and categorical
+  ones (common or class-specific slopes) all keep their estimates; their
+  standard errors, which were the M-step's, grow.
+* A fit whose final polish held a parameter at its safety bound now reports
+  `converged = FALSE` when the likelihood would rise by moving that
+  parameter back inside: the bound was not where the maximum is. A parameter
+  genuinely at a boundary (a response probability of 0 or 1 the data push
+  toward) still counts as converged. Only the flag and its warning can
+  change; no estimate does.
 * `blrt(from_fit = )` now refits the bootstrap's models with the fitted
   model's own prior strengths (`bayes_constants`), so a model fitted by plain
   maximum likelihood is bootstrapped as one. Before, the refits fell back to

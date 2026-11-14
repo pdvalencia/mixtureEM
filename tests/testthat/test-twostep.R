@@ -309,6 +309,70 @@ test_that("a distal two-step takes V2 from the joint likelihood and adds step 1'
   expect_gt(fc$sm$parameters$V_pmv[1, 1], 0)
 })
 
+test_that("a distal two-step with a covariate takes V2 from the joint likelihood too", {
+  d  <- .ts_sim("binary", rho = 0.7)
+  f1 <- suppressMessages(fit_mixture(d$X, n_classes = 2, measurement = "binary",
+                                     n_init = 5, random_state = 1))
+  z  <- d$Z$z
+  add <- function(se) suppressMessages(add_outcome(
+    f1, d$y, covariates = data.frame(z = z), slopes = "class_specific",
+    steps = 2, se = se))
+  fh <- add("hessian"); fc <- add("corrected")
+  expect_match(fh$sm$parameters$V_method, "step 2 only")
+  expect_match(fc$sm$parameters$V_method, "Two-step pseudo-ML")
+  p  <- fh$sm$parameters
+  A  <- sweep(log_likelihood(f1$mm, d$X), 2, log(f1$weights), "+")
+  # (a1, a2, b1, b2, v): class intercepts, class slopes on z, one variance.
+  nll <- function(t) -sum(logsumexp(A + cbind(
+    dnorm(d$y, t[1] + t[3] * z, sqrt(t[5]), log = TRUE),
+    dnorm(d$y, t[2] + t[4] * z, sqrt(t[5]), log = TRUE)), MARGIN = 1))
+  ref <- solve(optimHess(c(as.vector(p$beta_pooled), p$covariances[1]), nll))
+  expect_equal(p$cov_theta, ref[1:4, 1:4], tolerance = 1e-3, ignore_attr = TRUE)
+  expect_equal(as.vector(p$ses), sqrt(diag(ref))[1:4], tolerance = 1e-3)
+  expect_true(all(fc$sm$parameters$ses >= p$ses - 1e-10))
+})
+
+test_that("a categorical outcome's Hessian is stored in the layout its readers index", {
+  # Three categories: beta_pooled is 2 x K, and .qn_pack_sm()'s column-major
+  # vector differs from the readers' row-major one.
+  B  <- matrix(c(1, 2, 3, 4, 5, 6), 2, 3)
+  sm <- structure(list(parameters = list(beta_pooled = B), n_components = 3L),
+                  class = c("distal_pooled", "emission"))
+  o  <- .distal_reader_order(sm)
+  expect_equal(as.vector(B)[o], as.vector(t(B)))
+  st <- .store_categorical_vcov(sm, diag(as.vector(B)))
+  expect_equal(diag(pinv(-st$parameters$hessian)), as.vector(t(B)))
+  Bk <- array(1:12, c(2, 2, 3))                  # K = 2, M - 1 = 2, D = 3
+  sr <- structure(list(parameters = list(betas = Bk), n_components = 2L),
+                  class = c("distal_regression", "emission"))
+  sr <- .store_categorical_vcov(sr, diag(as.vector(Bk)))
+  for (k in 1:2)
+    expect_equal(diag(pinv(-sr$parameters$hessians[[k]])),
+                 as.vector(t(matrix(Bk[k, , ], 2, 3))))
+
+  # End to end: the two-step V2 of a three-category outcome, against the
+  # inverse observed information in the readers' layout (b2 by class, then b3).
+  d  <- .ts_sim("binary", rho = 0.75)
+  set.seed(5)
+  u  <- vapply(d$y, function(v) sample(1:3, 1, prob = if (v > 1) c(.5, .3, .2)
+                                         else c(.2, .3, .5)), 1L)
+  # Priors off: with them, step 2's curvature includes the outcome prior's.
+  f1 <- suppressMessages(fit_mixture(d$X, n_classes = 2, measurement = "binary",
+                                     n_init = 5, random_state = 1,
+                                     bayes_constants = list(categorical = 0,
+                                                            latent = 0)))
+  fh <- suppressMessages(add_outcome(f1, u, outcome_type = "categorical",
+                                     steps = 2, se = "hessian"))
+  Bh <- fh$sm$parameters$beta_pooled
+  A  <- sweep(log_likelihood(f1$mm, d$X), 2, log(f1$weights), "+")
+  lp <- function(b2, b3) { L <- c(0, b2, b3); (L - log(sum(exp(L))))[u] }
+  nll <- function(t) -sum(logsumexp(A + cbind(lp(t[1], t[3]), lp(t[2], t[4])),
+                                    MARGIN = 1))
+  ref <- solve(optimHess(as.vector(t(Bh)), nll))
+  expect_equal(pinv(-fh$sm$parameters$hessian), ref, tolerance = 1e-3,
+               ignore_attr = TRUE)
+})
+
 test_that("the three se values give three estimators that confint() reads", {
   d  <- .ts_sim("binary", rho = 0.8)
   fr <- .ts_fit(d, "binary", "predictors", n_steps = 2, se = "robust")

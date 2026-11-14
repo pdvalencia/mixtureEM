@@ -493,9 +493,32 @@
     x  <- xn
     fx <- fn
   }
+  # A walled coordinate is at a maximum only if the objective rises toward
+  # the wall there (the Karush-Kuhn-Tucker condition at a bound): a gradient
+  # pointing back inside says the edge is not the maximum along it, and a
+  # point that stops there has not converged, whatever the free gradient
+  # says. The free coordinates alone used to decide the flag, so a cell
+  # walled where the data wanted an interior value reported convergence
+  # (OPEN-ITEMS "The finish's `converged` flag ignores walled coordinates").
+  walled <- setdiff(seq_along(x), c(free, fixed))
+  walled <- walled[is.finite(x[walled]) & x[walled] != 0]
+  wall_pull <- 0
+  if (length(walled)) {
+    gw <- tryCatch({
+      gp_w <- if (is.null(prior_grad)) {
+        fr <- function(v) { p <- x; p[walled] <- v; prior(p) }
+        .qn_fd_grad2(fr, x[walled])$g
+      } else prior_grad(x)$g[walled]
+      colSums(scores(x, walled) * w) + gp_w
+    }, error = function(e) rep(0, length(walled)))
+    inward <- -sign(x[walled]) * gw
+    wall_pull <- max(0, inward[is.finite(inward)])
+  }
   list(par = x, value = fx,
        max_gradient = if (length(free)) max(abs(g)) else 0,
-       converged = !length(free) || max(abs(g)) < .qn_gtol * sw,
+       converged = (!length(free) || max(abs(g)) < .qn_gtol * sw) &&
+         wall_pull < .qn_gtol * sw,
+       wall_gradient = wall_pull,
        iterations = it, n_held = length(x) - length(free),
        n_walled = length(x) - length(free) - length(fixed),
        n_hessian = n_hess)
