@@ -26,6 +26,29 @@
   its usual case-clustered sandwich on the same free set. `steps = 2` and
   multiple-group fits are refused for now. A three-step fit without
   `target_class` returns exactly the numbers it returned before.
+* `fit_lta(target_status = k)` does the same for a latent transition model
+  (Collins and Lanza, 2010, sec. 8.13): `predictors_initial` moves the odds
+  of starting in status `k` against all the others, and
+  `predictors_transition` the odds of moving into it, from each origin under
+  `transition_effects = "by_origin"` or with one shift for every origin
+  under `"common"`. The other statuses' slopes are held at 0 against the
+  reference status, which is the last one, or the one before it when the
+  last is the target (the model is the same either way). Intercepts and
+  origin terms stay free. Name the status on a measurement-only fit and pass
+  that fit as `refine_from` so its numbering holds. `lta_covariate_summary()`
+  prints the fixed slopes as `(fixed)` with a "Status k vs the rest" odds
+  ratio line, `vcov()` gives them zero variance, and `report_methods()`
+  says it. A test writes the two-occasion likelihood out by hand and checks
+  that the fit is its constrained maximum, with the last status as the
+  target. One-step fits only; `group`, mixtures (`n_classes > 1`,
+  `mover_stayer`), random intercepts, `predictors_items`,
+  `forbidden_transitions`, a per-covariate `transition_effects` and
+  `transition_invariance = "slopes"` are refused. A fit without
+  `target_status` returns exactly the numbers it returned before.
+* The standard errors of a latent transition model fitted with
+  `n_cores > 1` now run their score passes on the workers when the sample
+  is large: with 40,000 cases and a covariate they took 8 s on one core and
+  3.3 s on four. The matrices are identical to the sequential ones.
 
 ## Scoring held-out data, and cross-validation
 

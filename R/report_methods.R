@@ -222,7 +222,8 @@
                     homogeneous = isTRUE(x$tau_homogeneous),
                     mover_stayer = isTRUE(x$mover_stayer),
                     random_intercept = !is.null(x$ri),
-                    n_classes = x$n_classes %||% 1L),
+                    n_classes = x$n_classes %||% 1L,
+                    target = x$target_status),
     version     = .report_version(),
     r_version   = paste(R.version$major, R.version$minor, sep = "."),
     seed        = seed,
@@ -539,7 +540,13 @@
              if (l$random_intercept) "a random intercept",
              if (l$n_classes > 1L) sprintf("%d latent classes above the statuses", l$n_classes))
   if (length(extra)) s <- paste0(s, "; the model included ", paste(extra, collapse = " and "))
-  list(text = paste0(s, "."), refs = character())
+  s <- paste0(s, ".")
+  if (is.null(l$target)) return(list(text = s, refs = character()))
+  list(text = paste0(s, sprintf(paste0(
+    " The status regressions were binomial logistic regressions of being in ",
+    "(or moving into) status %d versus the other statuses combined, the ",
+    "predictors leaving the other statuses' relative sizes unchanged ",
+    "(Collins & Lanza, 2010)."), l$target)), refs = "collins2010")
 }
 
 .para_repro <- function(f) {

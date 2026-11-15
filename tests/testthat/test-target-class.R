@@ -239,3 +239,135 @@ test_that("three-step target fits: corrected SEs, the free fit, refusals", {
   expect_error(add_covariates(m0, Z, target_class = 1, steps = 2), "three-step")
   expect_error(add_covariates(m0, Z, target_class = 5), "between 1 and 3")
 })
+
+# ------------------------------------------------------------------------------
+# The latent transition model: fit_lta(target_status = )
+# ------------------------------------------------------------------------------
+#
+# Two occasions, three statuses, five binary items held equal over time. The
+# predictor moves the target status against the rest at occasion 1 and in the
+# transitions (Collins & Lanza, 2010, sec. 8.13). The marginal log-likelihood
+# of the "common" model is written out by hand below -- sum over the nine
+# status paths of P(s1 | x) P(s2 | s1, x) times the item probabilities -- and
+# the target fit must be its constrained maximum. The last status is the
+# target on purpose: its reference is then status 2, which is the swapped
+# case (.lta_reg_perm()).
+
+.tl_sim <- function(n = 500, seed = 20261116) {
+  set.seed(seed)
+  P <- rbind(c(.85, .8, .8, .2, .2), c(.2, .25, .8, .8, .75),
+             c(.15, .1, .15, .2, .15))
+  x  <- rnorm(n)
+  sm <- function(e) { p <- exp(e); p / rowSums(p) }
+  draw <- function(p) apply(p, 1, function(r) sample.int(3, 1, prob = r))
+  e1 <- cbind(0, 0, -.3 + x)
+  s1 <- draw(sm(e1))
+  tau <- rbind(c(1.5, -.5, 0), c(-.5, 1.5, 0), c(-1.5, -1.5, 0))
+  e2 <- tau[s1, ]; e2[, 3] <- e2[, 3] + .8 * x
+  s2 <- draw(sm(e2))
+  u <- cbind(t(sapply(s1, function(k) rbinom(5, 1, P[k, ]))),
+             t(sapply(s2, function(k) rbinom(5, 1, P[k, ]))))
+  colnames(u) <- paste0("u", rep(1:5, 2), "_", rep(1:2, each = 5))
+  list(u = u, x = x, P = P)
+}
+
+.tl_fit <- function(d, donor, ...)
+  suppressMessages(fit_lta(d$u, n_statuses = 3, times = 2, smoothing = 0,
+                           bayes_constants = list(categorical = 0),
+                           refine_from = donor, n_cores = 1,
+                           predictors_initial = data.frame(x = d$x),
+                           predictors_transition = data.frame(x = d$x), ...))
+
+.tl_donor <- function(d)
+  suppressMessages(fit_lta(d$u, n_statuses = 3, times = 2, smoothing = 0,
+                           bayes_constants = list(categorical = 0), n_init = 5,
+                           random_state = 2, n_cores = 1,
+                           standard_errors = FALSE))
+
+test_that("an LTA target fit is the constrained maximum, the last status included", {
+  d  <- .tl_sim()
+  d0 <- .tl_donor(d)
+  t  <- 3L; r <- 2L; oth <- c(1L, 3L)
+  f  <- .tl_fit(d, d0, target_status = t)
+  # Anchored on the reference; the non-target, non-reference slope is 0.
+  expect_identical(unname(f$delta_beta[r, ]), c(0, 0))
+  # Columns: delta [Intercept, x]; transitions [Intercept, from:1, from:2, x].
+  expect_identical(f$delta_beta[1, 2], 0)
+  B <- f$tau_beta[[1]]
+  expect_identical(unname(B[r, ]), rep(0, ncol(B)))
+  expect_identical(B[1, 4], 0)
+
+  pis <- f$mm$models[[1]]$parameters$pis
+  u1 <- d$u[, 1:5]; u2 <- d$u[, 6:10]; x <- d$x
+  emit <- function(U, p) exp(U %*% t(log(p)) + (1 - U) %*% t(log(1 - p)))
+  # theta: logit pis (15), initial intercepts of statuses 1, 3 and the
+  # target's slope (3), transition intercepts, origin dummies (statuses 1, 3
+  # against origin 3) and the target's slope (7).
+  ll <- function(th) {
+    p  <- plogis(matrix(th[1:15], 3, 5))
+    a  <- numeric(3); a[oth] <- th[16:17]
+    e1 <- matrix(a, length(x), 3, byrow = TRUE); e1[, t] <- e1[, t] + th[18] * x
+    P1 <- exp(e1) / rowSums(exp(e1))
+    cf <- matrix(0, 3, 3)                 # rows destination, cols Int, from:1, from:2
+    cf[oth, ] <- matrix(th[19:24], 2, 3, byrow = TRUE)
+    E1 <- emit(u1, p); E2 <- emit(u2, p)
+    tot <- 0
+    for (k in 1:3) {
+      dm <- c(1, k == 1, k == 2)
+      e2 <- matrix(drop(cf %*% dm), length(x), 3, byrow = TRUE)
+      e2[, t] <- e2[, t] + th[25] * x
+      P2 <- exp(e2) / rowSums(exp(e2))
+      tot <- tot + P1[, k] * E1[, k] * rowSums(P2 * E2)
+    }
+    sum(log(tot))
+  }
+  th0 <- c(qlogis(pis), f$delta_beta[oth, 1], f$delta_beta[t, 2],
+           as.vector(t(B[oth, 1:3])), B[t, 4])
+  expect_equal(ll(th0), f$metrics$ll, tolerance = 1e-8)
+  opt <- optim(th0, ll, method = "BFGS",
+               control = list(fnscale = -1, reltol = 1e-12, maxit = 500))
+  expect_lt(opt$value - f$metrics$ll, 1e-5)
+  expect_equal(f$n_params, 25)
+})
+
+test_that("LTA target fits: counts, the free fit, by origin, print and refusals", {
+  d  <- .tl_sim()
+  d0 <- .tl_donor(d)
+  fr <- .tl_fit(d, d0)
+  for (te in c("common", "by_origin")) {
+    tg <- .tl_fit(d, d0, target_status = 1, transition_effects = te)
+    fu <- if (te == "common") fr else .tl_fit(d, d0, transition_effects = te)
+    # One fixed initial slope; one transition slope (common) or one per
+    # origin (by origin).
+    expect_equal(fu$n_params - tg$n_params, if (te == "common") 2 else 4)
+    expect_lte(tg$metrics$ll, fu$metrics$ll + 1e-6)
+    V <- vcov(tg)
+    fx <- grep("Status 2:x$", rownames(V), value = TRUE)
+    expect_length(fx, if (te == "common") 2 else 4)
+    expect_true(all(V[fx, ] == 0))
+    expect_gt(V["Initial Status 1:x", "Initial Status 1:x"], 0)
+    # The packing holds only the free coefficients and round-trips.
+    lay <- .lta_par_layout(tg)
+    th  <- .lta_par_pack(tg, lay)
+    expect_equal(length(th), sum(vapply(lay, `[[`, 1L, "len")))
+    st  <- .lta_par_unpack(th, tg, lay)
+    expect_identical(st$delta_beta, tg$delta_beta)
+  }
+  out <- capture.output(lta_covariate_summary(.tl_fit(d, d0, target_status = 1)))
+  expect_true(any(grepl("x (fixed)", out, fixed = TRUE)))
+  expect_true(any(grepl("Status 1 vs the rest, x: OR", out, fixed = TRUE)))
+  rm <- paste(capture.output(print(report_methods(.tl_fit(d, d0,
+                                                          target_status = 1)))),
+              collapse = " ")
+  expect_match(rm, "status 1 versus the other statuses combined")
+
+  X <- data.frame(x = d$x)
+  expect_error(fit_lta(d$u, n_statuses = 3, times = 2, target_status = 1),
+               "name `predictors_initial`")
+  expect_error(fit_lta(d$u, n_statuses = 3, times = 2, predictors_initial = X,
+                       target_status = 4), "between 1 and 3")
+  expect_error(fit_lta(d$u, n_statuses = 3, times = 2, predictors_initial = X,
+                       target_status = 1, n_steps = 2), "n_steps = 2 or 3")
+  expect_error(fit_lta(d$u, n_statuses = 3, times = 2, predictors_initial = X,
+                       target_status = 1, group = rep(1:2, 250)), "group")
+})

@@ -379,6 +379,23 @@
 #'   itself `"common"` unless given. The by-origin slopes are reported as the
 #'   last origin status's slope (the covariate's own term) and, for every
 #'   other origin, its difference from that slope (`from:k x covariate`).
+#' @param target_status One status number, or `NULL` (default). The predictors
+#'   then move that status against all the others together (Collins & Lanza,
+#'   2010, sec. 8.13): `predictors_initial` acts on the odds of starting in
+#'   it, and `predictors_transition` on the odds of moving into it (from each
+#'   origin under `"by_origin"`, or one shift for every origin under
+#'   `"common"`). It is the multinomial logit with the covariate slopes of the
+#'   other non-reference statuses held at 0, so the target's slope is the
+#'   binomial log odds ratio and the remaining statuses share out the rest in
+#'   proportions the predictors do not change. Intercepts stay free. Fixed
+#'   slopes print as `(fixed)` and are not counted as parameters. Name the
+#'   status on a measurement-only fit, by its item profile, and pass that fit
+#'   as `refine_from` so the label holds; a random search labels the statuses
+#'   in its own order. The reference status is the last one, or the one
+#'   before it when the last is the target (the model is the same whichever
+#'   other status is the reference). One-step fits only; `group`, mixtures,
+#'   random intercepts, `predictors_items`, `forbidden_transitions`, a named
+#'   `transition_effects` and `transition_invariance = "slopes"` are refused.
 #' @param group Optional grouping variable for a multiple-group model
 #'   (Collins & Lanza, sec. 8.2-8.3). It is entered as dummy predictors,
 #'   saturated over the transition rows, which gives each group its own status
@@ -704,6 +721,7 @@ fit_lta <- function(indicators,
                     predictors_random_intercept = NULL,
                     n_steps = 1,
                     transition_effects = c("common", "by_origin"),
+                    target_status = NULL,
                     group = NULL,
                     group_effects = c("both", "initial", "transitions", "none"),
                     bayes_constants = NULL,
@@ -1110,6 +1128,38 @@ fit_lta <- function(indicators,
     }
   }
   tau_cross <- .lta_tau_cross(tau_cross_spec, Z_tau)
+  # Status `target_status` against the rest (.lta_target_fixed(),
+  # R/lta_covariates.R). Every refusal is a shape this has not been built or
+  # graded for, said at the argument.
+  if (!is.null(target_status)) {
+    if (!is.numeric(target_status) || length(target_status) != 1L ||
+        is.na(target_status) || target_status != round(target_status) ||
+        target_status < 1 || target_status > K)
+      stop(sprintf("`target_status` must be one status number between 1 and %d.",
+                   K), call. = FALSE)
+    if (is.null(predictors_initial) && is.null(predictors_transition))
+      stop("`target_status` says which status the predictors act on; name ",
+           "`predictors_initial` or `predictors_transition` too.", call. = FALSE)
+    bad <- c(
+      "group"                      = !is.null(group),
+      "n_classes > 1"              = C > 1L || isTRUE(mover_stayer),
+      "random_intercept"           = random_intercept != "none",
+      "a named transition_effects" = !is.null(tau_cross),
+      "n_steps = 2 or 3"           = n_steps != 1L,
+      "forbidden_transitions"      = !is.null(forbidden_transitions),
+      "predictors_items"           = !is.null(predictors_items) ||
+                                     !is.null(predictors_items_by_status),
+      "transition_invariance = \"slopes\"" = isTRUE(tau_occasion_free_intercepts))
+    if (any(bad) || !is.null(n_initial) || tau_independent || !is.null(fixed_mm))
+      stop("`target_status` is not available yet with ",
+           paste(c(names(bad)[bad], if (!any(bad)) "this model"),
+                 collapse = ", "), ".", call. = FALSE)
+    if (K == 2L) {
+      message("With two statuses, status ", target_status, " vs the rest is ",
+              "the ordinary logit, so `target_status` changes nothing.")
+      target_status <- NULL
+    } else target_status <- as.integer(target_status)
+  }
   # A destination forbidden from every origin is a category the transition
   # regression simply does not have (.lta_tau_keep()); any other forbidden
   # cell would need one probability held at exactly zero, which a logistic
@@ -1302,6 +1352,7 @@ fit_lta <- function(indicators,
     Z_ri            = Z_ri,
     ri_beta         = NULL,
     transition_effects = transition_effects,
+    target_status   = target_status,
     tau_cross       = tau_cross,
     group_info      = group_info,
     group_effects   = if (is.null(group)) NULL else group_effects,
@@ -2418,7 +2469,8 @@ fit_lta <- function(indicators,
   # A status no case starts in (.lta_delta_keep()) carries no parameter.
   Kr <- length(.lta_delta_keep(state))
   n_delta <- if (!is.null(state$delta_beta))
-    (Kr - 1L) * ncol(state$delta_beta)
+    length(.lta_block_free(state, "delta_beta") %||%
+             seq_len((Kr - 1L) * ncol(state$delta_beta)))
   else if (isTRUE(state$tie_initial_status))
     (K - 1L)
   else (Kr - 1L) * C
@@ -2888,7 +2940,7 @@ fit_lta <- function(indicators,
   if (!is.null(ts) && ncol(S) != length(ts$idx1) + length(ts$idx2)) ts <- NULL
   robust_used <- FALSE
   H <- if (is.null(ts) && .lta_par_packable(state))
-    tryCatch(.lta_penalised_hessian(state, X, alpha),
+    tryCatch(.lta_penalised_hessian(state, X, alpha, n_cores),
              error = function(e) NULL)
   if (!is.null(ts)) {
     V <- NULL; v_method <- NULL
@@ -2972,7 +3024,7 @@ fit_lta <- function(indicators,
 # prior's, by differences of .lta_log_prior(), which runs no forward-backward
 # pass. A prior that cannot be written down (NA) contributes nothing, the
 # convention of the three-step's variance.
-.lta_penalised_hessian <- function(state, X, alpha) {
+.lta_penalised_hessian <- function(state, X, alpha, n_cores = 1L) {
   layout <- .lta_par_layout(state)
   par    <- .lta_par_pack(state, layout)
   w      <- state$weights_vec
@@ -2981,11 +3033,25 @@ fit_lta <- function(indicators,
   grad_at <- function(p)
     .lta_score_matrix(.lta_par_unpack(p, state, layout, average = FALSE), X,
                       weights = w)$S[1L, ]
-  Hd <- vapply(seq_along(par), function(j) {
+  column <- function(j) {
     h <- 1e-5 * max(1, abs(par[j]))
     e <- numeric(length(par)); e[j] <- h
     (grad_at(par + e) - grad_at(par - e)) / (2 * h)
-  }, numeric(length(par)))
+  }
+  # The 2p score passes are independent, and on a large sample they are most
+  # of a fit's time (a 40,000-case covariate LTA: 8 of 13 s, one core), so
+  # with workers they run on them, one chunk of columns per worker so the
+  # data travels once to each. Every column is the same arithmetic wherever
+  # it runs, so the matrix is identical to the sequential one. A small
+  # sample stays sequential: there the pool costs more than it saves.
+  n_cores <- min(suppressWarnings(as.integer(n_cores))[1L], length(par))
+  if (is.na(n_cores)) n_cores <- 1L
+  Hd <- if (n_cores > 1L && length(w) * length(par) >= 1e5) {
+    chunks <- split(seq_along(par), cut(seq_along(par), n_cores, labels = FALSE))
+    cols <- .par_lapply(chunks, function(js) lapply(js, column),
+                        n_cores = n_cores)
+    do.call(cbind, unlist(cols, recursive = FALSE))
+  } else vapply(seq_along(par), column, numeric(length(par)))
   Hd <- (Hd + t(Hd)) / 2
 
   marg <- if (is.null(state$ri))
@@ -3222,7 +3288,11 @@ fit_lta <- function(indicators,
     }
 
     fd <- .lta_delta_keep(state); fd <- fd[-length(fd)]
+    # A target model's categories in the swapped order (.lta_reg_perm()),
+    # matching its packing; NULL is the identity.
+    perm_r <- .lta_reg_perm(state)
     if (!is.null(state$delta_beta)) {
+      if (!is.null(perm_r)) fd <- perm_r[-length(perm_r)]
       # Ordinary multinomial-logit score, covariate-weighted: the same
       # (observed - predicted) residual as the plain "delta" block below,
       # times the covariate row, which is exactly .fit_mnl()'s own gradient
@@ -3234,6 +3304,10 @@ fit_lta <- function(indicators,
       phat <- exp(.lta_log_delta(state))
       s <- by_design(gam[[1]][, fd, drop = FALSE] - phat[, fd, drop = FALSE],
                      state$Z_delta)
+      # A target model's fixed coefficients have no score column, as they
+      # have no place in the packed vector (.lta_par_layout()).
+      fr_d <- .lta_block_free(state, "delta_beta")
+      if (!is.null(fr_d)) s <- s[, fr_d, drop = FALSE]
       add_block(s, NULL, NULL, "delta_beta", summed = TRUE)
     } else {
       # delta: the score of the multinomial logit is gamma_1[i, k] - delta_k,
@@ -3255,7 +3329,11 @@ fit_lta <- function(indicators,
       by_origin <- identical(state$transition_effects, "by_origin")
       lt <- .lta_log_tau(state)
       # The regression's own destinations, its last one the reference.
-      fr <- .lta_tau_keep(state); fr <- fr[-length(fr)]; Kf <- length(fr)
+      fr <- .lta_tau_keep(state)
+      if (!is.null(perm_r)) fr <- fr[perm_r]
+      fr <- fr[-length(fr)]; Kf <- length(fr)
+      fr_t <- .lta_block_free(state, "tau_beta")
+      sub_t <- function(s) if (is.null(fr_t)) s else s[, fr_t, drop = FALSE]
       for (i_mat in idx) {
         ts <- if (isTRUE(state$tau_homogeneous)) seq_len(Tn - 1L) else i_mat
         if (by_origin) {
@@ -3269,7 +3347,7 @@ fit_lta <- function(indicators,
                 gam[[tt]][, k] * phat_k[, fr, drop = FALSE]
               s <- s + by_design(resid, Zk)
             }
-            add_block(s, NULL, NULL,
+            add_block(sub_t(s), NULL, NULL,
                       sprintf("tau_beta%s[from %d]",
                               if (isTRUE(state$tau_homogeneous)) "" else
                                 paste0("(", i_mat, ")"), k), summed = TRUE)
@@ -3285,7 +3363,7 @@ fit_lta <- function(indicators,
               gam[[tt]][, k] * phat_k[, fr, drop = FALSE]
             s <- s + by_design(resid, Zk)
           }
-          add_block(s, NULL, NULL,
+          add_block(sub_t(s), NULL, NULL,
                     sprintf("tau_beta%s",
                             if (isTRUE(state$tau_homogeneous)) "" else
                               paste0("(", i_mat, ")")), summed = TRUE)

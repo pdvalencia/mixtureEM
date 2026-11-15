@@ -66,6 +66,105 @@
 }
 
 # ------------------------------------------------------------------------------
+# Target status vs the rest (Collins & Lanza 2010, sec. 8.13)
+# ------------------------------------------------------------------------------
+
+# `target_status = t` turns every status regression into a binomial one: the
+# predictors move status t against all the others, and the others' shares
+# relative to each other do not depend on them. That is the multinomial logit
+# with the covariate slopes of every status other than t and the reference
+# held at 0; the target's slope is then the binomial slope exactly.
+# Intercepts, origin dummies (`from:k`) and occasion contrasts (`occ:t`) stay
+# free, so each origin keeps its own transition intercepts.
+#
+# The reference is the last status, unless the last status is the target:
+# then it is the one before it, since against the target the zeros would be
+# "every other slope equals minus the target's", which is not a fixed value.
+# The model is the same whichever non-target status is the reference.
+# Stored coefficients are anchored on the reference (its row is 0), and every
+# reader that differentiates or packs them works in the swapped order
+# `.lta_reg_perm()` gives, where the reference is last: the order .fit_mnl()
+# and the packing have always used. NULL is the identity, which is every fit
+# whose reference is the last status, so none of them moves.
+.lta_reg_perm <- function(state) {
+  t <- state$target_status
+  K <- state$n_statuses
+  if (is.null(t) || t != K) return(NULL)
+  p <- seq_len(K); p[c(K - 1L, K)] <- c(K, K - 1L); p
+}
+
+.lta_reg_ref <- function(state) {
+  p <- .lta_reg_perm(state)
+  if (is.null(p)) state$n_statuses else p[length(p)]
+}
+
+# Rows of a coefficient matrix in the swapped order (an involution: the same
+# call maps back).
+.lta_perm_rows <- function(B, perm)
+  if (is.null(perm) || is.null(B)) B else B[perm, , drop = FALSE]
+
+# `.lta_target_fixed()` gives the K x D `fixed` matrix .fit_mnl() takes (NA =
+# free), in the swapped order, for a design with columns `cn` whose covariate
+# columns are `covs`, or NULL without a target. `.lta_target_free()` gives
+# the free positions in the packed vector `as.vector(t(Bp[-K, ]))` (Bp the
+# swapped rows; status slow, column fast), NULL meaning all of them.
+.lta_target_fixed <- function(state, cn, covs) {
+  t <- state$target_status
+  if (is.null(t)) return(NULL)
+  K  <- state$n_statuses
+  rs <- .lta_reg_perm(state) %||% seq_len(K)
+  fx <- matrix(NA_real_, K, length(cn))
+  fx[which(rs[-K] != t), cn %in% covs] <- 0
+  fx
+}
+
+.lta_target_free <- function(fixed) {
+  if (is.null(fixed)) return(NULL)
+  which(is.na(as.vector(t(fixed[-nrow(fixed), , drop = FALSE]))))
+}
+
+# The `fixed` matrix of one regression block: "delta_beta", or "tau_beta" on
+# the transition design (the bare covariates under "by_origin", the origin
+# dummies added under "common").
+.lta_block_fixed <- function(state, kind) {
+  if (is.null(state$target_status)) return(NULL)
+  if (kind == "delta_beta")
+    return(.lta_target_fixed(state, colnames(state$Z_delta),
+                             colnames(state$Z_delta)[-1L]))
+  cn <- if (identical(state$transition_effects, "by_origin"))
+    colnames(state$Z_tau) else colnames(.lta_tau_design(state, 1L))
+  .lta_target_fixed(state, cn, colnames(state$Z_tau)[-1L])
+}
+
+.lta_block_free <- function(state, kind)
+  .lta_target_free(.lta_block_fixed(state, kind))
+
+# Anchor a target model's coefficients on its reference and put the fixed
+# ones at their values: seeded coefficients are anchored on the last status,
+# and a donor fitted without the target (`refine_from`) would otherwise start
+# off the constrained surface.
+.lta_target_zero <- function(state) {
+  if (is.null(state$target_status)) return(state)
+  perm <- .lta_reg_perm(state)
+  z <- function(B, fx) {
+    if (is.null(B)) return(B)
+    Bp <- .lta_perm_rows(B, perm)
+    Bp <- sweep(Bp, 2L, Bp[nrow(Bp), ], "-")
+    if (!is.null(fx)) Bp[!is.na(fx)] <- 0
+    .lta_perm_rows(Bp, perm)
+  }
+  if (!is.null(state$delta_beta))
+    state$delta_beta <- z(state$delta_beta, .lta_block_fixed(state, "delta_beta"))
+  if (!is.null(state$tau_beta)) {
+    fx <- .lta_block_fixed(state, "tau_beta")
+    by_origin <- identical(state$transition_effects, "by_origin")
+    state$tau_beta <- lapply(state$tau_beta, function(B)
+      if (by_origin) lapply(B, z, fx = fx) else z(B, fx))
+  }
+  state
+}
+
+# ------------------------------------------------------------------------------
 # Parameters -> probabilities
 # ------------------------------------------------------------------------------
 
@@ -373,11 +472,16 @@
 .lta_mstep_delta_cov <- function(state, gamma1, augment = TRUE, alpha = 0,
                                  newton = "warm") {
   keep <- .lta_delta_keep(state)
+  # A target model whose reference is not last is fitted in the swapped order
+  # (.lta_reg_perm()) and swapped back; NULL leaves every column in place.
+  perm <- .lta_reg_perm(state)
+  if (!is.null(perm)) keep <- keep[perm]
   fit <- .fit_mnl(state$Z_delta, gamma1[, keep, drop = FALSE],
                   weights = state$weights_vec,
-                  start = state$delta_beta, augment = augment, alpha = alpha,
-                  newton = newton)
-  state$delta_beta    <- fit$beta
+                  start = .lta_perm_rows(state$delta_beta, perm),
+                  augment = augment, alpha = alpha, newton = newton,
+                  fixed = .lta_block_fixed(state, "delta_beta"))
+  state$delta_beta    <- .lta_perm_rows(fit$beta, perm)
   state$delta_hessian <- fit$hessian
   state$delta         <- numeric(state$n_statuses)
   state$delta[keep]   <- colSums(fit$prob * state$weights_vec) /
@@ -407,6 +511,11 @@
   # An origin no case starts in has no pairwise mass, and no row of its own in
   # the design (.lta_tau_design()); it is left out of the stack.
   origins <- .lta_delta_keep(state)
+  fixed   <- .lta_block_fixed(state, "tau_beta")
+  # The destinations in the swapped order of a target model whose reference
+  # is not last (.lta_reg_perm()); the origins keep their order.
+  perm    <- .lta_reg_perm(state)
+  if (!is.null(perm)) keep <- keep[perm]
 
   for (m in seq_len(mats)) {
     ts <- if (isTRUE(state$tau_homogeneous)) seq_len(Tn - 1L) else m
@@ -426,9 +535,10 @@
           Zs[rows, ]   <- state$Z_tau
         }
         f <- .fit_mnl(Zs, resp[, keep, drop = FALSE], weights = wt,
-                      start = state$tau_beta[[m]][[k]], augment = augment,
-                      alpha = a_reg, newton = newton)
-        bk[[k]] <- f$beta; hk[[k]] <- f$hessian
+                      start = .lta_perm_rows(state$tau_beta[[m]][[k]], perm),
+                      augment = augment, alpha = a_reg, newton = newton,
+                      fixed = fixed)
+        bk[[k]] <- .lta_perm_rows(f$beta, perm); hk[[k]] <- f$hessian
       }
       betas[[m]] <- bk; hess[[m]] <- hk
 
@@ -459,9 +569,10 @@
         wt[rows]     <- w * mass
       }
       f <- .fit_mnl(Zs, resp[, keep, drop = FALSE], weights = wt,
-                    start = state$tau_beta[[m]],
-                    augment = augment, alpha = a_reg, newton = newton)
-      betas[[m]] <- f$beta; hess[[m]] <- f$hessian
+                    start = .lta_perm_rows(state$tau_beta[[m]], perm),
+                    augment = augment, alpha = a_reg, newton = newton,
+                    fixed = fixed)
+      betas[[m]] <- .lta_perm_rows(f$beta, perm); hess[[m]] <- f$hessian
     }
   }
 
@@ -533,6 +644,10 @@
 # the climb stopped.
 .lta_tau_unbounded <- function(object, m, k = NULL) {
   keep <- .lta_tau_keep(object)
+  # A target model's destinations in the swapped order (.lta_reg_perm()),
+  # the reference last, as its coefficient rows are reported.
+  pr <- .lta_reg_perm(object)
+  if (!is.null(pr)) keep <- keep[pr]
   K  <- length(keep)
   lt <- .lta_log_tau(object)
   occs <- if (isTRUE(object$tau_homogeneous)) seq_along(lt) else m
@@ -572,10 +687,12 @@
   Kd <- length(.lta_tau_keep(state))
   mats <- if (isTRUE(state$tau_homogeneous)) 1L else state$n_times - 1L
   D <- ncol(.lta_tau_design(state, 1L))
+  # A target model's fixed slopes are not parameters (.lta_target_fixed()).
+  per <- length(.lta_block_free(state, "tau_beta") %||% seq_len((Kd - 1L) * D))
   if (identical(state$transition_effects, "by_origin"))
-    mats * K * (Kd - 1L) * D
+    mats * K * per
   else
-    mats * (Kd - 1L) * D
+    mats * per
 }
 
 # ------------------------------------------------------------------------------
@@ -610,6 +727,35 @@ lta_covariate_summary <- function(object, digits = 3) {
   .lta_covariate_print(object, digits)
 }
 
+# The binomial reading of a target model's block: one line per covariate,
+# the target status's slope as the odds ratio of being in (or moving into) it
+# rather than anywhere else, with its Wald interval.
+.lta_target_reading <- function(est, se, cov_names, pos, target, digits) {
+  D <- length(cov_names)
+  i <- (pos - 1L) * D + seq_len(D)
+  i <- i[!(cov_names == "Intercept" | startsWith(cov_names, "from:") |
+             startsWith(cov_names, "occ:"))]
+  z <- stats::qnorm(0.975)
+  for (j in i)
+    cat(sprintf("  Status %d vs the rest, %s: OR = %s [%s, %s]\n", target,
+                cov_names[(j - 1L) %% D + 1L],
+                format(round(exp(est[j]), digits)),
+                format(round(exp(est[j] - z * se[j]), digits)),
+                format(round(exp(est[j] + z * se[j]), digits))))
+  invisible()
+}
+
+# The statuses a regression's coefficient rows belong to, in order: every
+# destination but the reference (the last one, or the swapped order of
+# .lta_reg_perm()).
+.lta_reg_rows <- function(object, delta = FALSE) {
+  pr <- .lta_reg_perm(object)
+  if (delta && is.null(pr)) return(seq_len(object$n_statuses - 1L))
+  keep <- .lta_tau_keep(object)
+  if (!is.null(pr)) keep <- keep[pr]
+  utils::head(keep, -1L)
+}
+
 # The covariate coefficients lta_covariate_summary() prints, as one labelled
 # vector with the slice of `se$vcov` it reads, for vcov(), confint() and
 # wald_test(). A coefficient whose logit has no finite maximum
@@ -624,22 +770,30 @@ lta_covariate_summary <- function(object, digits = 3) {
          call. = FALSE)
   K <- object$n_statuses
   est <- numeric(0); lab <- character(0); cols <- integer(0); na <- logical(0)
-  add <- function(name, beta, terms, rows, unbounded = NULL) {
+  # A target model's fixed coefficients (`fr`, .lta_block_free()) have no
+  # column in the vector: they are listed with a zero variance, as a value
+  # held fixed has (`cols` 0 marks them).
+  add <- function(name, beta, terms, rows, unbounded = NULL, fr = NULL) {
     blk <- Find(function(b) identical(b$name, name), object$se$blocks)
     if (is.null(blk)) return(invisible())
     free <- nrow(beta) - 1L
+    beta <- .lta_perm_rows(beta, .lta_reg_perm(object))
     est  <<- c(est, as.vector(t(beta[seq_len(free), , drop = FALSE])))
     lab  <<- c(lab, paste0(rep(rows, each = length(terms)), ":", terms))
-    cols <<- c(cols, blk$cols)
-    na   <<- c(na, if (is.null(unbounded)) rep(FALSE, length(blk$cols)) else
+    cb   <- blk$cols
+    if (!is.null(fr)) { cb <- integer(free * ncol(beta)); cb[fr] <- blk$cols }
+    cols <<- c(cols, cb)
+    na   <<- c(na, if (is.null(unbounded)) rep(FALSE, length(cb)) else
       as.vector(t(unbounded)))
   }
   if (!is.null(object$delta_beta))
     add("delta_beta", object$delta_beta, colnames(object$Z_delta),
-        paste0("Initial Status ", seq_len(K - 1L)))
+        paste0("Initial Status ", .lta_reg_rows(object, delta = TRUE)),
+        fr = .lta_block_free(object, "delta_beta"))
+  fr_t <- .lta_block_free(object, "tau_beta")
   if (!is.null(object$tau_beta)) {
     by_origin <- identical(object$transition_effects, "by_origin")
-    to <- paste0("to Status ", utils::head(.lta_tau_keep(object), -1L))
+    to <- paste0("to Status ", .lta_reg_rows(object))
     for (m in seq_along(object$tau_beta)) {
       occ <- if (isTRUE(object$tau_homogeneous)) "" else sprintf("(%d)", m)
       tag <- if (length(object$tau_beta) == 1L) "Transition" else
@@ -648,11 +802,11 @@ lta_covariate_summary <- function(object, digits = 3) {
         for (k in seq_len(K))
           add(sprintf("tau_beta%s[from %d]", occ, k), object$tau_beta[[m]][[k]],
               colnames(object$Z_tau), paste(tag, "from Status", k, to),
-              .lta_tau_unbounded(object, m, k))
+              .lta_tau_unbounded(object, m, k), fr = fr_t)
       } else {
         add(sprintf("tau_beta%s", occ), object$tau_beta[[m]],
             colnames(.lta_tau_design(object, 1L)), paste(tag, to),
-            .lta_tau_unbounded(object, m))
+            .lta_tau_unbounded(object, m), fr = fr_t)
       }
     }
   }
@@ -665,7 +819,9 @@ lta_covariate_summary <- function(object, digits = 3) {
       na   <- c(na, rep(FALSE, length(blk$cols)))
     }
   }
-  V <- object$se$vcov[cols, cols, drop = FALSE]
+  V <- matrix(0, length(cols), length(cols))
+  on <- cols > 0L
+  V[on, on] <- object$se$vcov[cols[on], cols[on], drop = FALSE]
   V[na, ] <- NA_real_; V[, na] <- NA_real_
   dimnames(V) <- list(lab, lab)
   list(estimate = stats::setNames(est, lab), vcov = V,
@@ -702,8 +858,12 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
   cat("=========================================================\n")
   if (!is.null(object$delta_beta) || !is.null(object$tau_beta)) {
     cat(sprintf("Reference status: %d. Coefficients are contrasts against it;\n",
-                K))
+                .lta_reg_ref(object)))
     cat("exp(coefficient) is an odds ratio.\n")
+    if (!is.null(object$target_status))
+      cat(sprintf(paste0("Status %d against the rest: the other statuses' ",
+                         "slopes are held at 0\n(`target_status`, ?fit_lta).\n"),
+                  object$target_status))
   }
 
   # Coefficient table with Wald tests. The standard errors come from `se$vcov`
@@ -728,9 +888,11 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
 
   # `unbounded` (.lta_tau_unbounded()) marks the coefficients whose logit has
   # no finite maximum; their standard error is not printed.
+  # `fr` (.lta_block_free()) marks a target model's free coefficients; the
+  # others are held at 0, print as "(fixed)" and have no standard error.
   n_unbounded <- 0L
   show_block <- function(beta, hessian, cov_names, row_lab, V = NULL,
-                         unbounded = NULL) {
+                         unbounded = NULL, fr = NULL) {
     free <- nrow(beta) - 1L
     D    <- ncol(beta)
     if (is.null(V))
@@ -738,16 +900,28 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
                                                     error = function(e) NULL)
     se   <- if (is.null(V)) rep(NA_real_, free * D) else
       sqrt(pmax(diag(V), 0))
+    fixed <- rep(FALSE, free * D)
+    if (!is.null(fr)) {
+      fixed[-fr] <- TRUE
+      # se$vcov's block covers the free coefficients only; the Hessian
+      # fallback is on the full layout already.
+      if (length(se) == length(fr)) {
+        s0 <- rep(NA_real_, free * D); s0[fr] <- se; se <- s0
+      }
+      se[fixed] <- NA_real_
+    }
     if (!is.null(unbounded)) {
       drop <- as.vector(t(unbounded))
       se[drop] <- NA_real_
       n_unbounded <<- n_unbounded + sum(drop)
     }
+    beta <- .lta_perm_rows(beta, .lta_reg_perm(object))
     est  <- as.vector(t(beta[seq_len(free), , drop = FALSE]))
     z    <- est / se
     out  <- data.frame(
       Status      = rep(row_lab, each = D),
-      Term        = rep(cov_names, times = free),
+      Term        = paste0(rep(cov_names, times = free),
+                           ifelse(fixed, " (fixed)", "")),
       Estimate    = round(est, digits),
       SE          = round(se, digits),
       z           = round(z, 2),
@@ -755,14 +929,19 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
       OR          = round(exp(est), digits)
     )
     print(out, row.names = FALSE)
+    if (!is.null(fr)) .lta_target_reading(est, se, cov_names,
+                                          match(object$target_status,
+                                                .lta_reg_rows(object)),
+                                          object$target_status, digits)
   }
 
   if (!is.null(object$delta_beta)) {
     cat("\nPREDICTING LATENT STATUS AT THE FIRST OCCASION\n")
     show_block(object$delta_beta, object$delta_hessian,
                colnames(object$Z_delta),
-               paste0("Status ", seq_len(K - 1L)),
-               V = ts_block("delta_beta"))
+               paste0("Status ", .lta_reg_rows(object, delta = TRUE)),
+               V = ts_block("delta_beta"),
+               fr = .lta_block_free(object, "delta_beta"))
   }
 
   if (!is.null(object$tau_beta)) {
@@ -773,7 +952,7 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
           "Intercept + occ:t. The slopes\nare shared across occasions.\n",
           sep = "")
     by_origin <- identical(object$transition_effects, "by_origin")
-    to_lab <- paste0("to Status ", utils::head(.lta_tau_keep(object), -1L))
+    to_lab <- paste0("to Status ", .lta_reg_rows(object))
     for (m in seq_along(object$tau_beta)) {
       tag <- if (length(object$tau_beta) == 1L) "all occasions" else
         sprintf("occasion %d -> %d", m, m + 1L)
@@ -788,14 +967,16 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
                      colnames(object$Z_tau),
                      to_lab,
                      V = ts_block(sprintf("tau_beta%s[from %d]", occ, k)),
-                     unbounded = .lta_tau_unbounded(object, m, k))
+                     unbounded = .lta_tau_unbounded(object, m, k),
+                     fr = .lta_block_free(object, "tau_beta"))
         }
       } else {
         show_block(object$tau_beta[[m]], object$tau_hessian[[m]],
                    colnames(.lta_tau_design(object, 1L)),
                    to_lab,
                    V = ts_block(sprintf("tau_beta%s", occ)),
-                   unbounded = .lta_tau_unbounded(object, m))
+                   unbounded = .lta_tau_unbounded(object, m),
+                   fr = .lta_block_free(object, "tau_beta"))
       }
     }
     if (n_unbounded > 0L)

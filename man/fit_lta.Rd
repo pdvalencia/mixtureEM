@@ -46,6 +46,7 @@ fit_lta(
   predictors_random_intercept = NULL,
   n_steps = 1,
   transition_effects = c("common", "by_origin"),
+  target_status = NULL,
   group = NULL,
   group_effects = c("both", "initial", "transitions", "none"),
   bayes_constants = NULL,
@@ -429,6 +430,24 @@ name and all its dummies follow it). Unnamed covariates take \code{.default},
 itself \code{"common"} unless given. The by-origin slopes are reported as the
 last origin status's slope (the covariate's own term) and, for every
 other origin, its difference from that slope (\verb{from:k x covariate}).}
+
+\item{target_status}{One status number, or \code{NULL} (default). The predictors
+then move that status against all the others together (Collins & Lanza,
+2010, sec. 8.13): \code{predictors_initial} acts on the odds of starting in
+it, and \code{predictors_transition} on the odds of moving into it (from each
+origin under \code{"by_origin"}, or one shift for every origin under
+\code{"common"}). It is the multinomial logit with the covariate slopes of the
+other non-reference statuses held at 0, so the target's slope is the
+binomial log odds ratio and the remaining statuses share out the rest in
+proportions the predictors do not change. Intercepts stay free. Fixed
+slopes print as \code{(fixed)} and are not counted as parameters. Name the
+status on a measurement-only fit, by its item profile, and pass that fit
+as \code{refine_from} so the label holds; a random search labels the statuses
+in its own order. The reference status is the last one, or the one
+before it when the last is the target (the model is the same whichever
+other status is the reference). One-step fits only; \code{group}, mixtures,
+random intercepts, \code{predictors_items}, \code{forbidden_transitions}, a named
+\code{transition_effects} and \code{transition_invariance = "slopes"} are refused.}
 
 \item{group}{Optional grouping variable for a multiple-group model
 (Collins & Lanza, sec. 8.2-8.3). It is entered as dummy predictors,

@@ -849,8 +849,11 @@
   for (c in seq_len(C)) {
     if (!is.null(state$delta_beta)) {
       D <- ncol(state$Z_delta)
+      # A target model packs only the free coefficients (.lta_block_free()).
+      fr <- .lta_block_free(state, "delta_beta")
       out[[length(out) + 1L]] <- list(kind = "delta_beta", c = c,
-                                      len = (Kr - 1L) * D)
+                                      len = length(fr %||% seq_len((Kr - 1L) * D)),
+                                      free = fr)
     } else if (!tied || c == 1L) {
       out[[length(out) + 1L]] <- list(kind = "delta", c = c, len = Kr - 1L,
                                       tied = tied)
@@ -859,17 +862,21 @@
     if (!is.null(state$tau_beta)) {
       by_origin <- identical(state$transition_effects, "by_origin")
       Kd <- length(.lta_tau_keep(state))
+      fr <- .lta_block_free(state, "tau_beta")
       for (i_mat in idx) {
         if (by_origin) {
           D <- ncol(state$Z_tau)
           for (k in seq_len(K))
             out[[length(out) + 1L]] <- list(kind = "tau_beta", c = c,
                                             i_mat = i_mat, k = k,
-                                            len = (Kd - 1L) * D)
+                                            len = length(fr %||% seq_len((Kd - 1L) * D)),
+                                            free = fr)
         } else {
           D <- ncol(.lta_tau_design(state, 1L))
           out[[length(out) + 1L]] <- list(kind = "tau_beta", c = c,
-                                          i_mat = i_mat, len = (Kd - 1L) * D)
+                                          i_mat = i_mat,
+                                          len = length(fr %||% seq_len((Kd - 1L) * D)),
+                                          free = fr)
         }
       }
     } else {
@@ -1010,16 +1017,20 @@
         log(p[seq_len(Kr - 1L)]) - log(p[Kr])
       },
       delta_beta = {
-        B <- state$delta_beta
-        as.vector(t(B[seq_len(nrow(B) - 1L), , drop = FALSE]))
+        # A target model's reference in last place (.lta_reg_perm()).
+        B <- .lta_perm_rows(state$delta_beta, .lta_reg_perm(state))
+        v <- as.vector(t(B[seq_len(nrow(B) - 1L), , drop = FALSE]))
+        if (is.null(b$free)) v else v[b$free]
       },
       tau = {
         p <- pmax(state$tau_c[[b$c]][[b$i_mat]][b$k, b$allowed], 1e-12)
         log(p[-length(p)]) - log(p[length(p)])
       },
       tau_beta = {
-        B <- .lta_tau_beta(state, b$i_mat, b$k %||% 1L)
-        as.vector(t(B[seq_len(nrow(B) - 1L), , drop = FALSE]))
+        B <- .lta_perm_rows(.lta_tau_beta(state, b$i_mat, b$k %||% 1L),
+                            .lta_reg_perm(state))
+        v <- as.vector(t(B[seq_len(nrow(B) - 1L), , drop = FALSE]))
+        if (is.null(b$free)) v else v[b$free]
       },
       rho = {
         p <- state$mm$models[[b$grp[1]]]$parameters$pis[, b$j]
@@ -1088,12 +1099,23 @@
       row[b$allowed] <- p
       state$tau_c[[b$c]][[b$i_mat]][b$k, ] <- row
     } else if (b$kind == "delta_beta") {
-      D <- ncol(state$Z_delta)
-      state$delta_beta <- rbind(matrix(v, b$len / D, D, byrow = TRUE), 0)
+      D  <- ncol(state$Z_delta)
+      Kr <- length(.lta_delta_keep(state))
+      # A target model's fixed coefficients are zeros (.lta_target_fixed()).
+      if (!is.null(b$free)) {
+        full <- numeric((Kr - 1L) * D); full[b$free] <- v; v <- full
+      }
+      state$delta_beta <- .lta_perm_rows(
+        rbind(matrix(v, Kr - 1L, D, byrow = TRUE), 0), .lta_reg_perm(state))
     } else if (b$kind == "tau_beta") {
       by_origin <- identical(state$transition_effects, "by_origin")
       D <- if (by_origin) ncol(state$Z_tau) else ncol(.lta_tau_design(state, 1L))
-      B <- rbind(matrix(v, length(.lta_tau_keep(state)) - 1L, D, byrow = TRUE), 0)
+      Kd <- length(.lta_tau_keep(state))
+      if (!is.null(b$free)) {
+        full <- numeric((Kd - 1L) * D); full[b$free] <- v; v <- full
+      }
+      B <- .lta_perm_rows(rbind(matrix(v, Kd - 1L, D, byrow = TRUE), 0),
+                          .lta_reg_perm(state))
       if (by_origin) state$tau_beta[[b$i_mat]][[b$k]] <- B
       else state$tau_beta[[b$i_mat]] <- B
     } else if (b$kind == "rho") {
@@ -1512,10 +1534,13 @@
                    identical(p[["i_mat"]], b[["i_mat"]]) &&
                    identical(p[["k"]], b[["k"]]),
                  cov_pieces)
-      d <- .covariate_prior_derivs(pc$beta, pc$Zu, pc$a)
+      d <- .covariate_prior_derivs(.lta_perm_rows(pc$beta, .lta_reg_perm(state)),
+                                   pc$Zu, pc$a)
       val <- val + .lta_cov_prior_value(pc)
       g <- d$gradient
       h <- diag(d$hessian)
+      # A target model's fixed coefficients are not in the vector.
+      if (!is.null(b$free)) { g <- g[b$free]; h <- h[b$free] }
     } else if (b$kind == "rho" && a_cat > 0) {
       p  <- pmin(pmax(state$mm$models[[b$grp[1]]]$parameters$pis[, b$j],
                       1e-300), 1 - 1e-300)
@@ -1789,7 +1814,7 @@
     state$tau_beta <- donor$tau_beta
   if (!is.null(donor$ri_beta))    state$ri_beta    <- donor$ri_beta
   if (state$n_classes > 1L) state$class_weights <- donor$class_weights
-  state <- .lta_seed_regressions(state)
+  state <- .lta_target_zero(.lta_seed_regressions(state))
 
   # An RI fit may take a regular-LTA donor: seed delta, tau and the RI
   # intercepts A from its converged solution and leave the loadings L at their
