@@ -1,5 +1,23 @@
 # mixtureEM (development version)
 
+## Latent transition models with covariates are about twice as fast
+
+* A `fit_lta()` with `predictors_initial` or `predictors_transition` on a
+  large sample spends less time on the same arithmetic. Each case's
+  initial-status and transition tables are now built once per pass as
+  probabilities, where they used to be turned into logarithms and back; the
+  standard errors reuse the tables for every step in an item parameter,
+  which cannot move them, and deal their columns evenly over the workers;
+  and `softmax_rows()` drops a row-maximum shift that its clamp already
+  makes unnecessary. On 40,000 cases with one predictor a fit continued from
+  `refine_from` went from about 8.3 s to 4.1 s on four cores, and from 13.3 s
+  to 5.3 s on one. The log-likelihood and estimates are unchanged; the
+  standard errors move by at most 3e-9.
+* A fit continued from `refine_from` no longer runs the L-BFGS polish before
+  the Newton-type finish: the finish takes the same start to the maximum on
+  its own. Where the finish does not take the fit over, the polish runs after
+  it as before. On the graded cases the estimates moved by at most 1.4e-8.
+
 ## One class against the rest: `target_class`
 
 * New `fit_mixture(target_class = k)` with `predictors`: a binomial logistic

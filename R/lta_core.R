@@ -65,14 +65,21 @@
 # checked against each other in tests/testthat/test-lta-forward-backward.R.
 .lta_forward_backward <- function(logB, log_delta, log_tau, weights,
                                   keep_pairwise = FALSE) {
-  shared <- !length(log_tau) || !any(vapply(log_tau, is.list, logical(1)))
+  # A table may arrive as probabilities only (.lta_log_tau(logs = FALSE)), so
+  # its shape is read off them.
+  Tp <- .lta_prob(log_tau)
+  shared <- !length(Tp) || !any(vapply(Tp, is.list, logical(1)))
   fb <- .lta_fb_scaled(logB, log_delta, log_tau, weights, keep_pairwise)
   # Case-varying transitions can be extreme enough (a covariate slope far out)
   # that a case's scaled alpha underflows to zero where its log-space one does
   # not; the log-space recursion then answers for the whole pass.
-  if (!shared && !all(is.finite(fb$ll)))
-    .lta_fb_log(logB, log_delta, log_tau, weights, keep_pairwise)
-  else fb
+  # (Deferred logarithms are taken here, and the probabilities a covariate
+  # table carries dropped: in log space they would only ride along into every
+  # posterior built from it.)
+  if (!shared && !all(is.finite(fb$ll))) {
+    log_delta <- .lta_logs(log_delta); attr(log_delta, "prob") <- NULL
+    .lta_fb_log(logB, log_delta, .lta_logs(log_tau), weights, keep_pairwise)
+  } else fb
 }
 
 # The scaled forward-backward recursion (Rabiner 1989, sec. V.A; the device is
@@ -120,7 +127,9 @@
     mB[, t]  <- m
     B[[t]]   <- exp(logB[[t]] - m)
   }
-  Tau <- lapply(log_tau, function(m) if (is.list(m)) lapply(m, exp) else exp(m))
+  # A covariate model's tables arrive with their probabilities attached
+  # (.lta_prob(), R/lta_covariates.R), so they are not exponentiated back.
+  Tau <- .lta_prob(log_tau)
   # a %*% Tau[[t]] and g %*% t(Tau[[t]]), row by row where Tau varies by case.
   fwd <- function(a, t) {
     Tt <- Tau[[t]]
@@ -132,11 +141,13 @@
   bwd <- function(g, t) {
     Tt <- Tau[[t]]
     if (!is.list(Tt)) return(g %*% t(Tt))
-    matrix(vapply(seq_len(K), function(k) rowSums(Tt[[k]] * g), numeric(n)), n, K)
+    x <- matrix(0, n, K)
+    for (k in seq_len(K)) x[, k] <- rowSums(Tt[[k]] * g)
+    x
   }
 
-  d1 <- if (is.matrix(log_delta)) exp(log_delta) else
-    matrix(exp(log_delta), n, K, byrow = TRUE)
+  d1 <- .lta_prob(log_delta)
+  if (!is.matrix(d1)) d1 <- matrix(d1, n, K, byrow = TRUE)
 
   la <- vector("list", Tn)
   cs <- matrix(0, n, Tn)
@@ -168,8 +179,10 @@
     G <- (B[[t + 1]] * lb[[t + 1]]) / csafe(cs[, t + 1])
     if (is.list(Tau[[t]])) {
       blocks <- lapply(seq_len(K), function(k) Tau[[t]][[k]] * G * la[[t]][, k])
-      xi[[t]] <- do.call(rbind, lapply(blocks, function(b) colSums(b * weights)))
-      if (keep_pairwise) pair[[t]] <- blocks
+      # A caller keeping the blocks forms its own totals from them
+      # (.lta_pair_counts()), so they are not formed here as well.
+      if (keep_pairwise) pair[[t]] <- blocks else
+        xi[[t]] <- do.call(rbind, lapply(blocks, function(b) colSums(b * weights)))
       next
     }
     xi[[t]] <- Tau[[t]] * (t(la[[t]] * weights) %*% G)
@@ -475,8 +488,8 @@
     logB <- .lta_emission_loglik(state$mm, X)
     es <- lapply(seq_len(C), function(c) {
       sub <- .lta_class_state(state, c)
-      .lta_forward_backward(logB, .lta_log_delta(sub), .lta_log_tau(sub), w,
-                            keep_pairwise = keep)
+      .lta_forward_backward(logB, .lta_log_delta(sub, FALSE),
+                            .lta_log_tau(sub, FALSE), w, keep_pairwise = keep)
     })
     if (C == 1L)
       return(list(es = es, post = matrix(1, n, 1L), ll = es[[1]]$ll))
@@ -1168,7 +1181,7 @@
   # (R/lta_covariates.R:110-118, :186-195).
   if (average && !is.null(state$delta_beta)) {
     w <- state$weights_vec
-    state$delta <- colSums(exp(.lta_log_delta(state)) * w) / sum(w)
+    state$delta <- colSums(.lta_prob(.lta_log_delta(state, FALSE)) * w) / sum(w)
     state$delta_c[[1L]] <- state$delta
   }
   if (average && !is.null(state$tau_beta)) {
@@ -1218,7 +1231,8 @@
   C  <- st$n_classes %||% 1L
   logB <- st$logB_fixed %||% .lta_emission_loglik(st$mm, X)
   if (C == 1L)
-    return(.lta_forward_backward(logB, .lta_log_delta(st), .lta_log_tau(st),
+    return(.lta_forward_backward(logB, .lta_log_delta(st, FALSE),
+                                 .lta_log_tau(st, FALSE),
                                  st$weights_vec)$ll)
 
   # A mixture's per-case log-likelihood is log Σ_c π_c P(y_i | class c); each

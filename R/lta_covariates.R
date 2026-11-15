@@ -171,21 +171,53 @@
 # Log initial-status probabilities: a length-K vector, or an n x K matrix when a
 # covariate predicts the initial status. The regression is fitted over the
 # statuses a case can start in (.lta_delta_keep()); the others are held at
-# zero.
-.lta_log_delta <- function(state) {
+# zero. `logs = FALSE` is for a caller that reads only the probabilities
+# (.lta_prob()): the table then defers its logarithms (.lta_logs()).
+.lta_log_delta <- function(state, logs = TRUE) {
   if (is.null(state$delta_beta)) return(log(pmax(state$delta, 1e-300)))
   u <- if (!isTRUE(state$z_distinct)) .lta_design_rows(state$Z_delta, "lta_z_delta")
   if (!is.null(u)) {
     st <- state; st$Z_delta <- state$Z_delta[u$rows, , drop = FALSE]
     st$z_distinct <- TRUE
-    return(.lta_log_delta(st)[u$idx, , drop = FALSE])
+    return(.lta_with_prob(.lta_prob(.lta_log_delta(st, FALSE))[u$idx, , drop = FALSE],
+                          logs))
   }
+  # softmax_rows() clamps its logits to +-50, so no probability it returns
+  # is below 1e-44: the 1e-300 floor binds only on a padded zero column.
   P <- softmax_rows(state$Z_delta %*% t(state$delta_beta))
   keep <- .lta_delta_keep(state)
   if (length(keep) < state$n_statuses) {
-    full <- matrix(0, nrow(P), state$n_statuses); full[, keep] <- P; P <- full
+    full <- matrix(0, nrow(P), state$n_statuses); full[, keep] <- P
+    P <- pmax(full, 1e-300)
   }
-  log(pmax(P, 1e-300))
+  .lta_with_prob(P, logs)
+}
+
+# A case-varying table carries the probabilities it was built from
+# (attribute "prob"), so the scaled forward-backward pass and the score blocks
+# read them instead of exponentiating its logarithm straight back: on a
+# 40,000-case covariate LTA that round trip, and the logarithms nobody read,
+# were a fifth of every pass. Built with `logs = FALSE` the table holds no
+# logarithms at all (attribute "log_pending") until .lta_logs() takes them,
+# which only the log-space recursion's fallback does. .lta_prob() reads the
+# probabilities of any table, exponentiating one built without them (a plain
+# matrix, a caller's own logarithms). `p` is a matrix or a nested list of them.
+.lta_with_prob <- function(p, logs = TRUE) {
+  ln <- function(x) if (is.list(x)) lapply(x, ln) else log(x)
+  x <- if (logs) ln(p) else list()
+  attr(x, "prob") <- p
+  if (!logs) attr(x, "log_pending") <- TRUE
+  x
+}
+.lta_prob <- function(x) {
+  p <- attr(x, "prob", exact = TRUE)
+  if (!is.null(p)) return(p)
+  if (is.list(x)) lapply(x, .lta_prob) else exp(x)
+}
+.lta_logs <- function(x) {
+  if (isTRUE(attr(x, "log_pending", exact = TRUE)))
+    return(.lta_with_prob(attr(x, "prob", exact = TRUE), TRUE))
+  x
 }
 
 # The distinct rows of a covariate design (`rows`) and which of them each case
@@ -222,31 +254,35 @@
 # Log transition probabilities for every pair of adjacent occasions, in the
 # shape .lta_forward_backward() expects: a K x K matrix per occasion, or a list
 # of K matrices of size n x K when a covariate predicts transitions.
-.lta_log_tau <- function(state) {
+.lta_log_tau <- function(state, logs = TRUE) {
   if (is.null(state$tau_beta))
     return(lapply(state$tau, function(m) log(pmax(m, 1e-300))))
   u <- if (!isTRUE(state$z_distinct)) .lta_design_rows(state$Z_tau, "lta_z_tau")
   if (!is.null(u)) {
     st <- state; st$Z_tau <- state$Z_tau[u$rows, , drop = FALSE]
     st$z_distinct <- TRUE
-    return(lapply(.lta_log_tau(st), function(o)
-      lapply(o, function(m) m[u$idx, , drop = FALSE])))
+    return(.lta_with_prob(lapply(.lta_prob(.lta_log_tau(st, FALSE)), function(o)
+      lapply(o, function(m) m[u$idx, , drop = FALSE])), logs))
   }
 
   Tn <- state$n_times
   K  <- state$n_statuses
   keep <- .lta_tau_keep(state)
-  lapply(seq_len(Tn - 1L), function(t) {
+  # Each (occasion, origin) table once as probabilities, which ride along
+  # with (or stand in for) the logarithms (.lta_with_prob()).
+  P <- lapply(seq_len(Tn - 1L), function(t) {
     m <- if (isTRUE(state$tau_homogeneous)) 1L else t
     lapply(seq_len(K), function(k) {
       P <- softmax_rows(.lta_tau_design(state, k, t) %*%
                           t(.lta_tau_beta(state, m, k)))
+      # The floor binds only on a padded zero column (.lta_log_delta()).
       if (length(keep) < K) {
-        full <- matrix(0, nrow(P), K); full[, keep] <- P; P <- full
+        full <- matrix(0, nrow(P), K); full[, keep] <- P; P <- pmax(full, 1e-300)
       }
-      log(pmax(P, 1e-300))
+      P
     })
   })
+  .lta_with_prob(P, logs)
 }
 
 # The destinations a transition regression is fitted over. A destination that
@@ -600,22 +636,25 @@
 # transition-free model, whose rows are one case-level row repeated: there
 # the plain average is already the next occasion's prevalence in every row,
 # which is how the three-step reads it (.lta_threestep_step12()).
-.lta_cov_average_tau <- function(state, lt = .lta_log_tau(state)) {
+.lta_cov_average_tau <- function(state, lt = .lta_log_tau(state, FALSE)) {
   K <- state$n_statuses
   w <- state$weights_vec
+  # Probabilities only: `lt` may hold no logarithms (.lta_log_tau(logs =
+  # FALSE)), and none are read here.
+  Pt <- .lta_prob(lt)
   plain <- function(per_k)
-    t(vapply(per_k, function(M) colSums(exp(M) * w) / sum(w), numeric(K)))
+    t(vapply(per_k, function(M) colSums(M * w) / sum(w), numeric(K)))
   if ((state$n_classes %||% 1L) > 1L || isTRUE(state$tau_independent))
-    return(lapply(lt, plain))
+    return(lapply(Pt, plain))
 
   # Without an initial-status regression the occasion-1 distribution is the
   # one shared vector, read where the prior above reads it.
-  P <- if (!is.null(state$delta_beta)) exp(.lta_log_delta(state)) else
+  P <- if (!is.null(state$delta_beta)) .lta_prob(.lta_log_delta(state, FALSE)) else
     matrix(as.numeric(state$delta_c[[1L]] %||% state$delta), length(w), K,
            byrow = TRUE)
-  out <- vector("list", length(lt))
-  for (t in seq_along(lt)) {
-    Tr <- lapply(lt[[t]], exp)
+  out <- vector("list", length(Pt))
+  for (t in seq_along(Pt)) {
+    Tr <- Pt[[t]]
     out[[t]] <- t(vapply(seq_len(K), function(k) {
       a <- w * P[, k]
       if (sum(a) > 0) colSums(Tr[[k]] * a) / sum(a) else

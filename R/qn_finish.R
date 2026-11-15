@@ -1258,8 +1258,12 @@
         # come back as zeros rather than computed.
         sc <- .lta_score_matrix(at_st(r), X_rows, shared_ok = TRUE,
                                 measurement = !frozen)
-        # Shared rows fold onto their one free vector.
-        cache <<- list(r = r, S = if (!is.null(sc)) t(rowsum(t(sc$S), red$src)))
+        # Shared rows fold onto their one free vector; with none to fold,
+        # the fold would only copy the n x p matrix twice.
+        cache <<- list(r = r, S = if (!is.null(sc)) {
+          if (identical(as.integer(red$src), seq_len(ncol(sc$S)))) sc$S else
+            t(rowsum(t(sc$S), red$src))
+        })
       }
       cache$S[, idx, drop = FALSE]
     }

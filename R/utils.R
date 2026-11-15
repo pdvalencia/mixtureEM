@@ -208,20 +208,26 @@ logsumexp <- function(x, MARGIN = 1) {
   all(abs(w - round(w)) < 1e-8) && all(w >= 1) && sum(w) > 1.5 * n_samples
 }
 
-# Row-wise softmax of a matrix of logits, stabilised by the row maximum.
-# max.col() rather than apply() because this sits inside the inner loop of the
-# multinomial-logit fitter, which an EM algorithm calls once per iteration.
+# Row-wise softmax of a matrix of logits. This sits inside the inner loop of
+# the multinomial-logit fitter, which an EM algorithm calls once per
+# iteration, and builds every case-level table of a covariate LTA.
 #
 # The clamp rewrites every cell, and a fitted regression's logits are almost
 # never near it, so it runs only when the range says some cell is past it (or
 # is missing): the same values, without two passes that copy the matrix.
+# Once every logit is within +-clamp, exp() cannot overflow (exp(50) is 5e21)
+# or underflow to zero, so the usual shift by the row maximum buys nothing
+# and is skipped: the softmax does not depend on it, and on a 40,000-case
+# covariate LTA finding it was a third of this function's time. A clamp past
+# 300 keeps the shift.
 softmax_rows <- function(logits, clamp = 50) {
   r <- range(logits)
   if (anyNA(r) || r[1L] < -clamp || r[2L] > clamp)
     logits <- pmax(pmin(logits, clamp), -clamp)
-  max_l  <- logits[cbind(seq_len(nrow(logits)),
-                         max.col(logits, ties.method = "first"))]
-  e <- exp(logits - max_l)
+  if (clamp > 300)
+    logits <- logits - logits[cbind(seq_len(nrow(logits)),
+                                    max.col(logits, ties.method = "first"))]
+  e <- exp(logits)
   e / rowSums(e)
 }
 

@@ -1868,8 +1868,19 @@ fit_lta <- function(indicators,
   # The polish belongs after a run that was allowed to converge, never after
   # the staged ranking pass: that pass stops at 250 iterations and its
   # log-likelihoods are, as the comment above says, not the maxima of anything.
-  polish <- function(cand) {
-    if (!isTRUE(refine) || ri_finish || inherits(cand, "try-error")) return(cand)
+  #
+  # A warm fit (one start, `refine_from`) whose Newton-type finish will run
+  # skips it: the finish takes the same start to the maximum, and the polish
+  # only climbed part of the way first (a fifth of a 40,000-case covariate
+  # LTA's fit, RECORDS "0.8-A30 warm covariate LTA speed"). Where the finish
+  # does not take the fit over, the polish runs after it after all, below.
+  skip_polish <- !is.null(refine_from) && length(starts) == 1L &&
+    finish_on && is.null(start_writer) && is.null(fixed_mm) &&
+    !ri_finish && isTRUE(tryCatch(.qn_lta_supported(starts[[1L]]),
+                                  error = function(e) FALSE))
+  polish <- function(cand, now = FALSE) {
+    if (!isTRUE(refine) || ri_finish || inherits(cand, "try-error") ||
+        (skip_polish && !now)) return(cand)
     out <- try(.lta_refine_lbfgs(cand, X_fit, alpha = alpha), silent = TRUE)
     if (inherits(out, "try-error")) cand else out
   }
@@ -2009,6 +2020,9 @@ fit_lta <- function(indicators,
   }
   run_finish <- finish_on && is.null(start_writer) && .qn_lta_supported(best)
   if (run_finish) finish(if (staged) survivors else cands)
+  if (skip_polish && is.null(best$qn_finish)) {
+    best <- polish(best, now = TRUE); best_score <- score_of(best)
+  }
   # Where the finish did not take the capped run on, EM runs to its own rule
   # from where it stopped -- the path it would have taken uncapped -- and the
   # finish then starts from there as it always did.
@@ -3025,18 +3039,34 @@ fit_lta <- function(indicators,
 # pass. A prior that cannot be written down (NA) contributes nothing, the
 # convention of the three-step's variance.
 .lta_penalised_hessian <- function(state, X, alpha, n_cores = 1L) {
+  force(X)  # a promise would carry its caller's frame to the workers
   layout <- .lta_par_layout(state)
   par    <- .lta_par_pack(state, layout)
   w      <- state$weights_vec
   # The scores read the coefficients, never a covariate model's case-averaged
   # tables, so those are not rebuilt at each of the 2p points.
-  grad_at <- function(p)
+  # A step in a measurement parameter leaves the initial-status and transition
+  # tables where they are, so those columns read the tables built once here
+  # rather than rebuilding them at both of their points: on a 40,000-case
+  # covariate LTA the tables were a third of a score pass. The same numbers.
+  kinds <- rep(vapply(layout, `[[`, "", "kind"),
+               vapply(layout, function(b) as.integer(b$len), integer(1)))
+  chain <- kinds %in% c("class", "delta", "delta_beta", "tau", "tau_beta")
+  use_tables <- (state$n_classes %||% 1L) == 1L && is.null(state$ri) &&
+    !all(chain) && length(kinds) == length(par)
+  build_tables <- function() {
+    st0 <- .lta_par_unpack(par, state, layout, average = FALSE)
+    list(delta = .lta_log_delta(st0, FALSE), tau = .lta_log_tau(st0, FALSE))
+  }
+  tables <- NULL
+  grad_at <- function(p, tb = NULL)
     .lta_score_matrix(.lta_par_unpack(p, state, layout, average = FALSE), X,
-                      weights = w)$S[1L, ]
+                      weights = w, tables = tb)$S[1L, ]
   column <- function(j) {
     h <- 1e-5 * max(1, abs(par[j]))
     e <- numeric(length(par)); e[j] <- h
-    (grad_at(par + e) - grad_at(par - e)) / (2 * h)
+    tb <- if (!is.null(tables) && !chain[j]) tables
+    (grad_at(par + e, tb) - grad_at(par - e, tb)) / (2 * h)
   }
   # The 2p score passes are independent, and on a large sample they are most
   # of a fit's time (a 40,000-case covariate LTA: 8 of 13 s, one core), so
@@ -3046,12 +3076,28 @@ fit_lta <- function(indicators,
   # sample stays sequential: there the pool costs more than it saves.
   n_cores <- min(suppressWarnings(as.integer(n_cores))[1L], length(par))
   if (is.na(n_cores)) n_cores <- 1L
+  #
+  # The columns are dealt to the workers in turn rather than cut into
+  # consecutive runs: the regression columns come first in the packing and
+  # cost more (they rebuild the tables), so consecutive runs gave one worker
+  # all of them. And the state travels without its copies of the data and the
+  # posteriors, which no score pass reads: on the 40,000-case model they were
+  # most of what each worker was sent. Each worker builds the tables for
+  # itself, which costs less than sending them. (The fields are dropped from
+  # `state` itself, since a copy would travel too; nothing below reads them.)
   Hd <- if (n_cores > 1L && length(w) * length(par) >= 1e5) {
-    chunks <- split(seq_along(par), cut(seq_along(par), n_cores, labels = FALSE))
-    cols <- .par_lapply(chunks, function(js) lapply(js, column),
-                        n_cores = n_cores)
-    do.call(cbind, unlist(cols, recursive = FALSE))
-  } else vapply(seq_along(par), column, numeric(length(par)))
+    state[c("data", "gamma", "ll_case")] <- list(NULL)
+    chunks <- split(seq_along(par), (seq_along(par) - 1L) %% n_cores)
+    cols <- .par_lapply(chunks, function(js) {
+      if (use_tables) tables <<- build_tables()
+      lapply(js, column)
+    }, n_cores = n_cores)
+    H <- do.call(cbind, unlist(cols, recursive = FALSE))
+    H[, order(unlist(chunks, use.names = FALSE)), drop = FALSE]
+  } else {
+    if (use_tables) tables <- build_tables()
+    vapply(seq_along(par), column, numeric(length(par)))
+  }
   Hd <- (Hd + t(Hd)) / 2
 
   marg <- if (is.null(state$ri))
@@ -3223,8 +3269,13 @@ fit_lta <- function(indicators,
 # cross-product with their design, so neither forms its n rows, which were
 # most of a pass on the ENPOL joint models; every other block is summed as it
 # is added.
+#
+# `tables` is list(delta =, tau =) from .lta_log_delta()/.lta_log_tau() at a
+# state with the same initial-status and transition parameters, for a caller
+# that moves only the measurement model (.lta_penalised_hessian()); one
+# class, no random intercept.
 .lta_score_matrix <- function(state, X, shared_ok = FALSE, measurement = TRUE,
-                              weights = NULL) {
+                              weights = NULL, tables = NULL) {
   K  <- state$n_statuses
   Tn <- state$n_times
   C  <- state$n_classes %||% 1L
@@ -3260,6 +3311,9 @@ fit_lta <- function(indicators,
   # (non-list) view .lta_pack() maintains for this case.
   ri_G <- NULL
   ri_pq <- NULL
+  # The tables the pass below builds, reused by the regression blocks; the
+  # random-intercept branch builds none, and the blocks build them then.
+  ld_s <- NULL; lt_s <- NULL
   if (C == 1L) {
     if (!is.null(state$ri)) {
       # A random intercept is shared across occasions and items within a
@@ -3281,7 +3335,9 @@ fit_lta <- function(indicators,
       # fall back to the plain broadcast delta/tau otherwise -- the same
       # functions the ordinary E-step calls, so the log-likelihood here needs
       # no branch on whether covariates are present.
-      fb <- .lta_forward_backward(logB, .lta_log_delta(state), .lta_log_tau(state),
+      ld_s <- tables$delta %||% .lta_log_delta(state, FALSE)
+      lt_s <- tables$tau %||% .lta_log_tau(state, FALSE)
+      fb <- .lta_forward_backward(logB, ld_s, lt_s,
                                   w, keep_pairwise = TRUE)
       gam <- fb$gamma
       ll  <- fb$ll
@@ -3301,7 +3357,7 @@ fit_lta <- function(indicators,
       # .lta_par_pack()'s `as.vector(t(B[1:(K-1), ]))`.
       # Over the statuses a case can start in (.lta_delta_keep()), the last
       # of them anchored.
-      phat <- exp(.lta_log_delta(state))
+      phat <- .lta_prob(ld_s %||% .lta_log_delta(state, FALSE))
       s <- by_design(gam[[1]][, fd, drop = FALSE] - phat[, fd, drop = FALSE],
                      state$Z_delta)
       # A target model's fixed coefficients have no score column, as they
@@ -3327,7 +3383,7 @@ fit_lta <- function(indicators,
       # every (occasion, origin) row into one .fit_mnl() call for the same
       # reason).
       by_origin <- identical(state$transition_effects, "by_origin")
-      lt <- .lta_log_tau(state)
+      lt <- .lta_prob(lt_s %||% .lta_log_tau(state, FALSE))
       # The regression's own destinations, its last one the reference.
       fr <- .lta_tau_keep(state)
       if (!is.null(perm_r)) fr <- fr[perm_r]
@@ -3341,7 +3397,7 @@ fit_lta <- function(indicators,
             Zk <- state$Z_tau
             s  <- matrix(0, nr, Kf * ncol(Zk))
             for (tt in ts) {
-              phat_k <- exp(lt[[tt]][[k]])
+              phat_k <- lt[[tt]][[k]]
               pk     <- fb$pairwise[[tt]][[k]]
               resid  <- pk[, fr, drop = FALSE] -
                 gam[[tt]][, k] * phat_k[, fr, drop = FALSE]
@@ -3357,7 +3413,7 @@ fit_lta <- function(indicators,
           s <- matrix(0, nr, Kf * D)
           for (tt in ts) for (k in .lta_delta_keep(state)) {
             Zk     <- .lta_tau_design(state, k, tt)
-            phat_k <- exp(lt[[tt]][[k]])
+            phat_k <- lt[[tt]][[k]]
             pk     <- fb$pairwise[[tt]][[k]]
             resid  <- pk[, fr, drop = FALSE] -
               gam[[tt]][, k] * phat_k[, fr, drop = FALSE]
@@ -3619,15 +3675,26 @@ fit_lta <- function(indicators,
       ts_groups <- if (j %in% inv) list(seq_len(Tn)) else
         lapply(seq_len(Tn), identity)
       for (grp in ts_groups) {
-        s <- matrix(0, n, K)
+        # Summed under `weights`, sum_i w_i obs_i gam_ik (x_i - rho_k) is two
+        # cross-products with the posterior, never its n x K rows.
+        s <- if (is.null(weights)) matrix(0, n, K) else numeric(K)
         for (tt in grp) {
           xj  <- X[, .time_block_cols(tt, J)[j]]
           rho <- state$mm$models[[tt]]$parameters$pis[, j]
           obs <- !is.na(xj); xj[!obs] <- 0
-          s <- s + gam[[tt]] * (xj - matrix(rho, n, K, byrow = TRUE)) *
-            obs
+          if (is.null(weights))
+            s <- s + gam[[tt]] * (xj - matrix(rho, n, K, byrow = TRUE)) *
+              obs
+          else {
+            a <- weights * obs
+            s <- s + as.vector(crossprod(a * xj, gam[[tt]])) -
+              rho * as.vector(crossprod(a, gam[[tt]]))
+          }
         }
-        add_block(s, NULL, NULL, sprintf("rho[item %d]", j))
+        if (is.null(weights))
+          add_block(s, NULL, NULL, sprintf("rho[item %d]", j))
+        else add_block(matrix(s, 1L), NULL, NULL, sprintf("rho[item %d]", j),
+                       summed = TRUE)
       }
     }
   } else if (fam %in% c("gaussian_diag", "gaussian_diag_nan",

@@ -79,11 +79,26 @@ test_that("case-varying transitions give the log-space answer through the scaled
     expect_equal(got$ll, ref$ll, tolerance = 1e-10)
     for (t in seq_len(Tn)) expect_equal(got$gamma[[t]], ref$gamma[[t]],
                                         tolerance = 1e-10)
+    # The scaled pass leaves the totals to .lta_pair_counts() when it keeps
+    # the case-level blocks, which is how every caller reads them.
+    xi <- .lta_pair_counts(got, w, K, Tn, 1L)
     for (t in seq_len(Tn - 1L)) {
-      expect_equal(got$xi[[t]], ref$xi[[t]], tolerance = 1e-10)
+      expect_equal(xi[[t]], ref$xi[[t]], tolerance = 1e-10)
       for (k in seq_len(K))
         expect_equal(got$pairwise[[t]][[k]], ref$pairwise[[t]][[k]],
                      tolerance = 1e-10)
+    }
+    # The same tables handed over as probabilities only (.lta_with_prob(),
+    # logs = FALSE), the way a covariate model's E-step and score pass now
+    # build them, give the same pass.
+    if (is.matrix(log_delta)) {
+      pd <- .lta_with_prob(exp(log_delta), FALSE)
+      pt <- .lta_with_prob(lapply(log_tau, function(o) lapply(o, exp)), FALSE)
+      lazy <- .lta_forward_backward(logB, pd, pt, w, keep_pairwise = TRUE)
+      expect_equal(lazy$ll, got$ll, tolerance = 1e-12)
+      for (t in seq_len(Tn)) expect_equal(lazy$gamma[[t]], got$gamma[[t]],
+                                          tolerance = 1e-12)
+      expect_identical(.lta_logs(pt)[[1]][[1]], log(attr(pt, "prob")[[1]][[1]]))
     }
   }
   check(n = 60, K = 3, Tn = 2, J = 4)
