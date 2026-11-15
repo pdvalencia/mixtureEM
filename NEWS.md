@@ -1,5 +1,30 @@
 # mixtureEM (development version)
 
+## Scoring held-out data, and cross-validation
+
+* New `holdout_fit(fit, newdata)` scores cases the model was not fitted to,
+  at the fitted estimates: their summed log-likelihood and, for categorical
+  and count items, the L2, X2, Cressie-Read and dissimilarity
+  of their response-pattern table. This is Collins and Lanza's (2010,
+  sec. 4.3.4) cross-validation: fit on half A, judge the competing models on
+  half B. Missing answers drop out of a case's likelihood as in the fit; the
+  pattern statistics then compare each group of cases with the items it
+  answered. It covers what `predict()` covers, latent transition models
+  included. Scored on its own estimation sample, a fit returns its own
+  log-likelihood.
+* New `cross_validate(fit, folds = 5)` refits the same model on all but one
+  fold, scores the left-out fold, and sums over the folds; a two-valued
+  `folds` vector is the double cross-validation (A on B and B on A). It
+  refits what `blrt(from_fit = )` can rebuild; multiple-group fits,
+  one-step class predictors, direct effects on items, residual covariances
+  or factors, weighted or survey fits and latent transition models are
+  refused with the reason (split the data and use `holdout_fit()`).
+* On complete data the pattern statistics are `absolute_fit()`'s formulas
+  applied to the new cases, and a fit scored on its own sample returns its
+  own `logLik()`. Not covered: pattern statistics when class probabilities
+  depend on a predictor or a group (the log-likelihood is still returned),
+  and k-fold refits of latent transition models.
+
 ## A different seed now runs a different search
 
 * Random start `i` was drawn from seed `random_state + i`, so

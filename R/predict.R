@@ -129,7 +129,30 @@ predict.mixture_model <- function(object, newdata,
     stop("`newdata` is required; for the estimation sample use ",
          "class_assignments().", call. = FALSE)
   .predict_refuse(object)
+  nc <- .prepare_new_cases(object, newdata, group)
+  ok <- nc$ok
+  K    <- object$n_components
+  resp <- matrix(NA_real_, nrow(nc$X), K,
+                 dimnames = list(NULL, paste("Class", seq_len(K))))
+  if (any(ok)) resp[ok, ] <- exp(.new_cases_e_step(nc)$log_resp)
 
+  modal <- rep(NA_integer_, nrow(resp))
+  modal[ok] <- max.col(resp[ok, , drop = FALSE], ties.method = "first")
+  if (type == "modal") return(modal)
+  if (type == "posterior") return(resp)
+  data.frame(class       = modal,
+             probability = resp[cbind(seq_len(nrow(resp)), modal)],
+             resp,
+             check.names = FALSE)
+}
+
+# The new cases laid out as the fitted model reads them: `X` the indicators
+# (padded into group blocks where the measurement varies by group), `Y` the
+# class-membership regression's inputs or NULL, `ms` the model state with the
+# missing-data emission where needed and any distal outcome dropped, and `ok`
+# the rows that can be scored. Shared by predict() and holdout_fit(), so a new
+# case is lined up the same way whether it is classified or scored.
+.prepare_new_cases <- function(object, newdata, group = NULL) {
   gfac <- .predict_group(object, newdata, group)
   X  <- if (inherits(object, c("gmm", "lcga", "rmlca")))
           .predict_occasions(object, newdata)
@@ -174,26 +197,17 @@ predict.mixture_model <- function(object, newdata,
     ok <- ok & !bad
   }
 
-  K    <- object$n_components
-  resp <- matrix(NA_real_, nrow(X), K,
-                 dimnames = list(NULL, paste("Class", seq_len(K))))
   # The fitted model keeps its covariate rows aligned with its data rows; the
   # scored cases take their place.
   if (!is.null(G)) ms$mm$xmat <- G[ok, , drop = FALSE]
-  if (any(ok)) {
-    lr <- e_step(ms, X[ok, , drop = FALSE],
-                 if (is.null(Y)) NULL else Y[ok, , drop = FALSE])$log_resp
-    resp[ok, ] <- exp(lr)
-  }
+  list(ms = ms, X = X, Y = Y, ok = ok)
+}
 
-  modal <- rep(NA_integer_, nrow(X))
-  modal[ok] <- max.col(resp[ok, , drop = FALSE], ties.method = "first")
-  if (type == "modal") return(modal)
-  if (type == "posterior") return(resp)
-  data.frame(class       = modal,
-             probability = resp[cbind(seq_len(nrow(resp)), modal)],
-             resp,
-             check.names = FALSE)
+# The E-step on the scorable rows of `.prepare_new_cases()`'s result.
+.new_cases_e_step <- function(nc) {
+  ok <- nc$ok
+  e_step(nc$ms, nc$X[ok, , drop = FALSE],
+         if (is.null(nc$Y)) NULL else nc$Y[ok, , drop = FALSE])
 }
 
 #' @rdname predict.mixture_model
