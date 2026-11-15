@@ -549,6 +549,11 @@
 #' }
 #' @export
 vlmr_test <- function(restricted, full, version = c("robust", "standard")) {
+  if (missing(restricted) || missing(full))
+    stop("vlmr_test() compares two fits of the same model, one with a class ",
+         "fewer: vlmr_test(fit_k_minus_1, fit_k). To test every K at once, ",
+         "use compare_mixtures(vlmr = ) or compare_longitudinal(vlmr = ).",
+         call. = FALSE)
   version <- match.arg(version)
   k0 <- restricted$n_components %||% restricted$n_statuses %||% NA_integer_
   k1 <- full$n_components %||% full$n_statuses %||% NA_integer_

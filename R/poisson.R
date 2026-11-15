@@ -212,6 +212,9 @@ m_step.zip <- function(model_state, X, resp, weights = NULL, alpha = NULL,
       (at_risk + prior_ev / pmax(marg, 1e-300))
     pz[k, ]  <- colSums(rk * Z) / pmax(colSums(rk * obs), 1e-300)
   }
+  # The items' names, as the Poisson M-step's `t(resp) %*% X` carries them;
+  # without them measurement_estimates() labelled the items "Count_j".
+  colnames(lam) <- colnames(pz) <- colnames(X)
   model_state$parameters$rates     <- pmax(lam, 1e-10)
   model_state$parameters$inflation <- pmin(pmax(pz, 0), 1 - 1e-10)
   model_state

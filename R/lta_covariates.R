@@ -607,6 +607,86 @@
 #' @return `object`, invisibly.
 #' @export
 lta_covariate_summary <- function(object, digits = 3) {
+  .lta_covariate_print(object, digits)
+}
+
+# The covariate coefficients lta_covariate_summary() prints, as one labelled
+# vector with the slice of `se$vcov` it reads, for vcov(), confint() and
+# wald_test(). A coefficient whose logit has no finite maximum
+# (.lta_tau_unbounded()) gets NA variances, as its printed SE is NA.
+.lta_structural_parameters <- function(object, fn) {
+  if (is.null(object$delta_beta) && is.null(object$tau_beta) &&
+      is.null(object$ri_beta))
+    .stop_no_covariates(fn, object)
+  if (is.null(object$se$vcov))
+    stop("This model was fitted with `standard_errors = FALSE`, so there is ",
+         "no covariance matrix. Refit with `standard_errors = TRUE`.",
+         call. = FALSE)
+  K <- object$n_statuses
+  est <- numeric(0); lab <- character(0); cols <- integer(0); na <- logical(0)
+  add <- function(name, beta, terms, rows, unbounded = NULL) {
+    blk <- Find(function(b) identical(b$name, name), object$se$blocks)
+    if (is.null(blk)) return(invisible())
+    free <- nrow(beta) - 1L
+    est  <<- c(est, as.vector(t(beta[seq_len(free), , drop = FALSE])))
+    lab  <<- c(lab, paste0(rep(rows, each = length(terms)), ":", terms))
+    cols <<- c(cols, blk$cols)
+    na   <<- c(na, if (is.null(unbounded)) rep(FALSE, length(blk$cols)) else
+      as.vector(t(unbounded)))
+  }
+  if (!is.null(object$delta_beta))
+    add("delta_beta", object$delta_beta, colnames(object$Z_delta),
+        paste0("Initial Status ", seq_len(K - 1L)))
+  if (!is.null(object$tau_beta)) {
+    by_origin <- identical(object$transition_effects, "by_origin")
+    to <- paste0("to Status ", utils::head(.lta_tau_keep(object), -1L))
+    for (m in seq_along(object$tau_beta)) {
+      occ <- if (isTRUE(object$tau_homogeneous)) "" else sprintf("(%d)", m)
+      tag <- if (length(object$tau_beta) == 1L) "Transition" else
+        sprintf("Transition %d", m)
+      if (by_origin) {
+        for (k in seq_len(K))
+          add(sprintf("tau_beta%s[from %d]", occ, k), object$tau_beta[[m]][[k]],
+              colnames(object$Z_tau), paste(tag, "from Status", k, to),
+              .lta_tau_unbounded(object, m, k))
+      } else {
+        add(sprintf("tau_beta%s", occ), object$tau_beta[[m]],
+            colnames(.lta_tau_design(object, 1L)), paste(tag, to),
+            .lta_tau_unbounded(object, m))
+      }
+    }
+  }
+  if (!is.null(object$ri_beta)) {
+    blk <- Find(function(b) identical(b$name, "ri_beta"), object$se$blocks)
+    if (!is.null(blk)) {
+      est  <- c(est, as.vector(object$ri_beta))
+      lab  <- c(lab, paste0("Random intercept:", colnames(object$Z_ri)))
+      cols <- c(cols, blk$cols)
+      na   <- c(na, rep(FALSE, length(blk$cols)))
+    }
+  }
+  V <- object$se$vcov[cols, cols, drop = FALSE]
+  V[na, ] <- NA_real_; V[, na] <- NA_real_
+  dimnames(V) <- list(lab, lab)
+  list(estimate = stats::setNames(est, lab), vcov = V,
+       method = object$se$method %||% "Observed information")
+}
+
+#' @rdname vcov.mixture_model
+#' @export
+vcov.lta_model <- function(object, ...) {
+  pe <- .lta_structural_parameters(object, "vcov")
+  structure(pe$vcov, method = pe$method)
+}
+
+#' @rdname confint.mixture_model
+#' @export
+confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
+  .confint_from_parameters(.lta_structural_parameters(object, "confint"),
+                           parm, level)
+}
+
+.lta_covariate_print <- function(object, digits) {
   if (!inherits(object, "lta_model"))
     stop("`object` must be a fitted latent transition model.", call. = FALSE)
   K <- object$n_statuses

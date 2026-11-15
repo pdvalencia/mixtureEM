@@ -1165,8 +1165,14 @@ classification_diagnostics.default <- function(object, n_boot = 0,
 #' defence, not a deletion: keep the class if it can be justified substantively,
 #' drop it if it cannot, and report the number either way.
 #'
+#' A latent transition model has one set of sizes per occasion, since people
+#' move between statuses; [`status_prevalences()`] gives the same proportions
+#' as an occasions-by-statuses matrix. A [`fit_joint_classes()`] model has one
+#' set per latent variable, the margins of its joint table \eqn{P(x, y)}.
+#'
 #' @param object A fitted \code{mixture_model} object returned by
-#'   \code{\link{fit_mixture}}.
+#'   \code{\link{fit_mixture}}, a latent transition model from
+#'   [`fit_lta()`], or a [`fit_joint_classes()`] model.
 #' @param ... Passed to methods.
 #'
 #' @seealso [`class_assignments()`] for the per-case assignment the
@@ -1175,7 +1181,11 @@ classification_diagnostics.default <- function(object, n_boot = 0,
 #' @return A data frame with one row per class: \code{class},
 #'   \code{proportion} (model-estimated class weight), \code{n_expected}
 #'   (proportion times the analysed sample size), and \code{n_modal} (cases
-#'   assigned by highest posterior probability).
+#'   assigned by highest posterior probability). For a latent transition model
+#'   the rows are statuses within occasions, with an \code{occasion} column
+#'   first and \code{status} in place of \code{class}; for a joint model, the
+#'   rows are classes within variables, with a \code{variable} column
+#'   (\code{"x"} or \code{"y"}) first.
 #'
 #' @examples
 #' set.seed(1)

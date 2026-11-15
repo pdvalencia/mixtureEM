@@ -14,8 +14,8 @@ Details).}
 
 \item{level}{Confidence level of the intervals.}
 
-\item{se}{For growth models, which covariance estimator to use, as in
-\code{\link[=wald_test]{wald_test()}}. Ignored otherwise.}
+\item{se}{For growth models and item parameters, which covariance
+estimator to use, as in \code{\link[=wald_test]{wald_test()}}. Ignored otherwise.}
 }
 \value{
 A data frame with one row per derived parameter: \code{parameter},

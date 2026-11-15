@@ -106,10 +106,15 @@ factor mixture, which
 \code{\link[=fit_mixture]{fit_mixture()}} documents. With \code{fits} from a factor mixture the
 replicates are fitted as that factor mixture.}
 
-\item{from_fit}{A model fitted by \code{\link{fit_gmm}} or
-\code{\link{fit_lcga}}, whose data and specification are used for both
+\item{from_fit}{A model fitted by \code{\link{fit_mixture}},
+\code{\link{fit_rmlca}}, \code{\link{fit_gmm}} or
+\code{\link{fit_lcga}}, whose data and specification (item types,
+equal or class-specific variances, prior strengths) are used for both
 models and every replicate. \code{k_small} and \code{k_large} still say
-which class counts to compare; everything else comes from the fit.}
+which class counts to compare; everything else comes from the fit. Not
+available for a multiple-group fit, one with class predictors fitted in
+one step or direct effects on the items, or one with residual
+covariances or factors (give their specification instead).}
 
 \item{X}{Deprecated alias for \code{indicators}.}
 
@@ -122,7 +127,9 @@ restarts. Besides saving those two searches, this keeps the observed
 statistic at the maxima you have already found: a refit with fewer
 restarts than the original search can stop the larger model at a poorer
 local maximum and understate the statistic. With \code{fits} and a growth
-model, \code{from_fit} defaults to \code{fits[[1]]}.}
+model, \code{from_fit} defaults to \code{fits[[1]]}; so it does for any
+other model when neither \code{indicators} nor \code{measurement} is
+given.}
 
 \item{k}{With a comparison from \code{\link[=compare_mixtures]{compare_mixtures()}} or
 \code{\link[=compare_longitudinal]{compare_longitudinal()}} as the first argument: the larger K of each

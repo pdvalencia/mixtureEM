@@ -200,6 +200,29 @@ status_prevalences <- function(object, type = c("model", "posterior"),
   P
 }
 
+# class_sizes() for an LTA: status_prevalences()'s proportions, long, with the
+# expected and modal counts beside them, one block of rows per occasion.
+#' @rdname class_sizes
+#' @export
+class_sizes.lta_model <- function(object, ...) {
+  P <- status_prevalences(object, type = "model")
+  w <- object$weights_vec
+  K <- object$n_statuses
+  occ <- rownames(P) %||% paste0("T", seq_len(nrow(P)))
+  rows <- lapply(seq_len(nrow(P)), function(t) {
+    modal <- max.col(object$gamma[[t]], ties.method = "first")
+    data.frame(occasion = occ[t], status = seq_len(K),
+               proportion = as.vector(P[t, ]),
+               n_expected = as.vector(P[t, ]) * sum(w),
+               n_modal = vapply(seq_len(K), function(k) sum(w[modal == k]),
+                                numeric(1)),
+               stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
 # Every possible sequence of statuses, one row per pattern, sorted by occasion
 # 1, then occasion 2, and so on (the order `transition_matrix()` uses).
 .transition_pattern_grid <- function(K, Tn, labs) {

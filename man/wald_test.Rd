@@ -8,18 +8,21 @@ wald_test(fit, constraints, rhs = 0, se = c("robust", "hessian", "opg"))
 }
 \arguments{
 \item{fit}{A model from \code{\link[=fit_gmm]{fit_gmm()}}, \code{\link[=fit_lcga]{fit_lcga()}} or
-\code{\link[=fit_joint_classes]{fit_joint_classes()}} (labels as in \code{\link[=joint_coefficients]{joint_coefficients()}}), or a
-\code{mixture_model} with a covariate structural model.}
+\code{\link[=fit_joint_classes]{fit_joint_classes()}} (labels as in \code{\link[=joint_coefficients]{joint_coefficients()}}), a
+\code{\link[=fit_lta]{fit_lta()}} model with covariates, or a \code{\link[=fit_mixture]{fit_mixture()}} model (its
+class-regression coefficients when it has class predictors, its item
+parameters otherwise).}
 
 \item{constraints}{A list or matrix of constraints. See Details.}
 
 \item{rhs}{Numeric, the right-hand side \eqn{r}: one value per constraint,
 or a single value recycled. Default \code{0}.}
 
-\item{se}{For growth models, which covariance estimator to use: \code{"robust"}
-(default), \code{"hessian"} or \code{"opg"}, as in \code{\link[=growth_estimates]{growth_estimates()}}. Ignored
-for covariate models, whose covariance is the one the model was fitted
-with (see \code{\link[=vcov.mixture_model]{vcov()}}).}
+\item{se}{For growth models and item parameters, which covariance
+estimator to use: \code{"robust"} (default), \code{"hessian"} or \code{"opg"}, as in
+\code{\link[=growth_estimates]{growth_estimates()}} and \code{\link[=measurement_estimates]{measurement_estimates()}}. Ignored for
+covariate models, whose covariance is the one the model was fitted with
+(see \code{\link[=vcov.mixture_model]{vcov()}}).}
 }
 \value{
 A one-row data frame of class \code{mixture_wald} with columns
@@ -50,6 +53,29 @@ the same value, and equating two of its copies is not a constraint at all.
 For a mixture model with a covariate structural model the labels are the
 names of \code{vcov(fit)}, \code{"Class k:predictor"}, which are the multinomial-logit
 coefficients relative to the class reported in its \code{ref_class} attribute.
+For a latent transition model with covariates they are the names of
+\code{\link[=vcov.mixture_model]{vcov()}} too (\code{"Initial Status k:term"},
+\code{"Transition to Status k:term"}, ...).
+
+For any other \code{\link[=fit_mixture]{fit_mixture()}} model -- a latent class or latent profile
+model, mixed items, no class predictors -- the parameters are the item
+parameters of \code{\link[=measurement_estimates]{measurement_estimates()}}, on the scale it reports them
+(a probability, a mean, a variance, a rate), labelled
+\code{"<parameter>[<item>, <class>]"}: \code{"mean[y1, 2]"},
+\code{"probability[y4, 1]"}, \code{"rate[y2, 3]"}, with the category before the
+class for a polytomous item (\code{"probability[y3, 2, 1]"}). So "is item y1's
+mean the same in classes 1 and 2?" is
+\code{wald_test(fit, list(c("mean[y1, 1]", "mean[y1, 2]")))}. A binary item's
+probability and a count's rate are offered on a second scale as well, the
+one the model is linear in: \code{"logit[y4, 1]"} and \code{"log_rate[y2, 3]"}.
+Equality of two probabilities is the same hypothesis as equality of their
+logits, but the Wald statistic is not invariant to the scale, so in a
+finite sample the two differ; the logit and log-rate scales are where such
+tests are usually stated (and where the estimates are closer to normal),
+the probability scale is where a difference in probabilities is read. For
+a mean or a variance there is one scale. A parameter at the edge of its
+range -- a probability at 0 or 1 -- has no standard error (see
+\code{\link[=measurement_estimates]{measurement_estimates()}}), and a constraint involving one is refused.
 
 \strong{Constraints.} Either a list, each element one constraint:
 \itemize{

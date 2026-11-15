@@ -159,6 +159,60 @@ generate_synthetic_data <- function(mm, classes, N) {
   }
 }
 
+# The same for a fit_mixture() or fit_rmlca() model: the descriptor it stored
+# (`measurement_descriptor`, which the bootstrap standard errors refit from
+# too) and the engine arguments its emission carries.
+.blrt_mixture_spec <- function(fit) {
+  if (is.null(fit$data) || is.null(fit$measurement_descriptor))
+    stop("`from_fit` needs the fitted model's data and measurement ",
+         "specification, which this object does not carry. Refit it with ",
+         "the current version.", call. = FALSE)
+  refuse <- function(what, how)
+    stop(sprintf("blrt(from_fit = ) cannot rebuild %s; %s", what, how),
+         call. = FALSE)
+  if (!is.null(fit$group_info))
+    refuse("a multiple-group model", paste0(
+      "the bootstrap draws one sample, not one per group. Compare the ",
+      "numbers of classes by BIC or vlmr_test()."))
+  if (!is.null(fit$sm) && inherits(fit$sm, "covariate") &&
+      identical(as.integer(fit$n_steps %||% 1L), 1L))
+    refuse("a model with class predictors fitted in one step", paste0(
+      "the number of classes is chosen on the measurement model alone. Fit ",
+      "it without predictors (or with n_steps = 3) and bootstrap that."))
+  if (!is.null(fit$dif) || !is.null(fit$predictors_items))
+    refuse("a model with direct effects on the items", paste0(
+      "choose the number of classes without them, then add them."))
+  if (.is_lpa_cov(fit$mm) || .is_fmm(fit$mm))
+    refuse("a model with residual covariances or factors", paste0(
+      "give the specification instead: blrt(indicators, k_small, k_large, ",
+      "measurement = \"continuous\", residual_covariances = ...)."))
+  mm   <- fit$mm
+  args <- c(.refit_cat_args(mm),
+            list(variances_equal = isTRUE(mm$variances_equal),
+                 bayes_constants = fit$bayes_constants))
+  # A repeated-measures model is fitted through the occasion layout, whose
+  # shape is on its emission (R/rmlca.R).
+  if (identical(fit$measurement_descriptor, "time_blocks"))
+    args <- c(args, list(n_items = mm$n_items, n_times = mm$n_times,
+                         sub_model = mm$sub_model,
+                         invariant_items = mm$invariant_items,
+                         max_val = mm$max_val, cats = mm$cats))
+  # A mixed fit stores its descriptor resolved, one block per type as
+  # `list(model, n_columns)` over the regrouped `fit$data`; blrt() normalises
+  # the user's form, a type per block naming its columns.
+  meas <- fit$measurement_descriptor
+  if (is.list(meas) && all(vapply(meas, function(b)
+    is.list(b) && !is.null(b$model) && !is.null(b$n_columns), logical(1)))) {
+    n   <- vapply(meas, function(b) as.integer(b$n_columns), integer(1))
+    end <- cumsum(n)
+    meas <- stats::setNames(lapply(seq_along(meas), function(i)
+      (end[i] - n[i] + 1L):end[i]),
+      vapply(meas, function(b) b$model, character(1)))
+  }
+  list(indicators = fit$data, measurement = meas,
+       args = Filter(Negate(is.null), args))
+}
+
 # The descriptor and engine arguments that reproduce a fitted growth model at a
 # different number of classes.
 #
@@ -174,9 +228,8 @@ generate_synthetic_data <- function(mm, classes, N) {
 .blrt_growth_spec <- function(fit) {
   if (!inherits(fit, c("gmm", "lcga")))
     stop(sprintf(
-      paste0("`from_fit` takes a model fitted by fit_gmm() or fit_lcga(); ",
-             "this is a %s. For every other model the specification is the ",
-             "`measurement` argument, which blrt() already takes."),
+      paste0("`from_fit` takes a model fitted by fit_mixture(), ",
+             "fit_rmlca(), fit_gmm() or fit_lcga(); this is a %s."),
       paste(class(fit), collapse = "/")), call. = FALSE)
 
   g <- fit$growth
@@ -255,10 +308,15 @@ generate_synthetic_data <- function(mm, classes, N) {
 #'
 #' @param indicators Matrix or data frame of measurement items. (\code{X} is
 #'   accepted as a deprecated alias.) Not needed when \code{from_fit} is given.
-#' @param from_fit A model fitted by \code{\link{fit_gmm}} or
-#'   \code{\link{fit_lcga}}, whose data and specification are used for both
+#' @param from_fit A model fitted by \code{\link{fit_mixture}},
+#'   \code{\link{fit_rmlca}}, \code{\link{fit_gmm}} or
+#'   \code{\link{fit_lcga}}, whose data and specification (item types,
+#'   equal or class-specific variances, prior strengths) are used for both
 #'   models and every replicate. \code{k_small} and \code{k_large} still say
-#'   which class counts to compare; everything else comes from the fit.
+#'   which class counts to compare; everything else comes from the fit. Not
+#'   available for a multiple-group fit, one with class predictors fitted in
+#'   one step or direct effects on the items, or one with residual
+#'   covariances or factors (give their specification instead).
 #' @param k_small Number of classes in the smaller (null) model.
 #' @param k_large Number of classes in the larger (alternative) model. Must be
 #'   strictly greater than \code{k_small}.
@@ -286,7 +344,9 @@ generate_synthetic_data <- function(mm, classes, N) {
 #'   statistic at the maxima you have already found: a refit with fewer
 #'   restarts than the original search can stop the larger model at a poorer
 #'   local maximum and understate the statistic. With \code{fits} and a growth
-#'   model, \code{from_fit} defaults to \code{fits[[1]]}.
+#'   model, \code{from_fit} defaults to \code{fits[[1]]}; so it does for any
+#'   other model when neither \code{indicators} nor \code{measurement} is
+#'   given.
 #' @param n_init_boot Random restarts for the alternative model on each
 #'   bootstrap replicate (the null model's replicate fit is seeded from the
 #'   observed-data null fit's own parameters and runs no random restarts at
@@ -465,7 +525,9 @@ blrt <- function(indicators, k_small, k_large, measurement,
   if (!is.null(fits)) {
     fits <- .blrt_check_fits(fits, k_small, k_large)
     .warn_duplicate_test(fits[[1L]], fits[[2L]])
-    if (is.null(from_fit) && inherits(fits[[1L]], c("gmm", "lcga")))
+    if (is.null(from_fit) && (inherits(fits[[1L]], c("gmm", "lcga")) ||
+        (missing(measurement) && missing(indicators) && is.null(X) &&
+         inherits(fits[[1L]], "mixture_model"))))
       from_fit <- fits[[1L]]
   }
 
@@ -497,7 +559,9 @@ blrt <- function(indicators, k_small, k_large, measurement,
   # anything the caller passes explicitly still wins.
   extra <- list(...)
   if (!is.null(from_fit)) {
-    spec        <- .blrt_growth_spec(from_fit)
+    spec        <- if (inherits(from_fit, "mixture_model") &&
+                       !inherits(from_fit, c("gmm", "lcga")))
+      .blrt_mixture_spec(from_fit) else .blrt_growth_spec(from_fit)
     if (!supplied) indicators <- spec$indicators
     measurement <- spec$measurement
     extra       <- utils::modifyList(spec$args, extra)

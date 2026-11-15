@@ -26,8 +26,38 @@
   and name `measurement_estimates()` (or `growth_estimates()` for a growth
   model), instead of "No covariate model."
 
+## Wald tests on item parameters, and the post-fit tools on more models
+
+* `wald_test()` and `derived_estimates()` take any `fit_mixture()` model
+  without class predictors and test its item parameters, the rows of
+  `measurement_estimates()`: "is item y1's mean the same in classes 1 and
+  2?" is `wald_test(fit, list(c("mean[y1, 1]", "mean[y1, 2]")))`, with the
+  same `se` choices. A binary item's probability can also be named on the
+  logit scale (`"logit[y4, 1]"`) and a count's rate on the log scale
+  (`"log_rate[y2, 3]"`), the scale such tests are usually stated on; the
+  statistic on the probability scale is a different number in a finite
+  sample. Before, both functions refused any fit without class predictors.
+* `class_sizes()` works on `fit_lta()` models (each status's share,
+  expected and modal count at each occasion) and on `fit_joint_classes()`
+  models (each variable's classes).
+* `vcov()` and `confint()` work on `fit_lta()` models with covariates (the
+  coefficients `lta_covariate_summary()` prints, with its standard errors)
+  and on `fit_joint_classes()` models (the rows of `joint_coefficients()`);
+  `wald_test()` takes the former under the same labels.
+* `blrt(from_fit = )` takes a latent class or profile model from
+  `fit_mixture()` or `fit_rmlca()`, not only growth models: the item types,
+  the variance setting and the prior strengths are read off the fit, so the
+  specification no longer has to be typed a second time.
+  `blrt(fits = list(small, large))` reads it off the fits the same way when
+  neither `indicators` nor `measurement` is given.
+* `vlmr_test()` given one fit says it compares two, instead of failing on a
+  missing argument.
+
 ## Smaller fixes
 
+* A zero-inflated count model (`measurement = "zip"`) reports its items
+  under their own names in `measurement_estimates()` and the tables built
+  on it; they were labelled `Count_1`, `Count_2`, ... No estimate changes.
 * `fit_joint_classes()` refuses an argument `fit_lta()` does not take,
   instead of ignoring it. The names from before the x/y renaming (`n_ca`,
   `predictors_ca`, ...) used to run a different model without a word; they

@@ -41,8 +41,8 @@
 #' @param ... Named derived parameters: weight vectors or functions (see
 #'   Details).
 #' @param level Confidence level of the intervals.
-#' @param se For growth models, which covariance estimator to use, as in
-#'   [`wald_test()`]. Ignored otherwise.
+#' @param se For growth models and item parameters, which covariance
+#'   estimator to use, as in [`wald_test()`]. Ignored otherwise.
 #'
 #' @return A data frame with one row per derived parameter: `parameter`,
 #'   `estimate`, `se`, `z`, `p`, `lower`, `upper`.

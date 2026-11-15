@@ -719,6 +719,43 @@ print.joint_classes <- function(x, digits = 3, ...) {
   invisible(x)
 }
 
+# class_sizes() for a joint model: the margins of P(x, y), and the modal counts
+# off each variable's posterior (the occasion layout puts x first, y second,
+# each padded to the larger class count; the padding classes are dropped).
+#' @rdname class_sizes
+#' @export
+class_sizes.joint_classes <- function(object, ...) {
+  w <- object$weights_vec
+  one <- function(v, t, p) {
+    K <- length(p)
+    g <- object$gamma[[t]][, seq_len(K), drop = FALSE]
+    modal <- max.col(g, ties.method = "first")
+    data.frame(variable = v, class = seq_len(K), proportion = as.vector(p),
+               n_expected = as.vector(p) * sum(w),
+               n_modal = vapply(seq_len(K), function(k) sum(w[modal == k]),
+                                numeric(1)), stringsAsFactors = FALSE)
+  }
+  out <- rbind(one("x", 1L, rowSums(object$joint)),
+               one("y", 2L, colSums(object$joint)))
+  rownames(out) <- NULL
+  out
+}
+
+# vcov() and confint() of a joint model: joint_coefficients()'s rows, labelled
+# as wald_test() labels them, with the covariance .wald_parameters() builds.
+#' @rdname vcov.mixture_model
+#' @export
+vcov.joint_classes <- function(object, ...) {
+  pe <- .wald_parameters(object, "hessian")
+  structure(pe$vcov, method = pe$method)
+}
+
+#' @rdname confint.mixture_model
+#' @export
+confint.joint_classes <- function(object, parm = NULL, level = 0.95, ...) {
+  .confint_from_parameters(.wald_parameters(object, "hessian"), parm, level)
+}
+
 # The inherited LTA summary speaks of occasions and transitions; this model has
 # neither, so its summary is its own print.
 #' @export

@@ -29,6 +29,14 @@
 #'   returned at full precision and rounded only for display, so
 #'   \code{log(confint(fit)$age$OR)} recovers the log-odds coefficient exactly.
 #'
+#'   For a latent transition model from [`fit_lta()`] with covariates, and for
+#'   a [`fit_joint_classes()`] model, the result is instead one data frame
+#'   with a row per coefficient: `parameter` (the label of
+#'   [`vcov()`][vcov.mixture_model] and [`wald_test()`]), `estimate` and `se`
+#'   (logit scale), `lower`, `upper`, and the odds ratio `OR` with `OR_lower`
+#'   and `OR_upper`. There `parm` selects rows by label or position, and the
+#'   covariance is the one the model was fitted with (`$se$method`).
+#'
 #' @seealso \code{\link[=coef.mixture_model]{coef}} for the coefficients
 #'   themselves, on either scale, and \code{\link[=vcov.mixture_model]{vcov}}
 #'   for their covariance matrix.
@@ -204,6 +212,16 @@ confint.mixture_model <- function(object, parm = NULL, level = 0.95,
 #' \code{coef(fit, exponentiate = FALSE, ref_class = attr(vcov(fit), "ref_class"))},
 #' whose non-reference rows are then exactly the coefficients they belong to.
 #'
+#' For a latent transition model with covariates the matrix covers the
+#' covariate coefficients [`lta_covariate_summary()`] prints, labelled
+#' `"Initial Status k:term"`, `"Transition to Status k:term"` (or
+#' `"Transition m to Status k:term"` when the transitions differ by occasion,
+#' with `"from Status j"` when the effects differ by origin) and
+#' `"Random intercept:term"`; a coefficient whose standard error that summary
+#' prints as `NA` has `NA` variances. For a [`fit_joint_classes()`] model it
+#' covers the rows of [`joint_coefficients()`]. In both, the attribute
+#' `method` names the estimator.
+#'
 #' @seealso \code{\link[=coef.mixture_model]{coef}}, whose
 #'   \code{exponentiate = FALSE} gives the coefficients these are the variances
 #'   of, and \code{\link[=confint.mixture_model]{confint}}.
@@ -313,11 +331,39 @@ print.mixture_confint <- function(x, ...) {
 # the parameters it does have are reported.
 .stop_no_covariates <- function(fn, object) {
   where <- if (inherits(object, c("gmm", "lcga"))) "growth_estimates()" else
+    if (inherits(object, "lta_model")) "measurement_summary()" else
     "measurement_estimates()"
   stop(sprintf(paste0("This fit has no class predictors, so %s() has no ",
                       "class-regression coefficients to report. Its parameters ",
                       "and their standard errors are in %s."), fn, where),
        call. = FALSE)
+}
+
+# Wald intervals from a labelled estimate vector and its covariance (the
+# `list(estimate, vcov, method)` .wald_parameters() and
+# .lta_structural_parameters() return): the logit, its interval, and the odds
+# ratio with its interval. `parm` picks rows by label or position.
+.confint_from_parameters <- function(pe, parm = NULL, level = 0.95) {
+  est <- pe$estimate
+  se  <- sqrt(pmax(diag(pe$vcov), 0))
+  z   <- stats::qnorm(1 - (1 - level) / 2)
+  out <- data.frame(parameter = names(est), estimate = unname(est),
+                    se = unname(se), lower = unname(est - z * se),
+                    upper = unname(est + z * se), OR = unname(exp(est)),
+                    OR_lower = unname(exp(est - z * se)),
+                    OR_upper = unname(exp(est + z * se)),
+                    stringsAsFactors = FALSE)
+  if (!is.null(parm)) {
+    keep <- if (is.character(parm)) match(parm, out$parameter) else parm
+    if (anyNA(keep) || any(keep < 1L | keep > nrow(out)))
+      stop("`parm` names a parameter this fit does not have; the labels are ",
+           "rownames(vcov(fit)).", call. = FALSE)
+    out <- out[keep, , drop = FALSE]
+  }
+  rownames(out) <- NULL
+  attr(out, "level")  <- level
+  attr(out, "method") <- pe$method
+  out
 }
 
 # logLik() for every fit, so that stats::AIC() and stats::BIC() (and any

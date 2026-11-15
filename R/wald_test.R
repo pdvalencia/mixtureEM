@@ -28,6 +28,29 @@
 #' For a mixture model with a covariate structural model the labels are the
 #' names of `vcov(fit)`, `"Class k:predictor"`, which are the multinomial-logit
 #' coefficients relative to the class reported in its `ref_class` attribute.
+#' For a latent transition model with covariates they are the names of
+#' [`vcov()`][vcov.mixture_model] too (`"Initial Status k:term"`,
+#' `"Transition to Status k:term"`, ...).
+#'
+#' For any other [`fit_mixture()`] model -- a latent class or latent profile
+#' model, mixed items, no class predictors -- the parameters are the item
+#' parameters of [`measurement_estimates()`], on the scale it reports them
+#' (a probability, a mean, a variance, a rate), labelled
+#' `"<parameter>[<item>, <class>]"`: `"mean[y1, 2]"`,
+#' `"probability[y4, 1]"`, `"rate[y2, 3]"`, with the category before the
+#' class for a polytomous item (`"probability[y3, 2, 1]"`). So "is item y1's
+#' mean the same in classes 1 and 2?" is
+#' `wald_test(fit, list(c("mean[y1, 1]", "mean[y1, 2]")))`. A binary item's
+#' probability and a count's rate are offered on a second scale as well, the
+#' one the model is linear in: `"logit[y4, 1]"` and `"log_rate[y2, 3]"`.
+#' Equality of two probabilities is the same hypothesis as equality of their
+#' logits, but the Wald statistic is not invariant to the scale, so in a
+#' finite sample the two differ; the logit and log-rate scales are where such
+#' tests are usually stated (and where the estimates are closer to normal),
+#' the probability scale is where a difference in probabilities is read. For
+#' a mean or a variance there is one scale. A parameter at the edge of its
+#' range -- a probability at 0 or 1 -- has no standard error (see
+#' [`measurement_estimates()`]), and a constraint involving one is refused.
 #'
 #' **Constraints.** Either a list, each element one constraint:
 #' * a pair of labels, `c("a", "b")`, meaning `a - b = 0`;
@@ -55,15 +78,18 @@
 #' against the free one settles those cases.
 #'
 #' @param fit A model from [`fit_gmm()`], [`fit_lcga()`] or
-#'   [`fit_joint_classes()`] (labels as in [`joint_coefficients()`]), or a
-#'   `mixture_model` with a covariate structural model.
+#'   [`fit_joint_classes()`] (labels as in [`joint_coefficients()`]), a
+#'   [`fit_lta()`] model with covariates, or a [`fit_mixture()`] model (its
+#'   class-regression coefficients when it has class predictors, its item
+#'   parameters otherwise).
 #' @param constraints A list or matrix of constraints. See Details.
 #' @param rhs Numeric, the right-hand side \eqn{r}: one value per constraint,
 #'   or a single value recycled. Default `0`.
-#' @param se For growth models, which covariance estimator to use: `"robust"`
-#'   (default), `"hessian"` or `"opg"`, as in [`growth_estimates()`]. Ignored
-#'   for covariate models, whose covariance is the one the model was fitted
-#'   with (see [`vcov()`][vcov.mixture_model]).
+#' @param se For growth models and item parameters, which covariance
+#'   estimator to use: `"robust"` (default), `"hessian"` or `"opg"`, as in
+#'   [`growth_estimates()`] and [`measurement_estimates()`]. Ignored for
+#'   covariate models, whose covariance is the one the model was fitted with
+#'   (see [`vcov()`][vcov.mixture_model]).
 #'
 #' @return A one-row data frame of class `mixture_wald` with columns
 #'   `Wald_Chi2`, `df`, `p_value` and `Method`, the name of the covariance
@@ -108,11 +134,17 @@ wald_test <- function(fit, constraints, rhs = 0,
                 "others. Drop it; k classes are made equal on a parameter by ",
                 "k - 1 equalities."), call. = FALSE)
   V <- pe$vcov
-  if (anyNA(V[, colSums(R != 0) > 0]))
-    stop("A constrained parameter has no standard error (see growth_estimates()).",
-         call. = FALSE)
+  used <- colSums(R != 0) > 0
+  if (anyNA(V[used, used]))
+    stop(paste0("A constrained parameter has no standard error: it sits on ",
+                "the edge of the parameter space, where a Wald test does not ",
+                "apply. Compare the models with and without the constraint ",
+                "by lr_test() instead."), call. = FALSE)
   d  <- as.vector(R %*% pe$estimate) - r
-  RV <- R %*% V %*% t(R)
+  # Over the constrained columns only: 0 * NA is NA, so a boundary parameter
+  # elsewhere in the model must not reach the product.
+  Ru <- R[, used, drop = FALSE]
+  RV <- Ru %*% V[used, used, drop = FALSE] %*% t(Ru)
   W  <- tryCatch(as.numeric(crossprod(d, solve(RV, d))),
                  error = function(e) stop(paste0(
                    "The constrained combinations have a singular covariance, ",
@@ -157,6 +189,10 @@ wald_test <- function(fit, constraints, rhs = 0,
     return(list(estimate = stats::setNames(a$estimate, lab), vcov = Vr,
                 method = fit$se$method %||% "Observed information"))
   }
+  # A latent transition model's covariate coefficients, labelled as vcov()
+  # labels them (R/lta_covariates.R).
+  if (inherits(fit, "lta_model"))
+    return(.lta_structural_parameters(fit, "wald_test"))
   if (!is.null(fit$sm) && inherits(fit$sm, "covariate")) {
     V   <- stats::vcov(fit)
     ref <- attr(V, "ref_class")
@@ -168,10 +204,67 @@ wald_test <- function(fit, constraints, rhs = 0,
     return(list(estimate = est, vcov = V,
                 method = attr(V, "method") %||% "Covariate model"))
   }
+  # Any other fit_mixture() model: its measurement parameters, the rows and
+  # covariance of measurement_estimates().
+  if (inherits(fit, "mixture_model") && !is.null(fit$mm)) {
+    me <- measurement_estimates(fit, se = se)
+    V  <- attr(me, "vcov")
+    if (is.null(V))
+      stop("This model has no covariance matrix for its measurement ",
+           "parameters (see measurement_estimates()).", call. = FALSE)
+    lab <- .measurement_labels(me)
+    est <- me$estimate
+    # A binary item's probability and a count's rate are also offered on the
+    # scale the model is linear in -- "logit[...]" and "log_rate[...]" -- the
+    # scale a test of equality across classes is usually stated on. Both
+    # copies sit in one vector with the covariance G V G', G stacking the
+    # identity and the Jacobian, so a label chooses the scale.
+    lk <- which((me$parameter == "probability" & is.na(me$category)) |
+                  me$parameter == "rate")
+    lk <- lk[est[lk] > 0 & (me$parameter[lk] == "rate" | est[lk] < 1)]
+    if (length(lk)) {
+      is_p <- me$parameter[lk] == "probability"
+      p    <- est[lk]
+      G <- rbind(diag(length(est)), matrix(0, length(lk), length(est)))
+      G[cbind(length(est) + seq_along(lk), lk)] <-
+        ifelse(is_p, 1 / (p * (1 - p)), 1 / p)
+      # A walled parameter's NA variance stays NA in its copy and nowhere
+      # else (0 * NA is NA, so the product runs on zeros and is re-marked).
+      na <- is.na(diag(V))
+      V0 <- V; V0[is.na(V0)] <- 0
+      V  <- G %*% V0 %*% t(G)
+      hit <- drop(abs(G) %*% as.numeric(na)) > 0
+      V[hit, ] <- NA_real_; V[, hit] <- NA_real_
+      est <- c(est, ifelse(is_p, stats::qlogis(p), log(p)))
+      lab <- c(lab, ifelse(is_p,
+                           sub("probability[", "logit[", lab[lk], fixed = TRUE),
+                           sub("rate[", "log_rate[", lab[lk], fixed = TRUE)))
+    }
+    dimnames(V) <- list(lab, lab)
+    method <- c(robust = "Sandwich (robust)", hessian = "Observed information",
+                opg = "Outer product of scores")[[.route_design_se(se,
+                  .fit_has_design(fit))]]
+    return(list(estimate = stats::setNames(est, lab), vcov = V,
+                method = method))
+  }
   stop(paste0("This needs a growth model from fit_gmm() or fit_lcga(), a ",
-              "fit_joint_classes() model, or a mixture model with a covariate ",
-              "structural model."),
+              "fit_joint_classes() or fit_lta() model, or a model from ",
+              "fit_mixture()."),
        call. = FALSE)
+}
+
+# wald_test()'s labels for measurement_estimates()' rows:
+# "<parameter>[<item>, <class>]", with the category before the class for a
+# polytomous item ("probability[y3, 2, 1]") and no class for a parameter the
+# classes share ("overdispersion[y4]").
+.measurement_labels <- function(me) {
+  inner <- ifelse(is.na(me$category), me$item, paste0(me$item, ", ", me$category))
+  inner <- ifelse(is.na(me$class), inner, paste0(inner, ", ", me$class))
+  lab <- paste0(me$parameter, "[", inner, "]")
+  # A mixed model's blocks can reuse an item name; the block then prefixes it.
+  if (anyDuplicated(lab) && !all(is.na(me$block)))
+    lab <- ifelse(is.na(me$block), lab, paste0(me$block, ":", lab))
+  lab
 }
 
 # The constraint matrix R, one row per constraint, one column per parameter.
