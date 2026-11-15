@@ -11,6 +11,9 @@ fit_lta(
   measurement = "binary",
   measurement_invariance = c("full", "none", "partial"),
   invariant_items = NULL,
+  invariant_statuses = NULL,
+  invariant_params = NULL,
+  constraints = NULL,
   transition_invariance = c("none", "full", "slopes"),
   forbidden_transitions = NULL,
   n_classes = 1,
@@ -85,6 +88,37 @@ the sensible starting point.}
 
 \item{invariant_items}{Items held equal across occasions when
 \code{measurement_invariance = "partial"}, given by name or position.}
+
+\item{invariant_statuses}{Statuses held equal across occasions when
+\code{measurement_invariance = "partial"}, the others being estimated at each
+occasion: partial invariance by status rather than by item. A status that
+means the same thing at every wave can then sit beside one that changes
+(Johnson, 2021). The statuses named are tied on the items in
+\code{invariant_items}, or on every item when that is \code{NULL}. Statuses are
+interchangeable before the fit, so \code{invariant_statuses = 1:3} asks for
+three tied statuses and the search finds which; the fit keeps those
+numbers for them, and \code{order_by_size} sorts the tied and the free
+statuses each among themselves. Naming every status is
+\code{measurement_invariance = "partial"} on the same items. Only for a tied
+status does staying in it describe stability of the same profile, which
+is why the transition table says which statuses those are. Not yet
+available with a mixed measurement block.}
+
+\item{invariant_params}{For continuous items with \code{invariant_statuses}:
+which of a tied status's parameters are held equal, \code{"means"} alone
+(the variances estimated at each occasion) or \code{c("means", "covariances")}
+(the default, both).}
+
+\item{constraints}{Equalities across occasions cell by cell, for a tie
+the shortcut above cannot write (a status held equal at some occasions
+only). A data frame with one row per (occasion, item, status) and the
+columns \code{block} (the occasion, by number or label), \code{item}, \code{class} (the
+status), \code{label} and, for continuous items, \code{parameter} (\code{"mean"} or
+\code{"variance"}; omitted, both). Rows sharing a label are held equal; a
+label ties one item's parameter for one status, across two or more
+occasions. Use with \code{measurement_invariance = "partial"} and none of
+\code{invariant_items}, \code{invariant_statuses} or \code{invariant_params}. Fixed
+values are not available on occasions yet.}
 
 \item{transition_invariance}{Whether the transition probabilities are held
 equal across occasions. \code{"none"} (the default) estimates a separate matrix

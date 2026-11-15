@@ -537,7 +537,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 # throughout. `items = seq_len(n_items)` and `scale = 1` reproduces the plain
 # per-block or whole-model term exactly.
 .em_flat_family_log_prior_items <- function(sub, X_view, K, items, wt,
-                                            scale = 1) {
+                                            scale = 1, ks = seq_len(K)) {
   fam <- class(sub)[1]
   if (!fam %in% .em_prior_supported || fam %in% .em_prior_flat_only)
     return(NA_real_)
@@ -551,8 +551,8 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
       Xi <- X_view[, items, drop = FALSE]
       m  <- if (fam == "bernoulli") .em_col_marginal(Xi, wt)
             else .em_col_marginal_valid(Xi, wt)
-      p  <- pmin(pmax(sub$parameters$pis[, cols, drop = FALSE], 1e-300), 1 - 1e-300)
-      mm_ <- matrix(m, nrow = K, ncol = length(cols), byrow = TRUE)
+      p  <- pmin(pmax(sub$parameters$pis[ks, cols, drop = FALSE], 1e-300), 1 - 1e-300)
+      mm_ <- matrix(m, nrow = length(ks), ncol = length(cols), byrow = TRUE)
       val <- val + scale * (a / K) * sum(mm_ * log(p) + (1 - mm_) * log1p(-p))
     }
   } else if (fam %in% c("multinoulli", "multinoulli_nan",
@@ -568,8 +568,8 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
       }
       m_full <- .em_onehot_marginal(X_view, X_oh, wt, cols_of)
       m   <- m_full[cols]
-      p   <- pmax(sub$parameters$pis[, cols, drop = FALSE], 1e-300)
-      mm_ <- matrix(m, nrow = K, ncol = length(cols), byrow = TRUE)
+      p   <- pmax(sub$parameters$pis[ks, cols, drop = FALSE], 1e-300)
+      mm_ <- matrix(m, nrow = length(ks), ncol = length(cols), byrow = TRUE)
       val <- val + scale * (a / K) * sum(mm_ * log(p))
     }
   } else if (fam %in% c("poisson", "poisson_nan", "zip", "zip_nan",
@@ -589,8 +589,8 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     if (a > 0) {
       Xi  <- X_view[, items, drop = FALSE]
       s2  <- .marginal_var(Xi, wt)
-      v   <- pmax(sub$parameters$covariances[, cols, drop = FALSE], 1e-300)
-      s2m <- matrix(s2, nrow = K, ncol = length(cols), byrow = TRUE)
+      v   <- pmax(sub$parameters$covariances[ks, cols, drop = FALSE], 1e-300)
+      s2m <- matrix(s2, nrow = length(ks), ncol = length(cols), byrow = TRUE)
       val <- val - scale * 0.5 * (a / K) * sum(log(v) + s2m / v)
     }
   }
@@ -715,7 +715,10 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   J      <- mm$n_items
   Bn     <- mm$n_blocks
   inv    <- mm$invariant_items
-  free   <- setdiff(seq_len(J), inv)
+  # Items tied for some statuses only are priced group by group below.
+  part   <- which(!vapply(seq_len(J), function(j) is.null(mm$status_groups[[j]]),
+                          logical(1)))
+  free   <- setdiff(seq_len(J), c(inv, part))
   scale  <- if (inherits(mm, "time_blocks")) Bn else 1L
   pooled <- .em_group_pooled_prior(mm)
   val    <- 0
@@ -752,6 +755,23 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                                                wt_pool, scale = scale)
     if (is.na(fam_val)) return(NA_real_)
     val <- val + fam_val
+  }
+  # A group pooling several occasions carries one term on those occasions
+  # stacked, scaled by their number (its M-step's `prior_scale`); a means-only
+  # group's prior is its per-occasion variances', so it prices block by block.
+  for (j in part) for (g in mm$status_groups[[j]]) {
+    blocks <- if (length(g$grp) == 1L || isTRUE(g$means_only)) as.list(g$grp)
+              else list(g$grp)
+    for (bb in blocks) {
+      Xg <- .strip_block_prefix(do.call(rbind, lapply(bb, function(b)
+        X[, .time_block_cols(b, J), drop = FALSE])))
+      wg <- if (is.null(wt)) NULL else rep(wt, length(bb))
+      fam_val <- .em_flat_family_log_prior_items(mm$models[[bb[1]]], Xg, K, j,
+                                                 wg, scale = length(bb),
+                                                 ks = g$ks)
+      if (is.na(fam_val)) return(NA_real_)
+      val <- val + fam_val
+    }
   }
   val
 }

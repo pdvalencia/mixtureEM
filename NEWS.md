@@ -1,5 +1,33 @@
 # mixtureEM (development version)
 
+## Some statuses held equal over time, the others free: `invariant_statuses`
+
+* New `fit_lta(measurement_invariance = "partial", invariant_statuses = )`:
+  partial measurement invariance by status rather than by item. The
+  statuses named keep the same item parameters at every occasion and the
+  others are estimated at each occasion, so a status that means the same
+  thing at every wave can sit beside one that changes (Johnson, 2021). With
+  `invariant_items` the tie covers those items only; for continuous items
+  `invariant_params = "means"` ties the means and leaves the variances free
+  at each occasion. Binary, ordinal, nominal and continuous items, with
+  missing data. The fit keeps the tied statuses' numbers, and
+  `order_by_size` sorts the tied and the free statuses each among
+  themselves.
+* New `fit_lta(constraints = )` for ties the shortcut cannot write, such as
+  a status held equal at the first two occasions only: label rows naming
+  the occasion (`block`), the item and the status. Before, a `constraints`
+  argument given to `fit_lta()` was silently ignored.
+* The printout says which statuses are tied, and the transition table adds
+  that staying in a status means the same thing over time only for those:
+  a free status can be renumbered at one occasion without changing the fit,
+  so its diagonal cell is not a stability estimate.
+* Naming every status gives exactly the model `"full"` (or `"partial"` on
+  the same items) gave, and naming none the `"none"` model; every fit
+  without `invariant_statuses` or `constraints` returns the numbers it
+  returned before. Nominal items with a status tie finish by EM alone,
+  without the Newton-type step that follows EM elsewhere.
+* Not yet: `fit_rmlca()` and a mixed measurement block.
+
 ## Latent transition models with covariates are about twice as fast
 
 * A `fit_lta()` with `predictors_initial` or `predictors_transition` on a

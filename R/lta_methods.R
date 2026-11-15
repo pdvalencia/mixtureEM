@@ -1115,8 +1115,13 @@ print.lta_model <- function(x, ...) {
               switch(lg$time_invariance,
                      full    = "held equal across occasions",
                      none    = "estimated separately at each occasion",
-                     partial = sprintf("%d of %d held equal across occasions",
-                                       length(lg$invariant_items), lg$n_items))))
+                     partial = if (!is.null(lg$constraints))
+                       sprintf("%d status-item cells tied by `constraints`",
+                               length(unique(lg$constraints$label)))
+                     else if (length(lg$invariant_statuses))
+                       .lta_status_tie_text(lg)
+                     else sprintf("%d of %d held equal across occasions",
+                                  length(lg$invariant_items), lg$n_items))))
   cat(sprintf("Transitions        : %s\n",
               if (isTRUE(x$tau_homogeneous))
                 "one table, shared by every pair of occasions"
@@ -1260,6 +1265,13 @@ summary.lta_model <- function(object, digits = 3, ...) {
 
   cat("\nTRANSITION PROBABILITIES (tau)\n")
   cat("Rows: status at the earlier occasion. Columns: status at the later one.\n")
+  if (length(object$longitudinal$invariant_statuses))
+    cat(sprintf(paste0("Staying in a status means the same thing over time\n",
+                       "only for %s, %s.\n"),
+                .lta_status_list(object$longitudinal$invariant_statuses),
+                if (is.null(object$longitudinal$constraints))
+                  "held equal across occasions"
+                else "between the occasions it is held equal at"))
   if (isTRUE(object$tau_homogeneous))
     cat("A single matrix is shared by every pair of adjacent occasions.\n")
 
@@ -1319,6 +1331,23 @@ summary.lta_model <- function(object, digits = 3, ...) {
   invisible(object)
 }
 
+# "status 1" / "statuses 1, 2" for the status-tie lines of the printout.
+.lta_status_list <- function(st, capital = FALSE) {
+  w <- if (length(st) == 1L) "status" else "statuses"
+  if (capital) w <- paste0(toupper(substr(w, 1, 1)), substring(w, 2))
+  paste(w, paste(st, collapse = ", "))
+}
+
+# The header's item-parameter phrase for a tie by status.
+.lta_status_tie_text <- function(lg) {
+  what <- if (identical(lg$invariant_params, "means")) "means" else "items"
+  items <- if (is.null(lg$status_groups)) lg$n_items else
+    sum(!vapply(lg$status_groups, is.null, logical(1))) + length(lg$invariant_items)
+  sprintf("%s %s equal over time%s", .lta_status_list(lg$invariant_statuses),
+          what, if (items < lg$n_items) sprintf(" (%d of %d items)", items,
+                                                lg$n_items) else "")
+}
+
 #' @export
 measurement_summary.lta_model <- function(object, ...) {
   lg  <- object$longitudinal
@@ -1328,6 +1357,10 @@ measurement_summary.lta_model <- function(object, ...) {
   cat("=========================================================\n")
   if (inv)
     cat("Held equal across occasions; one set shown.\n")
+  if (length(lg$invariant_statuses))
+    cat(sprintf("%s: the same values at every occasion%s.\n",
+                .lta_status_list(lg$invariant_statuses, capital = TRUE),
+                if (identical(lg$invariant_params, "means")) " (means)" else ""))
   occasions <- if (inv) 1L else seq_len(lg$n_times)
   for (t in occasions) {
     if (!inv) cat(sprintf("\n--- %s ---\n", lg$time_labels[t]))

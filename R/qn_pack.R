@@ -456,6 +456,12 @@
 }
 
 .qn_pack_blocks <- function(mm) {
+  # A tie on some statuses of an item is a constraint inside a block's
+  # columns, which the per-block item packing below cannot express: it would
+  # pack every cell of such an item as free and undo the tie. Decline, so the
+  # fit is EM's (the latent transition finish packs these through
+  # .lta_par_layout() instead, where it can).
+  if (length(mm$status_groups)) return(NULL)
   if (length(mm$invariant_params)) {
     if (!all(vapply(mm$models, .step1_family, character(1)) %in%
              c("gaussian_diag", "gaussian_unit"))) return(NULL)

@@ -75,10 +75,18 @@
     # its cells across the blocks.
     shared <- if ("covariances" %in% mm$invariant_params) seq_len(J)
               else mm$invariant_items
-    if (!length(shared)) return(gs)
+    sg <- mm$status_groups
+    if (!length(shared) && !length(sg)) return(gs)
     item <- vapply(gs, function(g) (g$cols[1] - offset - 1L) %% J + 1L, 1L)
     cls  <- vapply(gs, `[[`, 1L, "class")
     key  <- ifelse(item %in% shared, paste(cls, item), paste0("u", seq_along(gs)))
+    # A status tied over some occasions (variances included) pools its cells
+    # over those occasions only.
+    for (i in seq_along(gs)) for (g in sg[[item[i]]]) {
+      if (isTRUE(g$means_only) || length(g$grp) < 2L) next
+      if (cls[i] %in% g$ks && gs[[i]]$blocks[1] %in% g$grp)
+        key[i] <- paste("s", cls[i], item[i], paste(g$grp, collapse = ","))
+    }
     return(lapply(split(gs, factor(key, unique(key))), function(s)
       group(s[[1]]$class, unlist(lapply(s, `[[`, "cols")),
             unlist(lapply(s, `[[`, "blocks")))))

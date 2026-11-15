@@ -689,7 +689,11 @@ joint_coefficients <- function(fit) {
          call. = FALSE)
   # Dot-prefixed names are the package's own internal hand-offs to
   # fit_lta(), which reads them from its `...`.
-  bad <- setdiff(nms[!startsWith(nms, ".")], names(formals(fit_lta)))
+  # The ties across occasions (`constraints`, `invariant_statuses`,
+  # `invariant_params`) are fit_lta()'s, not the joint model's.
+  takes <- setdiff(names(formals(fit_lta)),
+                   c("constraints", "invariant_statuses", "invariant_params"))
+  bad <- setdiff(nms[!startsWith(nms, ".")], takes)
   if (length(bad))
     stop(sprintf(paste0("fit_joint_classes() does not know %s. Arguments in ",
                         "`...` go to fit_lta() (e.g. `weights`, `max_iter`); ",

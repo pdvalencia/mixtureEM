@@ -56,6 +56,34 @@
 #'   the sensible starting point.
 #' @param invariant_items Items held equal across occasions when
 #'   `measurement_invariance = "partial"`, given by name or position.
+#' @param invariant_statuses Statuses held equal across occasions when
+#'   `measurement_invariance = "partial"`, the others being estimated at each
+#'   occasion: partial invariance by status rather than by item. A status that
+#'   means the same thing at every wave can then sit beside one that changes
+#'   (Johnson, 2021). The statuses named are tied on the items in
+#'   `invariant_items`, or on every item when that is `NULL`. Statuses are
+#'   interchangeable before the fit, so `invariant_statuses = 1:3` asks for
+#'   three tied statuses and the search finds which; the fit keeps those
+#'   numbers for them, and `order_by_size` sorts the tied and the free
+#'   statuses each among themselves. Naming every status is
+#'   `measurement_invariance = "partial"` on the same items. Only for a tied
+#'   status does staying in it describe stability of the same profile, which
+#'   is why the transition table says which statuses those are. Not yet
+#'   available with a mixed measurement block.
+#' @param constraints Equalities across occasions cell by cell, for a tie
+#'   the shortcut above cannot write (a status held equal at some occasions
+#'   only). A data frame with one row per (occasion, item, status) and the
+#'   columns `block` (the occasion, by number or label), `item`, `class` (the
+#'   status), `label` and, for continuous items, `parameter` (`"mean"` or
+#'   `"variance"`; omitted, both). Rows sharing a label are held equal; a
+#'   label ties one item's parameter for one status, across two or more
+#'   occasions. Use with `measurement_invariance = "partial"` and none of
+#'   `invariant_items`, `invariant_statuses` or `invariant_params`. Fixed
+#'   values are not available on occasions yet.
+#' @param invariant_params For continuous items with `invariant_statuses`:
+#'   which of a tied status's parameters are held equal, `"means"` alone
+#'   (the variances estimated at each occasion) or `c("means", "covariances")`
+#'   (the default, both).
 #' @param transition_invariance Whether the transition probabilities are held
 #'   equal across occasions. `"none"` (the default) estimates a separate matrix
 #'   for each pair of adjacent occasions; `"full"` shares one matrix throughout.
@@ -689,6 +717,9 @@ fit_lta <- function(indicators,
                     measurement = "binary",
                     measurement_invariance = c("full", "none", "partial"),
                     invariant_items = NULL,
+                    invariant_statuses = NULL,
+                    invariant_params = NULL,
+                    constraints = NULL,
                     transition_invariance = c("none", "full", "slopes"),
                     forbidden_transitions = NULL,
                     n_classes = 1,
@@ -1007,8 +1038,12 @@ fit_lta <- function(indicators,
     }
   }
 
-  spec   <- .resolve_invariance(time_invariance, invariant_items,
-                               prep$item_names, measurement)
+  spec   <- .resolve_status_invariance(time_invariance, invariant_items,
+                                      invariant_statuses, invariant_params,
+                                      prep$item_names, measurement,
+                                      as.integer(n_statuses),
+                                      prep$n_times, constraints,
+                                      prep$time_labels)
   engine <- .longitudinal_measurement_spec(measurement, prep$X, prep$n_items,
                                            prep$n_times)
   prep$X <- engine$X
@@ -1357,11 +1392,13 @@ fit_lta <- function(indicators,
     group_info      = group_info,
     group_effects   = if (is.null(group)) NULL else group_effects,
     bayes_constants = bayes_constants,
-    mm              = time_blocks_model(K, prep$n_items, Tn,
-                                        sub_model       = engine$sub_model,
-                                        invariant_items = spec$invariant_items,
-                                        max_val         = engine$max_val,
-                                        cats            = engine$cats),
+    mm              = .with_status_groups(
+                        time_blocks_model(K, prep$n_items, Tn,
+                                          sub_model       = engine$sub_model,
+                                          invariant_items = spec$invariant_items,
+                                          max_val         = engine$max_val,
+                                          cats            = engine$cats),
+                        spec$status_groups),
     ri              = .lta_ri_init(random_intercept, n_quadrature, n_ri),
     dif             = if (is.null(predictors_items)) NULL else
       .lta_dif_init(predictors_items, n, K, prep$n_items, "predictors_items",
@@ -2086,6 +2123,10 @@ fit_lta <- function(indicators,
     time_labels     = prep$time_labels,
     time_invariance = time_invariance,
     invariant_items = spec$invariant_items,
+    invariant_statuses = spec$invariant_statuses,
+    invariant_params   = spec$invariant_params,
+    status_groups   = spec$status_groups,
+    constraints     = spec$constraints,
     wave_missing    = prep$wave_missing,
     measurement     = measurement,
     binary_recode   = engine$recode
@@ -2812,7 +2853,12 @@ fit_lta <- function(indicators,
   # together. The ordering is by Time 1 prevalence in the mixture as a whole.
   weight <- if (C == 1L) 1 else state$class_weights
   delta1 <- Reduce(`+`, Map(function(d, w) d * w, state$delta_c, weight))
-  ord <- order(delta1, decreasing = TRUE)
+  # Statuses tied over occasions on different cells are not interchangeable:
+  # each set of statuses tied the same way is sorted among itself, so a status
+  # the user named as tied keeps a tied number (one set when nothing is tied).
+  ord <- seq_len(K)
+  for (s in .lta_exchangeable_statuses(state))
+    ord[s] <- s[order(delta1[s], decreasing = TRUE)]
   if (identical(ord, seq_len(K))) return(state)
 
   perm_mats <- function(l) lapply(l, function(m) m[ord, ord, drop = FALSE])
@@ -3179,6 +3225,198 @@ fit_lta <- function(indicators,
 .lta_invariant_items <- function(state) {
   state$mm$invariant_items %||% state$longitudinal$invariant_items %||%
     integer(0)
+}
+
+# The (occasions, statuses) groups sharing one parameter vector for item j
+# (.blocks_item_groups(), R/time_blocks.R): one group for an invariant item,
+# one per occasion for a free one, and a mix for an item tied for some
+# statuses only. Every reader that walks an item's free parameters walks these.
+.lta_item_groups <- function(state, j) .blocks_item_groups(state$mm, j)
+
+# Sets of statuses whose labels can be exchanged: statuses tied over the same
+# occasions on the same items. All K together when nothing is tied by status.
+.lta_exchangeable_statuses <- function(state) {
+  K  <- state$n_statuses
+  sg <- state$mm$status_groups
+  if (!length(sg)) return(list(seq_len(K)))
+  sig <- vapply(seq_len(K), function(k) paste(unlist(lapply(seq_along(sg),
+    function(j) vapply(sg[[j]], function(g)
+      if (k %in% g$ks && length(g$grp) > 1L)
+        paste0(j, ":", paste(g$grp, collapse = ","), if (isTRUE(g$means_only)) "m")
+      else "", character(1)))), collapse = "|"), character(1))
+  unname(split(seq_len(K), factor(sig, unique(sig))))
+}
+
+# A constraint table on a latent transition model: label rows that hold one
+# item's parameters for one status equal across some occasions (`block` names
+# the occasion, by number or label). Each label is one item and one status;
+# fixed values and ties across items or statuses are not available on
+# occasions. Continuous items: a label on the means alone leaves the variances
+# free at each occasion; a variance tie needs the means tied over the same
+# occasions. Returns per-item tie requests for .status_groups_build().
+.lta_constraint_ties <- function(cn, item_names, K, Tn, time_labels,
+                                 measurement) {
+  if (!is.data.frame(cn) || !nrow(cn))
+    stop("`constraints` must be a data frame with columns `block` (the ",
+         "occasion), `item`, `class` (the status) and `label`.", call. = FALSE)
+  miss <- setdiff(c("block", "item", "class", "label"), names(cn))
+  if (length(miss))
+    stop(sprintf("`constraints` on a latent transition model needs the column%s %s.",
+                 if (length(miss) > 1L) "s" else "",
+                 paste0("`", miss, "`", collapse = ", ")), call. = FALSE)
+  if ("value" %in% names(cn) && any(!is.na(cn$value)))
+    stop("Fixed values (`value`) are not available on a latent transition ",
+         "model's items yet; `constraints` here holds equalities across ",
+         "occasions (`label`).", call. = FALSE)
+  if (anyNA(cn$label))
+    stop("Every row of `constraints` needs a `label`.", call. = FALSE)
+  cont <- identical(measurement, "continuous")
+  par <- if ("parameter" %in% names(cn)) as.character(cn$parameter) else
+    rep(NA_character_, nrow(cn))
+  par[is.na(par)] <- if (cont) "both" else "probability"
+  ok_par <- if (cont) c("mean", "variance", "both") else "probability"
+  if (any(!par %in% ok_par))
+    stop(sprintf("`parameter` here is %s.", paste0("\"", setdiff(ok_par, "both"),
+                                                   "\"", collapse = " or ")),
+         call. = FALSE)
+  occ <- if (is.numeric(cn$block)) as.integer(cn$block) else {
+    b <- match(as.character(cn$block), time_labels)
+    b[is.na(b)] <- suppressWarnings(as.integer(as.character(cn$block)[is.na(b)]))
+    b
+  }
+  if (anyNA(occ) || any(occ < 1L | occ > Tn))
+    stop(sprintf("`block` must name an occasion (1 to %d or its label).", Tn),
+         call. = FALSE)
+  j <- if (is.numeric(cn$item)) as.integer(cn$item) else
+    match(as.character(cn$item), item_names)
+  if (anyNA(j) || any(j < 1L | j > length(item_names)))
+    stop("`item` must name an item of one occasion (e.g. \"",
+         item_names[1], "\"), by name or position.", call. = FALSE)
+  k <- suppressWarnings(as.integer(cn$class))
+  if (anyNA(k) || any(k < 1L | k > K))
+    stop(sprintf("`class` must be a status number between 1 and %d.", K),
+         call. = FALSE)
+  key <- paste(j, k)
+  cells <- list()
+  for (L in unique(cn$label)) {
+    i <- which(cn$label == L)
+    if (length(unique(key[i])) > 1L || length(unique(par[i])) > 1L)
+      stop(sprintf(paste0("Label \"%s\" in `constraints` ties different items, ",
+                          "statuses or parameters; on occasions a label ties one ",
+                          "item's parameter for one status across occasions."), L),
+           call. = FALSE)
+    if (length(unique(occ[i])) < 2L)
+      stop(sprintf("Label \"%s\" names a single occasion; it ties nothing.", L),
+           call. = FALSE)
+    cells[[length(cells) + 1L]] <- list(j = j[i[1]], k = k[i[1]],
+                                        par = par[i[1]], occ = sort(unique(occ[i])))
+  }
+  ties <- vector("list", length(item_names))
+  for (key_jk in unique(vapply(cells, function(x) paste(x$j, x$k), ""))) {
+    cs <- Filter(function(x) paste(x$j, x$k) == key_jk, cells)
+    pars <- vapply(cs, `[[`, "", "par")
+    mean_occ <- Find(function(x) x$par %in% c("mean", "both", "probability"), cs)
+    var_occ  <- Find(function(x) x$par %in% c("variance", "both"), cs)
+    if (anyDuplicated(pars) || (cont && is.null(mean_occ)) ||
+        (!is.null(var_occ) && !identical(var_occ$occ, mean_occ$occ)))
+      stop(sprintf(paste0("Item %s, status %d: a variance held equal across ",
+                          "occasions needs its mean held equal over the same ",
+                          "occasions, by one label each."),
+                   item_names[cs[[1]]$j], cs[[1]]$k), call. = FALSE)
+    jj <- cs[[1]]$j
+    ties[[jj]] <- c(ties[[jj]], list(list(ks = cs[[1]]$k, occ = mean_occ$occ,
+                                          means_only = cont && is.null(var_occ))))
+  }
+  ties
+}
+
+.with_status_groups <- function(mm, groups) {
+  mm$status_groups <- groups
+  mm
+}
+
+# `invariant_statuses` (and `invariant_params`) on top of the item-level rule:
+# the statuses named are held equal across occasions on the items named in
+# `invariant_items` (all items when it is NULL); every other cell is free. An
+# item tied for every status ends on the ordinary invariant-item path, so
+# naming all statuses is `"partial"` with those items, and naming all items too
+# is `"full"`.
+.resolve_status_invariance <- function(time_invariance, invariant_items,
+                                       invariant_statuses, invariant_params,
+                                       item_names, measurement, K, Tn,
+                                       constraints = NULL, time_labels = NULL) {
+  if (!is.null(constraints)) {
+    if (time_invariance != "partial" || !is.null(invariant_items) ||
+        !is.null(invariant_statuses) || !is.null(invariant_params))
+      stop("`constraints` on a latent transition model says itself which ",
+           "cells are equal across occasions: use it with ",
+           "`measurement_invariance = \"partial\"` and without ",
+           "`invariant_items`, `invariant_statuses` or `invariant_params`.",
+           call. = FALSE)
+    if (is.list(measurement))
+      stop("`constraints` is not available yet for a mixed measurement block.",
+           call. = FALSE)
+    ties <- .lta_constraint_ties(constraints, item_names, K, Tn, time_labels,
+                                 measurement)
+    b <- .status_groups_build(ties, K, length(item_names), Tn)
+    st <- sort(unique(unlist(lapply(ties, function(r)
+      unlist(lapply(r, `[[`, "ks"))))))
+    means_only <- any(unlist(lapply(ties, function(r)
+      vapply(r, function(x) isTRUE(x$means_only), logical(1)))))
+    return(list(invariant_items = sort(b$whole), status_groups = b$groups,
+                invariant_statuses = st,
+                invariant_params = if (means_only) "means",
+                constraints = constraints))
+  }
+  if (is.null(invariant_statuses)) {
+    if (!is.null(invariant_params))
+      stop("`invariant_params` says which parameters of the statuses in ",
+           "`invariant_statuses` are held equal; give `invariant_statuses` too.",
+           call. = FALSE)
+    out <- .resolve_invariance(time_invariance, invariant_items, item_names,
+                               measurement)
+    return(c(out, list(status_groups = NULL, invariant_statuses = NULL,
+                       invariant_params = NULL)))
+  }
+  if (time_invariance != "partial")
+    stop("`invariant_statuses` needs `measurement_invariance = \"partial\"`.",
+         call. = FALSE)
+  if (is.list(measurement))
+    stop("`invariant_statuses` is not available yet for a mixed measurement ",
+         "block; tie whole items with `invariant_items` instead.", call. = FALSE)
+  st <- suppressWarnings(as.integer(invariant_statuses))
+  if (anyNA(st) || any(st < 1L | st > K) || any(st != invariant_statuses))
+    stop(sprintf("`invariant_statuses` must be status numbers between 1 and %d.",
+                 K), call. = FALSE)
+  st <- sort(unique(st))
+  J  <- length(item_names)
+  items <- if (is.null(invariant_items)) seq_len(J) else
+    .resolve_invariance("partial", invariant_items, item_names,
+                        measurement)$invariant_items
+  params <- c("means", "covariances")
+  if (!is.null(invariant_params)) {
+    if (!identical(measurement, "continuous"))
+      stop("`invariant_params` applies to continuous items only; a ",
+           "categorical item's probabilities are one parameter vector.",
+           call. = FALSE)
+    bad <- setdiff(invariant_params, params)
+    if (length(bad))
+      stop("`invariant_params` takes \"means\" and/or \"covariances\" ",
+           "(the variances).", call. = FALSE)
+    if (!"means" %in% invariant_params)
+      stop("Holding a status's variances equal across occasions while its ",
+           "means move is not available; use `invariant_params = \"means\"` ",
+           "or both.", call. = FALSE)
+    params <- intersect(params, invariant_params)
+  }
+  means_only <- identical(params, "means")
+  ties <- vector("list", J)
+  for (j in items)
+    ties[[j]] <- list(list(ks = st, occ = seq_len(Tn), means_only = means_only))
+  b <- .status_groups_build(ties, K, J, Tn)
+  list(invariant_items = sort(b$whole), status_groups = b$groups,
+       invariant_statuses = st,
+       invariant_params = if (identical(measurement, "continuous")) params)
 }
 
 .lta_scores_supported <- function(state, shared_ok = FALSE) {
@@ -3670,11 +3908,9 @@ fit_lta <- function(indicators,
   fam <- class(state$mm$models[[1]])[1]
   if (fam %in% c("bernoulli", "bernoulli_nan")) {
     conditional <- FALSE
-    inv <- .lta_invariant_items(state)
     for (j in seq_len(J)) {
-      ts_groups <- if (j %in% inv) list(seq_len(Tn)) else
-        lapply(seq_len(Tn), identity)
-      for (grp in ts_groups) {
+      for (g in .lta_item_groups(state, j)) {
+        grp <- g$grp; ks <- g$ks
         # Summed under `weights`, sum_i w_i obs_i gam_ik (x_i - rho_k) is two
         # cross-products with the posterior, never its n x K rows.
         s <- if (is.null(weights)) matrix(0, n, K) else numeric(K)
@@ -3692,9 +3928,9 @@ fit_lta <- function(indicators,
           }
         }
         if (is.null(weights))
-          add_block(s, NULL, NULL, sprintf("rho[item %d]", j))
-        else add_block(matrix(s, 1L), NULL, NULL, sprintf("rho[item %d]", j),
-                       summed = TRUE)
+          add_block(s[, ks, drop = FALSE], NULL, NULL, sprintf("rho[item %d]", j))
+        else add_block(matrix(s, 1L)[, ks, drop = FALSE], NULL, NULL,
+                       sprintf("rho[item %d]", j), summed = TRUE)
       }
     }
   } else if (fam %in% c("gaussian_diag", "gaussian_diag_nan",
@@ -3703,14 +3939,15 @@ fit_lta <- function(indicators,
     # is fully unconditional -- the same status the Bernoulli branch above
     # already gets.
     conditional <- FALSE
-    inv <- .lta_invariant_items(state)
     for (j in seq_len(J)) {
-      ts_groups <- if (j %in% inv) list(seq_len(Tn)) else
-        lapply(seq_len(Tn), identity)
-      for (grp in ts_groups) {
+      for (g in .lta_item_groups(state, j)) {
+        grp <- g$grp; ks <- g$ks
         has_var <- !is.null(state$mm$models[[grp[1]]]$parameters$covariances)
         s_mu <- matrix(0, n, K)
         s_v  <- if (has_var) matrix(0, n, K) else NULL
+        # A means-only group keeps one variance per occasion: a log-sd block
+        # per occasion after the shared mean block (.lta_par_layout()).
+        s_vt <- list()
         for (tt in grp) {
           xj  <- X[, .time_block_cols(tt, J)[j]]
           sub <- state$mm$models[[tt]]
@@ -3719,16 +3956,25 @@ fit_lta <- function(indicators,
           obs <- !is.na(xj); xj[!obs] <- 0
           resid <- matrix(xj, n, K) - matrix(mu, n, K, byrow = TRUE)
           s_mu <- s_mu + gam[[tt]] * sweep(resid, 2, v, "/") * obs
-          if (has_var)
-            s_v <- s_v + gam[[tt]] *
-              (sweep(resid^2, 2, v, "/") - 1) * obs
+          if (has_var) {
+            s_t <- gam[[tt]] * (sweep(resid^2, 2, v, "/") - 1) * obs
+            s_v <- s_v + s_t
+            s_vt[[length(s_vt) + 1L]] <- s_t
+          }
         }
-        add_block(s_mu, NULL, NULL, sprintf("mu[item %d]", j))
+        add_block(s_mu[, ks, drop = FALSE], NULL, NULL, sprintf("mu[item %d]", j))
+        if (has_var && isTRUE(g$means_only)) {
+          for (s_t in s_vt)
+            add_block(s_t[, ks, drop = FALSE], NULL, NULL,
+                      sprintf("log_sd[item %d]", j))
+          next
+        }
         # Log-sd scale: d(loglik)/d(log sigma) = (x - mu)^2 / sigma^2 - 1,
         # the same reparameterisation R/em_core.R's refine_lbfgs() uses for
         # the plain mixture engine's Gaussian variances.
         if (has_var)
-          add_block(s_v, NULL, NULL, sprintf("log_sd[item %d]", j))
+          add_block(s_v[, ks, drop = FALSE], NULL, NULL,
+                    sprintf("log_sd[item %d]", j))
       }
     }
   } else if (fam %in% c("ordinal", "ordinal_nan")) {
@@ -3736,11 +3982,9 @@ fit_lta <- function(indicators,
     # one status-posterior `gam[[tt]]` in place of a node-and-status joint
     # posterior), so it reuses the same .ordinal_theta_score_block() helper.
     conditional <- FALSE
-    inv <- .lta_invariant_items(state)
     for (j in seq_len(J)) {
-      ts_groups <- if (j %in% inv) list(seq_len(Tn)) else
-        lapply(seq_len(Tn), identity)
-      for (grp in ts_groups) {
+      for (g in .lta_item_groups(state, j)) {
+        grp <- g$grp; ks <- g$ks
         m       <- state$mm$models[[grp[1]]]
         cats    <- m$cats
         Sj      <- cats[j]
@@ -3753,7 +3997,9 @@ fit_lta <- function(indicators,
           s  <- s + .ordinal_theta_score_block(theta_j, 0, xj, gam[[tt]], Sj,
                                                w = weights)
         }
-        add_block(s, NULL, NULL, sprintf("theta[item %d]", j), summed = TRUE)
+        sel <- as.vector(outer(ks, (seq_len(Sj - 1L) - 1L) * K, "+"))
+        add_block(s[, sel, drop = FALSE], NULL, NULL, sprintf("theta[item %d]", j),
+                  summed = TRUE)
       }
     }
   }

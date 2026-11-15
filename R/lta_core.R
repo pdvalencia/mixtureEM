@@ -963,20 +963,28 @@
                                 "gaussian_unit", "gaussian_unit_nan")) "mu"
             else stop("`.lta_par_layout()` does not recognise measurement ",
                      "family '", fam, "'.", call. = FALSE)
-    inv <- .lta_invariant_items(state)
+    # One block per group of cells sharing a parameter vector
+    # (.lta_item_groups()): `ks` names the statuses it holds, all K unless the
+    # item is tied for some statuses only. A means-only group carries one
+    # variance block per occasion after its shared means.
     for (j in seq_len(J)) {
-      grps <- if (j %in% inv) list(seq_len(Tn)) else lapply(seq_len(Tn), identity)
-      for (grp in grps) {
+      for (g in .lta_item_groups(state, j)) {
+        grp <- g$grp; ks <- g$ks; nk <- length(ks)
         if (kind == "theta") {
           cats <- state$mm$models[[grp[1]]]$cats
           out[[length(out) + 1L]] <- list(kind = "theta", j = j, grp = grp,
-                                          len = K * (cats[j] - 1L))
+                                          ks = ks, len = nk * (cats[j] - 1L))
           next
         }
-        out[[length(out) + 1L]] <- list(kind = kind, j = j, grp = grp, len = K)
+        out[[length(out) + 1L]] <- list(kind = kind, j = j, grp = grp, ks = ks,
+                                        len = nk)
         if (kind == "mu" &&
-            !is.null(state$mm$models[[grp[1]]]$parameters$covariances))
-          out[[length(out) + 1L]] <- list(kind = "log_sd", j = j, grp = grp, len = K)
+            !is.null(state$mm$models[[grp[1]]]$parameters$covariances)) {
+          vg <- if (isTRUE(g$means_only)) as.list(grp) else list(grp)
+          for (gv in vg)
+            out[[length(out) + 1L]] <- list(kind = "log_sd", j = j, grp = gv,
+                                            ks = ks, len = nk)
+        }
       }
     }
   }
@@ -1046,19 +1054,20 @@
         if (is.null(b$free)) v else v[b$free]
       },
       rho = {
-        p <- state$mm$models[[b$grp[1]]]$parameters$pis[, b$j]
+        p <- state$mm$models[[b$grp[1]]]$parameters$pis[b$ks %||% seq_len(K), b$j]
         stats::qlogis(pmin(pmax(p, 1e-12), 1 - 1e-12))
       },
-      mu = state$mm$models[[b$grp[1]]]$parameters$means[, b$j],
-      log_sd = 0.5 * log(state$mm$models[[b$grp[1]]]$parameters$covariances[, b$j]),
+      mu = state$mm$models[[b$grp[1]]]$parameters$means[b$ks %||% seq_len(K), b$j],
+      log_sd = 0.5 * log(state$mm$models[[b$grp[1]]]$parameters$covariances[
+        b$ks %||% seq_len(K), b$j]),
       theta = if (!is.null(state$ri)) {
         cols <- .ordinal_theta_cols(state$ri$cats, b$j)
         as.vector(state$ri$theta[, cols, drop = FALSE])
       } else {
         m    <- state$mm$models[[b$grp[1]]]
         cols <- .ordinal_theta_cols(m$cats, b$j)
-        as.vector(.ordinal_theta_from_pis(m$parameters$pis, m$cats)[, cols,
-                                                                     drop = FALSE])
+        as.vector(.ordinal_theta_from_pis(m$parameters$pis, m$cats)[
+          b$ks %||% seq_len(K), cols, drop = FALSE])
       },
       alpha  = state$ri$A[, b$j],
       lambda = state$ri$L[b$j, ],
@@ -1132,11 +1141,13 @@
       if (by_origin) state$tau_beta[[b$i_mat]][[b$k]] <- B
       else state$tau_beta[[b$i_mat]] <- B
     } else if (b$kind == "rho") {
+      ks <- b$ks %||% seq_len(K)
       for (tt in b$grp)
-        state$mm$models[[tt]]$parameters$pis[, b$j] <- stats::plogis(v)
+        state$mm$models[[tt]]$parameters$pis[ks, b$j] <- stats::plogis(v)
     } else if (b$kind == "log_sd") {
+      ks <- b$ks %||% seq_len(K)
       for (tt in b$grp)
-        state$mm$models[[tt]]$parameters$covariances[, b$j] <- exp(2 * v)
+        state$mm$models[[tt]]$parameters$covariances[ks, b$j] <- exp(2 * v)
     } else if (b$kind == "theta" && !is.null(state$ri)) {
       cats <- state$ri$cats
       cols <- .ordinal_theta_cols(cats, b$j)
@@ -1145,11 +1156,12 @@
       m    <- state$mm$models[[b$grp[1]]]
       cats <- m$cats
       Sj   <- cats[b$j]
-      theta_j <- matrix(v, K, Sj - 1L)
+      ks   <- b$ks %||% seq_len(K)
+      theta_j <- matrix(v, length(ks), Sj - 1L)
       probs   <- .ordinal_cat_probs(theta_j, shift = 0, cats_j = Sj)
       cols    <- .ordinal_pis_cols(cats, b$j)
       for (tt in b$grp)
-        state$mm$models[[tt]]$parameters$pis[, cols] <- probs
+        state$mm$models[[tt]]$parameters$pis[ks, cols] <- probs
     } else if (b$kind == "alpha") {
       state$ri$A[, b$j] <- v
     } else if (b$kind == "lambda") {
@@ -1168,8 +1180,9 @@
     } else if (b$kind == "distal_logit") {
       state$mm$distal$prob[, b$p] <- stats::plogis(v)
     } else {
+      ks <- b$ks %||% seq_len(K)
       for (tt in b$grp)
-        state$mm$models[[tt]]$parameters$means[, b$j] <- v
+        state$mm$models[[tt]]$parameters$means[ks, b$j] <- v
     }
   }
   # Covariate models don't write state$delta_c/tau_c above -- they replace
@@ -1300,6 +1313,18 @@
       }
       M[g, j] <- if (den == 0) 0.5 else num / den
     }
+  }
+  # An item tied for some statuses only: each multi-occasion group's pooled
+  # marginal, keyed "j:occasions", so the prior never rescans the data.
+  sg <- state$mm$status_groups
+  if (length(sg)) {
+    pooled <- list()
+    for (j in seq_along(sg)) for (g in sg[[j]]) if (length(g$grp) > 1L) {
+      key <- paste0(j, ":", paste(g$grp, collapse = ","))
+      if (is.null(pooled[[key]]))
+        pooled[[key]] <- .lta_rho_prior_marginal(state, X, list(j = j, grp = g$grp))
+    }
+    attr(M, "pooled") <- pooled
   }
   M
 }
@@ -1440,17 +1465,22 @@
   a_cat <- .bayes_alpha(state$mm$models[[1]], "categorical")
   if (a_cat > 0 && fam %in% c("bernoulli", "bernoulli_nan")) {
     if (is.null(marginals)) marginals <- .lta_prior_marginals(state, X)
-    inv <- .lta_invariant_items(state)
     for (j in seq_len(state$n_items)) {
-      grps <- if (j %in% inv) list(seq_len(Tn)) else lapply(seq_len(Tn), identity)
-      for (g in grps) {
-        g <- .lta_prior_occasions(state, g, j)
+      # An item tied for some statuses only centres each group on its own
+      # occasions' pooled marginal, which the per-occasion table does not hold.
+      partial <- !is.null(state$mm$status_groups[[j]])
+      for (gg in .lta_item_groups(state, j)) {
+        g <- .lta_prior_occasions(state, gg$grp, j)
         if (!length(g)) next
         rows <- .lta_prior_rows(state, g[1], j)
-        if (!length(rows)) next
-        p  <- pmin(pmax(state$mm$models[[g[1]]]$parameters$pis[rows, j],
+        use  <- if (partial) rows[rows %in% gg$ks] else rows
+        if (!length(use)) next
+        p  <- pmin(pmax(state$mm$models[[g[1]]]$parameters$pis[use, j],
                         1e-300), 1 - 1e-300)
-        mj <- marginals[g[1], j]
+        mj <- if (partial && length(g) > 1L)
+          attr(marginals, "pooled")[[paste0(j, ":", paste(g, collapse = ","))]] %||%
+            .lta_rho_prior_marginal(state, X, list(j = j, grp = g))
+        else marginals[g[1], j]
         val <- val + length(g) * (a_cat / length(rows)) *
           sum(mj * log(p) + (1 - mj) * log1p(-p))
       }
@@ -1459,20 +1489,19 @@
     # Mirrors .lta_ri_log_prior()'s ordinal arm exactly (fact (j)): the same
     # (a_cat / K) mass per occasion, spread over this item's S_r categories by
     # its weighted observed marginal rather than a single Bernoulli marginal.
-    inv  <- .lta_invariant_items(state)
     cats <- state$mm$models[[1]]$cats
     for (j in seq_len(state$n_items)) {
       Sj   <- cats[j]
       cols <- .ordinal_pis_cols(cats, j)
       mj   <- .lta_ri_item_marginal_ordinal(X, state$weights_vec,
                                             state$n_items, Tn, j, Sj)
-      grps <- if (j %in% inv) list(seq_len(Tn)) else lapply(seq_len(Tn), identity)
-      for (g in grps) {
-        g <- .lta_prior_occasions(state, g, j)
+      for (gg in .lta_item_groups(state, j)) {
+        g <- .lta_prior_occasions(state, gg$grp, j)
         if (!length(g)) next
         rows <- .lta_prior_rows(state, g[1], j)
-        if (!length(rows)) next
-        p <- pmin(pmax(state$mm$models[[g[1]]]$parameters$pis[rows, cols,
+        use  <- if (length(gg$ks) == state$n_statuses) rows else rows[rows %in% gg$ks]
+        if (!length(use)) next
+        p <- pmin(pmax(state$mm$models[[g[1]]]$parameters$pis[use, cols,
                                                               drop = FALSE],
                        1e-300), 1 - 1e-300)
         val <- val + length(g) * (a_cat / length(rows)) *
@@ -1569,10 +1598,15 @@
       occ   <- .lta_prior_occasions(state, b$grp, b$j)
       rows  <- if (length(occ)) .lta_prior_rows(state, occ[1], b$j) else integer(0)
       a_rho <- length(occ) * a_cat / max(length(rows), 1L)
-      val <- val + a_rho * sum((mj * log(p) + (1 - mj) * log1p(-p))[rows])
+      # A block holding some statuses only (a tie by status) prices those.
+      sel  <- b$ks %||% seq_len(K)
+      use  <- if (is.null(b$ks)) rows else rows[rows %in% sel]
+      val <- val + a_rho * sum((mj * log(p) + (1 - mj) * log1p(-p))[use])
       # On the logit scale the derivative collapses to a_rho * (m_j - rho).
-      g[rows] <- (a_rho * (mj - p))[rows]
-      h[rows] <- (-a_rho * p * (1 - p))[rows]
+      gk <- hk <- numeric(K)
+      gk[use] <- (a_rho * (mj - p))[use]
+      hk[use] <- (-a_rho * p * (1 - p))[use]
+      g <- gk[sel]; h <- hk[sel]
     } else if (b$kind == "log_sd" && a_var > 0) {
       v  <- state$mm$models[[b$grp[1]]]$parameters$covariances[, b$j]
       s2 <- .lta_var_prior_marginal(state, X, b)
@@ -1581,6 +1615,7 @@
       # a_rho is above -- matching m_step.gaussian_diag()'s posterior mode
       # sigma^2 = (SS + (alpha/K) s^2) / (n + alpha/K).
       a_v <- length(b$grp) * a_var / K
+      v   <- v[b$ks %||% seq_len(K)]
       val <- val - 0.5 * a_v * sum(log(v) + s2 / v)
       g <- a_v * (s2 / v - 1)
       h <- -2 * a_v * s2 / v
@@ -1673,17 +1708,19 @@
                                            state$n_items, state$n_times, b$j, Sj)
       occ   <- .lta_prior_occasions(state, b$grp, b$j)
       rows  <- if (length(occ)) .lta_prior_rows(state, occ[1], b$j) else integer(0)
-      if (length(rows)) {
+      sel <- b$ks %||% seq_len(K)
+      use <- if (is.null(b$ks)) rows else rows[rows %in% sel]
+      if (length(use)) {
         a_rho <- length(occ) * a_cat / length(rows)
-        term  <- .ordinal_theta_prior_term(theta_j[rows, , drop = FALSE], 0,
+        term  <- .ordinal_theta_prior_term(theta_j[use, , drop = FALSE], 0,
                                            mj, Sj)
         val   <- val + a_rho * term$value
         gm    <- matrix(0, K, Sj - 1L)
         hm    <- matrix(0, K, Sj - 1L)
-        gm[rows, ] <- a_rho * term$grad
-        hm[rows, ] <- a_rho * term$hess
-        g     <- as.vector(gm)
-        h     <- as.vector(hm)
+        gm[use, ] <- a_rho * term$grad
+        hm[use, ] <- a_rho * term$hess
+        g     <- as.vector(gm[sel, , drop = FALSE])
+        h     <- as.vector(hm[sel, , drop = FALSE])
       }
     } else if (b$kind == "ri_mass" && alpha > 0) {
       # Mirrors the "class" branch above with Q in place of C, matching the

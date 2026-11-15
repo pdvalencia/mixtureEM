@@ -193,6 +193,7 @@ init_params.blocks <- function(model_state, X, resp, random_state = NULL, ...) {
       model_state$models[[b]] <-
         .copy_item_params(model_state$models[[b]], model_state$models[[1]], inv)
   }
+  model_state <- .project_status_groups(model_state)
   .project_invariant_params(model_state)
 }
 
@@ -208,6 +209,11 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
   Bn  <- model_state$n_blocks
   inv <- model_state$invariant_items
   all_invariant <- length(inv) == J
+  # Statuses tied over occasions on part of an item (.status_groups_build()):
+  # every such item is updated block by block below with the free items, then
+  # its tied cells are overwritten by .blocks_status_mstep(). The means-only
+  # update conditions on the variances the step started from.
+  old_models <- if (length(model_state$status_groups)) model_state$models
 
   # `resp` is either one n x K matrix, used at every block (repeated-measures
   # LCA and multiple-group LCA, where class membership is fixed across the
@@ -306,7 +312,160 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
     }
   }
 
+  if (length(model_state$status_groups))
+    model_state <- .blocks_status_mstep(model_state, X, resp, weights,
+                                        old_models, ...)
   model_state
+}
+
+# ------------------------------------------------------------------------------
+# Partial invariance by status
+# ------------------------------------------------------------------------------
+#
+# An item can be held equal across occasions for some statuses and left free
+# for the others (a status that means the same thing at every wave, beside one
+# that changes). The unit of equality is then a cell, (status, item), not the
+# item. Each item with such a tie carries a list of groups; a group is a set of
+# statuses `ks` and a set of occasions `grp` whose cells share one parameter
+# vector. A fully invariant item is the single group (all statuses, all
+# occasions) and a free item one group per occasion, so the two existing cases
+# are the extremes of this one; they stay on their own paths
+# (`invariant_items`, the per-block update) and only an item tied in part
+# carries groups, which is why no fit without such a tie changes.
+#
+# `means_only` (continuous items): the group shares its means and keeps one
+# variance per occasion.
+
+# Turn per-item tie requests into groups. `ties[[j]]` is NULL or a list of
+# requests list(ks = statuses, occ = occasions, means_only = FALSE). Returns the
+# groups (NULL entries for items without a partial tie) and the items that end
+# up tied whole, which belong on the `invariant_items` path.
+.status_groups_build <- function(ties, K, J, Bn) {
+  groups <- vector("list", J)
+  whole  <- integer(0)
+  for (j in seq_len(J)) {
+    req <- Filter(function(r) length(r$ks) && length(r$occ) > 1L, ties[[j]])
+    if (!length(req)) next
+    if (length(req) == 1L && !isTRUE(req[[1]]$means_only) &&
+        setequal(req[[1]]$ks, seq_len(K)) && setequal(req[[1]]$occ, seq_len(Bn))) {
+      whole <- c(whole, j)
+      next
+    }
+    tied_at <- matrix(FALSE, K, Bn)
+    out <- list()
+    for (r in req) {
+      ks <- sort(unique(as.integer(r$ks))); occ <- sort(unique(as.integer(r$occ)))
+      if (any(tied_at[ks, occ]))
+        stop(sprintf("Item %d: a status is tied over two different sets of occasions.", j),
+             call. = FALSE)
+      tied_at[ks, occ] <- TRUE
+      out[[length(out) + 1L]] <- list(grp = occ, ks = ks,
+                                      means_only = isTRUE(r$means_only))
+    }
+    for (b in seq_len(Bn)) {
+      ks <- which(!tied_at[, b])
+      if (length(ks)) out[[length(out) + 1L]] <- list(grp = b, ks = ks,
+                                                      means_only = FALSE)
+    }
+    groups[[j]] <- out
+  }
+  list(groups = if (any(!vapply(groups, is.null, logical(1)))) groups,
+       whole = whole)
+}
+
+# The groups of item j, whichever path it is on.
+.blocks_item_groups <- function(mm, j) {
+  sg <- mm$status_groups[[j]]
+  if (!is.null(sg)) return(sg)
+  K <- mm$n_components; Bn <- mm$n_blocks
+  if (j %in% mm$invariant_items)
+    return(list(list(grp = seq_len(Bn), ks = seq_len(K), means_only = FALSE)))
+  lapply(seq_len(Bn), function(b) list(grp = b, ks = seq_len(K),
+                                       means_only = FALSE))
+}
+
+# Copy item j's parameters for statuses `ks` from `src` into `dst`.
+.copy_cell_params <- function(dst, src, j, ks, which = c("pis", "means",
+                                                         "covariances")) {
+  cols <- .em_item_cols(src, j)
+  for (nm in which)
+    if (!is.null(src$parameters[[nm]]))
+      dst$parameters[[nm]][ks, cols] <- src$parameters[[nm]][ks, cols, drop = FALSE]
+  dst
+}
+
+# Put every tied cell on the constraint surface: occasion grp[1]'s values.
+.project_status_groups <- function(mm) {
+  sg <- mm$status_groups
+  if (!length(sg)) return(mm)
+  for (j in seq_along(sg)) for (g in sg[[j]]) {
+    if (length(g$grp) < 2L) next
+    which <- if (isTRUE(g$means_only)) "means" else c("pis", "means", "covariances")
+    for (b in g$grp[-1L])
+      mm$models[[b]] <- .copy_cell_params(mm$models[[b]], mm$models[[g$grp[1L]]],
+                                          j, g$ks, which)
+  }
+  mm
+}
+
+# The tied cells' update, after the per-block update has set every free cell.
+# A group sharing all its parameters is one update on its occasions stacked,
+# with the prior carried once per occasion (the `prior_scale` rule of the whole-
+# item path above), copied to its cells: exact, because every family's update
+# separates by status. A means-only group is one conditional-maximisation step:
+# the precision-weighted mean over its occasions given the variances the step
+# started from, then each occasion's variance about that mean, under the same
+# prior the per-block update uses (.blocks_gaussian_ecm(), the group version).
+.blocks_status_mstep <- function(mm, X, resp, weights, old_models, ...) {
+  J  <- mm$n_items
+  K  <- mm$n_components
+  resp_at <- function(b) if (is.list(resp)) resp[[b]] else resp
+  cache <- list()
+  stats <- list()
+  for (j in seq_along(mm$status_groups)) for (g in mm$status_groups[[j]]) {
+    if (length(g$grp) < 2L) next
+    if (isTRUE(g$means_only)) {
+      for (b in g$grp) if (is.null(stats[[as.character(b)]])) {
+        Xb <- X[, .time_block_cols(b, J), drop = FALSE]
+        R  <- resp_at(b)
+        if (!is.null(weights)) R <- sweep(R, 1, weights, "*")
+        stats[[as.character(b)]] <- c(.block_gaussian_stats(Xb, R),
+                        list(s2 = .marginal_var(Xb, weights)))
+      }
+      ks <- g$ks
+      num <- den <- numeric(length(ks))
+      for (b in g$grp) {
+        v <- old_models[[b]]$parameters$covariances[ks, j]
+        st  <- stats[[as.character(b)]]
+        num <- num + st$S1[ks, j] / v
+        den <- den + st$n[ks, j] / v
+      }
+      mu <- num / den
+      keep <- !is.finite(mu)
+      mu[keep] <- mm$models[[g$grp[1L]]]$parameters$means[ks[keep], j]
+      prior_obs <- .bayes_alpha(mm$models[[1L]], "variances") / K
+      for (b in g$grp) {
+        st <- stats[[as.character(b)]]
+        ss <- st$S2[ks, j] - 2 * mu * st$S1[ks, j] + mu^2 * st$n[ks, j]
+        mm$models[[b]]$parameters$means[ks, j] <- mu
+        mm$models[[b]]$parameters$covariances[ks, j] <-
+          pmax((ss + prior_obs * st$s2[j]) / (st$n[ks, j] + prior_obs), 1e-12)
+      }
+      next
+    }
+    key <- paste(g$grp, collapse = ",")
+    if (is.null(cache[[key]])) {
+      Xp <- .strip_block_prefix(do.call(rbind, lapply(g$grp, function(b)
+        X[, .time_block_cols(b, J), drop = FALSE])))
+      Rp <- do.call(rbind, lapply(g$grp, resp_at))
+      wp <- if (is.null(weights)) NULL else rep(weights, length(g$grp))
+      cache[[key]] <- m_step(mm$models[[g$grp[1L]]], Xp, Rp, weights = wp,
+                             prior_scale = length(g$grp), ...)
+    }
+    for (b in g$grp)
+      mm$models[[b]] <- .copy_cell_params(mm$models[[b]], cache[[key]], j, g$ks)
+  }
+  mm
 }
 
 #' @exportS3Method
@@ -336,6 +495,8 @@ log_likelihood.blocks <- function(model_state, X, ...) {
   # part of a column and has no expression here, so such a model is left as EM
   # produced it (and EM therefore runs to the tight stopping rule).
   if (length(mm$invariant_params)) return(NULL)
+  # A tie on part of a column (some statuses of an item) has none either.
+  if (length(mm$status_groups)) return(NULL)
 
   sub1 <- mm$models[[1]]
   if (!class(sub1)[1] %in% .refine_supported) return(NULL)
@@ -411,7 +572,17 @@ n_parameters.blocks <- function(model_state, ...) {
   inv     <- model_state$invariant_items
   is_inv  <- seq_len(J) %in% inv
   per_item <- .per_item_nparams(model_state$models[[1]], J)
-  sum(per_item * ifelse(is_inv, 1L, model_state$n_blocks))
+  cost <- per_item * ifelse(is_inv, 1L, model_state$n_blocks)
+  # An item tied for some statuses only: each group costs one status's share
+  # per status it holds; a means-only group keeps a variance per occasion.
+  sg <- model_state$status_groups
+  for (j in seq_along(sg)) if (!is.null(sg[[j]])) {
+    per_status <- per_item[j] / model_state$n_components
+    cost[j] <- sum(vapply(sg[[j]], function(g)
+      if (isTRUE(g$means_only)) length(g$ks) * (1 + length(g$grp))
+      else length(g$ks) * per_status, numeric(1)))
+  }
+  sum(cost)
 }
 
 # Parameter count per item of a sub-model covering J items: one number
