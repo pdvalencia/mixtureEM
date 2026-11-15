@@ -55,6 +55,10 @@
     "Bakk, Z., & Kuha, J. (2018). Two-step estimation of models between ",
     "latent classes and external variables. Psychometrika, 83(4), 871-892. ",
     "https://doi.org/10.1007/s11336-017-9592-7"),
+  collins2010 = paste0(
+    "Collins, L. M., & Lanza, S. T. (2010). Latent class and latent ",
+    "transition analysis: With applications in the social, behavioral, and ",
+    "health sciences. Wiley. https://doi.org/10.1002/9780470567333"),
   vandeschoot2017 = paste0(
     "van de Schoot, R., Sijbrandij, M., Winter, S. D., Depaoli, S., & ",
     "Vermunt, J. K. (2017). The GRoLTS-checklist: Guidelines for reporting on ",
@@ -188,6 +192,8 @@
     structural  = if (inherits(x$sm, "covariate")) "predictors"
                   else if (any(grepl("^distal", class(x$sm)))) "outcome"
                   else NULL,
+    target      = if (inherits(x$sm, "covariate") && isTRUE(x$n_components >= 3))
+                    x$sm$target,
     requested   = m$n_requested %||% m$n_starts,
     starts      = m$n_starts,
     replicated  = m$n_replicated,
@@ -473,6 +479,13 @@
   what <- switch(f$structural %||% "", predictors = "class membership to the predictors",
                  outcome = "the distal outcome to class membership",
                  "the external variables to class membership")
+  if (f$n_steps == 1L && !is.null(f$target))
+    return(list(text = sprintf(paste0(
+      "The model relating %s was estimated jointly with the measurement ",
+      "model (one-step), as a binomial logistic regression of membership in ",
+      "class %d versus the other classes combined, the predictors leaving ",
+      "the other classes' relative sizes unchanged (Collins & Lanza, 2010)."),
+      what, f$target), refs = "collins2010"))
   if (f$n_steps == 1L)
     return(list(text = sprintf(paste0(
       "The model relating %s was estimated jointly with the measurement ",

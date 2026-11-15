@@ -110,7 +110,9 @@ analytical_wald_test <- function(model, term_name, ref_class = 1) {
     stop("analytical_wald_test requires at least 2 classes. Got n_components = 1.")
 
   target_col_idx <- .wald_term_columns(model$sm$parameters, term_name)
-  stat <- .wald_omnibus_core(model$sm$parameters, K, ref_class, target_col_idx)
+  stat <- .wald_omnibus_core(model$sm$parameters, K, ref_class, target_col_idx,
+                             target = model$sm$target,
+                             intercept = !isFALSE(model$sm$intercept))
 
   result <- data.frame(
     Covariate = term_name,
@@ -131,7 +133,8 @@ analytical_wald_test <- function(model, term_name, ref_class = 1) {
 # The variance is whichever one the model was fitted with, so the test inherits
 # the step-3 correction automatically (see covariate_se()); it is named in the
 # return value so a printed statistic can say which one produced it.
-.wald_omnibus_core <- function(params, K, ref_class, cols) {
+.wald_omnibus_core <- function(params, K, ref_class, cols, target = NULL,
+                               intercept = TRUE) {
   V_robust <- params$V_robust
   if (!is.null(V_robust)) {
     Sigma_full  <- V_robust
@@ -148,16 +151,27 @@ analytical_wald_test <- function(model, term_name, ref_class = 1) {
   D            <- ncol(params$beta)
   total_params <- K * D
   test_classes <- setdiff(1:K, ref_class)
-  num_tests    <- length(test_classes) * length(cols)
+  # Under a binomial (target vs the rest) model a slope has one free value,
+  # the target's slope against the rest: contrasts between two non-target
+  # classes are fixed at zero, and every non-target class against the target
+  # is the same number. So a slope column is tested once, target against a
+  # non-target class, and the test of a predictor has df 1 per column.
+  pairs <- expand.grid(v = cols, c = test_classes)
+  pairs$r <- ref_class
+  if (!is.null(target) && K >= 3L) {
+    slope <- !(pairs$v == 1L & isTRUE(intercept))
+    r0 <- if (ref_class != target) ref_class else setdiff(seq_len(K), target)[1L]
+    sv <- unique(pairs$v[slope])
+    pairs <- rbind(pairs[!slope, , drop = FALSE],
+                   if (length(sv)) data.frame(v = sv, c = target, r = r0))
+    pairs <- pairs[order(match(pairs$v, cols)), , drop = FALSE]
+  }
+  num_tests    <- nrow(pairs)
 
   C   <- matrix(0, nrow = num_tests, ncol = total_params)
-  row <- 1
-  for (c in test_classes) {
-    for (v in cols) {
-      C[row, (c - 1) * D + v]         <- 1
-      C[row, (ref_class - 1) * D + v] <- -1
-      row <- row + 1
-    }
+  for (i in seq_len(num_tests)) {
+    C[i, (pairs$c[i] - 1) * D + pairs$v[i]] <- 1
+    C[i, (pairs$r[i] - 1) * D + pairs$v[i]] <- -1
   }
 
   diff_beta <- C %*% as.vector(t(params$beta))

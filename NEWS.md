@@ -1,5 +1,24 @@
 # mixtureEM (development version)
 
+## One class against the rest: `target_class`
+
+* New `fit_mixture(target_class = k)` with `predictors`: a binomial logistic
+  regression of membership in class `k` against all the other classes
+  combined (Collins and Lanza, 2010, sec. 6.12). The predictors move class
+  `k`'s odds and leave the other classes' sizes relative to each other
+  alone; in multinomial terms every other class's slopes are fixed at 0
+  against a reference class that is not `k`, which saves `(K - 2)` slopes
+  per predictor, so `lr_test()` against the ordinary multinomial fit tests
+  the restriction. Name the class on a fit without predictors and pass that
+  fit as `start_from`: the fit starts there and keeps its class numbering.
+  `summary()` prints the fixed slopes as `(fixed)` and adds a "Class k vs
+  the rest" line with the odds ratio and its interval; `vcov()` gives the
+  fixed slopes zero variance, and the omnibus Wald test has one degree of
+  freedom per predictor. One-step fits only so far (`n_steps = 1`, the
+  default with `target_class`); not with `group`, `predictors_items` or
+  `constraints`. Every fit without `target_class` returns exactly the
+  numbers it returned before.
+
 ## Scoring held-out data, and cross-validation
 
 * New `holdout_fit(fit, newdata)` scores cases the model was not fitted to,

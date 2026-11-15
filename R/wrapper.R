@@ -155,7 +155,11 @@ sort_model_classes <- function(model_state) {
         # only ever guarantee it is the LAST row before this sort. Re-anchor
         # on the last row again so a fitted object's reference class is a
         # documented invariant, not whatever this particular fit's initial
-        # class labels and this permutation happened to produce.
+        # class labels and this permutation happened to produce. A binomial
+        # (target vs the rest) model's target is a class index and moves with
+        # the sort; its reference is the last class unless that is the
+        # target (.recenter_covariate_beta() redirects it).
+        if (!is.null(sm$target)) sm$target <- match(sm$target, new_order)
         sm <- .recenter_covariate_beta(sm, K)
       }
       # The group-prevalence emission stores a G x K matrix of per-group class
@@ -1420,7 +1424,9 @@ class_assignments.default <- function(object,
 
   rows <- lapply(cov_terms, function(tm) {
     cols <- which(terms == tm)
-    st   <- tryCatch(.wald_omnibus_core(params, K, ref_class, cols),
+    st   <- tryCatch(.wald_omnibus_core(params, K, ref_class, cols,
+                                        target = sm_sub$target,
+                                        intercept = !isFALSE(sm_sub$intercept)),
                      error = function(e) NULL)
     if (is.null(st)) return(NULL)
     data.frame(term = tm, chi2 = st$W, df = st$df, p = st$p_value,
@@ -1707,6 +1713,10 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
                 sm_sub$parameters$V_method %||%
                   if (!is.null(sm_sub$parameters$V_robust))
                     "Survey-robust (linearization)" else "Q-function Hessian"))
+    if (K >= 3L && !is.null(sm_sub$target))
+      cat(sprintf(paste0("Binomial model: the predictors move class %d's odds ",
+                         "against the rest;\nthe other classes' slopes are ",
+                         "fixed at 0.\n"), sm_sub$target))
     cat("---------------------------------------------------------\n")
 
     betas     <- sm_sub$parameters$beta
@@ -1728,6 +1738,11 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     cat(sprintf("  %-*s %9s  %s  %s\n", label_w,
                 "", "OR", "       [95% CI]       ", "P-Value"))
 
+    # A binomial (target vs the rest) model: a slope contrast between two
+    # non-target classes is held at zero, and is printed as such.
+    tgt     <- if (K >= 3L) sm_sub$target
+    slope_v <- if (isFALSE(sm_sub$intercept)) seq_len(D) else seq_len(D)[-1L]
+
     cov_rows <- vector("list", (K - 1L) * D)
     row_i    <- 0L
     for (c in setdiff(1:K, ref_class)) {
@@ -1741,6 +1756,13 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
         se    <- sqrt(max(0, var_diff))
         z_val <- est / se
         p_val <- 2 * (1 - pnorm(abs(z_val)))
+        fixed_cell <- !is.null(tgt) && v %in% slope_v && c != tgt &&
+          ref_class != tgt
+        if (fixed_cell) {
+          se <- z_val <- p_val <- NA_real_
+          cat(sprintf("  %-*s %9.3f  %-22s  %s\n", label_w, disp[v], exp(est),
+                      "(fixed)", ""))
+        } else
         cat(sprintf("  %-*s %9.3f  [%9.3f, %9.3f]  %s\n",
                     label_w, disp[v], exp(est),
                     exp(est - 1.96 * se), exp(est + 1.96 * se),
@@ -1755,6 +1777,21 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     }
     out$coefficients <- .rbind_tidy(cov_rows[seq_len(row_i)])
     .cat_label_legend(disp)
+
+    # The binomial reading: the target's slope against any other class is
+    # its slope against the rest taken together.
+    if (!is.null(tgt) && length(slope_v)) {
+      r0 <- .covariate_target_ref(K, tgt)
+      cat(sprintf("\nClass %d vs the rest (binomial logit)\n", tgt))
+      for (v in slope_v) {
+        i1 <- (tgt - 1) * D + v; i0 <- (r0 - 1) * D + v
+        est <- betas[tgt, v] - betas[r0, v]
+        se  <- sqrt(max(0, Sigma[i1, i1] + Sigma[i0, i0] - 2 * Sigma[i1, i0]))
+        cat(sprintf("  %-*s OR = %.3f  [%.3f, %.3f]  %s\n", label_w, disp[v],
+                    exp(est), exp(est - 1.96 * se), exp(est + 1.96 * se),
+                    .fmt_pval(2 * (1 - pnorm(abs(est / se))))))
+      }
+    }
 
     out$omnibus <- .print_covariate_omnibus(object, sm_sub, ref_class)
   }
@@ -3558,7 +3595,8 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   by all classes (uniform DIF), the default because a class-specific slope
 #'   needs much more data to estimate.
 #' @param start_from A fitted model to start from, in place of the random
-#'   restarts. Available only alongside \code{group_prevalence_equal}: pass the
+#'   restarts. Available only alongside \code{group_prevalence_equal} or
+#'   \code{target_class}. With \code{group_prevalence_equal}, pass the
 #'   unrestricted multiple-group fit that the restricted one is going to be
 #'   tested against, and the restricted fit starts from its item parameters and
 #'   its per-group class probabilities and runs no other start. \code{n_init} is
@@ -3577,6 +3615,29 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   than replacing them; this is the exception, and it has to be asked for by
 #'   name. Standard errors are not produced for the restricted prevalences
 #'   either way; compare the two fits with \code{lr_test()}.
+#'
+#'   Alongside \code{target_class}, pass the measurement-only fit in which the
+#'   target class was identified: the fit starts from its item parameters and
+#'   class sizes, and keeps its class numbering, so class \code{k} is still
+#'   the class you named.
+#' @param target_class One class number. The \code{predictors} then move the
+#'   odds of membership in that class against all the other classes taken
+#'   together (a binomial logistic regression of "class \emph{k} vs the
+#'   rest"), and leave the other classes' sizes relative to each other
+#'   untouched (Collins & Lanza, 2010, sec. 6.12). It is the multinomial
+#'   regression with every other class's slopes fixed at zero against a
+#'   reference class that is not the target, so the target's slope is the
+#'   binomial log odds ratio, the intercepts stay free, and the model has
+#'   \eqn{(K - 2) \times P}{(K - 2) x P} fewer parameters than the multinomial
+#'   one (\eqn{P} predictors); \code{lr_test()} compares the two. The class is
+#'   named on a fit without predictors, identified by its item profile, and
+#'   that fit is passed as \code{start_from}. Without \code{start_from} the
+#'   random restarts decide which class takes the free slope, and
+#'   \code{summary()} says which one did. One-step fits only for now
+#'   (\code{n_steps = 1}, the default here), and not with \code{group},
+#'   \code{predictors_items} or \code{constraints}. With two classes it
+#'   changes nothing, since "class \emph{k} vs the rest" is then the ordinary
+#'   logit.
 #' @param refine_from A fitted model of the same shape whose solution this fit
 #'   continues from. One EM run is seeded from that model's own converged
 #'   parameters and carried on under this call's \code{max_iter}; no random
@@ -4214,6 +4275,7 @@ fit_mixture <- function(indicators = NULL,
                         predictors_items = NULL,
                         predictors_items_by_class = NULL,
                         start_from = NULL,
+                        target_class = NULL,
                         refine_from = NULL,
                         variances_equal = NULL,
                         constraints = NULL,
@@ -4408,9 +4470,10 @@ fit_mixture <- function(indicators = NULL,
          "groups, which only `group_effects = \"both\"` or \"measurement\" ",
          "frees in the first place.", call. = FALSE)
 
-  if (!is.null(start_from) && is.null(group_prevalence_equal))
-    stop("`start_from` is available only alongside `group_prevalence_equal`. ",
-         "The per-class prevalence restriction is the one that needs an ",
+  if (!is.null(start_from) && is.null(group_prevalence_equal) &&
+      is.null(target_class))
+    stop("`start_from` is available only alongside `group_prevalence_equal` ",
+         "or `target_class`. Those restrictions name a class, so they need an ",
          "anchored fit; an ordinary fit should search from random starts.",
          call. = FALSE)
 
@@ -4745,6 +4808,23 @@ fit_mixture <- function(indicators = NULL,
     if (!steps_set) { n_steps <- 1L; steps_set <- TRUE }
   } else if (!is.null(predictors_items_by_class)) {
     stop("`predictors_items_by_class` needs `predictors_items`.", call. = FALSE)
+  }
+
+  # --- Binomial (target vs the rest) class regression (R/covariate.R) ---------
+  if (!is.null(target_class)) {
+    tc <- .target_class_setup(target_class, n_classes, predictors, group,
+                              predictors_items, constraints, steps_set, n_steps,
+                              start_from, n_init_set)
+    n_steps <- 1L; steps_set <- TRUE
+    if (!is.null(tc)) {
+      group_extra_args <- utils::modifyList(group_extra_args,
+                                            list(covariate_target = tc))
+      if (!is.null(start_from)) {
+        group_warm_start <- .mixture_refine_warm_start(start_from)
+        n_init <- 0L
+        order_by_size <- FALSE
+      }
+    }
   }
 
   # --- Friendly defaults when a structural model is present -------------------

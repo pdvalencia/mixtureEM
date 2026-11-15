@@ -663,6 +663,14 @@ NULL
   # beta, so recentring on row K first makes it exactly zero -- the
   # convention .step1_unpack_sm() assumes -- regardless of which row
   # sort_model_classes() actually left as the all-zero anchor.
+  # A binomial (target vs the rest) model packs its free coefficients only,
+  # against its own reference class (.covariate_layout(), R/covariate.R);
+  # without a target that is row K and every coefficient, as always.
+  lay <- .covariate_layout(sm, K, ncol(beta))
+  if (lay$ref != K || length(lay$fixed)) {
+    beta <- sweep(beta, 2, beta[lay$ref, ], "-")
+    return(as.vector(t(beta))[lay$keep])
+  }
   beta <- sweep(beta, 2, beta[K, ], "-")
   as.vector(t(beta[seq_len(K - 1L), , drop = FALSE]))
 }
@@ -672,6 +680,13 @@ NULL
   beta <- sm$parameters$beta
   K <- nrow(beta); D <- ncol(beta)
   if (K < 2L) return(sm)
+  lay <- .covariate_layout(sm, K, D)
+  if (lay$ref != K || length(lay$fixed)) {
+    v <- numeric(K * D); v[lay$keep] <- par
+    sm$parameters$beta <- matrix(v, K, D, byrow = TRUE,
+                                 dimnames = dimnames(beta))
+    return(sm)
+  }
   B <- matrix(par, K - 1L, D, byrow = TRUE)
   sm$parameters$beta <- rbind(B, 0)
   sm

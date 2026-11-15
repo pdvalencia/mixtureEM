@@ -636,6 +636,12 @@
     Zm <- if (isTRUE(sm$intercept)) cbind(1, Z) else Z
     D  <- ncol(Zm)
     E  <- R - softmax_rows(Zm %*% t(p$beta))
+    # A binomial (target vs the rest) model scores its free coefficients only,
+    # in .step1_pack_sm()'s order (.covariate_layout(), R/covariate.R).
+    lay <- .covariate_layout(sm, K, D)
+    if (lay$ref != K || length(lay$fixed))
+      return((E[, rep(seq_len(K), each = D), drop = FALSE] *
+                Zm[, rep(seq_len(D), K), drop = FALSE])[, lay$keep, drop = FALSE])
     return(E[, rep(seq_len(K - 1L), each = D), drop = FALSE] *
              Zm[, rep(seq_len(D), K - 1L), drop = FALSE])
   }
@@ -1044,6 +1050,10 @@
     wt <- a / (K * nrow(Zm))
     return(function(sm) {
       P <- softmax_rows(Zm %*% t(sm$parameters$beta))
+      lay <- .covariate_layout(sm, K, ncol(Zm))
+      if (lay$ref != K || length(lay$fixed))
+        return(list(g = wt * as.vector(crossprod(Zm, 1 - K * P))[lay$keep],
+                    h = -wt * K * as.vector(crossprod(Zm^2, P * (1 - P)))[lay$keep]))
       list(g = wt * as.vector(crossprod(Zm, 1 - K * P)[, -K, drop = FALSE]),
            h = -wt * K * as.vector(crossprod(Zm^2, P * (1 - P))[, -K, drop = FALSE]))
     })

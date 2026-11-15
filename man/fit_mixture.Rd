@@ -23,6 +23,7 @@ fit_mixture(
   predictors_items = NULL,
   predictors_items_by_class = NULL,
   start_from = NULL,
+  target_class = NULL,
   refine_from = NULL,
   variances_equal = NULL,
   constraints = NULL,
@@ -280,7 +281,8 @@ by all classes (uniform DIF), the default because a class-specific slope
 needs much more data to estimate.}
 
 \item{start_from}{A fitted model to start from, in place of the random
-restarts. Available only alongside \code{group_prevalence_equal}: pass the
+restarts. Available only alongside \code{group_prevalence_equal} or
+\code{target_class}. With \code{group_prevalence_equal}, pass the
 unrestricted multiple-group fit that the restricted one is going to be
 tested against, and the restricted fit starts from its item parameters and
 its per-group class probabilities and runs no other start. \code{n_init} is
@@ -298,7 +300,31 @@ solution, and that is what an anchored fit returns. Everywhere else in this
 package an informed starting value competes with the random restarts rather
 than replacing them; this is the exception, and it has to be asked for by
 name. Standard errors are not produced for the restricted prevalences
-either way; compare the two fits with \code{lr_test()}.}
+either way; compare the two fits with \code{lr_test()}.
+
+Alongside \code{target_class}, pass the measurement-only fit in which the
+target class was identified: the fit starts from its item parameters and
+class sizes, and keeps its class numbering, so class \code{k} is still
+the class you named.}
+
+\item{target_class}{One class number. The \code{predictors} then move the
+odds of membership in that class against all the other classes taken
+together (a binomial logistic regression of "class \emph{k} vs the
+rest"), and leave the other classes' sizes relative to each other
+untouched (Collins & Lanza, 2010, sec. 6.12). It is the multinomial
+regression with every other class's slopes fixed at zero against a
+reference class that is not the target, so the target's slope is the
+binomial log odds ratio, the intercepts stay free, and the model has
+\eqn{(K - 2) \times P}{(K - 2) x P} fewer parameters than the multinomial
+one (\eqn{P} predictors); \code{lr_test()} compares the two. The class is
+named on a fit without predictors, identified by its item profile, and
+that fit is passed as \code{start_from}. Without \code{start_from} the
+random restarts decide which class takes the free slope, and
+\code{summary()} says which one did. One-step fits only for now
+(\code{n_steps = 1}, the default here), and not with \code{group},
+\code{predictors_items} or \code{constraints}. With two classes it
+changes nothing, since "class \emph{k} vs the rest" is then the ordinary
+logit.}
 
 \item{refine_from}{A fitted model of the same shape whose solution this fit
 continues from. One EM run is seeded from that model's own converged

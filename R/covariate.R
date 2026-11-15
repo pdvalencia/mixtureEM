@@ -2,12 +2,94 @@
 # S3 Covariate Model - FINAL (Firth Estimation + Unpenalized Inference)
 # ==============================================================================
 
-covariate_model <- function(n_components, tol = 1e-6, max_iter = 500, intercept = TRUE) {
+covariate_model <- function(n_components, tol = 1e-6, max_iter = 500, intercept = TRUE,
+                            covariate_target = NULL) {
   state <- list(n_components = n_components, tol = tol, max_iter = max_iter,
                 intercept = intercept, parameters = list())
+  # `covariate_target`: a binomial (target vs the rest) class regression. The
+  # predictors move the odds of this one class against all the others, and
+  # leave the other classes' shares relative to each other alone (Collins &
+  # Lanza, 2010, sec. 6.12). It is the multinomial logit with every
+  # non-target class's slopes held at zero against a non-target reference;
+  # see .covariate_layout().
+  if (!is.null(covariate_target)) state$target <- as.integer(covariate_target)
   class(state) <- c("covariate", "emission")
   return(state)
 }
+
+# ==============================================================================
+# The binomial (target vs the rest) layout
+# ==============================================================================
+#
+# Which coefficients of a class regression are free. `ref` is the class the
+# free coefficients are measured against: the last class, unless the last
+# class is the target, and then the class before it, since a target model's
+# zeros are zeros against a non-target class (against the target they would
+# all be minus the target's slope, which is not a fixed value). `keep`
+# indexes the free coefficients in the class-major K*D vector (covariate
+# fastest) centred on `ref`: every class but `ref`, and of the non-target
+# classes only the intercept. `fixed` is the complement within the non-ref
+# rows. With no target this is ref = K and keep = 1..(K-1)D, the layout every
+# fit without one has always used.
+.covariate_layout <- function(sm, K = sm$n_components,
+                              D = ncol(sm$parameters$beta)) {
+  t <- sm$target
+  if (is.null(t) || K < 3L)
+    return(list(ref = K, keep = seq_len((K - 1L) * D), fixed = integer(0),
+                target = NULL, slopes = integer(0)))
+  ref    <- .covariate_target_ref(K, t)
+  slopes <- if (isTRUE(sm$intercept)) seq_len(D)[-1L] else seq_len(D)
+  fixed  <- unlist(lapply(setdiff(seq_len(K), c(t, ref)),
+                          function(k) (k - 1L) * D + slopes))
+  rows   <- unlist(lapply(setdiff(seq_len(K), ref),
+                          function(k) (k - 1L) * D + seq_len(D)))
+  list(ref = ref, keep = setdiff(rows, fixed), fixed = sort(fixed),
+       target = t, slopes = slopes)
+}
+
+# fit_mixture()'s `target_class`: checked here, returned as the class index the
+# structural model carries, or NULL when there is nothing to restrict (two
+# classes, where "class k vs the rest" is the ordinary logit). This slice is
+# the one-step class regression only.
+.target_class_setup <- function(target_class, K, predictors, group,
+                                predictors_items, constraints, steps_set,
+                                n_steps, start_from, n_init_set) {
+  if (!is.numeric(target_class) || length(target_class) != 1L ||
+      is.na(target_class) || target_class != round(target_class) ||
+      target_class < 1 || target_class > K)
+    stop(sprintf("`target_class` must be one class number between 1 and %d.",
+                 K), call. = FALSE)
+  if (is.null(predictors))
+    stop("`target_class` says which class `predictors` act on; name the ",
+         "predictors too.", call. = FALSE)
+  if (!is.null(group) || !is.null(predictors_items) || !is.null(constraints))
+    stop("`target_class` is not available yet together with `group`, ",
+         "`predictors_items` or `constraints`.", call. = FALSE)
+  if (steps_set && !isTRUE(n_steps == 1))
+    stop("`target_class` is available for the one-step fit (`n_steps = 1`) ",
+         "only so far.", call. = FALSE)
+  if (!is.null(start_from)) {
+    if (!inherits(start_from, "mixture_model"))
+      stop("`start_from` must be a model fitted by fit_mixture().", call. = FALSE)
+    if (!identical(as.integer(start_from$n_components), as.integer(K)))
+      stop(sprintf(paste0("`start_from` has %d classes and this fit asks for ",
+                          "%d."), start_from$n_components, K), call. = FALSE)
+    if (n_init_set)
+      stop("`start_from` fits from that solution alone and runs no random ",
+           "restarts, so `n_init` has nothing to size. Drop it.", call. = FALSE)
+  }
+  if (K == 2L) {
+    message("With two classes, class ", target_class, " vs the rest is the ",
+            "ordinary logit, so `target_class` changes nothing.")
+    return(NULL)
+  }
+  as.integer(target_class)
+}
+
+# The reference class of a target model: the last class, or the one before
+# it when the last is the target.
+.covariate_target_ref <- function(K, target)
+  if (identical(as.integer(target), as.integer(K))) K - 1L else as.integer(K)
 
 # ==============================================================================
 # Weighted multinomial logistic regression (shared fitter)
@@ -72,7 +154,7 @@ covariate_model <- function(n_components, tol = 1e-6, max_iter = 500, intercept 
 # carrying the pattern's total weight. A regression on continuous covariates
 # has no duplicate rows to exploit and runs the full-data path unchanged.
 .fit_mnl <- function(Z, resp, weights = NULL, augment = TRUE, start = NULL,
-                     alpha = 0, newton = FALSE) {
+                     alpha = 0, newton = FALSE, fixed = NULL) {
   K <- ncol(resp)
   D <- ncol(Z)
   w_vec <- if (!is.null(weights)) weights else rep(1, nrow(Z))
@@ -225,20 +307,43 @@ covariate_model <- function(n_components, tol = 1e-6, max_iter = 500, intercept 
   # closed form, so the mixture M-step (`newton = TRUE`, which asks for the
   # maximum itself) takes it directly instead of iterating to it. Not under
   # the ghost, whose rows sit at the column means rather than on a pattern.
-  sat <- if (isTRUE(newton) && agg && nrow(Z_d) == D &&
+  # `fixed` holds some coefficients at given values (NA = free), in the K x D
+  # layout of `beta`; only rows 1..K-1 are read, row K being the anchor. The
+  # optimiser then works on the free entries alone: the full vector is filled
+  # from `fixed`, and the objective, the free part of the gradient and the
+  # free block of the Hessian are what it sees. With nothing fixed this is
+  # the fit it always was.
+  fvec <- if (!is.null(fixed) && identical(dim(fixed), c(K, D)))
+    as.vector(t(fixed[seq_len(K - 1), , drop = FALSE]))
+  if (!is.null(fvec) && all(is.na(fvec))) fvec <- NULL
+  free <- if (is.null(fvec)) seq_len((K - 1) * D) else which(is.na(fvec))
+  if (is.null(fvec)) {
+    fill <- identity
+    fn <- nll_func; gr <- nll_grad; hs <- nll_hess
+  } else {
+    base <- fvec; base[free] <- 0
+    fill <- function(x) { p <- base; p[free] <- x; p }
+    fn <- function(x) nll_func(fill(x))
+    gr <- function(x) nll_grad(fill(x))[free]
+    hs <- function(x) nll_hess(fill(x))[free, free, drop = FALSE]
+  }
+  p0 <- par0[free]
+
+  sat <- if (is.null(fvec) && isTRUE(newton) && agg && nrow(Z_d) == D &&
              (prior_rows || !isTRUE(augment)))
     .mnl_saturated(Z_d, resp_d, w_d, if (prior_rows) w_prior else 0)
 
   one  <- identical(newton, "one") && !is.null(start) &&
     identical(dim(start), c(K, D))
   fit <- if (!is.null(sat)) list(par = sat) else
-    if (one) .mnl_newton(par0, nll_func, nll_grad, nll_hess, one_step = TRUE)
+    if (one) .mnl_newton(p0, fn, gr, hs, one_step = TRUE)
   one <- one && !is.null(fit)
   if (is.null(fit) && !isFALSE(newton))
-    fit <- .mnl_newton(par0, nll_func, nll_grad, nll_hess)
+    fit <- .mnl_newton(p0, fn, gr, hs)
   if (is.null(fit))
-    fit <- optim(par = if (isTRUE(newton)) rep(0, (K - 1) * D) else par0,
-                 fn = nll_func, gr = nll_grad, method = "BFGS")
+    fit <- optim(par = if (isTRUE(newton)) rep(0, length(free)) else p0,
+                 fn = fn, gr = gr, method = "BFGS")
+  if (is.null(sat)) fit$par <- fill(fit$par)
   beta <- rbind(matrix(fit$par, K - 1, D, byrow = TRUE), 0)
 
   # A row's probabilities depend on its own covariates only, so on the
@@ -280,6 +385,12 @@ covariate_model <- function(n_components, tol = 1e-6, max_iter = 500, intercept 
         H[((k - 1) * D + 1):(k * D), ((j - 1) * D + 1):(j * D)] <- H_kj
       }
     }
+  }
+  # A fixed coefficient has no curvature to report: its rows and columns are
+  # zero, and the caller marks them (m_step.covariate()).
+  if (!is.null(fvec)) {
+    fx <- setdiff(seq_len((K - 1) * D), free)
+    H[fx, ] <- 0; H[, fx] <- 0
   }
 
   list(beta = beta, hessian = H, prob = prob)
@@ -402,11 +513,29 @@ m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
   # `latent = 0` fit would sit a hair off the plain-ML maximum (the LTA
   # covariate M-steps do the same, R/lta_core.R).
   alpha      <- .bayes_alpha(model_state, "latent")
-  mnl        <- .fit_mnl(X_mat, resp, weights = w_vec, augment = alpha > 0,
-                         alpha = alpha, newton = TRUE,
-                         start = model_state$parameters$beta)
-  beta_final <- mnl$beta
-  prob       <- mnl$prob
+  # A target model's reference is not always the last class (it is the one
+  # before when the last is the target), and .fit_mnl() anchors the last: the
+  # classes are swapped into place for the fit and back afterwards.
+  lay   <- .covariate_layout(model_state, K, D)
+  perm  <- seq_len(K)
+  if (lay$ref != K) { perm[c(lay$ref, K)] <- c(K, lay$ref) }
+  fixed <- NULL
+  if (length(lay$fixed)) {
+    fixed <- matrix(NA_real_, K, D)
+    for (k in setdiff(seq_len(K), c(lay$target, lay$ref)))
+      fixed[match(k, perm), lay$slopes] <- 0
+  }
+  start <- model_state$parameters$beta
+  if (!identical(perm, seq_len(K)) && !is.null(start) &&
+      identical(dim(start), c(K, D))) {
+    start <- start[perm, , drop = FALSE]
+    start <- sweep(start, 2, start[K, ], "-")
+  }
+  mnl        <- .fit_mnl(X_mat, resp[, perm, drop = FALSE], weights = w_vec,
+                         augment = alpha > 0, alpha = alpha, newton = TRUE,
+                         start = start, fixed = fixed)
+  beta_final <- mnl$beta[perm, , drop = FALSE]
+  prob       <- mnl$prob[, perm, drop = FALSE]
   H          <- mnl$hessian
 
   # Pad with zeros for the anchor class (identifiability constraint)
@@ -414,6 +543,16 @@ m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
   if ((K-1)*D > 0)
     H_full[1:((K-1)*D), 1:((K-1)*D)] <- H
   diag(H_full)[((K-1)*D+1):(K*D)] <- -1e8
+  if (!identical(perm, seq_len(K))) {
+    pidx   <- as.vector(sapply(perm, function(k) ((k - 1) * D + 1):(k * D)))
+    H_full <- H_full[pidx, pidx, drop = FALSE]
+  }
+  # Fixed coefficients carry the anchor's marker: no curvature, -1e8 on the
+  # diagonal, so .covariate_sigma_full() gives them exactly zero variance.
+  if (length(lay$fixed)) {
+    H_full[lay$fixed, ] <- 0; H_full[, lay$fixed] <- 0
+    diag(H_full)[lay$fixed] <- -1e8
+  }
 
   model_state$parameters$beta <- beta_final
   model_state$parameters$hessian <- H_full
@@ -437,20 +576,23 @@ m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
     # Individual score vectors for the free classes k = 1..K-1. The score for
     # the multinomial logit is X_i * (resp_ik - prob_ik), weighted by w_i, the
     # same weighting used to form the Hessian above.
-    score_list <- vector("list", K - 1)
-    for (k in seq_len(K - 1)) {
+    # Under a target model only the free coefficients (.covariate_layout())
+    # are scored, against its reference class.
+    score_list <- vector("list", K)
+    for (k in seq_len(K)) {
       resid_k         <- (resp[, k] - prob[, k]) * w_vec
       score_list[[k]] <- sweep(X_mat, 1, resid_k, "*")
     }
-    score_mat <- do.call(cbind, score_list)   # N x ((K-1)*D)
+    keep      <- lay$keep
+    score_mat <- do.call(cbind, score_list)[, keep, drop = FALSE]
 
     meat     <- compute_survey_B(score_mat, model_state$strata, model_state$cluster)
-    B_inv    <- pinv(-H)
+    B_inv    <- pinv(-H_full[keep, keep, drop = FALSE])
     V_robust <- B_inv %*% meat %*% B_inv
 
     # Pad with zeros for the anchor class to match the K*D layout of H_full.
     V_full <- matrix(0, K*D, K*D)
-    V_full[1:((K-1)*D), 1:((K-1)*D)] <- V_robust
+    V_full[keep, keep] <- V_robust
     model_state$parameters$V_robust <- V_full
     model_state$parameters$V_method <- "Survey-robust (linearization)"
   }
@@ -484,7 +626,9 @@ m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
     if (length(anchor) != 1L) anchor <- K
   }
   ref_idx  <- ((anchor - 1L) * D + 1L):(anchor * D)
-  free_idx <- setdiff(seq_len(K * D), ref_idx)
+  # A binomial (target vs the rest) model's fixed slopes carry the anchor's
+  # -1e8 marker too (m_step.covariate()), and are dropped with it.
+  free_idx <- setdiff(seq_len(K * D), c(ref_idx, which(diag(H) == -1e8)))
   Sigma <- matrix(0, K * D, K * D)
   Sigma[free_idx, free_idx] <- pinv(-H[free_idx, free_idx, drop = FALSE])
   Sigma
@@ -531,6 +675,12 @@ m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
 
   K <- nrow(beta); D <- ncol(beta)
   if (new_ref < 1L || new_ref > K) return(sm)
+  # A target model is re-anchored on a non-target class only: against the
+  # target, the non-target slopes would all be minus the target's slope,
+  # which is no longer a fixed value. Re-anchoring between non-target classes
+  # leaves their zero slopes zero.
+  lay_t <- !is.null(sm$target) && K >= 3L
+  if (lay_t && new_ref == sm$target) new_ref <- .covariate_target_ref(K, sm$target)
 
   anchor <- which(apply(beta, 1, function(r) all(r == 0)))
   if (length(anchor) != 1L || anchor == new_ref) return(sm)
@@ -558,10 +708,16 @@ m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
   # (see .covariate_sigma_full() for why the padded matrix never meets pinv()).
   Sigma_new_full <- recenter_full(.covariate_sigma_full(beta, H, anchor))
 
+  fx <- if (lay_t) {
+    sl <- if (isTRUE(sm$intercept)) seq_len(D)[-1L] else seq_len(D)
+    unlist(lapply(setdiff(seq_len(K), c(sm$target, new_ref)),
+                  function(k) (k - 1L) * D + sl))
+  } else integer(0)
+  free_idx <- setdiff(free_idx, fx)
   H_new <- matrix(0, K * D, K * D)
   H_new[free_idx, free_idx] <-
     -pinv(Sigma_new_full[free_idx, free_idx, drop = FALSE])
-  diag(H_new)[ref_idx] <- -1e8
+  diag(H_new)[c(ref_idx, fx)] <- -1e8
   sm$parameters$hessian <- H_new
 
   V_robust <- sm$parameters[["V_robust"]]
@@ -622,5 +778,7 @@ log_likelihood.covariate <- function(model_state, X, ...) {
 
 #' @exportS3Method
 n_parameters.covariate <- function(model_state, ...) {
-  return((nrow(model_state$parameters$beta) - 1) * ncol(model_state$parameters$beta))
+  # A target model's fixed slopes are not parameters (.covariate_layout()).
+  as.numeric(length(.covariate_layout(model_state, nrow(model_state$parameters$beta),
+                           ncol(model_state$parameters$beta))$keep))
 }

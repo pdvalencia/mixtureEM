@@ -463,8 +463,13 @@
   robust <- identical(se, "robust") || .fit_has_design(model_state)
   V <- if (robust) v$robust else v$hessian
   if (is.null(V) || anyNA(V)) return(model_state)
+  # Placed at the packed coordinates' own K*D positions: the leading block
+  # without a target, the free coefficients against the reference class with
+  # one (.covariate_layout(), R/covariate.R; a fixed slope has variance 0).
+  keep <- .covariate_layout(sm, K, D)$keep
+  if (nrow(V) != length(keep)) return(model_state)
   out <- matrix(0, K * D, K * D)
-  out[seq_len((K - 1L) * D), seq_len((K - 1L) * D)] <- (V + t(V)) / 2
+  out[keep, keep] <- (V + t(V)) / 2
   model_state$sm$parameters$V_robust <- out
   model_state$sm$parameters$V_method <- if (!robust)
     "Observed information (one step)"
