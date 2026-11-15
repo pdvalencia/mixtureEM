@@ -486,7 +486,8 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     model_state$sm$parameters$beta <- .step3_newton_polish(
       model_state$sm$parameters$beta,
       .covariate_design(model_state$sm, Y_clean), A1, C_row_norm, w_s,
-      .bayes_alpha(model_state$sm, "latent"))
+      .bayes_alpha(model_state$sm, "latent"),
+      lay = .covariate_layout(model_state$sm))
     e <- step3_e(model_state$sm)
     W <- e$W; ll_case <- e$ll_case; current_ll <- e$current_ll
   }

@@ -14,10 +14,18 @@
   `summary()` prints the fixed slopes as `(fixed)` and adds a "Class k vs
   the rest" line with the odds ratio and its interval; `vcov()` gives the
   fixed slopes zero variance, and the omnibus Wald test has one degree of
-  freedom per predictor. One-step fits only so far (`n_steps = 1`, the
-  default with `target_class`); not with `group`, `predictors_items` or
-  `constraints`. Every fit without `target_class` returns exactly the
-  numbers it returned before.
+  freedom per predictor. In `fit_mixture()` it is a one-step fit
+  (`n_steps = 1`, the default with `target_class`); not with `group`,
+  `predictors_items` or `constraints`. Every fit without `target_class`
+  returns exactly the numbers it returned before.
+* `add_covariates(fit, predictors, target_class = k)` fits the same
+  regression as a bias-adjusted three-step, on `fit`'s own class numbering,
+  under either correction. ML holds the fixed slopes at 0 through the final
+  Newton steps and takes every standard error estimator (`"hessian"`,
+  `"robust"`, `"corrected"`) over the free coefficients only; BCH reports
+  its usual case-clustered sandwich on the same free set. `steps = 2` and
+  multiple-group fits are refused for now. A three-step fit without
+  `target_class` returns exactly the numbers it returned before.
 
 ## Scoring held-out data, and cross-validation
 

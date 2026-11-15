@@ -3633,8 +3633,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   named on a fit without predictors, identified by its item profile, and
 #'   that fit is passed as \code{start_from}. Without \code{start_from} the
 #'   random restarts decide which class takes the free slope, and
-#'   \code{summary()} says which one did. One-step fits only for now
-#'   (\code{n_steps = 1}, the default here), and not with \code{group},
+#'   \code{summary()} says which one did. Here it is a one-step fit
+#'   (\code{n_steps = 1}, the default here; for the three-step, pass
+#'   \code{target_class} to \code{\link{add_covariates}()}), and not with \code{group},
 #'   \code{predictors_items} or \code{constraints}. With two classes it
 #'   changes nothing, since "class \emph{k} vs the rest" is then the ordinary
 #'   logit.

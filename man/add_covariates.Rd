@@ -14,6 +14,7 @@ add_covariates(
   max_iter = 1000,
   data = NULL,
   missing_predictors = c("listwise", "mean"),
+  target_class = NULL,
   ...
 )
 }
@@ -71,6 +72,16 @@ regression (\code{print()} says how many, see \link{missing_data}); \code{"mean"
 keeps it and completes the missing value under the class-invariant
 Gaussian marginal of the predictors (Sterba, 2014), which for a single
 predictor is its mean. See "Missing predictors" below.}
+
+\item{target_class}{One class number of \code{fit}. The \code{predictors} then move
+the odds of membership in that class against all the other classes taken
+together ("class k vs the rest", Collins & Lanza, 2010, sec. 6.12), and
+leave the other classes' sizes relative to each other untouched: the
+multinomial regression with every other class's slopes fixed at zero
+against a reference class that is not the target. The class is the one
+\code{fit} prints as class \code{target_class}, so identify it by its item profile
+first. Three-step only (\code{steps = 3}), and not on a multi-group fit. See
+\code{target_class} in \code{\link[=fit_mixture]{fit_mixture()}}.}
 
 \item{...}{Currently unused.}
 }

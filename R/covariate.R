@@ -91,6 +91,28 @@ covariate_model <- function(n_components, tol = 1e-6, max_iter = 500, intercept 
 .covariate_target_ref <- function(K, target)
   if (identical(as.integer(target), as.integer(K))) K - 1L else as.integer(K)
 
+# The step-3 code (R/step3_variance.R, R/step3_joint.R) differentiates the
+# class regression on the (K-1)*D layout anchored on the last class. A target
+# model's reference may be class K-1, so those callers swap it into last place
+# (`perm`, its own inverse), work on `kp`, the free coefficients' positions in
+# that swapped (K-1)*D vector, and map a K*D result back with `pidx` (block k
+# of the swapped layout is block perm[k] of the original). Without a target:
+# perm = 1..K, kp = everything, `active` FALSE.
+.covariate_perm <- function(lay, K, D) {
+  perm <- seq_len(K)
+  if (lay$ref != K) perm[c(lay$ref, K)] <- c(K, lay$ref)
+  kp <- seq_len((K - 1L) * D)
+  if (length(lay$fixed)) {
+    tp <- match(lay$target, perm)
+    kp <- setdiff(kp, unlist(lapply(setdiff(seq_len(K - 1L), tp),
+                                    function(k) (k - 1L) * D + lay$slopes)))
+  }
+  pidx <- as.vector(vapply(perm, function(k) ((k - 1L) * D + 1L):(k * D),
+                           integer(D)))
+  list(perm = perm, kp = kp, pidx = pidx,
+       active = lay$ref != K || length(lay$fixed) > 0L)
+}
+
 # ==============================================================================
 # Weighted multinomial logistic regression (shared fitter)
 # ==============================================================================

@@ -496,24 +496,35 @@
       "measurement model was held at its first-step estimates (Bakk & Kuha, 2018)."),
       what), refs = "bakk2018"))
   corr <- f$correction %||% "none"
+  # A binomial (target vs the rest) step 3 says so after the method.
+  tgt <- function(p) {
+    if (is.null(f$target)) return(p)
+    p$text <- paste0(p$text, sprintf(paste0(
+      " The class regression was a binomial logistic regression of membership ",
+      "in class %d versus the other classes combined, the predictors leaving ",
+      "the other classes' relative sizes unchanged (Collins & Lanza, 2010)."),
+      f$target))
+    p$refs <- c(p$refs, "collins2010")
+    p
+  }
   if (identical(corr, "BCH"))
-    return(list(text = sprintf(paste0(
+    return(tgt(list(text = sprintf(paste0(
       "The model relating %s was estimated by the bias-adjusted three-step ",
       "method with the BCH correction (Bolck, Croon, & Hagenaars, 2004; ",
       "Vermunt, 2010), using %s assignment."), what, f$assignment),
-      refs = c("bolck2004", "vermunt2010")))
+      refs = c("bolck2004", "vermunt2010"))))
   if (identical(corr, "ML"))
-    return(list(text = sprintf(paste0(
+    return(tgt(list(text = sprintf(paste0(
       "The model relating %s was estimated by the bias-adjusted three-step ",
       "method with the maximum-likelihood correction (Vermunt, 2010), using ",
       "%s assignment, with standard errors that account for the first ",
       "step (Bakk, Oberski, & Vermunt, 2014).%s"), what, f$assignment,
       .shift_sentence(f$shift)),
-      refs = c("vermunt2010", "bakk2014")))
-  list(text = sprintf(paste0(
+      refs = c("vermunt2010", "bakk2014"))))
+  tgt(list(text = sprintf(paste0(
     "The model relating %s was estimated in three steps without a correction ",
     "for classification error, using %s assignment."), what, f$assignment),
-    refs = character())
+    refs = character()))
 }
 
 .para_lta <- function(f) {

@@ -51,11 +51,24 @@
   if (length(zero)) zero[length(zero)] else nrow(beta)
 }
 
+# A binomial (target vs the rest) class regression packs only its free
+# coefficients (.covariate_layout(), R/covariate.R), centred on its reference
+# class: `keep` indexes them in the class-major K*D vector. NULL for a block
+# without a target, which packs every non-anchor row as before.
+.nested_cov_target <- function(m) {
+  if (!inherits(m, "covariate") || is.null(m$target)) return(NULL)
+  B   <- m$parameters$beta
+  lay <- .covariate_layout(m, nrow(B), ncol(B))
+  if (is.null(lay$target)) NULL else lay
+}
+
 # The free parameters of one block, as a list of (name, value) pieces in a fixed
 # order, and the inverse. Variances are packed on their natural scale, which is
 # the scale their standard errors are reported on.
 .nested_block_pack <- function(m) {
   p <- m$parameters
+  if (!is.null(lay <- .nested_cov_target(m)))
+    return(as.vector(t(sweep(p$beta, 2, p$beta[lay$ref, ], "-")))[lay$keep])
   if (inherits(m, "covariate")) {
     free <- setdiff(seq_len(nrow(p$beta)), .covariate_anchor(p$beta))
     return(as.vector(t(p$beta[free, , drop = FALSE])))
@@ -77,7 +90,10 @@
 
 .nested_block_unpack <- function(m, par) {
   p <- m$parameters
-  if (inherits(m, "covariate")) {
+  if (!is.null(lay <- .nested_cov_target(m))) {
+    v <- numeric(length(p$beta)); v[lay$keep] <- par
+    p$beta[] <- matrix(v, nrow(p$beta), ncol(p$beta), byrow = TRUE)
+  } else if (inherits(m, "covariate")) {
     free <- setdiff(seq_len(nrow(p$beta)), .covariate_anchor(p$beta))
     p$beta[free, ] <- matrix(par, length(free), ncol(p$beta), byrow = TRUE)
   } else if (inherits(m, "distal_continuous_pooled")) {
@@ -180,14 +196,22 @@
     nc <- if (lone) ncol(Y) else sm$columns_per_model[[names(sm$models)[j]]]
     if (inherits(m, "covariate")) {
       B    <- m$parameters$beta
-      a    <- .covariate_anchor(B)
-      Bord <- sweep(B[c(setdiff(seq_len(nrow(B)), a), a), , drop = FALSE],
-                    2, B[a, ], "-")
+      lay  <- .nested_cov_target(m)
+      a    <- if (is.null(lay)) .covariate_anchor(B) else lay$ref
+      nonref <- setdiff(seq_len(nrow(B)), a)
+      Bord <- sweep(B[c(nonref, a), , drop = FALSE], 2, B[a, ], "-")
       Zm   <- .covariate_design(m, Y[, first:(first + nc - 1L), drop = FALSE])
       idx  <- (ends[j] - lens[j] + 1L):ends[j]
-      Hp[idx, idx] <- .covariate_prior_derivs(Bord, Zm,
-                                              .bayes_alpha(m, "latent"),
-                                              w)$hessian
+      Hpj  <- .covariate_prior_derivs(Bord, Zm, .bayes_alpha(m, "latent"),
+                                      w)$hessian
+      # A target model's packed vector is the free subset of Bord's layout.
+      if (!is.null(lay)) {
+        D   <- ncol(B)
+        pos <- match(lay$keep, as.vector(t(outer((nonref - 1L) * D,
+                                                 seq_len(D), "+"))))
+        Hpj <- Hpj[pos, pos, drop = FALSE]
+      }
+      Hp[idx, idx] <- Hpj
     }
     first <- first + nc
   }
@@ -248,8 +272,10 @@
     if (inherits(m, "covariate")) {
       beta <- m$parameters$beta
       K <- nrow(beta); D <- ncol(beta)
+      lay  <- .nested_cov_target(m)
       free <- setdiff(seq_len(K), .covariate_anchor(beta))
-      pos  <- as.vector(t(outer((free - 1L) * D, seq_len(D), "+")))
+      pos  <- if (!is.null(lay)) lay$keep
+              else as.vector(t(outer((free - 1L) * D, seq_len(D), "+")))
       Vf   <- matrix(0, K * D, K * D)
       Vf[pos, pos] <- Vj
       m$parameters$V_robust <- Vf

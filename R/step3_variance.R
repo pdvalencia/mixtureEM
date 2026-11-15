@@ -365,14 +365,29 @@ NULL
 # the point estimate and its variance refer to the same maximum. A step that
 # does not increase the objective is halved; one that never does leaves `beta`
 # where EM put it.
-.step3_newton_polish <- function(beta, Zmat, A1, Cn, w, alpha,
+.step3_newton_polish <- function(beta, Zmat, A1, Cn, w, alpha, lay = NULL,
                                  max_iter = 20L, tol = 1e-10) {
   K <- nrow(beta)
   D <- ncol(Zmat)
   if (K < 2L || D < 1L || is.null(Cn)) return(beta)
+  # A binomial (target vs the rest) model: Newton runs on its free
+  # coefficients only, with its reference class swapped into last place
+  # (.covariate_perm(), R/covariate.R) and the fixed slopes held at zero.
+  pm <- if (!is.null(lay)) .covariate_perm(lay, K, D)
+  if (isTRUE(pm$active)) {
+    beta <- beta[pm$perm, , drop = FALSE]
+    beta <- sweep(beta, 2, beta[K, ], "-")
+    A1   <- A1[, pm$perm, drop = FALSE]
+    Cn   <- Cn[pm$perm, pm$perm, drop = FALSE]
+    kp   <- pm$kp
+  } else kp <- seq_len((K - 1L) * D)
   U  <- unique(if (any(w <= 0)) Zmat[w > 0, , drop = FALSE] else Zmat)
   U0 <- nrow(U)
-  as_beta <- function(p) rbind(matrix(p, K - 1L, D, byrow = TRUE), 0)
+  as_beta <- function(p) {
+    v <- numeric((K - 1L) * D); v[kp] <- p
+    rbind(matrix(v, K - 1L, D, byrow = TRUE), 0)
+  }
+  back <- function(b) if (isTRUE(pm$active)) b[pm$perm, , drop = FALSE] else b
   obj <- function(b) {
     P  <- softmax_rows(Zmat %*% t(b))
     ll <- sum(w * rowSums(A1 * log(pmax(P %*% Cn, 1e-300))))
@@ -380,14 +395,15 @@ NULL
       ll <- ll + (alpha / (K * U0)) * sum(log(softmax_rows(U %*% t(b))))
     ll
   }
-  par <- as.vector(t(beta[seq_len(K - 1L), , drop = FALSE]))
+  par <- as.vector(t(beta[seq_len(K - 1L), , drop = FALSE]))[kp]
   cur <- obj(beta)
   for (it in seq_len(max_iter)) {
     b      <- as_beta(par)
     pieces <- .step3_pieces(b, Zmat, A1, Cn)
     pr     <- .covariate_prior_derivs(b, Zmat, alpha, w)
-    g      <- colSums(.step3_scores(pieces, Zmat, w, K)) + pr$gradient
-    H      <- .step3_hessian(pieces, Zmat, w, A1, K) + pr$hessian
+    g      <- (colSums(.step3_scores(pieces, Zmat, w, K)) + pr$gradient)[kp]
+    H      <- (.step3_hessian(pieces, Zmat, w, A1, K) + pr$hessian)[kp, kp,
+                                                                  drop = FALSE]
     step   <- tryCatch(solve(-H, g), error = function(e) NULL)
     if (is.null(step) || !all(is.finite(step))) break
     t <- 1
@@ -395,13 +411,13 @@ NULL
       new <- obj(as_beta(par + t * step))
       if (is.finite(new) && new >= cur) break
       t <- t / 2
-      if (t < 1e-4) return(as_beta(par))
+      if (t < 1e-4) return(back(as_beta(par)))
     }
     par <- par + t * step
     cur <- new
     if (max(abs(t * step)) < tol) break
   }
-  as_beta(par)
+  back(as_beta(par))
 }
 
 # The classification table P(assigned = k | true = j) under proportional
@@ -934,15 +950,28 @@ NULL
   # pins at zero. Every caller runs before sort_model_classes(), which is what
   # keeps the anchor in the last row and lets pad() put the zero block there.
   beta <- sm$parameters$beta
-
-  pad <- function(V) {
-    out <- matrix(0, K * D, K * D)
-    if ((K - 1L) * D > 0L)
-      out[seq_len((K - 1L) * D), seq_len((K - 1L) * D)] <- V
-    out
-  }
   if (K < 2L || D < 1L)
     return(list(V = matrix(0, K * D, K * D), method = "None (no free parameters)"))
+
+  # A binomial (target vs the rest) model: its reference class is swapped into
+  # last place and every piece below is taken over its free coefficients `kp`
+  # only; pad() puts the result back in the original K*D layout, zero on the
+  # reference class and on the fixed slopes (.covariate_perm(), R/covariate.R).
+  pm <- .covariate_perm(.covariate_layout(sm, K, D), K, D)
+  kp <- pm$kp
+  resp1_0 <- resp1
+  if (pm$active) {
+    beta  <- beta[pm$perm, , drop = FALSE]
+    beta  <- sweep(beta, 2, beta[K, ], "-")
+    resp1 <- resp1[, pm$perm, drop = FALSE]
+    if (!is.null(Cn)) Cn <- Cn[pm$perm, pm$perm, drop = FALSE]
+  }
+  pad <- function(V) {
+    out <- matrix(0, K * D, K * D)
+    if (length(kp)) out[kp, kp] <- V
+    if (pm$active) out <- out[pm$pidx, pm$pidx, drop = FALSE]
+    out
+  }
 
   pieces <- .step3_pieces(beta, Zmat, resp1, Cn)
   # The penalised objective's curvature: the data's plus the prior's (see the
@@ -950,8 +979,8 @@ NULL
   # the sensitivity J of the corrected one, since the step-1 parameters move
   # the estimate through the same penalised score equations.
   Hp     <- .covariate_prior_derivs(beta, Zmat, .bayes_alpha(sm, "latent"),
-                                    w)$hessian
-  H3     <- .step3_hessian(pieces, Zmat, w, resp1, K) + Hp
+                                    w)$hessian[kp, kp, drop = FALSE]
+  H3     <- .step3_hessian(pieces, Zmat, w, resp1, K)[kp, kp, drop = FALSE] + Hp
   H3_inv <- pinv(-H3)
 
   if (identical(se, "hessian"))
@@ -960,7 +989,8 @@ NULL
   # --- D3: sandwich over case-level (or PSU-level) scores ---------------------
   # Frequency weights enter the meat as sqrt(w) (.meat_weights()).
   wtype  <- model_state$weight_type %||% "sampling"
-  S      <- .step3_scores(pieces, Zmat, .meat_weights(w, wtype), K)
+  S      <- .step3_scores(pieces, Zmat, .meat_weights(w, wtype), K)[, kp,
+                                                                  drop = FALSE]
   survey <- isTRUE(model_state$sm$has_survey_design) &&
     length(model_state$sm$strata) == nrow(Zmat) &&
     length(model_state$sm$cluster) == nrow(Zmat)
@@ -998,18 +1028,22 @@ NULL
     ms <- .step1_unpack(model_state, v)
     ms$sm <- NULL
     r  <- exp(e_step(ms, X, NULL)$log_resp)
-    A  <- if (modal) resp1 else r
+    A  <- if (modal) resp1_0 else r
     Cv <- if (is.null(Cn)) NULL
           else sweep(t(r * w1) %*% A, 1, colSums(r * w1), "/")
-    colSums(.step3_scores(.step3_pieces(beta, Zmat, A, Cv), Zmat, w, K))
+    if (pm$active) {
+      A <- A[, pm$perm, drop = FALSE]
+      if (!is.null(Cv)) Cv <- Cv[pm$perm, pm$perm, drop = FALSE]
+    }
+    colSums(.step3_scores(.step3_pieces(beta, Zmat, A, Cv), Zmat, w, K))[kp]
   }
 
   Cmat <- vapply(seq_len(p1), function(m) {
     a <- th1; a[m] <- a[m] + h1[m]
     b <- th1; b[m] <- b[m] - h1[m]
     (s3_of(a) - s3_of(b)) / (2 * h1[m])
-  }, numeric((K - 1L) * D))
-  dim(Cmat) <- c((K - 1L) * D, p1)
+  }, numeric(length(kp)))
+  dim(Cmat) <- c(length(kp), p1)
 
   S1 <- .step1_case_scores(model_state, X, th1, w1)
 

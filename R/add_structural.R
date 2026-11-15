@@ -202,9 +202,11 @@
                             assignment = "proportional",
                             moderated = integer(0), steps = 3L,
                             variances = "equal",
-                            missing_predictors = "mean") {
+                            missing_predictors = "mean",
+                            covariate_target = NULL) {
   fit$sm         <- build_emission(engine, n_components = fit$n_components,
-                                   moderated = moderated, variances = variances)
+                                   moderated = moderated, variances = variances,
+                                   covariate_target = covariate_target)
   # The structural model is built here rather than in fit_mixture_internal(), so
   # it has to be handed the fit's prior strengths on the way past; without this
   # `bayes_constants` would apply on the one-call three-step path and silently
@@ -289,6 +291,15 @@
 #'   keeps it and completes the missing value under the class-invariant
 #'   Gaussian marginal of the predictors (Sterba, 2014), which for a single
 #'   predictor is its mean. See "Missing predictors" below.
+#' @param target_class One class number of `fit`. The `predictors` then move
+#'   the odds of membership in that class against all the other classes taken
+#'   together ("class k vs the rest", Collins & Lanza, 2010, sec. 6.12), and
+#'   leave the other classes' sizes relative to each other untouched: the
+#'   multinomial regression with every other class's slopes fixed at zero
+#'   against a reference class that is not the target. The class is the one
+#'   `fit` prints as class `target_class`, so identify it by its item profile
+#'   first. Three-step only (`steps = 3`), and not on a multi-group fit. See
+#'   `target_class` in [fit_mixture()].
 #' @param ... Currently unused.
 #'
 #' @section Missing predictors:
@@ -409,7 +420,8 @@ add_covariates <- function(fit, predictors,
                            se = c("corrected", "robust", "hessian"),
                            assignment = c("proportional", "modal"),
                            max_iter = 1000, data = NULL,
-                           missing_predictors = c("listwise", "mean"), ...) {
+                           missing_predictors = c("listwise", "mean"),
+                           target_class = NULL, ...) {
   corr_set        <- !missing(correction)
   correction      <- match.arg(correction)
   steps           <- .check_steps(steps, corr_set)
@@ -426,6 +438,18 @@ add_covariates <- function(fit, predictors,
   .check_data_form(predictors, data, "predictors")
 
   fit <- .check_stepwise_fit(fit, "add_covariates")
+
+  # A binomial (target vs the rest) class regression (R/covariate.R). The
+  # class number is `fit`'s own, so there is nothing to anchor.
+  tc <- NULL
+  if (!is.null(target_class)) {
+    if (steps == 2L)
+      stop("`target_class` is available with the three-step (`steps = 3`) ",
+           "only so far.", call. = FALSE)
+    tc <- .target_class_setup(target_class, fit$n_components, predictors,
+                              fit$group_effects, NULL, NULL, FALSE, 3L,
+                              NULL, FALSE)
+  }
 
   if (!corr_set && steps == 3L)
     message(sprintf("Using '%s' bias correction (set `correction` to override).",
@@ -447,7 +471,8 @@ add_covariates <- function(fit, predictors,
 
   out <- .add_structural(fit, Y_use, "predict_class", correction, se, max_iter,
                          assignment = assignment, steps = steps,
-                         missing_predictors = missing_predictors)
+                         missing_predictors = missing_predictors,
+                         covariate_target = tc)
   # The call that rebuilds this step from the measurement model, which
   # report_methods() prints after the measurement model's own call.
   out$step3_call <- match.call()
