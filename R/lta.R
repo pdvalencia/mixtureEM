@@ -1749,11 +1749,11 @@ fit_lta <- function(indicators,
     if (!is.null(random_state)) set.seed(random_state)
     list(.lta_refine_start(state, X_fit, refine_from))
   } else if (!is.null(start_writer)) {
-    if (!is.null(random_state)) set.seed(random_state + 1L)
+    if (!is.null(random_state)) set.seed(.start_seed(random_state, 1L))
     list(start_writer(.lta_random_start(state_rank, X_fit), X_fit))
   } else {
     lapply(seq_len(max(1L, n_init)), function(i) {
-      if (!is.null(random_state)) set.seed(random_state + i)
+      if (!is.null(random_state)) set.seed(.start_seed(random_state, i))
       s <- .lta_random_start(state_rank, X_fit)
       # A continuous random intercept's search benefits from mixing two
       # unrelated random constructions in one pool rather than drawing every

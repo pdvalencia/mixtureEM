@@ -93,7 +93,8 @@
 #'
 #' @export
 analytical_wald_test <- function(model, term_name, ref_class = 1) {
-  if (is.null(model$sm) || !inherits(model$sm, "covariate")) stop("No covariate model.")
+  if (is.null(model$sm) || !inherits(model$sm, "covariate"))
+    .stop_no_covariates("analytical_wald_test", model)
 
   K <- model$n_components
 

@@ -78,7 +78,18 @@ Because \code{full} strictly nests \code{restricted}, its log-likelihood can nev
 be genuinely lower — if it comes out that way here, the \code{full} model's
 random-restart search landed on a worse local optimum than the
 \code{restricted} model's did, not a real result. A warning is issued in that
-case; refitting \code{full} with a larger \code{n_init} is the usual fix.
+case; refitting \code{full} with a larger \code{n_init} is the usual fix. The other
+cause is a \code{restricted} fit on a degenerate solution (a class variance
+near zero) that outscores the full model without describing the data
+better: compare the fitted variances of the two models.
+
+A fit whose class variance has collapsed (it carries the degeneracy
+warning of \code{\link[=fit_mixture]{fit_mixture()}}, or a growth model's boundary flag) is also
+warned about: its log-likelihood is a spike in the likelihood rather than
+fit to the data, so the test means nothing in either direction. Refit it
+with one of the remedies that warning names, and apply the same remedy to
+both models, since a test between fits estimated under different
+constraints is not a test of anything.
 }
 \references{
 Collins, L. M., & Lanza, S. T. (2010). \emph{Latent Class and Latent

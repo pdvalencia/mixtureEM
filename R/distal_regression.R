@@ -106,6 +106,9 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
     # estimate its regression parameters; attempting NR on such a class
     # produces a near-singular Hessian and divergent parameter updates.
     # ----------------------------------------------------------------
+    # P at the final coefficients when the loop stops on the gradient, reused
+    # for the curvature below instead of being computed a second time.
+    P_at_final <- NULL
     if (Nk_eff > 1.0) {
       for (iter in seq_len(model_state$max_iter)) {
         P <- distal_forward(Z_valid, beta_k)
@@ -117,7 +120,7 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
           G[m - 1, ] <- crossprod(Z_valid, diff)
         }
         G_flat <- as.vector(t(G))
-        if (max(abs(G_flat)) < model_state$tol) break
+        if (max(abs(G_flat)) < model_state$tol) { P_at_final <- P; break }
 
         # Hessian for NR step (with ridge stabilisation)
         H_nr <- matrix(0, nrow = (M - 1) * D, ncol = (M - 1) * D)
@@ -148,7 +151,7 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
     # Always recompute H at the FINAL converged beta_k to ensure the
     # true observed Fisher information is captured.
     # ----------------------------------------------------------------
-    P_final  <- distal_forward(Z_valid, beta_k)
+    P_final  <- if (is.null(P_at_final)) distal_forward(Z_valid, beta_k) else P_at_final
     H_final  <- matrix(0, nrow = (M - 1) * D, ncol = (M - 1) * D)
     for (m in 2:M) {
       for (m_prime in 2:M) {

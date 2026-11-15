@@ -55,10 +55,13 @@ test_that("an unpolished emission is given the tighter rule and reaches the opti
                      n_init = 5, random_state = 7)
 
   # Under the old rule this stopped after 6 iterations, 7.0 of log-likelihood
-  # short of the optimum. The count is the check that matters: no stopping rule
-  # tight enough to be trusted here converges in single digits.
-  expect_gt(fit$n_iter, 30)
+  # short of the optimum. No stopping rule tight enough to be trusted here
+  # converges in single digits (how far past them depends on how near the
+  # winning start lands: 25-49 iterations over seeds), and the fit must sit on
+  # the optimum every start reaches.
+  expect_gt(fit$n_iter, 15)
   expect_true(fit$converged)
+  expect_lt(abs(fit$metrics$ll - (-7128.9891)), 1e-3)
 
   # Rates are recovered to the accuracy the data allow. Under the old rule the
   # middle class came back at (1.43, 1.72, 1.38, 1.24, ...) against a truth of

@@ -133,6 +133,11 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
   }
 
   beta_mat <- model_state$parameters$beta_pooled
+  # The loop computes P at the coefficients it is about to test; when it stops
+  # on the gradient those are the final coefficients, and the curvature below
+  # reuses that P (rows are independent, so dropping the prior's rows from it
+  # is the same as recomputing on the data rows alone).
+  P_at_final <- NULL
 
   for (iter in seq_len(model_state$max_iter)) {
     P <- distal_forward(U_valid, beta_mat)
@@ -154,7 +159,7 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
     # scale of every other coefficient's step through the cap below.
     b_flat <- as.vector(t(beta_mat))
     free   <- !(abs(b_flat) >= 15 & G_flat * b_flat > 0)
-    if (max(abs(G_flat[free]), 0) < model_state$tol) break
+    if (max(abs(G_flat[free]), 0) < model_state$tol) { P_at_final <- P; break }
 
     H_nr <- matrix(0, nrow = (M - 1) * L, ncol = (M - 1) * L)
     for (m in 2:M) {
@@ -192,7 +197,8 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
   # ----------------------------------------------------------------
   U_final <- U_valid[seq_len(n_data), , drop = FALSE]
   W_final <- W_valid[seq_len(n_data)]
-  P_final <- distal_forward(U_final, beta_mat)
+  P_final <- if (is.null(P_at_final)) distal_forward(U_final, beta_mat) else
+    P_at_final[seq_len(n_data), , drop = FALSE]
   H_final <- matrix(0, nrow = (M - 1) * L, ncol = (M - 1) * L)
   for (m in 2:M) {
     for (m_prime in 2:M) {

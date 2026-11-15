@@ -1710,6 +1710,17 @@ fit_em <- function(model_state, X, Y, ...) {
   best
 }
 
+# The seed of random start `i` under `random_state`. Seeding start i with
+# `random_state + i` made neighbouring seeds share all but one start
+# (random_state = 1 and 2 drew the same 49 of 50), so trying another seed
+# to check a maximum repeated almost the same search. Multiplying by a large
+# prime before adding `i` keeps each start reproducible on its own while
+# sending neighbouring seeds to unrelated stretches of the generator. The
+# arithmetic is in doubles, exact below 2^53, and reduced to set.seed()'s
+# integer range.
+.start_seed <- function(random_state, i)
+  as.integer((random_state * 100003 + i) %% 2147483647)
+
 .fit_em_search <- function(model_state, X, Y, n_init = 1, max_iter = 1000,
                            random_state = NULL, refine = TRUE, warm_start = NULL,
                            n_cores = 1L) {
@@ -1783,7 +1794,7 @@ fit_em <- function(model_state, X, Y, ...) {
   # The branch below mirrors the one fit_single_init() takes when `init_state`
   # is NULL, so a start built here is the start it would have built itself.
   make_inits <- function(n) lapply(seq_len(n), function(i) {
-    if (!is.null(random_state)) set.seed(random_state + i)
+    if (!is.null(random_state)) set.seed(.start_seed(random_state, i))
     st <- model_state
     st$weights <- rep(1 / st$n_components, st$n_components)
     st$mm      <- init_params(st$mm, X, NULL)
@@ -1950,7 +1961,7 @@ fit_em <- function(model_state, X, Y, ...) {
     # same random numbers it would have drawn in a single-stage run; nothing
     # below uses them today, but a stochastic M-step later would.
     run2 <- function(ix) .par_lapply(lapply(ix, function(i)
-      list(seed = if (!is.null(random_state)) random_state + i,
+      list(seed = if (!is.null(random_state)) .start_seed(random_state, i),
            st = candidates[[i]])),
       .em_restart_runner(model_state, X, Y, max_iter, refine, seeded = TRUE),
       n_cores = n_cores)

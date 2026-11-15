@@ -865,7 +865,18 @@ compare_longitudinal <- function(indicators, k_range = NULL,
 #' be genuinely lower — if it comes out that way here, the `full` model's
 #' random-restart search landed on a worse local optimum than the
 #' `restricted` model's did, not a real result. A warning is issued in that
-#' case; refitting `full` with a larger `n_init` is the usual fix.
+#' case; refitting `full` with a larger `n_init` is the usual fix. The other
+#' cause is a `restricted` fit on a degenerate solution (a class variance
+#' near zero) that outscores the full model without describing the data
+#' better: compare the fitted variances of the two models.
+#'
+#' A fit whose class variance has collapsed (it carries the degeneracy
+#' warning of [fit_mixture()], or a growth model's boundary flag) is also
+#' warned about: its log-likelihood is a spike in the likelihood rather than
+#' fit to the data, so the test means nothing in either direction. Refit it
+#' with one of the remedies that warning names, and apply the same remedy to
+#' both models, since a test between fits estimated under different
+#' constraints is not a test of anything.
 #'
 #' @param restricted The more constrained model (fewer parameters).
 #' @param full The less constrained model.
@@ -934,25 +945,17 @@ lr_test <- function(restricted, full, scaled = c("auto", "yes", "no")) {
   if (length(degenerate))
     warning(sprintf(
       paste0("The %s model carries a collapsed class variance, so this test ",
-             "is not interpretable in either direction: a degenerate fit's ",
-             "log-likelihood reflects a spike in the likelihood rather than ",
-             "fit to the data. Refit it cleanly and test again -- the fit's ",
-             "own warning names the remedies. Whichever you choose, apply it ",
-             "to both models: a likelihood-ratio test between two fits ",
-             "estimated under different constraints is not a test of ",
-             "anything."),
+             "means nothing in either direction. Refit with a remedy the ",
+             "fit's own warning names, apply it to both models, and test ",
+             "again. See ?lr_test."),
       paste(degenerate, collapse = " and ")), call. = FALSE)
 
   if (b$ll < a$ll)
     warning("`full` has a lower log-likelihood than `restricted`, even ",
             "though it nests it, so the statistic below is negative and is ",
-            "not a valid test. It means one of two things. Either `full`'s ",
-            "optimizer missed the better solution `restricted` already found, ",
-            "in which case refit `full` with a larger n_init; or `restricted` ",
-            "has converged on a degenerate solution that outscores the full ",
-            "model without describing the data better, in which case inspect ",
-            "the fitted variances of both models for a class variance close ",
-            "to zero.", call. = FALSE)
+            "not a valid test. Usually `full`'s search missed the better ",
+            "solution: refit it with a larger `n_init`. See ?lr_test for the ",
+            "other cause.", call. = FALSE)
 
   stat_raw <- -2 * (a$ll - b$ll)
   df       <- b$n_params - a$n_params

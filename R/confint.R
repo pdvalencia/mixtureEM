@@ -55,7 +55,7 @@
 confint.mixture_model <- function(object, parm = NULL, level = 0.95,
                                   boot_results = NULL, ref_class = 1, ...) {
   if (is.null(object$sm) || !inherits(object$sm, "covariate"))
-    stop("No covariate model.")
+    .stop_no_covariates("confint", object)
 
   K <- object$n_components
 
@@ -221,7 +221,7 @@ confint.mixture_model <- function(object, parm = NULL, level = 0.95,
 #' @export
 vcov.mixture_model <- function(object, ...) {
   if (is.null(object$sm) || !inherits(object$sm, "covariate"))
-    stop("No covariate model.")
+    .stop_no_covariates("vcov", object)
 
   K     <- object$n_components
   betas <- object$sm$parameters$beta
@@ -307,3 +307,34 @@ print.mixture_confint <- function(x, ...) {
   cat("=========================================================\n")
   invisible(x)
 }
+
+# coef(), vcov(), confint() and analytical_wald_test() report the class
+# regression; a fit without class predictors has none. Say so, and say where
+# the parameters it does have are reported.
+.stop_no_covariates <- function(fn, object) {
+  where <- if (inherits(object, c("gmm", "lcga"))) "growth_estimates()" else
+    "measurement_estimates()"
+  stop(sprintf(paste0("This fit has no class predictors, so %s() has no ",
+                      "class-regression coefficients to report. Its parameters ",
+                      "and their standard errors are in %s."), fn, where),
+       call. = FALSE)
+}
+
+# logLik() for every fit, so that stats::AIC() and stats::BIC() (and any
+# function built on them) give the numbers the printout reports. `df` is the
+# count of free parameters the fit reports; `nobs` is the sample size its BIC
+# was computed on (the effective n under weights), recovered from that BIC so
+# that BIC(fit) equals fit$metrics$bic exactly, whatever n the family used.
+.loglik_from_metrics <- function(m) {
+  if (is.null(m$ll) || is.null(m$n_params))
+    stop("This fit carries no log-likelihood.", call. = FALSE)
+  nobs <- if (!is.null(m$bic) && m$n_params > 0)
+    exp((m$bic + 2 * m$ll) / m$n_params) else NA_real_
+  structure(m$ll, df = m$n_params, nobs = nobs, class = "logLik")
+}
+
+#' @export
+logLik.mixture_model <- function(object, ...) .loglik_from_metrics(object$metrics)
+
+#' @export
+logLik.lta_model <- function(object, ...) .loglik_from_metrics(object$metrics)

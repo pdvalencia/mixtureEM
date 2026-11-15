@@ -6017,7 +6017,7 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
 coef.mixture_model <- function(object, ref_class = 1, covariate_names = NULL,
                                exponentiate = TRUE, ...) {
   if (is.null(object$sm) || !inherits(object$sm, "covariate"))
-    stop("No covariate model.")
+    .stop_no_covariates("coef", object)
   K     <- object$n_components
   betas <- object$sm$parameters$beta
   if (!is.null(covariate_names))

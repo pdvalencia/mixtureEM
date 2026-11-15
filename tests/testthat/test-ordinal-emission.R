@@ -219,12 +219,14 @@ test_that("binary-as-ordinal RI regression: identical loglik and n_params (W6a)"
   X01  <- sim$X
   X12  <- X01 + 1L   # ordinal codes must be 1-based
 
+  # Ten starts: the two codings draw different starts, and at three one of
+  # them can stop on a lower maximum (-2325.67 against -2317.43).
   fit_bin <- fit_lta(X01, n_statuses = 2, times = 3, measurement = "binary",
                      random_intercept = "continuous", n_quadrature = 5,
-                     n_init = 3, random_state = 1, standard_errors = FALSE)
+                     n_init = 10, random_state = 1, standard_errors = FALSE)
   fit_ord <- fit_lta(X12, n_statuses = 2, times = 3, measurement = "ordinal",
                      random_intercept = "continuous", n_quadrature = 5,
-                     n_init = 3, random_state = 1, standard_errors = FALSE)
+                     n_init = 10, random_state = 1, standard_errors = FALSE)
 
   expect_equal(fit_ord$loglik, fit_bin$loglik, tolerance = 1e-6)
   expect_equal(fit_ord$n_params, fit_bin$n_params)

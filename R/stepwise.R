@@ -580,7 +580,12 @@
 # driver say the same thing as the ones that go through fit_mixture(). The
 # escalation is a doubling rather than a round number: the iteration budget is
 # the thing being explored, and it is explored on a multiplicative scale.
+#
+# `max_iter = 0` asks for no iterations at all (scoring a donor's estimates,
+# `refine_from`), so not converging is the request, not a problem; and the
+# doubling advice would have read "refit with `max_iter = 0`".
 .warn_non_convergence <- function(max_iter) {
+  if (max_iter < 1) return(invisible(NULL))
   warning(sprintf(
     paste0("EM did not converge within max_iter = %d iterations. The ",
            "estimates are wherever the algorithm had reached, which need ",

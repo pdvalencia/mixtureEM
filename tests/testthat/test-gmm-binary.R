@@ -196,8 +196,12 @@ test_that("classes keep their own covariance when they are re-sorted", {
 
 test_that("growth_estimates() reports the binary growth parameters", {
   Y <- .bg_sim(n = 300, seed = 5)
+  # 17 nodes, as the fit's own quadrature check asks at this maximum
+  # (-789.876): at 7 the integral is too coarse there and the information
+  # is singular. The 7-node version of this test passed only while its two
+  # starts happened to stop on a lower maximum (-790.705).
   f <- .bg_q(fit_gmm(Y, times = 4, n_classes = 2, family = "binomial",
-                     n_quadrature = 7, n_init = 2, random_state = 1, n_cores = 1))
+                     n_quadrature = 17, n_init = 2, random_state = 1, n_cores = 1))
   ge <- .bg_q(growth_estimates(f, se = "hessian"))
   expect_setequal(intersect(unique(ge$parameter),
                             c("growth_mean", "growth_variance", "growth_covariance",

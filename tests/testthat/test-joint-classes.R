@@ -488,3 +488,14 @@ test_that("measurement_summary() reports each variable's items under its own cla
                mean(d$A[, 2] == 2))
   expect_equal(tab$overall[tab$item == "cs_item4"][1], mean(d$S[, 4]))
 })
+
+test_that("an argument fit_lta() does not take is refused, never ignored", {
+  d <- sim_joint(120, 2, 2, 3, 3, seed = 5)
+  # The names from before the x/y renaming used to fit 2 x 2 silently.
+  expect_error(fit_joint_classes(d$A, d$S, n_ca = 3, n_init = 1),
+               "`n_ca`; use `n_x`")
+  expect_error(fit_joint_classes(d$A, d$S, constraints = data.frame(), n_init = 1),
+               "does not know `constraints`")
+  expect_error(fit_joint_classes(d$A, d$S, group = rep(1:2, 60), n_init = 1),
+               "does not fit multiple-group models")
+})

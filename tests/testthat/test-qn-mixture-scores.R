@@ -276,15 +276,15 @@ test_that("growth mixture curvature equals differenced scores", {
     e  <- .qn_mixture_estep(st, pr$lay, X, NULL)
     colSums(.qn_mixture_score_matrix(st, pr$lay, X, NULL, e$R))
   }
-  fd_hess <- function(f, p) {
+  fd_hess <- function(f, p, hf = 1e-5) {
     H <- vapply(seq_along(p), function(i) {
-      h <- 1e-5 * max(1, abs(p[i]))
+      h <- hf * max(1, abs(p[i]))
       a <- p; a[i] <- a[i] + h; b <- p; b[i] <- b[i] - h
       (f(a) - f(b)) / (2 * h)
     }, numeric(length(p)))
     (H + t(H)) / 2
   }
-  check <- function(fit, label, tol = 1e-7) {
+  check <- function(fit, label, tol = 1e-7, hf = 1e-5) {
     X  <- fit$data
     pr <- .qn_mixture_problem(fit, X, NULL)
     set.seed(11)
@@ -296,7 +296,7 @@ test_that("growth mixture curvature equals differenced scores", {
       lab <- paste(label, at)
       expect_lt(max(abs(hs$S - .qn_mixture_score_matrix(st, pr$lay, X, NULL, e$R))),
                 1e-10, label = paste(lab, "scores"))
-      Hd <- fd_hess(function(q) grad(pr, X, q), p)
+      Hd <- fd_hess(function(q) grad(pr, X, q), p, hf)
       expect_lt(max(abs(hs$H - Hd)) / max(abs(Hd)), tol, label = lab)
     }
   }
@@ -309,21 +309,23 @@ test_that("growth mixture curvature equals differenced scores", {
   # Free residual covariances: two outcomes with missing occasions on the
   # first, every pair at an occasion and one across occasions, all growth
   # factors random and one held fixed; and one outcome with one pair. The
-  # differenced Hessian's own error here is 2e-7 at this step and falls as
-  # the step squared (2e-9 at a tenth of it), so it is held to 1e-6.
+  # differenced Hessian's own error here falls as the step squared (one slope
+  # fixed: 4e-4, 4e-6, 4e-8 relative at steps 1e-4, 1e-5, 1e-6, at the fit
+  # and off it), and at 1e-5 it reaches 4e-6 on some maxima, so these are
+  # differenced at 1e-6 and held to 1e-6.
   Y2 <- matrix(0, n, 8)
   Y2[, c(1, 3, 5, 7)] <- Ym
   Y2[, c(2, 4, 6, 8)] <- 0.8 * Y + matrix(rnorm(n * 4, sd = .4), n)
   colnames(Y2) <- paste0(c("a_", "b_"), rep(1:4, each = 2))
   rc <- list("occasion", "a@T1 with a@T2")
   check(gm(Y2, residual_covariances = rc, bayes_constants = off),
-        "growth curvature, two outcomes, residual covariances", tol = 1e-6)
+        "growth curvature, two outcomes, residual covariances", tol = 1e-6, hf = 1e-6)
   check(gm(Y2, residual_covariances = rc, bayes_constants = off,
            random_effects = c("intercept_a", "linear_a", "intercept_b")),
-        "growth curvature, two outcomes, one slope fixed", tol = 1e-6)
+        "growth curvature, two outcomes, one slope fixed", tol = 1e-6, hf = 1e-6)
   y1 <- Ym; colnames(y1) <- paste0("a_", 1:4)
   check(gm(y1, residual_covariances = "a@T2 with a@T3", bayes_constants = off),
-        "growth curvature, one outcome, one pair", tol = 1e-6)
+        "growth curvature, one outcome, one pair", tol = 1e-6, hf = 1e-6)
 
   # growth_estimates() reads the same closed form for its information.
   f2 <- gm(Y2, residual_covariances = rc, bayes_constants = off)

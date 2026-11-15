@@ -145,6 +145,7 @@ fit_joint_classes <- function(x_items, y_items,
   measurement_x <- match.arg(measurement_x)
   measurement_y <- match.arg(measurement_y)
   association <- match.arg(association)
+  .joint_check_dots(...names(), ...length())
   n_steps <- as.integer(n_steps)[1L]
   if (is.na(n_steps) || !(n_steps %in% 1:2))
     stop("`n_steps` must be 1 or 2.", call. = FALSE)
@@ -661,6 +662,40 @@ joint_coefficients <- function(fit) {
     if (!is.null(blk) && b %in% blk$ref) r[blk$cols[match(b, blk$ref)]] <- 1
     list(v = lt[a, b], r = r)
   }
+}
+
+# `...` goes to fit_lta(), which ignores a name it does not know, so a typo
+# or a name from before the x/y renaming used to run a different model
+# without a word (`n_ca = 3` fitted 2 x 2). A name fit_lta() does not take
+# is refused here, with the current name where there is one. `group` is a
+# fit_lta() argument but not a joint one: its dummies would act on both
+# variables at once.
+.joint_check_dots <- function(nms, n) {
+  if (n == 0L) return(invisible(NULL))
+  if (is.null(nms) || any(!nzchar(nms)))
+    stop("Every argument passed on to fit_lta() through `...` must be named.",
+         call. = FALSE)
+  renamed <- c(n_ca = "n_x", n_cs = "n_y", predictors_ca = "predictors_x",
+               predictors_cs = "predictors_y", ca_items = "x_items",
+               cs_items = "y_items")
+  old <- intersect(nms, names(renamed))
+  if (length(old))
+    stop(sprintf("fit_joint_classes() has no argument %s; use %s.",
+                 paste0("`", old, "`", collapse = ", "),
+                 paste0("`", renamed[old], "`", collapse = ", ")), call. = FALSE)
+  if ("group" %in% nms)
+    stop("fit_joint_classes() does not fit multiple-group models. Enter the ",
+         "grouping variable in `predictors_x` and `predictors_y` instead.",
+         call. = FALSE)
+  # Dot-prefixed names are the package's own internal hand-offs to
+  # fit_lta(), which reads them from its `...`.
+  bad <- setdiff(nms[!startsWith(nms, ".")], names(formals(fit_lta)))
+  if (length(bad))
+    stop(sprintf(paste0("fit_joint_classes() does not know %s. Arguments in ",
+                        "`...` go to fit_lta() (e.g. `weights`, `max_iter`); ",
+                        "see ?fit_joint_classes."),
+                 paste0("`", bad, "`", collapse = ", ")), call. = FALSE)
+  invisible(NULL)
 }
 
 #' @export

@@ -1,5 +1,48 @@
 # mixtureEM (development version)
 
+## A different seed now runs a different search
+
+* Random start `i` was drawn from seed `random_state + i`, so
+  `random_state = 1` and `random_state = 2` shared all but one of their
+  starts: refitting with "another seed" to check a maximum repeated almost
+  the same search. Each start's seed now mixes `random_state` and `i` so
+  that neighbouring seeds draw unrelated starts, and each start stays
+  reproducible on its own. This applies to every model fitted with
+  random starts (`fit_mixture()`, `fit_rmlca()`, `fit_lcga()`, `fit_gmm()`,
+  `fit_lta()`, `fit_joint_classes()`). **Fits made with a `random_state`
+  now take a different, equally thorough path**: where the data have one
+  clear maximum the results are the same; where several maxima compete, a
+  fit can land on a different one of them, as it would have with another
+  seed before. The bootstrap draws of `blrt()` are seeded as before.
+
+## `logLik()`, `AIC()` and `BIC()` work on every fit
+
+* `logLik()` has methods for every fitted model, so `stats::AIC()`,
+  `stats::BIC()` and anything built on them give the numbers the printout
+  reports (with sampling weights, `BIC()` uses the same effective sample
+  size as the fit). Before, only `link_models()` fits had one.
+* `coef()`, `vcov()`, `confint()` and `analytical_wald_test()` on a fit
+  without class predictors say there are no class-regression coefficients
+  and name `measurement_estimates()` (or `growth_estimates()` for a growth
+  model), instead of "No covariate model."
+
+## Smaller fixes
+
+* `fit_joint_classes()` refuses an argument `fit_lta()` does not take,
+  instead of ignoring it. The names from before the x/y renaming (`n_ca`,
+  `predictors_ca`, ...) used to run a different model without a word; they
+  now say which name to use. `group =` is refused with the advice to enter
+  the grouping variable as a predictor (it used to fail inside the fit).
+* `max_iter = 0` (scoring a donor's estimates through `refine_from`) no
+  longer warns that EM did not converge, a warning that advised refitting
+  with `max_iter = 0`.
+* `lr_test()`'s two warnings (a negative statistic; a fit with a collapsed
+  variance) are shorter; the explanation moved to `?lr_test`.
+* The categorical ML step 3 with a covariate is about 5% faster: the
+  outcome model's curvature reuses the probabilities its last Newton step
+  already computed. **Nothing changes numerically** (every estimate,
+  standard error and log-likelihood is the same to the last digit).
+
 ## The ML step 3 of a categorical outcome is many times faster
 
 * `add_outcome(..., correction = "ML")` with a categorical outcome takes its
