@@ -26,7 +26,26 @@
   without `invariant_statuses` or `constraints` returns the numbers it
   returned before. Nominal items with a status tie finish by EM alone,
   without the Newton-type step that follows EM elsewhere.
-* Not yet: `fit_rmlca()` and a mixed measurement block.
+* Not yet: a mixed measurement block.
+
+## Some classes held equal over time, the others free: `invariant_classes`
+
+* New `fit_rmlca(measurement_invariance = "partial", invariant_classes = )`,
+  the same idea for the repeated-measures latent class model: the classes
+  named keep the same item parameters at every occasion, the others are
+  estimated at each occasion. `invariant_items`, `invariant_params =
+  "means"` and `constraints =` (a class held equal at some occasions only)
+  work as in `fit_lta()`. Binary, ordinal, nominal and continuous items,
+  with missing data.
+* These fits get standard errors (`measurement_estimates()`, plain and
+  robust) like any other `fit_rmlca()` model: the tied cells are folded onto
+  one parameter each before anything is differentiated.
+* Naming every class gives exactly the `"full"` model and naming none the
+  `"none"` model; every fit without `invariant_classes` or `constraints`
+  returns the numbers it returned before. The classes keep their numbers:
+  `order_by_size` sorts the tied and the free classes each among themselves.
+* `blrt()` refuses such a fit: a tie names classes, so the model with one
+  class fewer is not defined.
 
 ## Latent transition models with covariates are about twice as fast
 

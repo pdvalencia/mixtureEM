@@ -9,7 +9,12 @@ sort_model_classes <- function(model_state) {
   # numbering the table gives them (R/constraints.R).
   if (!is.null(model_state$mm$constraints)) return(model_state)
 
-  new_order <- order(model_state$weights, decreasing = TRUE)
+  # Classes tied across occasions for some cells only keep their numbers as a
+  # set: sizes are sorted within the tied and the free classes, never across.
+  new_order <- if (inherits(model_state$mm, "blocks") &&
+                   length(model_state$mm$status_groups))
+    .order_within_sets(model_state$weights, .blocks_exchangeable(model_state$mm, K))
+  else order(model_state$weights, decreasing = TRUE)
   model_state$weights <- model_state$weights[new_order]
 
   # --- Sort flat measurement model parameters ---

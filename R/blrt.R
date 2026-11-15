@@ -196,6 +196,7 @@ generate_synthetic_data <- function(mm, classes, N) {
     args <- c(args, list(n_items = mm$n_items, n_times = mm$n_times,
                          sub_model = mm$sub_model,
                          invariant_items = mm$invariant_items,
+                         status_groups = mm$status_groups,
                          max_val = mm$max_val, cats = mm$cats))
   # A mixed fit stores its descriptor resolved, one block per type as
   # `list(model, n_columns)` over the regrouped `fit$data`; blrt() normalises
@@ -558,6 +559,12 @@ blrt <- function(indicators, k_small, k_large, measurement,
   # The engine arguments are prepended to `...` rather than appended so that
   # anything the caller passes explicitly still wins.
   extra <- list(...)
+  if (length(extra$status_groups) ||
+      (!is.null(from_fit) && length(from_fit$mm$status_groups)))
+    stop("blrt() cannot test a model with some classes held equal across ",
+         "occasions: the tie names classes, so the model with one class ",
+         "fewer is not defined. Choose the number of classes without the ",
+         "tie, then add it.", call. = FALSE)
   if (!is.null(from_fit)) {
     spec        <- if (inherits(from_fit, "mixture_model") &&
                        !inherits(from_fit, c("gmm", "lcga")))

@@ -11,6 +11,9 @@ fit_rmlca(
   measurement = "binary",
   measurement_invariance = c("none", "full", "partial"),
   invariant_items = NULL,
+  invariant_classes = NULL,
+  invariant_params = NULL,
+  constraints = NULL,
   layout = c("time_major", "item_major"),
   id = NULL,
   time = NULL,
@@ -41,10 +44,34 @@ across occasions. \code{"none"} (the default) estimates them separately at every
 occasion, which is usually what you want here: the classes are patterns of
 change, so forcing the items to behave identically over time can erase the
 very differences being modelled. \code{"full"} holds every item equal, and
-\code{"partial"} holds only the items named in \code{invariant_items}.}
+\code{"partial"} holds only the items named in \code{invariant_items}, or only the
+classes named in \code{invariant_classes}.}
 
 \item{invariant_items}{Item indices or names held equal across occasions.
 Used only when \code{measurement_invariance = "partial"}.}
+
+\item{invariant_classes}{Class numbers whose item parameters are held equal
+across occasions, with \code{measurement_invariance = "partial"}; the other
+classes' parameters are free at every occasion. A class that means the
+same thing at every wave can sit beside one whose answers drift. With
+\code{invariant_items} too, only those items are tied for those classes. The
+tie names classes by number, so classes are sorted by size only within
+the tied set and within the free set, never across. Holding every class
+equal is \code{"full"} (or \code{"partial"} with those items), exactly.}
+
+\item{invariant_params}{For continuous items with \code{invariant_classes}, which
+parameters are tied: \code{"means"} alone leaves each occasion its own
+variance, \code{c("means", "covariances")} (the default) ties both.}
+
+\item{constraints}{A table of equalities across occasions, for ties that
+are not the same for every class or every occasion: a data frame with
+columns \code{block} (the occasion, by number or label), \code{item}, \code{class} and
+\code{label}, plus optionally \code{parameter} (\code{"mean"}, \code{"variance"} or \code{"both"}
+for continuous items). Rows sharing a label hold that item's parameters
+for that class equal across the occasions they name, e.g. class 1 equal
+at occasions 1 and 2 but free at occasion 3. Used with
+\code{measurement_invariance = "partial"} and none of the three arguments
+above.}
 
 \item{layout}{For wide input, whether columns run \code{"time_major"}
 (all items of occasion 1, then all items of occasion 2, ...) or

@@ -3235,17 +3235,8 @@ fit_lta <- function(indicators,
 
 # Sets of statuses whose labels can be exchanged: statuses tied over the same
 # occasions on the same items. All K together when nothing is tied by status.
-.lta_exchangeable_statuses <- function(state) {
-  K  <- state$n_statuses
-  sg <- state$mm$status_groups
-  if (!length(sg)) return(list(seq_len(K)))
-  sig <- vapply(seq_len(K), function(k) paste(unlist(lapply(seq_along(sg),
-    function(j) vapply(sg[[j]], function(g)
-      if (k %in% g$ks && length(g$grp) > 1L)
-        paste0(j, ":", paste(g$grp, collapse = ","), if (isTRUE(g$means_only)) "m")
-      else "", character(1)))), collapse = "|"), character(1))
-  unname(split(seq_len(K), factor(sig, unique(sig))))
-}
+.lta_exchangeable_statuses <- function(state)
+  .blocks_exchangeable(state$mm, state$n_statuses)
 
 # A constraint table on a latent transition model: label rows that hold one
 # item's parameters for one status equal across some occasions (`block` names
@@ -3254,19 +3245,21 @@ fit_lta <- function(indicators,
 # occasions. Continuous items: a label on the means alone leaves the variances
 # free at each occasion; a variance tie needs the means tied over the same
 # occasions. Returns per-item tie requests for .status_groups_build().
+# `w` (.tie_words()) words the messages for the model the table is on: the
+# same table ties classes across occasions in a repeated-measures model.
 .lta_constraint_ties <- function(cn, item_names, K, Tn, time_labels,
-                                 measurement) {
+                                 measurement, w = .tie_words("status")) {
   if (!is.data.frame(cn) || !nrow(cn))
     stop("`constraints` must be a data frame with columns `block` (the ",
-         "occasion), `item`, `class` (the status) and `label`.", call. = FALSE)
+         "occasion), `item`, `class`", w$class_note, " and `label`.", call. = FALSE)
   miss <- setdiff(c("block", "item", "class", "label"), names(cn))
   if (length(miss))
-    stop(sprintf("`constraints` on a latent transition model needs the column%s %s.",
+    stop(sprintf("`constraints` on a %s needs the column%s %s.", w$model,
                  if (length(miss) > 1L) "s" else "",
                  paste0("`", miss, "`", collapse = ", ")), call. = FALSE)
   if ("value" %in% names(cn) && any(!is.na(cn$value)))
-    stop("Fixed values (`value`) are not available on a latent transition ",
-         "model's items yet; `constraints` here holds equalities across ",
+    stop("Fixed values (`value`) are not available on a ", w$model, "'s ",
+         "items yet; `constraints` here holds equalities across ",
          "occasions (`label`).", call. = FALSE)
   if (anyNA(cn$label))
     stop("Every row of `constraints` needs a `label`.", call. = FALSE)
@@ -3294,7 +3287,7 @@ fit_lta <- function(indicators,
          item_names[1], "\"), by name or position.", call. = FALSE)
   k <- suppressWarnings(as.integer(cn$class))
   if (anyNA(k) || any(k < 1L | k > K))
-    stop(sprintf("`class` must be a status number between 1 and %d.", K),
+    stop(sprintf("`class` must be a %s number between 1 and %d.", w$unit, K),
          call. = FALSE)
   key <- paste(j, k)
   cells <- list()
@@ -3302,8 +3295,9 @@ fit_lta <- function(indicators,
     i <- which(cn$label == L)
     if (length(unique(key[i])) > 1L || length(unique(par[i])) > 1L)
       stop(sprintf(paste0("Label \"%s\" in `constraints` ties different items, ",
-                          "statuses or parameters; on occasions a label ties one ",
-                          "item's parameter for one status across occasions."), L),
+                          "%s or parameters; on occasions a label ties one ",
+                          "item's parameter for one %s across occasions."), L,
+                   w$units, w$unit),
            call. = FALSE)
     if (length(unique(occ[i])) < 2L)
       stop(sprintf("Label \"%s\" names a single occasion; it ties nothing.", L),
@@ -3319,10 +3313,10 @@ fit_lta <- function(indicators,
     var_occ  <- Find(function(x) x$par %in% c("variance", "both"), cs)
     if (anyDuplicated(pars) || (cont && is.null(mean_occ)) ||
         (!is.null(var_occ) && !identical(var_occ$occ, mean_occ$occ)))
-      stop(sprintf(paste0("Item %s, status %d: a variance held equal across ",
+      stop(sprintf(paste0("Item %s, %s %d: a variance held equal across ",
                           "occasions needs its mean held equal over the same ",
                           "occasions, by one label each."),
-                   item_names[cs[[1]]$j], cs[[1]]$k), call. = FALSE)
+                   item_names[cs[[1]]$j], w$unit, cs[[1]]$k), call. = FALSE)
     jj <- cs[[1]]$j
     ties[[jj]] <- c(ties[[jj]], list(list(ks = cs[[1]]$k, occ = mean_occ$occ,
                                           means_only = cont && is.null(var_occ))))
@@ -3344,20 +3338,21 @@ fit_lta <- function(indicators,
 .resolve_status_invariance <- function(time_invariance, invariant_items,
                                        invariant_statuses, invariant_params,
                                        item_names, measurement, K, Tn,
-                                       constraints = NULL, time_labels = NULL) {
+                                       constraints = NULL, time_labels = NULL,
+                                       w = .tie_words("status")) {
   if (!is.null(constraints)) {
     if (time_invariance != "partial" || !is.null(invariant_items) ||
         !is.null(invariant_statuses) || !is.null(invariant_params))
-      stop("`constraints` on a latent transition model says itself which ",
+      stop("`constraints` on a ", w$model, " says itself which ",
            "cells are equal across occasions: use it with ",
            "`measurement_invariance = \"partial\"` and without ",
-           "`invariant_items`, `invariant_statuses` or `invariant_params`.",
+           "`invariant_items`, `", w$arg, "` or `invariant_params`.",
            call. = FALSE)
     if (is.list(measurement))
       stop("`constraints` is not available yet for a mixed measurement block.",
            call. = FALSE)
     ties <- .lta_constraint_ties(constraints, item_names, K, Tn, time_labels,
-                                 measurement)
+                                 measurement, w)
     b <- .status_groups_build(ties, K, length(item_names), Tn)
     st <- sort(unique(unlist(lapply(ties, function(r)
       unlist(lapply(r, `[[`, "ks"))))))
@@ -3370,8 +3365,8 @@ fit_lta <- function(indicators,
   }
   if (is.null(invariant_statuses)) {
     if (!is.null(invariant_params))
-      stop("`invariant_params` says which parameters of the statuses in ",
-           "`invariant_statuses` are held equal; give `invariant_statuses` too.",
+      stop("`invariant_params` says which parameters of the ", w$units, " in ",
+           "`", w$arg, "` are held equal; give `", w$arg, "` too.",
            call. = FALSE)
     out <- .resolve_invariance(time_invariance, invariant_items, item_names,
                                measurement)
@@ -3379,14 +3374,14 @@ fit_lta <- function(indicators,
                        invariant_params = NULL)))
   }
   if (time_invariance != "partial")
-    stop("`invariant_statuses` needs `measurement_invariance = \"partial\"`.",
+    stop("`", w$arg, "` needs `measurement_invariance = \"partial\"`.",
          call. = FALSE)
   if (is.list(measurement))
-    stop("`invariant_statuses` is not available yet for a mixed measurement ",
+    stop("`", w$arg, "` is not available yet for a mixed measurement ",
          "block; tie whole items with `invariant_items` instead.", call. = FALSE)
   st <- suppressWarnings(as.integer(invariant_statuses))
   if (anyNA(st) || any(st < 1L | st > K) || any(st != invariant_statuses))
-    stop(sprintf("`invariant_statuses` must be status numbers between 1 and %d.",
+    stop(sprintf("`%s` must be %s numbers between 1 and %d.", w$arg, w$unit,
                  K), call. = FALSE)
   st <- sort(unique(st))
   J  <- length(item_names)
@@ -3404,7 +3399,7 @@ fit_lta <- function(indicators,
       stop("`invariant_params` takes \"means\" and/or \"covariances\" ",
            "(the variances).", call. = FALSE)
     if (!"means" %in% invariant_params)
-      stop("Holding a status's variances equal across occasions while its ",
+      stop("Holding a ", w$unit, "'s variances equal across occasions while its ",
            "means move is not available; use `invariant_params = \"means\"` ",
            "or both.", call. = FALSE)
     params <- intersect(params, invariant_params)
@@ -3417,6 +3412,17 @@ fit_lta <- function(indicators,
   list(invariant_items = sort(b$whole), status_groups = b$groups,
        invariant_statuses = st,
        invariant_params = if (identical(measurement, "continuous")) params)
+}
+
+# The words a status-level tie's messages use: a latent transition model ties
+# statuses, a repeated-measures model classes.
+.tie_words <- function(noun = c("status", "class")) {
+  if (match.arg(noun) == "status")
+    list(model = "latent transition model", unit = "status", units = "statuses",
+         arg = "invariant_statuses", class_note = " (the status)")
+  else
+    list(model = "repeated-measures model", unit = "class", units = "classes",
+         arg = "invariant_classes", class_note = "")
 }
 
 .lta_scores_supported <- function(state, shared_ok = FALSE) {

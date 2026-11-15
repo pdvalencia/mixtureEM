@@ -537,10 +537,17 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 # throughout. `items = seq_len(n_items)` and `scale = 1` reproduces the plain
 # per-block or whole-model term exactly.
 .em_flat_family_log_prior_items <- function(sub, X_view, K, items, wt,
-                                            scale = 1, ks = seq_len(K)) {
+                                            scale = 1, ks = seq_len(K),
+                                            memo = FALSE) {
   fam <- class(sub)[1]
   if (!fam %in% .em_prior_supported || fam %in% .em_prior_flat_only)
     return(NA_real_)
+  # `memo`: the marginals are functions of `X_view`, `items` and `wt` alone,
+  # kept per data (.one_hot_memo()) for a caller that passes the same stacked
+  # view on every call (the status-tie branch of .em_blocks_family_log_prior()).
+  marg <- function(tag, build)
+    if (memo) .one_hot_memo(paste0("prior_marg_", tag), X_view, items, wt, build)
+    else build()
 
   cols <- .em_item_cols(sub, items)
   val  <- 0
@@ -548,9 +555,11 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   if (fam %in% c("bernoulli", "bernoulli_nan", "bernoulli_dif")) {
     a <- .bayes_alpha(sub, "categorical")
     if (a > 0) {
-      Xi <- X_view[, items, drop = FALSE]
-      m  <- if (fam == "bernoulli") .em_col_marginal(Xi, wt)
-            else .em_col_marginal_valid(Xi, wt)
+      m  <- marg(fam, function() {
+        Xi <- X_view[, items, drop = FALSE]
+        if (fam == "bernoulli") .em_col_marginal(Xi, wt)
+        else .em_col_marginal_valid(Xi, wt)
+      })
       p  <- pmin(pmax(sub$parameters$pis[ks, cols, drop = FALSE], 1e-300), 1 - 1e-300)
       mm_ <- matrix(m, nrow = length(ks), ncol = length(cols), byrow = TRUE)
       val <- val + scale * (a / K) * sum(mm_ * log(p) + (1 - mm_) * log1p(-p))
@@ -559,14 +568,16 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                         "ordinal", "ordinal_nan", "ordinal_dif")) {
     a <- .bayes_alpha(sub, "categorical")
     if (a > 0) {
-      if (fam %in% c("multinoulli", "multinoulli_nan")) {
-        X_oh    <- one_hot(X_view, sub$max_val)
-        cols_of <- function(j) ((j - 1L) * sub$max_val + 1L):(j * sub$max_val)
-      } else {
-        X_oh    <- one_hot_ragged(X_view, sub$cats)
-        cols_of <- function(j) .ordinal_item_cols(sub, j)
-      }
-      m_full <- .em_onehot_marginal(X_view, X_oh, wt, cols_of)
+      m_full <- marg(fam, function() {
+        if (fam %in% c("multinoulli", "multinoulli_nan")) {
+          X_oh    <- one_hot(X_view, sub$max_val)
+          cols_of <- function(j) ((j - 1L) * sub$max_val + 1L):(j * sub$max_val)
+        } else {
+          X_oh    <- one_hot_ragged(X_view, sub$cats)
+          cols_of <- function(j) .ordinal_item_cols(sub, j)
+        }
+        .em_onehot_marginal(X_view, X_oh, wt, cols_of)
+      })
       m   <- m_full[cols]
       p   <- pmax(sub$parameters$pis[ks, cols, drop = FALSE], 1e-300)
       mm_ <- matrix(m, nrow = length(ks), ncol = length(cols), byrow = TRUE)
@@ -576,8 +587,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                         "negbin", "negbin_nan")) {
     a <- .bayes_alpha(sub, "poisson")
     if (a > 0) {
-      Xi  <- X_view[, items, drop = FALSE]
-      m   <- .em_col_marginal_valid(Xi, wt)
+      m   <- marg(fam, function() .em_col_marginal_valid(X_view[, items, drop = FALSE], wt))
       m[!is.finite(m)] <- 0
       lam <- pmax(sub$parameters$rates[, cols, drop = FALSE], 1e-300)
       mm_ <- matrix(m, nrow = K, ncol = length(cols), byrow = TRUE)
@@ -587,8 +597,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   } else if (fam %in% c("gaussian_diag", "gaussian_diag_nan")) {
     a <- .bayes_alpha(sub, "variances")
     if (a > 0) {
-      Xi  <- X_view[, items, drop = FALSE]
-      s2  <- .marginal_var(Xi, wt)
+      s2  <- marg(fam, function() .marginal_var(X_view[, items, drop = FALSE], wt))
       v   <- pmax(sub$parameters$covariances[ks, cols, drop = FALSE], 1e-300)
       s2m <- matrix(s2, nrow = length(ks), ncol = length(cols), byrow = TRUE)
       val <- val - scale * 0.5 * (a / K) * sum(log(v) + s2m / v)
@@ -759,16 +768,31 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   # A group pooling several occasions carries one term on those occasions
   # stacked, scaled by their number (its M-step's `prior_scale`); a means-only
   # group's prior is its per-occasion variances', so it prices block by block.
-  for (j in part) for (g in mm$status_groups[[j]]) {
-    blocks <- if (length(g$grp) == 1L || isTRUE(g$means_only)) as.list(g$grp)
-              else list(g$grp)
-    for (bb in blocks) {
-      Xg <- .strip_block_prefix(do.call(rbind, lapply(bb, function(b)
-        X[, .time_block_cols(b, J), drop = FALSE])))
+  #
+  # The stacked data are a function of the data alone, so they are built once
+  # per data (.one_hot_memo()) rather than on every call: a finite-difference
+  # Hessian of the penalised objective calls this thousands of times. Items
+  # tied the same way share one call.
+  if (length(part)) {
+    cells <- list()
+    for (j in part) for (g in mm$status_groups[[j]]) {
+      blocks <- if (length(g$grp) == 1L || isTRUE(g$means_only)) as.list(g$grp)
+                else list(g$grp)
+      for (bb in blocks) {
+        key <- paste(paste(bb, collapse = ","), paste(g$ks, collapse = ","))
+        cells[[key]] <- list(bb = bb, ks = g$ks, items = c(cells[[key]]$items, j))
+      }
+    }
+    for (cl in cells) {
+      bb <- cl$bb
+      Xg <- .one_hot_memo("status_prior_stack", X, bb, J, function()
+        .strip_block_prefix(do.call(rbind, lapply(bb, function(b)
+          X[, .time_block_cols(b, J), drop = FALSE]))))
       wg <- if (is.null(wt)) NULL else rep(wt, length(bb))
-      fam_val <- .em_flat_family_log_prior_items(mm$models[[bb[1]]], Xg, K, j,
-                                                 wg, scale = length(bb),
-                                                 ks = g$ks)
+      fam_val <- .em_flat_family_log_prior_items(mm$models[[bb[1]]], Xg, K,
+                                                 sort(cl$items), wg,
+                                                 scale = length(bb), ks = cl$ks,
+                                                 memo = TRUE)
       if (is.na(fam_val)) return(NA_real_)
       val <- val + fam_val
     }

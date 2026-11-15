@@ -43,9 +43,30 @@
 #'   occasion, which is usually what you want here: the classes are patterns of
 #'   change, so forcing the items to behave identically over time can erase the
 #'   very differences being modelled. `"full"` holds every item equal, and
-#'   `"partial"` holds only the items named in `invariant_items`.
+#'   `"partial"` holds only the items named in `invariant_items`, or only the
+#'   classes named in `invariant_classes`.
 #' @param invariant_items Item indices or names held equal across occasions.
 #'   Used only when `measurement_invariance = "partial"`.
+#' @param invariant_classes Class numbers whose item parameters are held equal
+#'   across occasions, with `measurement_invariance = "partial"`; the other
+#'   classes' parameters are free at every occasion. A class that means the
+#'   same thing at every wave can sit beside one whose answers drift. With
+#'   `invariant_items` too, only those items are tied for those classes. The
+#'   tie names classes by number, so classes are sorted by size only within
+#'   the tied set and within the free set, never across. Holding every class
+#'   equal is `"full"` (or `"partial"` with those items), exactly.
+#' @param invariant_params For continuous items with `invariant_classes`, which
+#'   parameters are tied: `"means"` alone leaves each occasion its own
+#'   variance, `c("means", "covariances")` (the default) ties both.
+#' @param constraints A table of equalities across occasions, for ties that
+#'   are not the same for every class or every occasion: a data frame with
+#'   columns `block` (the occasion, by number or label), `item`, `class` and
+#'   `label`, plus optionally `parameter` (`"mean"`, `"variance"` or `"both"`
+#'   for continuous items). Rows sharing a label hold that item's parameters
+#'   for that class equal across the occasions they name, e.g. class 1 equal
+#'   at occasions 1 and 2 but free at occasion 3. Used with
+#'   `measurement_invariance = "partial"` and none of the three arguments
+#'   above.
 #' @param layout For wide input, whether columns run `"time_major"`
 #'   (all items of occasion 1, then all items of occasion 2, ...) or
 #'   `"item_major"` (all occasions of item 1, then all occasions of item 2, ...).
@@ -80,6 +101,9 @@ fit_rmlca <- function(indicators,
                       measurement = "binary",
                       measurement_invariance = c("none", "full", "partial"),
                       invariant_items = NULL,
+                      invariant_classes = NULL,
+                      invariant_params = NULL,
+                      constraints = NULL,
                       layout = c("time_major", "item_major"),
                       id = NULL, time = NULL, items = NULL,
                       item_names = NULL, time_labels = NULL,
@@ -96,8 +120,23 @@ fit_rmlca <- function(indicators,
                                 item_names = item_names,
                                 time_labels = time_labels)
 
-  spec <- .resolve_invariance(time_invariance, invariant_items,
-                              prep$item_names, measurement)
+  spec <- .resolve_status_invariance(time_invariance, invariant_items,
+                                     invariant_classes, invariant_params,
+                                     prep$item_names, measurement,
+                                     as.integer(n_classes), prep$n_times,
+                                     constraints = constraints,
+                                     time_labels = prep$time_labels,
+                                     w = .tie_words("class"))
+  # A tie that covers variances is a per-class variance; with one variance
+  # shared by every class there is no such cell to tie.
+  if (length(spec$status_groups) && isTRUE(list(...)$variances_equal) &&
+      any(unlist(lapply(spec$status_groups, function(gs)
+        vapply(gs, function(g) length(g$grp) > 1L && !isTRUE(g$means_only),
+               logical(1))))))
+    stop("With `variances_equal = TRUE` every class shares one variance per ",
+         "item, so a class's variance cannot be held equal across occasions ",
+         "on its own; tie the means only (`invariant_params = \"means\"`).",
+         call. = FALSE)
 
   engine <- .longitudinal_measurement_spec(measurement, prep$X, prep$n_items,
                                            prep$n_times)
@@ -118,6 +157,7 @@ fit_rmlca <- function(indicators,
     n_times         = prep$n_times,
     sub_model       = engine$sub_model,
     invariant_items = spec$invariant_items,
+    status_groups   = spec$status_groups,
     max_val         = engine$max_val,
     cats            = engine$cats,
     ...
@@ -131,6 +171,10 @@ fit_rmlca <- function(indicators,
     time_labels     = prep$time_labels,
     time_invariance = time_invariance,
     invariant_items = spec$invariant_items,
+    invariant_classes = spec$invariant_statuses,
+    invariant_params  = spec$invariant_params,
+    status_groups     = spec$status_groups,
+    constraints       = spec$constraints,
     wave_missing    = prep$wave_missing,
     measurement     = measurement,
     binary_recode   = engine$recode
@@ -425,7 +469,8 @@ print.rmlca <- function(x, ...) {
   cat(sprintf("Items x Occasions  : %d x %d\n", lg$n_items, lg$n_times))
   cat(sprintf("Item parameters    : %s, %s\n",
               if (is.list(lg$measurement)) "mixed" else lg$measurement,
-              switch(lg$time_invariance,
+              if (length(lg$invariant_classes)) .rmlca_class_tie_text(lg)
+              else switch(lg$time_invariance,
                      none    = "estimated separately at each occasion",
                      full    = "held equal across occasions",
                      partial = sprintf("%s held equal across occasions",
@@ -435,6 +480,23 @@ print.rmlca <- function(x, ...) {
     cat(sprintf("Wave attrition     : %d case-occasions with no observed item\n",
                 sum(lg$wave_missing)))
   NextMethod()
+}
+
+# The header's item-parameter phrase for a tie by class (invariant_classes or
+# a `constraints` table on occasions).
+.rmlca_class_tie_text <- function(lg) {
+  st <- lg$invariant_classes
+  who <- sprintf("%s %s", if (length(st) == 1L) "class" else "classes",
+                 paste(st, collapse = ", "))
+  if (!is.null(lg$constraints))
+    return(sprintf("%s held equal over the occasions in `constraints`, the rest free",
+                   who))
+  what <- if (identical(lg$invariant_params, "means")) "means" else "items"
+  items <- sum(!vapply(lg$status_groups %||% list(), is.null, logical(1))) +
+    length(lg$invariant_items)
+  sprintf("%s %s equal across occasions%s, the other classes free", who, what,
+          if (items < lg$n_items) sprintf(" (%d of %d items)", items, lg$n_items)
+          else "")
 }
 
 #' Trajectory Plot for a Repeated-Measures Latent Class Model

@@ -84,12 +84,15 @@
 # Constructor. `sub_model` is any measurement descriptor understood by
 # build_emission(); `invariant_items` are the item indices (1..n_items) whose
 # response parameters are held equal across time.
+# `status_groups` (.status_groups_build()) ties some classes' cells of an item
+# across occasions and leaves the others free (fit_rmlca(invariant_classes =)).
 time_blocks_model <- function(n_components, n_items, n_times,
                               sub_model = "bernoulli",
                               invariant_items = integer(0),
                               invariant_params = character(0),
                               variances_equal = FALSE,
-                              max_val = NULL, cats = NULL, ...) {
+                              max_val = NULL, cats = NULL,
+                              status_groups = NULL, ...) {
   state <- .blocks_model(n_components, n_items, n_blocks = n_times,
                          sub_model = sub_model,
                          invariant_items = invariant_items,
@@ -98,6 +101,7 @@ time_blocks_model <- function(n_components, n_items, n_times,
                          max_val = max_val, cats = cats, prefix = "T",
                          extra_class = "time_blocks")
   state$n_times <- state$n_blocks
+  if (length(status_groups)) state$status_groups <- status_groups
   state
 }
 
@@ -384,6 +388,114 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
                                        means_only = FALSE))
 }
 
+# Sets of statuses (classes) whose labels can be exchanged without changing
+# the model: those tied over the same occasions on the same items. All K
+# together when nothing is tied by status. Sorting classes by size happens
+# within each set, never across, so a tie keeps naming the classes it was
+# given (sort_model_classes(), R/wrapper.R; .sort_lta_statuses(), R/lta.R).
+.blocks_exchangeable <- function(mm, K = mm$n_components) {
+  sg <- mm$status_groups
+  if (!length(sg)) return(list(seq_len(K)))
+  sig <- vapply(seq_len(K), function(k) paste(unlist(lapply(seq_along(sg),
+    function(j) vapply(sg[[j]], function(g)
+      if (k %in% g$ks && length(g$grp) > 1L)
+        paste0(j, ":", paste(g$grp, collapse = ","), if (isTRUE(g$means_only)) "m")
+      else "", character(1)))), collapse = "|"), character(1))
+  unname(split(seq_len(K), factor(sig, unique(sig))))
+}
+
+# The coordinates of a packed parameter vector when some classes are tied
+# across occasions (fit_rmlca(invariant_classes =)). Every block is packed with
+# all its items, as if nothing were tied (.qn_pack_items(), .step1_pack_sub());
+# each coordinate is labelled with its item, class, part and position within
+# its cell, and the coordinates of one tied cell at the occasions of its group
+# are folded onto one: the occasion grp[1]'s. Tied cells hold identical values,
+# so anything a packing reads off the values (a log-ratio's anchor
+# category) is the same at each of those occasions and the fold is exact.
+# `rep` maps the full vector onto the reduced one, `first` the reduced onto the
+# full (pack = full[first], unpack = reduced[rep], scores and prior terms =
+# sums over `rep`); `n_block` is each block's share of the full vector.
+#
+# Every packing the folding reads lays a cell's coordinates out class-fastest
+# within each item (and within each category or threshold of a categorical
+# item), which is what .blocks_cell_labels() writes down. A variance shared by
+# every class has no class and is never folded. NULL where a block's family has
+# no labels (a mixed block), and the caller then declines.
+.blocks_cell_labels <- function(sub) {
+  fam <- .step1_family(sub)
+  K   <- sub$n_components
+  run <- function(j, m, part) list(item = rep(j, K * m), class = rep(seq_len(K), m),
+                                   pos = rep(seq_len(m), each = K),
+                                   part = rep(part, K * m))
+  bind <- function(xs) lapply(c(item = "item", class = "class", pos = "pos",
+                                part = "part"), function(f)
+    unlist(lapply(xs, `[[`, f), use.names = FALSE))
+  switch(fam,
+    bernoulli = , poisson = , gaussian_unit =
+      bind(lapply(seq_len(.step1_n_items(sub)), run, m = 1L, part = "p")),
+    gaussian_diag = {
+      J <- .step1_n_items(sub)
+      v <- if (isTRUE(sub$variances_equal))
+        list(list(item = seq_len(J), class = rep(NA_integer_, J), pos = rep(1L, J),
+                  part = rep("var", J)))
+      else lapply(seq_len(J), run, m = 1L, part = "var")
+      bind(c(lapply(seq_len(J), run, m = 1L, part = "mean"), v))
+    },
+    multinoulli = bind(lapply(seq_len(.step1_n_items(sub)), function(j)
+      run(j, length(.multinoulli_item_cols(sub, j)) - 1L, "p"))),
+    ordinal = bind(lapply(seq_along(sub$cats), function(j)
+      run(j, length(.ordinal_item_cols(sub, j)) - 1L, "p"))),
+    NULL)
+}
+
+.blocks_cell_map <- function(mm) {
+  sg <- mm$status_groups
+  if (!length(sg)) return(NULL)
+  Bn   <- mm$n_blocks
+  keys <- vector("list", Bn)
+  for (b in seq_len(Bn)) {
+    lab <- .blocks_cell_labels(mm$models[[b]])
+    if (is.null(lab)) return(NULL)
+    key <- paste0("b", b, ":", seq_along(lab$item))
+    for (j in seq_len(mm$n_items)) for (g in .blocks_item_groups(mm, j)) {
+      if (length(g$grp) < 2L || !b %in% g$grp) next
+      hit <- lab$item == j & !is.na(lab$class) & lab$class %in% g$ks &
+        (lab$part != "var" | !isTRUE(g$means_only))
+      key[hit] <- paste("t", j, lab$class[hit], lab$part[hit], lab$pos[hit],
+                        g$grp[1L])
+    }
+    keys[[b]] <- key
+  }
+  key <- unlist(keys)
+  u   <- unique(key)
+  list(rep = match(key, u), first = match(u, key), n_block = lengths(keys))
+}
+
+# The occasions a cell's prior term is centred on, per block's full
+# coordinates: the occasion set of a group that ties the whole cell, an item
+# held equal at every occasion included (its
+# prior is one term on those occasions stacked, .em_blocks_family_log_prior()),
+# NA for a free cell or a means-only tie (priced on its own occasion).
+.blocks_cell_prior_sets <- function(mm) {
+  lapply(seq_len(mm$n_blocks), function(b) {
+    lab <- .blocks_cell_labels(mm$models[[b]])
+    out <- rep(NA_character_, length(lab$item))
+    for (j in seq_len(mm$n_items)) for (g in .blocks_item_groups(mm, j)) {
+      if (length(g$grp) < 2L || isTRUE(g$means_only) || !b %in% g$grp) next
+      out[lab$item == j & !is.na(lab$class) & lab$class %in% g$ks] <-
+        paste(g$grp, collapse = ",")
+    }
+    out
+  })
+}
+
+# Largest first within each exchangeable set; the sets keep their positions.
+.order_within_sets <- function(size, sets) {
+  ord <- seq_along(size)
+  for (s in sets) ord[s] <- s[order(size[s], decreasing = TRUE)]
+  ord
+}
+
 # Copy item j's parameters for statuses `ks` from `src` into `dst`.
 .copy_cell_params <- function(dst, src, j, ks, which = c("pis", "means",
                                                          "covariances")) {
@@ -455,8 +567,12 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
     }
     key <- paste(g$grp, collapse = ",")
     if (is.null(cache[[key]])) {
-      Xp <- .strip_block_prefix(do.call(rbind, lapply(g$grp, function(b)
-        X[, .time_block_cols(b, J), drop = FALSE])))
+      # The stacked occasions are the data's alone: built once per data, and
+      # shared with the prior (.em_blocks_family_log_prior(), R/em_core.R).
+      grp <- g$grp
+      Xp <- .one_hot_memo("status_prior_stack", X, grp, J, function()
+        .strip_block_prefix(do.call(rbind, lapply(grp, function(b)
+          X[, .time_block_cols(b, J), drop = FALSE]))))
       Rp <- do.call(rbind, lapply(g$grp, resp_at))
       wp <- if (is.null(weights)) NULL else rep(weights, length(g$grp))
       cache[[key]] <- m_step(mm$models[[g$grp[1L]]], Xp, Rp, weights = wp,

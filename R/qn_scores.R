@@ -492,6 +492,14 @@
   Sb <- lapply(seq_len(mm$n_blocks), function(b)
     .qn_items_scores(mm$models[[b]], X[, .time_block_cols(b, J), drop = FALSE], R))
   if (any(vapply(Sb, is.null, logical(1)))) return(NULL)
+  # Classes tied for some cells only: every block's full score columns, the
+  # tied cells' summed onto their one coordinate (.blocks_cell_map()).
+  if (length(mm$status_groups)) {
+    map <- .blocks_cell_map(mm)
+    S   <- do.call(cbind, lapply(Sb, `[[`, "S"))
+    if (is.null(map) || ncol(S) != length(map$rep)) return(NULL)
+    return(t(rowsum(t(S), map$rep, reorder = TRUE)))
+  }
   ip <- mm$invariant_params
   if (length(ip)) {
     shared <- c(mean = "means" %in% ip, var = "covariances" %in% ip)
@@ -955,6 +963,49 @@
 .qn_gh_join <- function(xs)
   list(g = unlist(lapply(xs, `[[`, "g")), h = unlist(lapply(xs, `[[`, "h")))
 
+# The prior on a model with classes tied for some cells only, in
+# .qn_pack_blocks_cells()'s coordinates. Each block's full term, a cell whose
+# group ties it whole centred on the marginal of the group's occasions
+# stacked; folding the group's |grp| copies then gives the |grp|-scaled pooled
+# term .em_blocks_family_log_prior() prices (an item held equal at every
+# occasion is the group of all of them, so the same).
+.qn_blocks_cells_prior_builder <- function(mm, X, wt) {
+  J   <- mm$n_items
+  Bn  <- mm$n_blocks
+  map <- .blocks_cell_map(mm)
+  if (is.null(map)) return(NULL)
+  Xb  <- lapply(seq_len(Bn), function(b)
+    .strip_block_prefix(X[, .time_block_cols(b, J), drop = FALSE]))
+  mg  <- lapply(seq_len(Bn), function(b) .qn_prior_marg_items(mm$models[[b]], Xb[[b]], wt))
+  if (any(vapply(mg, is.null, logical(1)))) return(NULL)
+  cen  <- .blocks_cell_prior_sets(mm)
+  sets <- unique(stats::na.omit(unlist(cen)))
+  mp   <- lapply(stats::setNames(sets, sets), function(key) {
+    bb <- as.integer(strsplit(key, ",", fixed = TRUE)[[1L]])
+    .qn_prior_marg_items(mm$models[[bb[1L]]], do.call(rbind, Xb[bb]),
+                         if (is.null(wt)) NULL else rep(wt, length(bb)))
+  })
+  function(mm) {
+    g <- h <- vector("list", Bn)
+    for (b in seq_len(Bn)) {
+      own <- .qn_flat_prior_gh(mm$models[[b]], mg[[b]])
+      if (is.null(own) || length(own$g) != length(cen[[b]])) return(NULL)
+      for (key in unique(stats::na.omit(cen[[b]]))) {
+        sel <- which(cen[[b]] == key)
+        pl  <- .qn_flat_prior_gh(mm$models[[b]], mp[[key]])
+        own$g[sel] <- pl$g[sel]
+        own$h[sel] <- pl$h[sel]
+      }
+      g[[b]] <- own$g
+      h[[b]] <- own$h
+    }
+    g <- unlist(g); h <- unlist(h)
+    if (length(g) != length(map$rep)) return(NULL)
+    list(g = as.vector(rowsum(g, map$rep, reorder = TRUE)),
+         h = as.vector(rowsum(h, map$rep, reorder = TRUE)))
+  }
+}
+
 # The measurement prior's builder: marginals now, a function of the model
 # later. Mirrors .em_family_log_prior(): per sub-model for `nested`; for
 # `blocks`, a free item's term per block on that block's data and an item held
@@ -965,6 +1016,7 @@
     J  <- mm$n_items
     Bn <- mm$n_blocks
     if (any(vapply(mm$models, inherits, logical(1), "nested"))) return(NULL)
+    if (length(mm$status_groups)) return(.qn_blocks_cells_prior_builder(mm, X, wt))
     ip     <- mm$invariant_params
     inv    <- mm$invariant_items
     pooled <- !length(ip) && .em_group_pooled_prior(mm)

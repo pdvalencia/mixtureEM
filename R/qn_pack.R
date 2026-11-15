@@ -455,13 +455,37 @@
   out
 }
 
+# A model with classes tied for some cells only: every block packed whole,
+# then the tied cells folded onto one coordinate each.
+.qn_pack_blocks_cells <- function(mm) {
+  map <- .blocks_cell_map(mm)
+  if (is.null(map)) return(NULL)
+  full <- .qn_join(lapply(mm$models, .qn_pack_items, items = seq_len(mm$n_items)))
+  if (is.null(full) || length(full$par) != length(map$rep)) return(NULL)
+  list(par = full$par[map$first], kind = full$kind[map$first])
+}
+
+.qn_unpack_blocks_cells <- function(mm, par) {
+  map  <- .blocks_cell_map(mm)
+  full <- par[map$rep]
+  at   <- 0L
+  for (b in seq_along(mm$models)) {
+    n <- map$n_block[b]
+    mm$models[[b]] <- .qn_unpack_items(mm$models[[b]], full[at + seq_len(n)],
+                                       seq_len(mm$n_items))
+    at <- at + n
+  }
+  mm
+}
+
 .qn_pack_blocks <- function(mm) {
   # A tie on some statuses of an item is a constraint inside a block's
-  # columns, which the per-block item packing below cannot express: it would
-  # pack every cell of such an item as free and undo the tie. Decline, so the
-  # fit is EM's (the latent transition finish packs these through
-  # .lta_par_layout() instead, where it can).
-  if (length(mm$status_groups)) return(NULL)
+  # columns, which the per-item packing below cannot express: it would pack
+  # every cell of such an item as free and undo the tie. Such a model packs
+  # cell by cell (.blocks_cell_map(), R/time_blocks.R). The latent transition
+  # finish packs these through .lta_par_layout() instead and does not come
+  # here for them (.qn_lta_supported(), R/qn_finish.R).
+  if (length(mm$status_groups)) return(.qn_pack_blocks_cells(mm))
   if (length(mm$invariant_params)) {
     if (!all(vapply(mm$models, .step1_family, character(1)) %in%
              c("gaussian_diag", "gaussian_unit"))) return(NULL)
@@ -474,6 +498,7 @@
 }
 
 .qn_unpack_blocks <- function(mm, par) {
+  if (length(mm$status_groups)) return(.qn_unpack_blocks_cells(mm, par))
   at <- 0L
   if (length(mm$invariant_params)) {
     ip <- mm$invariant_params

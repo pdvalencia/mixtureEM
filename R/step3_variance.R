@@ -580,6 +580,16 @@ NULL
   if (.step1_family(mm) %in% .step1_growth_families)
     return(.qn_pack_flat(mm)$par)
   if (inherits(mm, "blocks")) {
+    # Classes tied for some cells only: every block whole, the tied cells
+    # folded onto one coordinate (.blocks_cell_map(), R/time_blocks.R).
+    if (length(mm$status_groups)) {
+      map  <- .blocks_cell_map(mm)
+      full <- lapply(mm$models, .step1_pack_sub, items = seq_len(mm$n_items))
+      if (is.null(map) || any(vapply(full, is.null, logical(1)))) return(NULL)
+      full <- unlist(full, use.names = FALSE)
+      if (length(full) != length(map$rep)) return(NULL)
+      return(full[map$first])
+    }
     free  <- .blocks_free_items(mm)
     parts <- lapply(seq_along(mm$models),
                     function(b) .step1_pack_sub(mm$models[[b]], free[[b]]))
@@ -600,6 +610,18 @@ NULL
   if (.step1_family(mm) %in% .step1_growth_families)
     return(.qn_unpack_flat(mm, par))
   if (inherits(mm, "blocks")) {
+    if (length(mm$status_groups)) {
+      map  <- .blocks_cell_map(mm)
+      full <- par[map$rep]
+      at   <- 0L
+      for (b in seq_along(mm$models)) {
+        n <- map$n_block[b]
+        mm$models[[b]] <- .step1_unpack_sub(mm$models[[b]], full[at + seq_len(n)],
+                                            seq_len(mm$n_items))
+        at <- at + n
+      }
+      return(mm)
+    }
     free <- .blocks_free_items(mm)
     at   <- 0L
     for (b in seq_along(mm$models)) {
