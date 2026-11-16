@@ -223,6 +223,15 @@
 
 ## Smaller fixes
 
+* A latent transition model with ordinal items estimated at each occasion
+  (`measurement_invariance = "none"`, or the free statuses under
+  `"partial"`) centres the prior on each item's thresholds on that
+  occasion's own category shares, as EM always did; the reported
+  log-prior, the restart ranking and the Newton-type finish used the shares
+  pooled over every occasion. Under the default priors an estimate can
+  move in the fourth decimal and the log-likelihood by about 1e-4; with
+  `bayes_constants = list(categorical = 0)`, invariant items, or the
+  random-intercept model nothing changes.
 * A zero-inflated count model (`measurement = "zip"`) reports its items
   under their own names in `measurement_estimates()` and the tables built
   on it; they were labelled `Count_1`, `Count_2`, ... No estimate changes.

@@ -1277,6 +1277,25 @@
   if (den == 0) 0.5 else num / den
 }
 
+# The ordinal analogue of .lta_rho_prior_marginal(): item j's weighted
+# category shares over the occasions `occ` its M-step pools -- one occasion for
+# an item free across occasions, all of them for an invariant one. Pooling over
+# every occasion regardless (.lta_ri_item_marginal_ordinal(), right for the
+# random-intercept model, whose items are always invariant) priced a free item
+# against a centre its M-step never used.
+.lta_ordinal_prior_marginal <- function(state, X, j, Sj, occ) {
+  J <- state$n_items
+  w <- state$weights_vec
+  num <- numeric(Sj); den <- 0
+  for (tt in occ) {
+    xj  <- X[, .time_block_cols(tt, J)[j]]
+    obs <- !is.na(xj)
+    for (s in seq_len(Sj)) num[s] <- num[s] + sum(w[obs & xj == s])
+    den <- den + sum(w[obs])
+  }
+  if (den == 0) rep(1 / Sj, Sj) else num / den
+}
+
 # The weighted observed marginal variance of item j over the occasions its
 # M-step pools, stacking those occasions into one column and reusing
 # .marginal_var() (R/gaussian.R) -- the exact quantity m_step.gaussian_diag()
@@ -1495,11 +1514,10 @@
     for (j in seq_len(state$n_items)) {
       Sj   <- cats[j]
       cols <- .ordinal_pis_cols(cats, j)
-      mj   <- .lta_ri_item_marginal_ordinal(X, state$weights_vec,
-                                            state$n_items, Tn, j, Sj)
       for (gg in .lta_item_groups(state, j)) {
         g <- .lta_prior_occasions(state, gg$grp, j)
         if (!length(g)) next
+        mj <- .lta_ordinal_prior_marginal(state, X, j, Sj, g)
         rows <- .lta_prior_rows(state, g[1], j)
         use  <- if (length(gg$ks) == state$n_statuses) rows else rows[rows %in% gg$ks]
         if (!length(use)) next
@@ -1706,9 +1724,8 @@
       cols <- .ordinal_theta_cols(cats, b$j)
       theta_j <- .ordinal_theta_from_pis(m$parameters$pis, cats)[, cols,
                                                                   drop = FALSE]
-      mj  <- .lta_ri_item_marginal_ordinal(X, state$weights_vec,
-                                           state$n_items, state$n_times, b$j, Sj)
       occ   <- .lta_prior_occasions(state, b$grp, b$j)
+      mj    <- .lta_ordinal_prior_marginal(state, X, b$j, Sj, occ)
       rows  <- if (length(occ)) .lta_prior_rows(state, occ[1], b$j) else integer(0)
       sel <- b$ks %||% seq_len(K)
       use <- if (is.null(b$ks)) rows else rows[rows %in% sel]
