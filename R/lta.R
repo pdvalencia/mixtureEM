@@ -2208,6 +2208,11 @@ fit_lta <- function(indicators,
   best$.tau_design_cache <- NULL      # working memory, not part of the fit
   best$n_params <- .lta_n_parameters(best)
   best$data     <- X
+  # The structural prior the estimate maximises under, so the variance can be
+  # formed again later for another estimator (measurement_estimates()). Not
+  # named `smoothing`: `$` would partially match `smoothing_influence` on a
+  # fit saved before this field existed.
+  best$prior_smoothing <- alpha
   best$longitudinal <- list(
     model           = "lta",
     n_items         = prep$n_items,
@@ -3017,7 +3022,7 @@ fit_lta <- function(indicators,
 #
 # `alpha` is the fit's `smoothing`, which the curvature of the objective needs.
 .lta_standard_errors <- function(state, X, robust = FALSE, step1 = NULL,
-                                 alpha = 0, n_cores = 1L) {
+                                 alpha = 0, n_cores = 1L, opg = FALSE) {
   sc <- .lta_score_matrix(state, X)
   if (is.null(sc)) return(NULL)
   S <- sc$S; blocks <- sc$blocks; conditional <- sc$conditional
@@ -3105,12 +3110,18 @@ fit_lta <- function(indicators,
   } else if (!is.null(H) && nrow(H$Ht) == ncol(S)) {
     Ai <- .psd_pinv(-H$Ht)
     Ai <- (Ai + t(Ai)) / 2
-    V  <- if (isTRUE(robust) || design_based)
+    # `opg` (measurement_estimates(se = "opg")): the inverse of the meat
+    # alone, the prior's natural-scale curvature added as in the sandwich, so
+    # that it too reduces to the observed information when the model holds.
+    V  <- if (isTRUE(opg)) .psd_pinv(meat - H$Hn)
+      else if (isTRUE(robust) || design_based)
       Ai %*% (meat - H$Hn) %*% Ai else Ai
     V  <- (V + t(V)) / 2
     if (!all(is.finite(V))) H <- NULL
   } else H <- NULL
-  if (!is.null(H)) {
+  if (!is.null(H) && isTRUE(opg)) {
+    v_method <- "Outer product of the case scores"
+  } else if (!is.null(H)) {
     robust_used <- isTRUE(robust)
     v_method <- if (design_based)
       "Survey-linearized sandwich around the observed information"

@@ -1,5 +1,22 @@
 # mixtureEM (development version)
 
+## Item-response probabilities with standard errors for a latent transition model
+
+* `measurement_estimates()` now accepts a `fit_lta()` model and returns its
+  item parameters (response probabilities, or means and variances) by
+  status, each with a standard error, z statistic and p-value. An item held
+  equal over occasions is reported once (`occasion = "all"`); a free one
+  once per occasion. The three estimators of the cross-sectional version are
+  available (`"robust"` by default, `"hessian"`, `"opg"`), formed from the
+  fitted model's own information; a stepwise fit reports its step-1
+  measurement model. Ordinal items now print with their item name and
+  category in `measurement_estimates()` wherever they appear. Nothing about
+  how any model is fitted changes.
+* `fit_lta()` and `fit_rmlca()` with `measurement = "categorical"` now stop
+  at once, saying the codes must start at 1, when an item is coded from 0.
+  Such data used to fail every random start with a message that pointed at
+  the search instead of the coding.
+
 ## A bootstrap p-value for absolute fit: `absolute_fit(fit, bootstrap = TRUE)`
 
 * `absolute_fit()` can now simulate the reference distribution of L², X²,

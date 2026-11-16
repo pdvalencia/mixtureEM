@@ -352,9 +352,12 @@ fit_rmlca <- function(indicators,
   empty   <- NULL
   if (is_poly(sub_model)) {
     max_val <- max(X, na.rm = TRUE)
-    if (!is.finite(max_val) || max_val != as.integer(max_val))
+    # A code of 0 used to pass here and then fail every start, which read as
+    # a search problem rather than a coding one.
+    if (!is.finite(max_val) || max_val != as.integer(max_val) ||
+        any(X != round(X), na.rm = TRUE) || min(X, na.rm = TRUE) < 1)
       stop('measurement = "categorical" requires integer-coded categories ',
-           "(1, 2, 3, ...).", call. = FALSE)
+           "(1, 2, 3, ...); recode them to start at 1.", call. = FALSE)
     empty   <- .pooled_block_cats(X, seq_len(n_items), n_items, n_times, declared)
     cats    <- empty$cats
     max_val <- max(cats)

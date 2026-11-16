@@ -11,6 +11,9 @@
 #' p-value. It is the standard-error companion to [`measurement_summary()`],
 #' which prints the same estimates without them.
 #'
+#' On a [`fit_lta()`] model it reports the item parameters by status and
+#' occasion; see the section on latent transition models.
+#'
 #' @details
 #' The standard errors come from the log-likelihood of the fitted model,
 #' differentiated with respect to the parameters on the scale the fit
@@ -61,7 +64,23 @@
 #' as a fixed value, and its standard error is `NA`; the other parameters'
 #' standard errors are those of the model with it fixed.
 #'
-#' @param fit A model returned by [`fit_mixture()`].
+#' @section Latent transition models:
+#' For a [`fit_lta()`] model the table has an `occasion` column in place of
+#' `block` and `status` in place of `class`, and no prevalence rows: the
+#' initial-status and transition probabilities, with their standard errors,
+#' are in `summary()`. A parameter held equal over occasions is one
+#' parameter and gets one row, whose `occasion` is `"all"` or lists the
+#' occasions it is shared by; free parameters get one row per occasion. The
+#' standard errors are those of the whole model (the prior's curvature
+#' included, as above), carried from the logit scale to the probabilities by
+#' the delta method. A fit made with `n_steps = 2` or `3` estimated its items
+#' in step 1, and reports step 1's. Items with covariate effects
+#' (`predictors_items`) are refused; their coefficients are in [`coef()`].
+#' Standard errors are available for binary, ordinal and continuous items;
+#' for `measurement = "categorical"` refit with `"ordinal"`, which with a
+#' threshold per status is the same model.
+#'
+#' @param fit A model returned by [`fit_mixture()`] or [`fit_lta()`].
 #' @param se Which standard-error estimator: `"robust"` (default), `"hessian"`
 #'   or `"opg"`. See Details.
 #'
@@ -96,6 +115,8 @@
 #' @export
 measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   se <- match.arg(se)
+  if (inherits(fit, "lta_model"))
+    return(.lta_measurement_estimates(fit, se))
   if (inherits(fit, c("gmm", "lcga")))
     stop("This is a growth model; its parameters and standard errors are ",
          "reported by growth_estimates().", call. = FALSE)
@@ -202,7 +223,16 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     return(out)
   }
   if (!is.null(p$pis)) {
-    if (!is.null(emis$max_val)) {
+    if (is.null(emis$max_val) && !is.null(emis$cats) && !is.null(emis$offsets)) {
+      # An ordinal block (R/ordinal.R): each item's own number of categories,
+      # its columns side by side.
+      cats <- emis$cats
+      base <- emis$item_names
+      if (is.null(base) || length(base) != length(cats))
+        base <- paste0("Ord_Item_", seq_along(cats))
+      out$pis <- rows(p$pis, "probability", rep(base, cats),
+                      unlist(lapply(cats, seq_len)))
+    } else if (!is.null(emis$max_val)) {
       cats <- .multinoulli_cats(emis)
       base <- emis$item_names
       if (is.null(base) || length(base) != length(cats))

@@ -49,7 +49,7 @@ test_that("vcov(), confint() and wald_test() read an LTA's covariate coefficient
 
   f0 <- suppressWarnings(fit_lta(d$y, n_statuses = 2, times = 2, n_init = 3,
                                  random_state = 1))
-  expect_error(vcov(f0), "no class predictors.*measurement_summary")
+  expect_error(vcov(f0), "no class predictors.*measurement_estimates")
 })
 
 test_that("a joint model's class sizes, vcov() and confint() come from its own tables", {

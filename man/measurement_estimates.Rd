@@ -7,7 +7,7 @@
 measurement_estimates(fit, se = c("robust", "hessian", "opg"))
 }
 \arguments{
-\item{fit}{A model returned by \code{\link[=fit_mixture]{fit_mixture()}}.}
+\item{fit}{A model returned by \code{\link[=fit_mixture]{fit_mixture()}} or \code{\link[=fit_lta]{fit_lta()}}.}
 
 \item{se}{Which standard-error estimator: \code{"robust"} (default), \code{"hessian"}
 or \code{"opg"}. See Details.}
@@ -29,6 +29,9 @@ probabilities, the class means and variances, the count rates -- and the
 class-size logits, each with a standard error, a z statistic and a two-sided
 p-value. It is the standard-error companion to \code{\link[=measurement_summary]{measurement_summary()}},
 which prints the same estimates without them.
+
+On a \code{\link[=fit_lta]{fit_lta()}} model it reports the item parameters by status and
+occasion; see the section on latent transition models.
 }
 \details{
 The standard errors come from the log-likelihood of the fitted model,
@@ -81,6 +84,24 @@ rather than how precisely the data pin the probability down. A probability
 whose logit has run past \eqn{\pm 15} is therefore held where it stopped,
 as a fixed value, and its standard error is \code{NA}; the other parameters'
 standard errors are those of the model with it fixed.
+}
+
+\section{Latent transition models}{
+
+For a \code{\link[=fit_lta]{fit_lta()}} model the table has an \code{occasion} column in place of
+\code{block} and \code{status} in place of \code{class}, and no prevalence rows: the
+initial-status and transition probabilities, with their standard errors,
+are in \code{summary()}. A parameter held equal over occasions is one
+parameter and gets one row, whose \code{occasion} is \code{"all"} or lists the
+occasions it is shared by; free parameters get one row per occasion. The
+standard errors are those of the whole model (the prior's curvature
+included, as above), carried from the logit scale to the probabilities by
+the delta method. A fit made with \code{n_steps = 2} or \code{3} estimated its items
+in step 1, and reports step 1's. Items with covariate effects
+(\code{predictors_items}) are refused; their coefficients are in \code{\link[=coef]{coef()}}.
+Standard errors are available for binary, ordinal and continuous items;
+for \code{measurement = "categorical"} refit with \code{"ordinal"}, which with a
+threshold per status is the same model.
 }
 
 \examples{

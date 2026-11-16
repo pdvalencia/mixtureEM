@@ -331,7 +331,8 @@ print.mixture_confint <- function(x, ...) {
 # the parameters it does have are reported.
 .stop_no_covariates <- function(fn, object) {
   where <- if (inherits(object, c("gmm", "lcga"))) "growth_estimates()" else
-    if (inherits(object, "lta_model")) "measurement_summary()" else
+    if (inherits(object, "lta_model"))
+      "summary() (the statuses) and measurement_estimates() (the items)" else
     "measurement_estimates()"
   stop(sprintf(paste0("This fit has no class predictors, so %s() has no ",
                       "class-regression coefficients to report. Its parameters ",
