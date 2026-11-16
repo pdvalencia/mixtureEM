@@ -193,7 +193,7 @@ NULL
     k   <- tab$Classes[i]
     fit <- models[[paste0("K", k)]]
     d   <- if (is.null(fit)) NULL else .duplicate_classes(fit)
-    gain <- if (i > 1L && k > 1L && tab$Classes[i - 1L] == k - 1L)
+    gain <- if (i > 1L && is.numeric(k) && k > 1L && tab$Classes[i - 1L] == k - 1L)
       tab$LL[i] - tab$LL[i - 1L] else NA_real_
     low <- is.finite(gain) && gain < .no_gain_tol
     if (is.null(d) && !low) next

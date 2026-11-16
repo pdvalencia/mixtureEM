@@ -21,6 +21,12 @@
 * The search adds one start built from a separate latent class (or profile)
   analysis of each occasion, its classes numbered so that the most alike
   across occasions share a number, beside the random starts.
+* `compare_longitudinal(model = "lta")` compares such models: `k_range =
+  list(c(5, 5, 5), c(5, 4, 5))` fits each and labels its row `"5-5-5"`,
+  `"5-4-5"`, with the criteria, `print()`, `plot()` and `report_methods()`
+  as for a sweep over K. When a row has different numbers at different
+  occasions, every row frees the item parameters over time unless you pass
+  `measurement_invariance`, so the rows differ in the counts alone.
 * Two occasions give exactly what `fit_joint_classes()` gives, and the same
   number at every occasion exactly the scalar fit; no existing fit changes.
 * Not yet: more than one latent class (or mover-stayer), a random

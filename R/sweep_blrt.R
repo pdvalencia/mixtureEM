@@ -220,6 +220,9 @@
                              n_cores = .default_n_cores(), verbose = TRUE,
                              random_state = 1L, sequential = TRUE, ...) {
   spec <- attr(x, "blrt_spec")
+  if (is.character(x$fit_table$Classes))
+    stop("The BLRT tests K - 1 against K; a comparison of status counts per ",
+         "occasion has no such pairs.", call. = FALSE)
   if (is.null(spec))
     stop("This comparison does not carry what the bootstrap needs; it was ",
          "made by an older version. Run the sweep again with `blrt = TRUE`.",

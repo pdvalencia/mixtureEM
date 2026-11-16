@@ -642,7 +642,16 @@ lta_g2 <- function(object) {
 #'   [`fit_rmlca()`]; for `model = "gmm"` or `"lcga"`, the single repeated
 #'   outcome, in any format accepted by [`fit_gmm()`].
 #' @param k_range Integer vector of class or status counts to fit. Defaults to
-#'   `1:4` for the growth models and `2:4` for the others.
+#'   `1:4` for the growth models and `2:4` for the others. For `model = "lta"`
+#'   it can also be a list with one number of statuses per occasion in each
+#'   element, such as `list(c(5, 5, 5), c(5, 4, 5))`, to compare models whose
+#'   occasions have different numbers of statuses (see [`fit_lta()`]'s
+#'   `n_statuses`). The rows are then labelled `"5-5-5"`, `"5-4-5"`, kept in
+#'   the order given, and `best_k` is the label of the lowest BIC. When any
+#'   element has different numbers at different occasions, every row is
+#'   fitted with `measurement_invariance = "none"` unless you pass it, so
+#'   the rows differ in the counts alone. The VLMR and BLRT columns are not
+#'   computed for such a list.
 #' @param model `"lta"` (default), `"rmlca"`, `"gmm"` or `"lcga"`.
 #' @param times Number of occasions; required for wide input.
 #' @param verbose Print progress.
@@ -748,12 +757,45 @@ compare_longitudinal <- function(indicators, k_range = NULL,
                  else "\"binomial\", \"gaussian\", \"poisson\", \"zip\" or \"negbin\""),
          call. = FALSE)
   if (is.null(k_range)) k_range <- if (growth) 1:4 else 2:4
-  if (any(k_range < 1L))
+  # A list gives one number of statuses per occasion in each element, so its
+  # rows are labels ("5-4-5"), not points on a K axis: kept in the order
+  # given, never compared as K - 1 against K.
+  by_occasion <- is.list(k_range)
+  free_items  <- FALSE
+  if (by_occasion) {
+    if (model != "lta")
+      stop("A list in `k_range` (one number of statuses per occasion) is for ",
+           "model = \"lta\" only.", call. = FALSE)
+    k_range <- lapply(k_range, function(k) as.integer(k))
+    if (any(vapply(k_range, function(k) !length(k) || anyNA(k) || any(k < 1L), NA)))
+      stop("`k_range` must hold positive whole numbers.", call. = FALSE)
+    labels <- vapply(k_range, paste, "", collapse = "-")
+    if (anyDuplicated(labels))
+      stop("`k_range` names the same model twice.", call. = FALSE)
+    if (vlmr != "none" || isTRUE(blrt)) {
+      message("VLMR and BLRT are not computed for a list of status counts: ",
+              "they test K - 1 against K statuses, which a latent transition ",
+              "model does not offer here.")
+      vlmr <- "none"; blrt <- FALSE
+    }
+    # Rows of a table are comparable only when they differ in the counts
+    # alone. Equal counts default to items held equal over time, different
+    # counts cannot hold them, so without this the rows would differ in the
+    # measurement model too.
+    free_items <- any(vapply(k_range, function(k) length(unique(k)) > 1L, NA)) &&
+      !"measurement_invariance" %in% names(match.call(expand.dots = FALSE)$...)
+    if (free_items)
+      message("Every row is fitted with measurement_invariance = \"none\": ",
+              "occasions with different numbers of statuses cannot hold the ",
+              "item parameters equal, and the rows must differ in the counts ",
+              "alone. Pass measurement_invariance to choose otherwise.")
+  } else if (any(k_range < 1L))
     stop("`k_range` must be positive.", call. = FALSE)
 
   if (verbose)
-    message(sprintf("Comparing %s models across K = %s ...",
-                    toupper(model), paste(range(k_range), collapse = " to ")))
+    message(sprintf("Comparing %s models across K = %s ...", toupper(model),
+                    if (by_occasion) paste(labels, collapse = ", ")
+                    else paste(range(k_range), collapse = " to ")))
 
   models <- list()
   rows   <- list()
@@ -761,7 +803,8 @@ compare_longitudinal <- function(indicators, k_range = NULL,
   on.exit(.sweep_reraise(held, if (model == "lta") "status" else "class"),
           add = TRUE)
   for (k in k_range) {
-    if (verbose) message(sprintf("  Fitting %d-%s model...", k,
+    lab <- if (by_occasion) paste(k, collapse = "-") else k
+    if (verbose) message(sprintf("  Fitting %s-%s model...", lab,
                                  if (model == "lta") "status" else "class"))
     # Every fit here warns on its own about an unreplicated maximum, so a
     # four-K comparison would raise the same warning four times before the
@@ -775,7 +818,10 @@ compare_longitudinal <- function(indicators, k_range = NULL,
     # model it came from (.sweep_reraise()).
     fit <- .sweep_collect(withCallingHandlers(
       switch(model,
-        lta   = fit_lta(indicators, n_statuses = k, times = times, ...),
+        lta   = if (by_occasion && free_items)
+                  fit_lta(indicators, n_statuses = k, times = times,
+                          measurement_invariance = "none", ...)
+                else fit_lta(indicators, n_statuses = k, times = times, ...),
         rmlca = fit_rmlca(indicators, n_classes = k, times = times, ...),
         gmm   = fit_gmm(indicators, n_classes = k, times = times, ...),
         lcga  = fit_lcga(indicators, n_classes = k, times = times, ...)),
@@ -784,21 +830,22 @@ compare_longitudinal <- function(indicators, k_range = NULL,
       # Raised once by the sweep below, for the fit and for the likelihood
       # rule together, rather than here and again there.
       mixtureEM_duplicate_class = function(w) invokeRestart("muffleWarning")),
-      k, held)
+      lab, held)
 
     # Under `n_steps = 3` each row reads step 1, the measurement model: that is
     # the model choosing K is about, and step 3's likelihood is of the assigned
     # statuses, a different scale from one K to the next.
     m <- (if (.is_threestep_lta(fit)) fit$step1 else fit)$metrics
-    models[[paste0("K", k)]] <- fit
+    models[[paste0("K", lab)]] <- fit
     # A one-class model has no classification to be entropic about, so the cell
     # is NA rather than a 1 that would read as perfect separation.
     rows[[length(rows) + 1L]] <- data.frame(
-      Classes = k, LL = m$ll, Params = m$n_params,
+      Classes = lab, LL = m$ll, Params = m$n_params,
       AIC = m$aic, BIC = m$bic,
       CAIC = m$caic, AWE = m$awe, AIC3 = m$aic3, ICL = m$icl,
       SABIC = m$sabic,
-      Entropy = if (k == 1L) NA_real_ else m$entropy %||% NA_real_,
+      Entropy = if (identical(as.integer(k), 1L)) NA_real_
+                else m$entropy %||% NA_real_,
       Unreplicated = .is_unreplicated(m),
       Separation = if (model == "lta")
         attr(.lta_separation(fit), "min") %||% NA_real_ else NA_real_)
@@ -807,7 +854,7 @@ compare_longitudinal <- function(indicators, k_range = NULL,
   tab <- do.call(rbind, rows)
   # As in compare_mixtures(): a column that is NA in every row is left out.
   if (all(is.na(tab$Separation))) tab$Separation <- NULL
-  tab <- tab[order(tab$Classes), , drop = FALSE]
+  if (!by_occasion) tab <- tab[order(tab$Classes), , drop = FALSE]
   rownames(tab) <- NULL
   tab <- .bf_cmp(tab)
   tab <- .sweep_flag_duplicates(tab, models, held)

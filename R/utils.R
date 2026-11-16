@@ -689,9 +689,9 @@ prepare_covariates <- function(Y, min_level_n = 5L) {
   msgs <- vapply(store$w, function(x) conditionMessage(x$cond), "")
   for (m in unique(msgs)) {
     hit <- which(msgs == m)
-    ks  <- vapply(store$w[hit], `[[`, 1, "k")
-    ks  <- sort(unique(ks))
-    lead <- if (length(ks) == 1L) sprintf("%d-%s model: ", ks, unit) else
+    ks  <- unlist(lapply(store$w[hit], `[[`, "k"))
+    ks  <- if (is.numeric(ks)) sort(unique(ks)) else unique(ks)
+    lead <- if (length(ks) == 1L) sprintf("%s-%s model: ", ks, unit) else
       sprintf("Models with %s %s: ",
               paste0(paste(ks[-length(ks)], collapse = ", "), " and ", ks[length(ks)]),
               if (unit == "class") "classes" else "statuses")

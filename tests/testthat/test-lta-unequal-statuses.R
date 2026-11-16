@@ -163,3 +163,35 @@ test_that("each pair's transition regression has its own destinations", {
                                               grep("occasion 2 -> 3", out)])))
   expect_true(all(is.finite(sqrt(diag(vcov(f))))))
 })
+
+test_that("compare_longitudinal() compares numbers of statuses per occasion", {
+  X <- .unequal_sim()
+  cmp <- suppressMessages(suppressWarnings(compare_longitudinal(X,
+    k_range = list(c(3, 2, 3), c(3, 3, 3), 2), model = "lta", times = 3,
+    n_init = 4, random_state = 5, n_cores = 1, verbose = FALSE)))
+  tab <- cmp$fit_table
+  expect_identical(tab$Classes, c("3-2-3", "3-3-3", "2"))
+  expect_identical(names(cmp$models), c("K3-2-3", "K3-3-3", "K2"))
+  # Each row is the fit itself: the same count and likelihood as fitting it.
+  f <- .fit_u(X)
+  expect_identical(tab$Params[1], f$n_params)
+  expect_equal(tab$LL[1], f$metrics$ll, tolerance = 1e-8)
+  expect_identical(cmp$best_k, tab$Classes[which.min(tab$BIC)])
+  # Every row frees the items over time, so the rows differ in counts alone.
+  f3 <- .fit_u(X, K = 3, measurement_invariance = "none")
+  expect_identical(tab$Params[2], f3$n_params)
+  expect_equal(tab$LL[2], f3$metrics$ll, tolerance = 1e-8)
+  expect_false(any(tab$NoGain))
+  out <- capture.output(print(cmp))
+  expect_true(any(grepl("Best model according to BIC: 3-2-3 statuses", out,
+                        fixed = TRUE)) || cmp$best_k != "3-2-3")
+  pdf(NULL); on.exit(dev.off(), add = TRUE)
+  expect_silent(plot(cmp))
+  rm <- report_methods(cmp)
+  expect_true(any(grepl("3-2-3, 3-3-3 and 2 statuses", unlist(rm), fixed = TRUE)))
+  expect_s3_class(report_methods(cmp, k = c(3, 3, 3)), "methods_report")
+  expect_error(blrt(cmp), "no such pairs")
+  expect_error(compare_longitudinal(X, k_range = list(c(3, 2, 3)),
+                                    model = "rmlca", times = 3),
+               "for model = \"lta\" only")
+})

@@ -717,6 +717,14 @@ plot.mixture_comparison <- function(x, indices = "BIC", entropy = FALSE,
                  paste(missing_cols, collapse = " or ")), call. = FALSE)
 
   K     <- tab$Classes
+  # Rows labelled by their statuses at each occasion ("5-4-5") are models, not
+  # points on a K axis: drawn at positions 1, 2, ... under their labels.
+  k_lab <- K
+  xlab  <- "Number of classes"
+  if (is.character(K)) {
+    K <- seq_along(K)
+    xlab <- "Statuses at each occasion"
+  }
   # `%in% TRUE` rather than the column itself, so an NA cell reads as "not
   # flagged" instead of propagating into every pch it touches.
   unrep <- if (is.null(tab$Unreplicated)) rep(FALSE, length(K))
@@ -740,10 +748,10 @@ plot.mixture_comparison <- function(x, indices = "BIC", entropy = FALSE,
 
   Y <- as.matrix(tab[, indices, drop = FALSE])
   ylim <- range(Y[is.finite(Y)])
-  plot(range(K), ylim, type = "n", xaxt = "n", xlab = "Number of classes",
+  plot(range(K), ylim, type = "n", xaxt = "n", xlab = xlab,
        ylab = if (length(indices) == 1L) indices else "Information criterion",
        main = main %||% "Information criteria by number of classes")
-  axis(1, at = K)
+  axis(1, at = K, labels = k_lab)
 
   for (j in seq_along(indices)) {
     y <- Y[, j]
@@ -783,9 +791,9 @@ plot.mixture_comparison <- function(x, indices = "BIC", entropy = FALSE,
     # Fixed 0-1 limits. Autoscaling would magnify a range of a few hundredths
     # into a dramatic-looking curve.
     plot(range(K), c(0, 1), type = "n", xaxt = "n", ylim = c(0, 1),
-         xlab = "Number of classes", ylab = "Relative entropy",
+         xlab = xlab, ylab = "Relative entropy",
          main = "Classification certainty")
-    axis(1, at = K)
+    axis(1, at = K, labels = k_lab)
     lines(K, ent, col = .okabe_ito[3], lty = 1, lwd = 1.8)
     points(K, ent, col = .okabe_ito[3],
            pch = ifelse(unrep, 1, 16), cex = 1.2, lwd = 1.5)

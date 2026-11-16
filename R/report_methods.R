@@ -582,15 +582,21 @@
   tab  <- cmp$fit_table
   ks   <- tab$Classes
   unit <- if (identical(attr(cmp, "unit"), "statuses")) "statuses" else "classes"
-  s <- sprintf("Models with %s %s were compared", paste(range(ks), collapse = " to "), unit)
-  s <- paste0(s, if (1L %in% ks) ", including the one-class model. "
-                 else "; the comparison did not include a one-class model. ")
+  s <- if (is.character(ks))
+    sprintf(paste0("Models with %s statuses at the successive occasions were ",
+                   "compared. "),
+            if (length(ks) == 1L) ks
+            else paste0(paste(ks[-length(ks)], collapse = ", "), " and ", ks[length(ks)]))
+  else paste0(sprintf("Models with %s %s were compared",
+                      paste(range(ks), collapse = " to "), unit),
+              if (1L %in% ks) ", including the one-class model. "
+              else "; the comparison did not include a one-class model. ")
   s <- paste0(s, "The comparison reported the log-likelihood, AIC, BIC, ",
               "sample-size-adjusted BIC, CAIC, AIC3, AWE and relative entropy for each. ")
-  s <- paste0(s, sprintf("BIC was lowest for K = %d", cmp$best_k))
-  s <- paste0(s, if (identical(as.integer(k_reported), as.integer(cmp$best_k)))
+  s <- paste0(s, sprintf("BIC was lowest for K = %s", cmp$best_k))
+  s <- paste0(s, if (identical(as.character(k_reported), as.character(cmp$best_k)))
     ", the model reported here. "
-  else sprintf("; the model reported here has K = %d. ", k_reported))
+  else sprintf("; the model reported here has K = %s. ", k_reported))
   unrep <- ks[which(tab$Unreplicated %in% TRUE)]
   if (length(unrep))
     s <- paste0(s, sprintf("The best log-likelihood was not replicated for K = %s. ",
@@ -609,9 +615,11 @@
 
 .pick_model <- function(cmp, k) {
   k <- k %||% cmp$best_k
+  # One number of statuses per occasion: c(5, 4, 5) names row "5-4-5".
+  if (length(k) > 1L) k <- paste(k, collapse = "-")
   fit <- cmp$models[[paste0("K", k)]]
   if (is.null(fit))
-    stop(sprintf("The comparison holds no K = %d model; it holds K = %s.", k,
+    stop(sprintf("The comparison holds no K = %s model; it holds K = %s.", k,
                  paste(cmp$fit_table$Classes, collapse = ", ")), call. = FALSE)
   list(fit = fit, k = k)
 }

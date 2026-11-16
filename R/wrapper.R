@@ -6016,8 +6016,8 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
       "?duplicate_classes.\n"),
       paste(tab$Classes[nogain], collapse = ", "),
       if (unit == "statuses") "status" else "class"))
-  if (x$best_k == 1L) unit <- sub("es$", "", unit)
-  cat(sprintf("\n-> Best model according to BIC%s: %d %s\n",
+  if (identical(as.character(x$best_k), "1")) unit <- sub("es$", "", unit)
+  cat(sprintf("\n-> Best model according to BIC%s: %s %s\n",
               if (is.null(within)) "" else paste(" under", within), x$best_k,
               unit))
   if (length(x$models) && !is.null(x$models[[1L]]$factor_mixture) &&

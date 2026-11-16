@@ -24,7 +24,16 @@ compare_longitudinal(
 outcome, in any format accepted by \code{\link[=fit_gmm]{fit_gmm()}}.}
 
 \item{k_range}{Integer vector of class or status counts to fit. Defaults to
-\code{1:4} for the growth models and \code{2:4} for the others.}
+\code{1:4} for the growth models and \code{2:4} for the others. For \code{model = "lta"}
+it can also be a list with one number of statuses per occasion in each
+element, such as \code{list(c(5, 5, 5), c(5, 4, 5))}, to compare models whose
+occasions have different numbers of statuses (see \code{\link[=fit_lta]{fit_lta()}}'s
+\code{n_statuses}). The rows are then labelled \code{"5-5-5"}, \code{"5-4-5"}, kept in
+the order given, and \code{best_k} is the label of the lowest BIC. When any
+element has different numbers at different occasions, every row is
+fitted with \code{measurement_invariance = "none"} unless you pass it, so
+the rows differ in the counts alone. The VLMR and BLRT columns are not
+computed for such a list.}
 
 \item{model}{\code{"lta"} (default), \code{"rmlca"}, \code{"gmm"} or \code{"lcga"}.}
 
