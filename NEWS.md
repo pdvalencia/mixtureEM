@@ -238,6 +238,11 @@
   move in the fourth decimal and the log-likelihood by about 1e-4; with
   `bayes_constants = list(categorical = 0)`, invariant items, or the
   random-intercept model nothing changes.
+* `fit_joint_classes()` with continuous indicators and different numbers of
+  classes in `x` and `y` prices the variance prior over each variable's
+  real classes in the reported log-prior, the restart ranking and the
+  Newton-type finish, as EM already did. Under the default priors the
+  log-likelihood can move by about 1e-4; plain ML is unchanged.
 * A zero-inflated count model (`measurement = "zip"`) reports its items
   under their own names in `measurement_estimates()` and the tables built
   on it; they were labelled `Count_1`, `Count_2`, ... No estimate changes.

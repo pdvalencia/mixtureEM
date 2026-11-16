@@ -528,6 +528,13 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
 # the precision-weighted mean over its occasions given the variances the step
 # started from, then each occasion's variance about that mean, under the same
 # prior the per-block update uses (.blocks_gaussian_ecm(), the group version).
+# The prior mass, as a multiple of alpha / K, of a cell pooled over occasions
+# `grp`: one measurement equation per occasion, each spread over that
+# occasion's real statuses (fit_lta(n_statuses = c(...)) pads to K), so
+# sum(K / K_t); length(grp) when every occasion has all K statuses.
+.status_prior_scale <- function(ps, grp, K)
+  if (is.null(ps)) length(grp) else sum(K / ps[grp])
+
 .blocks_status_mstep <- function(mm, X, resp, weights, old_models, ...) {
   J  <- mm$n_items
   K  <- mm$n_components
@@ -555,8 +562,9 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
       mu <- num / den
       keep <- !is.finite(mu)
       mu[keep] <- mm$models[[g$grp[1L]]]$parameters$means[ks[keep], j]
-      prior_obs <- .bayes_alpha(mm$models[[1L]], "variances") / K
+      a_var <- .bayes_alpha(mm$models[[1L]], "variances") / K
       for (b in g$grp) {
+        prior_obs <- a_var * .status_prior_scale(mm$prior_statuses, b, K)
         st <- stats[[as.character(b)]]
         ss <- st$S2[ks, j] - 2 * mu * st$S1[ks, j] + mu^2 * st$n[ks, j]
         mm$models[[b]]$parameters$means[ks, j] <- mu
@@ -576,7 +584,8 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
       Rp <- do.call(rbind, lapply(g$grp, resp_at))
       wp <- if (is.null(weights)) NULL else rep(weights, length(g$grp))
       cache[[key]] <- m_step(mm$models[[g$grp[1L]]], Xp, Rp, weights = wp,
-                             prior_scale = length(g$grp), ...)
+                             prior_scale = .status_prior_scale(mm$prior_statuses,
+                                                               g$grp, K), ...)
     }
     for (b in g$grp)
       mm$models[[b]] <- .copy_cell_params(mm$models[[b]], cache[[key]], j, g$ks)

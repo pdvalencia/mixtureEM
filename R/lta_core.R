@@ -1446,6 +1446,15 @@
   if (is.null(po)) g else g[po[g, j]]
 }
 
+# The prior mass of an item cell priced over occasions `g` with `rows` real
+# statuses. A status tie under different numbers of statuses per occasion
+# (fit_lta(n_statuses = c(...))) carries one equation per occasion, each over
+# that occasion's statuses, as .blocks_status_mstep() pools it
+# (.status_prior_scale()); every other cell keeps the per-occasion form.
+.lta_prior_tied <- function(state, g, tied)
+  tied && length(g) > 1L && !is.null(state$prior_statuses)
+.lta_prior_mass <- function(state, g, a) a * sum(1 / state$prior_statuses[g])
+
 .lta_log_prior <- function(state, X, alpha, marginals = NULL) {
   if (!is.null(state$ri))
     return(.lta_ri_log_prior(state, X, alpha, marginals))
@@ -1502,7 +1511,9 @@
           attr(marginals, "pooled")[[paste0(j, ":", paste(g, collapse = ","))]] %||%
             .lta_rho_prior_marginal(state, X, list(j = j, grp = g))
         else marginals[g[1], j]
-        val <- val + length(g) * (a_cat / length(rows)) *
+        val <- val + (if (.lta_prior_tied(state, g, partial))
+                        .lta_prior_mass(state, g, a_cat)
+                      else length(g) * (a_cat / length(rows))) *
           sum(mj * log(p) + (1 - mj) * log1p(-p))
       }
     }
@@ -1524,7 +1535,9 @@
         p <- pmin(pmax(state$mm$models[[g[1]]]$parameters$pis[use, cols,
                                                               drop = FALSE],
                        1e-300), 1 - 1e-300)
-        val <- val + length(g) * (a_cat / length(rows)) *
+        val <- val + (if (.lta_prior_tied(state, g, !is.null(state$mm$status_groups[[j]])))
+                        .lta_prior_mass(state, g, a_cat)
+                      else length(g) * (a_cat / length(rows))) *
           sum(sweep(log(p), 2, mj, "*"))
       }
     }
@@ -1617,7 +1630,9 @@
       # model); the padding's cells carry no prior and get a zero gradient.
       occ   <- .lta_prior_occasions(state, b$grp, b$j)
       rows  <- if (length(occ)) .lta_prior_rows(state, occ[1], b$j) else integer(0)
-      a_rho <- length(occ) * a_cat / max(length(rows), 1L)
+      a_rho <- if (.lta_prior_tied(state, occ, !is.null(b$ks)))
+        .lta_prior_mass(state, occ, a_cat)
+      else length(occ) * a_cat / max(length(rows), 1L)
       # A block holding some statuses only (a tie by status) prices those.
       sel  <- b$ks %||% seq_len(K)
       use  <- if (is.null(b$ks)) rows else rows[rows %in% sel]
@@ -1634,11 +1649,29 @@
       # marginal variance, spread over `length(grp)` occasions the same way
       # a_rho is above -- matching m_step.gaussian_diag()'s posterior mode
       # sigma^2 = (SS + (alpha/K) s^2) / (n + alpha/K).
-      a_v <- length(b$grp) * a_var / K
-      v   <- v[b$ks %||% seq_len(K)]
-      val <- val - 0.5 * a_v * sum(log(v) + s2 / v)
-      g <- a_v * (s2 / v - 1)
-      h <- -2 * a_v * s2 / v
+      if (is.null(state$prior_statuses)) {
+        a_v <- length(b$grp) * a_var / K
+        v   <- v[b$ks %||% seq_len(K)]
+        val <- val - 0.5 * a_v * sum(log(v) + s2 / v)
+        g <- a_v * (s2 / v - 1)
+        h <- -2 * a_v * s2 / v
+      } else {
+        # Padded statuses (fit_lta(n_statuses = c(...)), the joint model)
+        # carry no prior, and each occasion's mass is spread over its real
+        # statuses, as m_step.blocks() spreads it.
+        occ  <- .lta_prior_occasions(state, b$grp, b$j)
+        rows <- if (length(occ)) .lta_prior_rows(state, occ[1], b$j) else integer(0)
+        a_v  <- if (.lta_prior_tied(state, occ, !is.null(b$ks)))
+          .lta_prior_mass(state, occ, a_var)
+        else length(occ) * a_var / max(length(rows), 1L)
+        sel  <- b$ks %||% seq_len(K)
+        use  <- if (is.null(b$ks)) rows else rows[rows %in% sel]
+        val  <- val - 0.5 * a_v * sum((log(v) + s2 / v)[use])
+        gk <- hk <- numeric(K)
+        gk[use] <- (a_v * (s2 / v - 1))[use]
+        hk[use] <- (-2 * a_v * s2 / v)[use]
+        g <- gk[sel]; h <- hk[sel]
+      }
     } else if (b$kind == "alpha" && a_cat > 0) {
       # Mirrors .lta_ri_log_prior() (R/lta_ri.R:294-316) term for item b$j.
       # `alpha` (the block) is one un-anchored logit per status -- no last-
@@ -1730,7 +1763,9 @@
       sel <- b$ks %||% seq_len(K)
       use <- if (is.null(b$ks)) rows else rows[rows %in% sel]
       if (length(use)) {
-        a_rho <- length(occ) * a_cat / length(rows)
+        a_rho <- if (.lta_prior_tied(state, occ, !is.null(b$ks)))
+          .lta_prior_mass(state, occ, a_cat)
+        else length(occ) * a_cat / length(rows)
         term  <- .ordinal_theta_prior_term(theta_j[use, , drop = FALSE], 0,
                                            mj, Sj)
         val   <- val + a_rho * term$value

@@ -751,10 +751,14 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
         .em_family_log_prior(mm$models[[b]],
           .strip_block_prefix(X[, .time_block_cols(b, J), drop = FALSE]), K,
           NULL, wt)
-      else
+      # An occasion with fewer real statuses than K (fit_lta(n_statuses =
+      # c(...))) spreads its prior over those, as m_step.blocks() does.
+      else {
+        Kb <- if (is.null(mm$prior_statuses)) K else mm$prior_statuses[b]
         .em_flat_family_log_prior_items(mm$models[[b]],
           .strip_block_prefix(X[, .time_block_cols(b, J), drop = FALSE]), K,
-          free, wt)
+          free, wt, scale = K / Kb, ks = seq_len(Kb))
+      }
       if (is.na(fam_val)) return(NA_real_)
       val <- val + fam_val
     }
@@ -791,7 +795,10 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
       wg <- if (is.null(wt)) NULL else rep(wt, length(bb))
       fam_val <- .em_flat_family_log_prior_items(mm$models[[bb[1]]], Xg, K,
                                                  sort(cl$items), wg,
-                                                 scale = length(bb), ks = cl$ks,
+                                                 scale = .status_prior_scale(
+                                                   mm$prior_statuses, bb, K),
+                                                 ks = if (is.null(mm$prior_statuses)) cl$ks
+                                                      else cl$ks[cl$ks <= min(mm$prior_statuses[bb])],
                                                  memo = TRUE)
       if (is.na(fam_val)) return(NA_real_)
       val <- val + fam_val

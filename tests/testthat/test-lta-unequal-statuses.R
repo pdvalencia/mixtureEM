@@ -195,3 +195,24 @@ test_that("compare_longitudinal() compares numbers of statuses per occasion", {
                                     model = "rmlca", times = 3),
                "for model = \"lta\" only")
 })
+
+test_that("the variance prior is spread over each occasion's real statuses", {
+  set.seed(7)
+  n <- 300; J <- 3; Ks <- c(3, 2, 3)
+  mu <- rbind(c(-2, -2, -2), c(2, 2, 2), c(-2, 2, 0))
+  X <- do.call(cbind, lapply(Ks, function(k)
+    mu[sample.int(k, n, TRUE), ] + matrix(rnorm(n * J), n)))
+  colnames(X) <- sprintf("y%d_%d", rep(seq_len(J), 3), rep(1:3, each = J))
+  f <- suppressWarnings(fit_lta(X, n_statuses = Ks, times = 3,
+    measurement = "continuous", n_init = 4, random_state = 5, n_cores = 1))
+  ns <- asNamespace("mixtureEM")
+  a <- ns$.bayes_alpha(f$mm$models[[1]], "variances")
+  vt <- 0
+  for (t in 1:3) {
+    s2 <- ns$.marginal_var(f$data[, ns$.time_block_cols(t, J), drop = FALSE], NULL)
+    v  <- f$mm$models[[t]]$parameters$covariances[seq_len(Ks[t]), , drop = FALSE]
+    vt <- vt - 0.5 * (a / Ks[t]) * sum(log(v) + sweep(1 / v, 2, s2, "*"))
+  }
+  expect_equal(ns$.lta_log_prior(f, f$data, 1, NULL),
+               ns$.lta_log_prior_dt(f, 1) + vt, tolerance = 1e-10)
+})
