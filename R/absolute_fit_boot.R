@@ -83,7 +83,7 @@
 # the case-level one and makes the cost depend on the number of patterns, not
 # on n.
 .af_compress <- function(X) {
-  key <- .row_keys(X)
+  key <- .row_codes(X)
   first <- !duplicated(key)
   list(X = X[first, , drop = FALSE],
        w = as.numeric(tabulate(match(key, key[first]), sum(first))),
@@ -171,11 +171,17 @@
   vals$times <- object$n_times
   donor <- object
   force(n_init)
+  # With no random starts asked for, the replicate is continued from the
+  # fitted model alone (`refine_from`), as the mixture refitter does with its
+  # warm start; `fit_lta()` would otherwise draw one random start beside the
+  # donor's even at `n_init = 0`, and fit both.
+  start <- if (n_init > 0L)
+    list(n_init = n_init, .extra_starts = list(donor)) else
+    list(refine_from = donor)
   function(X, w, seed, group = NULL) {
     suppressWarnings(suppressMessages(do.call(fit_lta, c(list(
-      indicators = X, n_init = n_init, n_cores = 1L, random_state = seed,
-      standard_errors = FALSE, refine = refine,
-      .extra_starts = list(donor)), vals))))
+      indicators = X, n_cores = 1L, random_state = seed,
+      standard_errors = FALSE, refine = refine), start, vals))))
   }
 }
 

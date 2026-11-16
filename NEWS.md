@@ -27,8 +27,13 @@
   which no case gave an item's top category is still fitted over all of
   them. Draws that contain every category are fitted as before.
 * The saturated model behind the missing-data statistics (`absolute_fit()`,
-  `mcar_test()`) is fitted several times faster; its estimates and every
-  printed number are unchanged.
+  `mcar_test()`) is fitted several times faster, by an accelerated EM that
+  also stops nearer its maximum than the plain one did; every printed number
+  is unchanged.
+* With `bootstrap_control`'s default `n_init = 0`, a latent transition
+  model's draws are continued from the fitted model alone, as every other
+  model's are. They used to fit one random start beside it as well, which
+  doubled their cost and, over 500 draws, never reached a better maximum.
 
 ## A different number of statuses at each occasion: `n_statuses = c(5, 4, 5)`
 

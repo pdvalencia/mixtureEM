@@ -426,46 +426,127 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
                    list(sep = sep)))
 }
 
+# The same grouping as .row_keys() where only equality matters (duplicated(),
+# match(), unique()): one number per row, each column's values (NA included)
+# numbered in order of appearance and combined as the digits of a mixed-radix
+# integer. Equal rows get equal numbers and different rows different ones for
+# as long as the radix product stays within the doubles' exact integers; past
+# that it falls back to the strings. Much cheaper than pasting a string per
+# row, which a bootstrap would otherwise do for every draw.
+.row_codes <- function(X) {
+  n <- nrow(X)
+  if (!n) return(numeric(0))
+  code <- numeric(n)
+  mult <- 1
+  for (j in seq_len(ncol(X))) {
+    x <- X[, j]
+    m <- match(x, unique(x))
+    code <- code + (m - 1) * mult
+    mult <- mult * max(m)
+    if (mult > 2^52) return(.row_keys(X))
+  }
+  code
+}
+
 # Fits the saturated model under MAR: one probability per cell of the full,
 # completely-crossed W-cell table, estimated by EM on the (missingness
 # pattern, observed responses) partition of the data. Returns NULL, the same
 # signal `absolute_fit()` already gives up on, when the full table is too
 # large to enumerate.
+#
+# The log-likelihood is a sum of logs of linear functions of the cell
+# probabilities, so it is concave and every maximum gives the same P(pattern)
+# at each observed response; the statistics read the saturated model only
+# through those (L2 and Cressie-Read directly, X2 because a pattern's empty
+# cells take whatever mass its observed cells leave). Several cell
+# probabilities can tie at the maximum, but no printed number depends on which.
 .saturated_mar <- function(X, levels, w) {
-  W <- prod(vapply(levels, length, integer(1)))
+  nl <- lengths(levels)
+  W  <- prod(nl)
+  J  <- ncol(X)
   n_patterns <- nrow(unique(is.na(X)))
   if (W > 1e5 || W * n_patterns > 2e7) return(NULL)
 
-  cells <- as.matrix(expand.grid(levels))      # W x J, any consistent order
-  key   <- .row_keys(X)
-  np    <- tapply(w, key, sum); pats <- names(np); np <- as.numeric(np)
-  comp  <- matrix(TRUE, length(pats), nrow(cells))
-  for (p in seq_along(pats)) {
-    r <- X[match(pats[p], key), ]
-    for (j in seq_len(ncol(X)))
-      if (!is.na(r[j])) comp[p, ] <- comp[p, ] & (cells[, j] == r[j])
+  # Cells and responses as category positions, first item fastest -- the
+  # order expand.grid() lists the cells in, so a fully observed response is
+  # the single cell 1 + sum((position - 1) * mult).
+  cells <- as.matrix(expand.grid(levels))      # W x J
+  pos   <- matrix(vapply(seq_len(J), function(j) match(X[, j], levels[[j]]),
+                         integer(nrow(X))), nrow(X))
+  key   <- .row_codes(pos)
+  first <- !duplicated(key)
+  np    <- as.vector(rowsum(w, match(key, key[first]), reorder = TRUE))
+  pos   <- pos[first, , drop = FALSE]
+  full  <- rowSums(is.na(pos)) == 0L
+  mult  <- cumprod(c(1L, nl))[seq_len(J)]
+  N     <- sum(np)
+
+  # A fully observed response is compatible with one cell, so its count goes
+  # to that cell whole at every step; only the incomplete responses are
+  # shared out, through their compatibility matrix.
+  n_full <- numeric(W)
+  if (any(full))
+    n_full[1L + as.vector((pos[full, , drop = FALSE] - 1L) %*% mult)] <-
+      np[full]
+  has_full <- n_full > 0
+  pp   <- pos[!full, , drop = FALSE]
+  npp  <- np[!full]
+  fpos <- matrix(vapply(seq_len(J), function(j) match(cells[, j], levels[[j]]),
+                        integer(W)), W)
+  C <- matrix(1, nrow(pp), W)
+  for (j in seq_len(J)) {
+    o <- !is.na(pp[, j])
+    if (any(o)) C[o, ] <- C[o, ] * outer(pp[o, j], fpos[, j], "==")
   }
-  # The EM step written as two matrix-vector products: P(pattern) is the sum
-  # of the probabilities of the cells it is compatible with, and each cell
-  # takes its share of every compatible pattern's count. Same map as the
-  # elementwise form, without building a pattern-by-cell matrix per step.
-  N <- sum(np); pi <- rep(1 / nrow(cells), nrow(cells)); old <- -Inf
-  C <- comp * 1; tC <- t(C)
+  tC <- t(C)
+
+  # P(response) for each incomplete response, the log-likelihood given it,
+  # and one EM step from it: each cell keeps its own complete count and takes
+  # its share of every compatible incomplete response.
+  den_of <- function(pi) as.vector(C %*% pi)
+  loglik <- function(pi, den)
+    sum(npp * log(den)) + sum(n_full[has_full] * log(pi[has_full]))
+  em <- function(pi, den) (n_full + pi * as.vector(tC %*% (npp / den))) / N
+
+  # EM accelerated by SQUAREM (Varadhan & Roland, 2008), the same scheme the
+  # mixture engine uses: two EM steps set a direction and a step length, and
+  # the extrapolated point, stabilised by one more EM step, is kept only if it
+  # is a valid table that climbs from where the cycle began; otherwise the
+  # cycle ends at the two plain steps. Each cycle can therefore only climb,
+  # and the stopping rule is the plain EM's, applied per cycle. Plain EM
+  # crawls near cells on the boundary and its stopping rule then fires short
+  # of the top; this stops nearer to it.
+  pi  <- rep(1 / W, W)
+  den <- den_of(pi)
+  ll  <- loglik(pi, den)
   for (it in 1:5000) {
-    den <- as.vector(C %*% pi)
-    ll  <- sum(np * log(den))
-    pi  <- pi * as.vector(tC %*% (np / den)) / N
-    if (abs(ll - old) < 1e-12) break
-    old <- ll
+    p1 <- em(pi, den)
+    p2 <- em(p1, den_of(p1))
+    r  <- p1 - pi; v <- p2 - 2 * p1 + pi
+    a  <- min(-1, -sqrt(sum(r^2) / max(sum(v^2), 1e-300)))
+    pn <- pi - 2 * a * r + a^2 * v
+    ok <- FALSE
+    if (all(pn >= 0) && sum(pn) > 0) {
+      pn <- pn / sum(pn)
+      dn <- den_of(pn)
+      if (all(dn > 0)) {
+        pn  <- em(pn, dn)
+        dn  <- den_of(pn)
+        lln <- loglik(pn, dn)
+        ok  <- is.finite(lln) && lln >= ll
+      }
+    }
+    if (!ok) {
+      pn  <- p2
+      dn  <- den_of(p2)
+      lln <- loglik(p2, dn)
+    }
+    done <- abs(lln - ll) < 1e-12
+    pi <- pn; den <- dn; ll <- lln
+    if (done) break
   }
   list(pi = pi, ll = ll, cells = cells)
 }
-
-# All combinations a subset of columns can take, in each item's own category
-# codes, so the result cross-tabulates against the raw data without the
-# caller knowing which family (Bernoulli, multinoulli, ...) it is looking at.
-.enumerate_cells <- function(items, cols)
-  as.matrix(expand.grid(lapply(items[cols], `[[`, "categories")))
 
 # P(cell) under the fitted mixture, for a subset of columns: conditional
 # independence lets the unobserved columns simply not appear in the product,
@@ -486,7 +567,7 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
 # pattern's own sub-table, for both the model and the saturated baseline.
 .mar_partition_stats <- function(X, items, gamma, sat, w) {
   miss   <- is.na(X)
-  patkey <- .row_keys(miss * 1L, sep = "")
+  patkey <- .row_codes(miss)
   upat   <- unique(patkey)
   lambda <- 2 / 3
 
@@ -495,10 +576,9 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
   s_terms <- 0L
 
   # Every cell is addressed by its items' category positions, first item
-  # fastest -- the order .enumerate_cells() lists a sub-table's cells in --
-  # so a case's cell and a full-table cell's image in a sub-table are an
-  # integer each, and the observed and saturated sub-tables are sums over
-  # them.
+  # fastest (the order expand.grid() lists cells in), so a case's cell and a
+  # full-table cell's image in a sub-table are an integer each, and the
+  # observed, model and saturated sub-tables are sums over them.
   cats <- lapply(items, `[[`, "categories")
   pos  <- vapply(seq_len(ncol(X)), function(j) match(X[, j], cats[[j]]),
                  integer(nrow(X)))
@@ -506,6 +586,12 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
   fpos <- matrix(vapply(seq_len(ncol(X)), function(j)
     match(sat$cells[, j], cats[[j]]), integer(nrow(sat$cells))),
     nrow(sat$cells))
+  # The fitted model's full table, once: a sub-table's model probabilities are
+  # its margins, since under conditional independence summing a full-table
+  # cell over the items a pattern did not observe drops them from the product.
+  # The saturated sub-tables are read off the same way.
+  p_both <- cbind(.model_cell_prob(items, gamma, seq_len(ncol(X)), sat$cells),
+                  sat$pi)
 
   for (pk in upat) {
     idx <- which(patkey == pk)
@@ -513,17 +599,18 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
     if (length(obs_cols) == 0L) next   # nothing observed, nothing to score
     n_m <- sum(w[idx])
 
-    cells <- .enumerate_cells(items, obs_cols)
     nl    <- lengths(cats[obs_cols])
+    n_sub <- prod(nl)
     mult  <- cumprod(c(1L, nl))[seq_along(nl)]
     cid   <- 1L + as.vector((pos[idx, obs_cols, drop = FALSE] - 1L) %*% mult)
-    o     <- numeric(nrow(cells))
+    o     <- numeric(n_sub)
     agg   <- rowsum(w[idx], cid)
     o[as.integer(rownames(agg))] <- agg[, 1L]
 
-    e_model <- n_m * .model_cell_prob(items, gamma, obs_cols, cells)
     fid     <- 1L + as.vector((fpos[, obs_cols, drop = FALSE] - 1L) %*% mult)
-    e_sat   <- n_m * as.vector(rowsum(sat$pi, fid, reorder = TRUE))
+    e_both  <- n_m * rowsum(p_both, fid, reorder = TRUE)
+    e_model <- e_both[, 1L]
+    e_sat   <- e_both[, 2L]
 
     # As in the complete-data statistics: a cell no one took (o == 0)
     # contributes to X^2 and DI but not to L2 or Cressie-Read. A cell the
@@ -544,7 +631,7 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
       sum(o[nz] * ((o[nz] / e_sat[nz])^lambda - 1))
     di_m <- di_m + sum(abs(o - e_model))
 
-    s_terms <- s_terms + (nrow(cells) - 1L)
+    s_terms <- s_terms + (n_sub - 1L)
   }
 
   list(g2_model = g2_m, x2_model = x2_m, cr_model = cr_m,
@@ -705,7 +792,7 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
     # always 1 regardless of how many response patterns actually occurred, so
     # it is the wrong number for the sparsity note the print method gives.
     # Count response patterns directly, the way the ungrouped fast path does.
-    n_resp_patterns <- length(unique(.row_keys(s$X)))
+    n_resp_patterns <- length(unique(.row_codes(s$X)))
 
     by_group[[q]] <- data.frame(
       group = s$label, g2 = st$g2_model - st$g2_sat,

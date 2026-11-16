@@ -159,3 +159,69 @@ test_that("a polytomous repeated-measures fit keeps its categories in every refi
   expect_true(is.finite(r$metrics$ll))
   expect_true(is.finite(.absolute_fit_stats(r)$g2))
 })
+
+test_that("numeric row codes group rows exactly as the pasted keys do", {
+  set.seed(21)
+  X <- matrix(sample(c(0, 1, 2, NA), 600, TRUE), 150, 4)
+  X <- rbind(X, X[1:40, ])
+  same <- function(a, b) identical(match(a, a), match(b, b))
+  expect_true(same(.row_codes(X), .row_keys(X)))
+  expect_identical(duplicated(.row_codes(X)), duplicated(.row_keys(X)))
+  # Past the doubles' exact integers the codes fall back to the strings.
+  wide <- matrix(sample(0:3, 20 * 40, TRUE), 20, 40)
+  expect_true(is.character(.row_codes(wide)))
+  expect_true(same(.row_codes(wide), .row_keys(wide)))
+})
+
+test_that("the saturated MAR fit reaches the maximum a plain EM run long reaches", {
+  X <- .afb_data(n = 250, J = 5, seed = 4)
+  set.seed(5)
+  X[sample(length(X), 180)] <- NA
+  X[X[, 1] == 1 & runif(nrow(X)) < .4, 5] <- NA
+  X <- X[rowSums(!is.na(X)) > 0, ]
+  lev <- rep(list(c(0, 1)), ncol(X))
+  sat <- .saturated_mar(X, lev, rep(1, nrow(X)))
+
+  # The textbook EM on the (pattern, cell) compatibility matrix, run far past
+  # the package's stopping rule.
+  cells <- as.matrix(expand.grid(lev))
+  key <- .row_keys(X); np <- as.numeric(tapply(rep(1, nrow(X)), key, sum))
+  reps <- X[match(names(tapply(rep(1, nrow(X)), key, sum)), key), , drop = FALSE]
+  C <- t(apply(reps, 1, function(r)
+    apply(cells, 1, function(c) all(is.na(r) | c == r)))) * 1
+  pi <- rep(1 / nrow(cells), nrow(cells))
+  for (it in 1:100000) {
+    den <- as.vector(C %*% pi)
+    new <- pi * as.vector(t(C) %*% (np / den)) / sum(np)
+    if (max(abs(new - pi)) < 1e-14) break
+    pi <- new
+  }
+  ll_ref <- sum(np * log(as.vector(C %*% pi)))
+  expect_lt(abs(sat$ll - ll_ref), 1e-8)
+  # The statistics read the fit only through P(pattern) at the observed
+  # responses, which the maximum fixes.
+  expect_equal(as.vector(C %*% sat$pi), as.vector(C %*% pi), tolerance = 1e-6)
+})
+
+test_that("a latent transition model's replicates continue the fitted model alone", {
+  skip_on_cran()
+  set.seed(31)
+  n <- 300; Tn <- 3; J <- 3
+  s <- matrix(0L, n, Tn)
+  s[, 1] <- sample.int(2, n, TRUE, c(.6, .4))
+  for (t in 2:Tn) s[, t] <- ifelse(runif(n) < .8, s[, t - 1], 3L - s[, t - 1])
+  X <- do.call(cbind, lapply(seq_len(Tn), function(t)
+    vapply(seq_len(J), function(j) rbinom(n, 1, c(.8, .2)[s[, t]]), numeric(n))))
+  fit <- suppressWarnings(fit_lta(X, n_statuses = 2, times = Tn,
+                                  measurement = "binary", n_init = 5,
+                                  random_state = 1, standard_errors = FALSE))
+  rf <- .af_refitter(fit, 0L, environment(), refine = FALSE)
+  again <- rf(fit$data, NULL, 7L)
+  # One start, from the fitted model, which on the fitted data is the maximum.
+  expect_identical(as.integer(again$metrics$n_starts), 1L)
+  expect_lt(abs(again$loglik - fit$loglik), 1e-6)
+  b <- absolute_fit(fit, bootstrap = TRUE, reps = 5,
+                    bootstrap_control = .afb_ctl)
+  expect_identical(b$boot$n_draws, 5L)
+  expect_identical(b$boot$n_failed, 0L)
+})
