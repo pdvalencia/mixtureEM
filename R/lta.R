@@ -37,7 +37,24 @@
 #' @param indicators The repeated indicators, in any format accepted by
 #'   [`fit_rmlca()`]: a wide matrix, a three-dimensional array, or a long data
 #'   frame with `id` and `time`.
-#' @param n_statuses Integer. Number of latent statuses.
+#' @param n_statuses Integer. Number of latent statuses: one number for every
+#'   occasion, or one per occasion when the occasions differ, as when the
+#'   enumeration at each wave picks a different number of profiles
+#'   (`c(5, 4, 5)`). Each transition table then has a row per status at the
+#'   earlier occasion and a column per status at the later one, and status
+#'   numbers are kept as fitted rather than sorted by size. With different
+#'   numbers the item parameters are estimated separately at each occasion
+#'   by default (`measurement_invariance = "none"`); statuses the occasions
+#'   share can be held equal with `invariant_statuses` (or `constraints`)
+#'   under `measurement_invariance = "partial"`, so long as every status named
+#'   exists at every occasion it is tied over. A status that exists at one
+#'   occasion only has nothing to be equal to, so `"full"` is refused, as are
+#'   `transition_invariance` other than `"none"`, more than one latent class,
+#'   a random intercept, `predictors_items`, `group`, `target_status`,
+#'   `n_steps` other than 1 and, with `predictors_transition`, any
+#'   `transition_effects` but `"common"`. The search adds one start from a
+#'   separate analysis of each occasion, its classes numbered so that the
+#'   most alike across occasions share a number, beside the random starts.
 #' @param times Integer. Number of occasions. Required for wide input.
 #' @param measurement Measurement model for one occasion's items: `"binary"`,
 #'   `"categorical"`, `"ordinal"`, `"continuous"`, or a named list for a mixed
@@ -108,7 +125,10 @@
 #'   cells are fixed at zero and do not count as estimated parameters
 #'   (Collins & Lanza, sec. 7.10). With `predictors_transition`, only whole
 #'   destinations can be forbidden (every move into a status, from every
-#'   origin): the transition regression then has no category for them.
+#'   origin): the transition regression then has no category for them. With
+#'   a different number of statuses at each occasion, give a list with one
+#'   matrix per pair, each with a row per status at the earlier occasion and
+#'   a column per status at the later one.
 #' @param n_classes Number of latent classes *above* the chain. The default of
 #'   1 is the ordinary latent transition model. With more, each class gets its
 #'   own initial distribution and its own transition matrices while sharing the
@@ -765,6 +785,9 @@ fit_lta <- function(indicators,
   # Read before anything can touch `n_init`: `refine_from` refuses to be given
   # a restart budget, and "the user did not ask for one" is only knowable here.
   n_init_default <- missing(n_init)
+  # Read for the same reason: with a different number of statuses at each
+  # occasion the default becomes "none" (R/lta_unequal.R).
+  mi_default <- missing(measurement_invariance)
 
   # The transition-free measurement model: every transition row within an
   # occasion is the same vector, so the statuses are independent across
@@ -835,6 +858,39 @@ fit_lta <- function(indicators,
   n_steps <- as.integer(n_steps)[1L]
   if (is.na(n_steps) || !(n_steps %in% 1:3))
     stop("`n_steps` must be 1, 2 or 3.", call. = FALSE)
+
+  # A different number of statuses at each occasion (R/lta_unequal.R): the
+  # engine runs at the largest K with the smaller occasions padded. A vector
+  # whose entries are all equal is the ordinary model.
+  n_by_occ <- NULL; forbidden_user <- NULL
+  if (length(n_statuses) > 1L) {
+    Ks <- suppressWarnings(as.integer(n_statuses))
+    if (anyNA(Ks) || any(Ks != n_statuses) || any(Ks < 2L))
+      stop("`n_statuses` must be whole numbers of at least 2: one number, or ",
+           "one per occasion.", call. = FALSE)
+    if (length(unique(Ks)) == 1L) {
+      n_statuses <- Ks[1L]
+    } else {
+      if (mi_default) measurement_invariance <- "none"
+      .lta_unequal_check(Ks, list(
+        measurement_invariance = measurement_invariance[1L],
+        invariant_items = invariant_items,
+        invariant_statuses = invariant_statuses, constraints = constraints,
+        transition_invariance = transition_invariance[1L],
+        n_classes = n_classes, mover_stayer = mover_stayer,
+        random_intercept = random_intercept[1L],
+        predictors_items = predictors_items,
+        transition_effects = tau_cross_spec %||% transition_effects,
+        predictors_transition = predictors_transition, group = group,
+        target_status = target_status, n_steps = n_steps))
+      n_by_occ <- Ks
+      n_statuses <- max(Ks)
+      forbidden_user <- forbidden_transitions
+      forbidden_transitions <- .lta_unequal_forbidden(Ks, forbidden_transitions)
+      n_initial <- if (Ks[1L] < n_statuses) Ks[1L]
+      n_prior <- Ks
+    }
+  }
 
   # `correction` and `assignment` describe the three-step estimator's step 2 and
   # mean nothing to the other two, so a value given with them is a mistake
@@ -935,6 +991,11 @@ fit_lta <- function(indicators,
                                 time_labels = time_labels)
   if (prep$n_times < 2L)
     stop("Latent transition analysis needs at least two occasions.",
+         call. = FALSE)
+  if (!is.null(n_by_occ) && length(n_by_occ) != prep$n_times)
+    stop(sprintf(paste0("`n_statuses` gives %d numbers of statuses, but the ",
+                        "data have %d occasions: give one number, or one per ",
+                        "occasion."), length(n_by_occ), prep$n_times),
          call. = FALSE)
 
   # The list form of `predictors_items` is read here, against the item names
@@ -1200,7 +1261,15 @@ fit_lta <- function(indicators,
   # cell would need one probability held at exactly zero, which a logistic
   # regression cannot do.
   tau_keep <- NULL
-  if (!is.null(Z_tau) && !is.null(forbidden_transitions)) {
+  if (!is.null(Z_tau) && !is.null(n_by_occ)) {
+    # A different number of statuses at each occasion: each pair's
+    # regression is over the later occasion's statuses (R/lta_unequal.R).
+    if (!is.null(forbidden_user))
+      stop("`forbidden_transitions` with a different number of statuses at ",
+           "each occasion and covariates on the transitions is not available ",
+           "yet.", call. = FALSE)
+    tau_keep <- lapply(seq_len(Tn - 1L), function(i) seq_len(n_by_occ[i + 1L]))
+  } else if (!is.null(Z_tau) && !is.null(forbidden_transitions)) {
     ok <- .lta_tau_allowed_1(forbidden_transitions, K, Tn)
     # Rows out of a status no case starts in (`.initial_statuses`) are never
     # read, so their pattern does not matter.
@@ -1416,6 +1485,11 @@ fit_lta <- function(indicators,
       nrow = Tn, byrow = TRUE)
     state$mm$prior_observed <- state$prior_observed
   }
+  if (!is.null(n_by_occ)) {
+    .lta_unequal_check_ties(n_by_occ, spec$status_groups, spec$invariant_items)
+    state$n_statuses_by_occasion <- n_by_occ
+    state$tau_origins <- n_by_occ[-Tn]
+  }
 
   # A DIF slope only means something in the cumulative-logit parameterisation,
   # and in this package that parameterisation lives only on the random-
@@ -1628,6 +1702,10 @@ fit_lta <- function(indicators,
       stop(sprintf(paste0(
         "`refine_from` has %d statuses and this fit asks for %d. The donor ",
         "must be the same model."), refine_from$n_statuses, K), call. = FALSE)
+    if (!identical(refine_from$n_statuses_by_occasion, n_by_occ))
+      stop("`refine_from` has a different number of statuses at some occasion ",
+           "than this fit asks for. The donor must be the same model.",
+           call. = FALSE)
     if (!identical(as.integer(refine_from$n_times), as.integer(Tn)))
       stop(sprintf(paste0(
         "`refine_from` has %d occasions and this fit asks for %d. The donor ",
@@ -1875,6 +1953,21 @@ fit_lta <- function(indicators,
       if (!is.null(fixed_mm)) s$mm <- state$mm
       s
     })
+  }
+  # A different number of statuses at each occasion: one more start, from the
+  # per-occasion analyses (.lta_unequal_warm_start(), R/lta_unequal.R), beside
+  # the random ones. Drawn after them, so none of them moves.
+  if (!is.null(n_by_occ) && is.null(refine_from) && is.null(start_writer) &&
+      !isFALSE(getOption("mixtureEM.lta_unequal_warm", TRUE))) {
+    if (!is.null(random_state)) set.seed(random_state)
+    ws <- tryCatch(.lta_unequal_warm_start(
+      .lta_random_start(state_rank, X_fit), X_fit, measurement,
+      n_init = n_init, random_state = random_state, smoothing = smoothing,
+      bayes_constants = bayes_constants), error = function(e) NULL)
+    if (!is.null(ws)) {
+      ws$.extra_start <- TRUE
+      starts <- c(starts, list(ws))
+    }
   }
   # Built after every random start has drawn, so none of them moves; seeded so
   # the draw .lta_refine_start() makes before overwriting it is reproducible.
@@ -2582,6 +2675,10 @@ fit_lta <- function(indicators,
   n_mm <- if (isTRUE(state$mm_fixed))
     .lta_distal_n_params(state$mm$distal) else n_parameters(state$mm)
 
+  # A different number of statuses at each occasion: the padded statuses' item
+  # parameters touch no data (R/lta_unequal.R).
+  n_mm <- n_mm - .lta_padding_n_params(state)
+
   (C - 1L) + n_delta + n_tau + n_mm + n_ri + n_ri_beta + n_dif
 }
 
@@ -2700,7 +2797,6 @@ fit_lta <- function(indicators,
   # what this diagnostic did before 2026-08-31.
   # The origins are the statuses a case can start in (all K but in a joint
   # model).
-  a_row <- alpha / (length(.lta_delta_keep(state)) * C)
 
   rows <- list()
   for (c in seq_len(C)) {
@@ -2710,6 +2806,8 @@ fit_lta <- function(indicators,
     for (g in groups) {
       counts <- Reduce(`+`, Xi[g])
       mask   <- allowed[[g[1]]]
+      # The origins a case can be in for this table (.lta_tau_origins()).
+      a_row  <- alpha / (.lta_tau_origins(state, if (pooled) 1L else g[1]) * C)
       for (k in seq_len(K)) {
         a  <- mask[k, ]
         Ka <- sum(a)
@@ -3629,13 +3727,15 @@ fit_lta <- function(indicators,
       by_origin <- identical(state$transition_effects, "by_origin")
       lt <- .lta_prob(lt_s %||% .lta_log_tau(state, FALSE))
       # The regression's own destinations, its last one the reference.
-      fr <- .lta_tau_keep(state)
-      if (!is.null(perm_r)) fr <- fr[perm_r]
-      fr <- fr[-length(fr)]; Kf <- length(fr)
       fr_t <- .lta_block_free(state, "tau_beta")
       sub_t <- function(s) if (is.null(fr_t)) s else s[, fr_t, drop = FALSE]
       for (i_mat in idx) {
         ts <- if (isTRUE(state$tau_homogeneous)) seq_len(Tn - 1L) else i_mat
+        # Per pair: with a different number of statuses at each occasion the
+        # destinations and origins differ by pair (R/lta_unequal.R).
+        fr <- .lta_tau_keep(state, i_mat)
+        if (!is.null(perm_r)) fr <- fr[perm_r]
+        fr <- fr[-length(fr)]; Kf <- length(fr)
         if (by_origin) {
           for (k in seq_len(K)) {
             Zk <- state$Z_tau
@@ -3653,9 +3753,9 @@ fit_lta <- function(indicators,
                                 paste0("(", i_mat, ")"), k), summed = TRUE)
           }
         } else {
-          D <- ncol(.lta_tau_design(state, 1L))
+          D <- ncol(.lta_tau_design(state, 1L, i_mat))
           s <- matrix(0, nr, Kf * D)
-          for (tt in ts) for (k in .lta_delta_keep(state)) {
+          for (tt in ts) for (k in .lta_tau_origin_keep(state, i_mat)) {
             Zk     <- .lta_tau_design(state, k, tt)
             phat_k <- lt[[tt]][[k]]
             pk     <- fb$pairwise[[tt]][[k]]

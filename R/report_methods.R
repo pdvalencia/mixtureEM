@@ -136,7 +136,8 @@
 
   types <- .indicator_types(x)
 
-  shares <- if (lta) unname(x$prevalences[1L, ]) else unname(x$weights)
+  shares <- if (lta) unname(x$prevalences[1L, seq_len(.lta_k_at(x)[1L])])
+            else unname(x$weights)
   n_eff  <- x$n_eff
   ave_pp <- separation <- shift <- NULL
   if (!lta && !is.null(x$log_resp) && length(shares) > 1L) {
@@ -170,6 +171,7 @@
     family      = family,
     unit        = if (lta) "status" else "class",
     k           = if (lta) x$n_statuses else x$n_components,
+    k_by_occ    = if (lta) x$n_statuses_by_occasion,
     n_input     = n_input,
     n_removed   = n_removed,
     n_listwise  = md$n_listwise %||% 0L,
@@ -272,8 +274,12 @@
     lcga  = sprintf("%d-class latent class growth analysis (%s growth, no within-class growth-factor variance)",
                     f$k, shape()),
     rmlca = sprintf("%d-class repeated-measures latent class model", f$k),
-    lta   = sprintf("latent transition model with %d statuses over %d occasions",
-                    f$k, f$n_times),
+    lta   = if (is.null(f$k_by_occ))
+              sprintf("latent transition model with %d statuses over %d occasions",
+                      f$k, f$n_times)
+            else sprintf(paste0("latent transition model over %d occasions ",
+                                "(%s statuses, in occasion order)"),
+                         f$n_times, .lta_k_words(f$k_by_occ)),
     {
       what <- if (!is.null(f$factor_mixture)) "factor mixture model"
               else if (all(f$types == "continuous")) "latent profile model"

@@ -39,9 +39,15 @@ transition_matrix <- function(object, occasion = NULL, class = NULL) {
   C    <- object$n_classes %||% 1L
   st   <- paste0("Status ", seq_len(K))
 
+  # A different number of statuses at each occasion: each table is the
+  # earlier occasion's statuses by the later one's (R/lta_unequal.R).
+  Ks <- .lta_k_at(object)
   one_class <- function(taus) {
-    out <- lapply(taus, function(m) {
+    out <- lapply(seq_along(taus), function(i) {
+      m <- taus[[i]]
       dimnames(m) <- list(from = st, to = st)
+      if (!is.null(object$n_statuses_by_occasion))
+        m <- m[seq_len(Ks[i]), seq_len(Ks[i + 1L]), drop = FALSE]
       m
     })
     names(out) <- sprintf("%s -> %s", labs[-length(labs)], labs[-1])
@@ -119,6 +125,7 @@ class_assignments.lta_model <- function(object,
     modal <- max.col(g, ties.method = "first")
     if (type == "modal") return(modal)
     colnames(g) <- st
+    g <- g[, seq_len(.lta_k_at(object)[occasion]), drop = FALSE]
     if (type == "posterior") return(g)
     return(data.frame(status      = modal,
                       probability = g[cbind(seq_len(nrow(g)), modal)],
@@ -131,7 +138,11 @@ class_assignments.lta_model <- function(object,
          "status per occasion, not one overall.", call. = FALSE)
 
   if (type == "posterior") {
-    out <- lapply(gam, function(g) { colnames(g) <- st; g })
+    Ks  <- .lta_k_at(object)
+    out <- lapply(seq_along(gam), function(t) {
+      g <- gam[[t]]; colnames(g) <- st
+      g[, seq_len(Ks[t]), drop = FALSE]
+    })
     names(out) <- labs
     return(out)
   }
@@ -184,7 +195,8 @@ status_prevalences <- function(object, type = c("model", "posterior"),
          call. = FALSE)
 
   if (type == "model") {
-    if (is.null(class)) return(.lta_bare_prevalences(object$prevalences))
+    if (is.null(class))
+      return(.lta_mask_padding(object, .lta_bare_prevalences(object$prevalences)))
     return(attr(object$prevalences, "by_class")[[class]])
   }
 
@@ -197,7 +209,7 @@ status_prevalences <- function(object, type = c("model", "posterior"),
   P <- t(vapply(gam, function(g) colSums(g * wc) / sum(wc),
                 numeric(object$n_statuses)))
   dimnames(P) <- dimnames(.lta_bare_prevalences(object$prevalences))
-  P
+  .lta_mask_padding(object, P)
 }
 
 # class_sizes() for an LTA: status_prevalences()'s proportions, long, with the
@@ -219,6 +231,8 @@ class_sizes.lta_model <- function(object, ...) {
                stringsAsFactors = FALSE)
   })
   out <- do.call(rbind, rows)
+  # A status that does not exist at an occasion is not a row of it.
+  out <- out[!is.na(out$proportion), , drop = FALSE]
   rownames(out) <- NULL
   out
 }
@@ -369,6 +383,14 @@ transition_patterns <- function(object, type = c("model", "posterior", "modal"),
       K^Tn, K, Tn), call. = FALSE)
 
   grid <- .transition_pattern_grid(K, Tn, labs)
+  # A different number of statuses at each occasion: only the paths through
+  # statuses that exist (R/lta_unequal.R).
+  if (!is.null(object$n_statuses_by_occasion)) {
+    Ks <- object$n_statuses_by_occasion
+    ok <- Reduce(`&`, lapply(seq_len(Tn), function(t) grid[[t]] <= Ks[t]))
+    grid <- grid[ok, , drop = FALSE]
+    rownames(grid) <- NULL
+  }
 
   if (type == "modal") {
     path <- as.data.frame(class_assignments(object, "viterbi"))
@@ -1104,7 +1126,11 @@ print.lta_model <- function(x, ...) {
   cat("=========================================================\n")
   cat("             LATENT TRANSITION ANALYSIS\n")
   cat("=========================================================\n")
-  cat(sprintf("Latent statuses    : %d\n", K))
+  if (is.null(x$n_statuses_by_occasion))
+    cat(sprintf("Latent statuses    : %d\n", K))
+  else
+    cat(sprintf("Latent statuses    : %s (by occasion)\n",
+                paste(x$n_statuses_by_occasion, collapse = ", ")))
   if ((x$n_classes %||% 1L) > 1L)
     cat(sprintf("Latent classes     : %d%s\n", x$n_classes,
                 if (isTRUE(x$mover_stayer))
@@ -1191,7 +1217,8 @@ print.lta_model <- function(x, ...) {
   } else {
     cat("Latent status prevalences by occasion:\n")
   }
-  print(round(.lta_bare_prevalences(x$prevalences), 4))
+  print(round(.lta_mask_padding(x, .lta_bare_prevalences(x$prevalences)), 4),
+        na.print = "")
   if (!is.null(x$boundary))
     cat(sprintf("\nNote: %d transition(s) estimated at the zero boundary; ",
                 nrow(x$boundary)),
@@ -1260,7 +1287,8 @@ summary.lta_model <- function(object, digits = 3, ...) {
     d <- data.frame(Status = st, Prevalence = round(object$delta, digits))
     if (!is.null(object$se$prob_se$delta))
       d$SE <- round(object$se$prob_se$delta, digits)
-    print(d, row.names = FALSE)
+    # The statuses of the first occasion (R/lta_unequal.R).
+    print(d[seq_len(.lta_k_at(object)[1L]), , drop = FALSE], row.names = FALSE)
   }
 
   cat("\nTRANSITION PROBABILITIES (tau)\n")
@@ -1298,7 +1326,14 @@ summary.lta_model <- function(object, digits = 3, ...) {
       cat("\n  Standard errors of the transition probabilities\n")
       se_mat <- do.call(rbind, tau_se)
       dimnames(se_mat) <- list(names(tau_se), st)
-      print(round(se_mat, digits))
+      # A destination that does not exist at the later occasion is blank.
+      if (!is.null(object$n_statuses_by_occasion)) {
+        Ks <- object$n_statuses_by_occasion
+        i  <- as.integer(sub("^tau\\(([0-9]+)\\).*", "\\1", names(tau_se)))
+        for (r in seq_along(i)) if (!is.na(i[r]) && Ks[i[r] + 1L] < ncol(se_mat))
+          se_mat[r, (Ks[i[r] + 1L] + 1L):ncol(se_mat)] <- NA
+      }
+      print(round(se_mat, digits), na.print = "")
       if (isTRUE(object$se$design_based))
         cat("  Design-based (linearization) standard errors.\n")
       if (isTRUE(object$se$robust))
@@ -1365,7 +1400,10 @@ measurement_summary.lta_model <- function(object, ...) {
   for (t in occasions) {
     if (!inv) cat(sprintf("\n--- %s ---\n", lg$time_labels[t]))
     sub <- object$mm$models[[t]]
-    tmp <- list(mm = sub, n_components = object$n_statuses,
+    # An occasion with fewer statuses shows its own (R/lta_unequal.R).
+    k_t <- .lta_k_at(object)[t]
+    sub <- .lta_trim_emission(sub, k_t, object$n_statuses)
+    tmp <- list(mm = sub, n_components = k_t,
                 missing_data = list(any_missing = FALSE),
                 # A random intercept's boundary cells get their own note
                 # below, once; the per-occasion one would give the plain
@@ -1474,7 +1512,8 @@ plot.lta_model <- function(x, type = c("prevalence", "transitions", "profiles"),
   if (type == "prevalence") {
     # One panel per class, since a mixture's whole point is that the classes
     # move differently; with one class this is the single panel it always was.
-    panels <- if (C == 1L) list(x$prevalences)
+    panels <- if (C == 1L)
+                list(.lta_mask_padding(x, .lta_bare_prevalences(x$prevalences)))
               else if (!is.null(class))
                 attr(x$prevalences, "by_class")[class]
               else attr(x$prevalences, "by_class")
@@ -1536,16 +1575,19 @@ plot.lta_model <- function(x, type = c("prevalence", "transitions", "profiles"),
     shades <- grDevices::colorRampPalette(c("#FFFFFF", "#0072B2"))(64)
     for (nm in names(tm)) {
       m <- tm[[nm]]
+      # Rectangular when the two occasions have different numbers of
+      # statuses (R/lta_unequal.R).
+      Kr <- nrow(m); Kc <- ncol(m)
       # image() draws the first row at the bottom; reverse so that origin
       # status 1 appears in the top-left, as printed.
-      image(seq_len(K), seq_len(K), t(m[K:1, , drop = FALSE]),
+      image(seq_len(Kc), seq_len(Kr), t(m[Kr:1, , drop = FALSE]),
             col = shades, zlim = c(0, 1), axes = FALSE,
             xlab = "To", ylab = "From", main = nm)
-      axis(1, at = seq_len(K), labels = seq_len(K), tick = FALSE)
-      axis(2, at = seq_len(K), labels = rev(seq_len(K)), tick = FALSE, las = 1)
+      axis(1, at = seq_len(Kc), labels = seq_len(Kc), tick = FALSE)
+      axis(2, at = seq_len(Kr), labels = rev(seq_len(Kr)), tick = FALSE, las = 1)
       box()
-      for (i in seq_len(K)) for (j in seq_len(K))
-        text(j, K - i + 1, sprintf("%.2f", m[i, j]),
+      for (i in seq_len(Kr)) for (j in seq_len(Kc))
+        text(j, Kr - i + 1, sprintf("%.2f", m[i, j]),
              col = if (m[i, j] > 0.5) "white" else "grey20", cex = 0.9)
     }
     mtext(main %||% "Transition probabilities", outer = TRUE, line = 1,
@@ -1556,12 +1598,15 @@ plot.lta_model <- function(x, type = c("prevalence", "transitions", "profiles"),
   # type == "profiles"
   # Time 1 status prevalences rather than `delta`, which gains a class index in
   # a mixture; for a single chain the two are the same vector.
-  tmp <- list(mm = x$mm$models[[1]], n_components = K,
-              weights = .lta_bare_prevalences(x$prevalences)[1, ], data = NULL)
+  # The first occasion's statuses (R/lta_unequal.R).
+  k1  <- .lta_k_at(x)[1L]
+  tmp <- list(mm = .lta_trim_emission(x$mm$models[[1]], k1, K), n_components = k1,
+              weights = .lta_bare_prevalences(x$prevalences)[1, seq_len(k1)],
+              data = NULL)
   class(tmp) <- "mixture_model"
   plot.mixture_model(tmp,
                      main = main %||% "Item responses by latent status",
-                     class_labels = labs, colors = cols)
+                     class_labels = labs[seq_len(k1)], colors = cols[seq_len(k1)])
   invisible(x)
 }
 
@@ -1578,13 +1623,15 @@ classification_diagnostics.lta_model <- function(object, ...) {
         "reported here; see the class entropy in print().\n", sep = "")
   out <- vector("list", object$longitudinal$n_times)
   for (t in seq_len(object$longitudinal$n_times)) {
-    g <- object$gamma[[t]]
-    m <- .ave_pp(g, w, K)
-    dimnames(m) <- list(paste("Assigned", seq_len(K)),
-                        paste("Prob", seq_len(K)))
+    # An occasion with fewer statuses shows its own (R/lta_unequal.R).
+    Kt <- .lta_k_at(object)[t]
+    g <- object$gamma[[t]][, seq_len(Kt), drop = FALSE]
+    m <- .ave_pp(g, w, Kt)
+    dimnames(m) <- list(paste("Assigned", seq_len(Kt)),
+                        paste("Prob", seq_len(Kt)))
     cat(sprintf("\n--- %s ---\n", object$longitudinal$time_labels[t]))
     print(round(m, 3))
-    out[[t]] <- list(ave_pp = m, table = .classification_table(g, w, K))
+    out[[t]] <- list(ave_pp = m, table = .classification_table(g, w, Kt))
   }
   cat("=========================================================\n")
 

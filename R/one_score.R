@@ -70,6 +70,12 @@
     gs <- unlist(lapply(seq_len(mm$n_blocks), function(b)
       .dispersion_groups(mm$models[[b]], offset + (b - 1L) * J, b)),
       recursive = FALSE)
+    # A padded status of an occasion with fewer statuses (fit_lta() with a
+    # different number at each occasion) holds no case; its variance is not
+    # an estimate and is never a collapse.
+    ps <- mm$prior_statuses
+    if (!is.null(ps))
+      gs <- Filter(function(g) g$class <= ps[g$blocks[1L]], gs)
     if (!length(gs)) return(list())
     # An item whose variance the blocks share is one parameter per class: pool
     # its cells across the blocks.

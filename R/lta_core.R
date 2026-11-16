@@ -599,7 +599,7 @@
         # mass in total rather than each row's. See .lta_normalise(). The
         # origins are the statuses a case can start in (all K but in a joint
         # model, whose padded `ca` rows are closed and carry no prior).
-        n_pat <- length(.lta_delta_keep(state)) * C
+        n_pat <- .lta_tau_origins(state, 1L) * C
         if (isTRUE(state$tau_independent)) {
           # No transition structure: the status at t+1 does not depend on the
           # status at t, so every origin row of an occasion is the same
@@ -623,6 +623,7 @@
         } else {
           for (t in seq_len(Tn - 1L)) {
             m <- matrix(0, K, K)
+            n_pat <- .lta_tau_origins(state, t) * C
             for (k in seq_len(K))
               m[k, ] <- .lta_normalise(Xi[[t]][k, ], alpha, allowed[[t]][k, ],
                                        patterns = n_pat)
@@ -874,9 +875,9 @@
 
     if (!is.null(state$tau_beta)) {
       by_origin <- identical(state$transition_effects, "by_origin")
-      Kd <- length(.lta_tau_keep(state))
       fr <- .lta_block_free(state, "tau_beta")
       for (i_mat in idx) {
+        Kd <- length(.lta_tau_keep(state, i_mat))
         if (by_origin) {
           D <- ncol(state$Z_tau)
           for (k in seq_len(K))
@@ -885,7 +886,7 @@
                                             len = length(fr %||% seq_len((Kd - 1L) * D)),
                                             free = fr)
         } else {
-          D <- ncol(.lta_tau_design(state, 1L))
+          D <- ncol(.lta_tau_design(state, 1L, i_mat))
           out[[length(out) + 1L]] <- list(kind = "tau_beta", c = c,
                                           i_mat = i_mat,
                                           len = length(fr %||% seq_len((Kd - 1L) * D)),
@@ -1131,8 +1132,9 @@
         rbind(matrix(v, Kr - 1L, D, byrow = TRUE), 0), .lta_reg_perm(state))
     } else if (b$kind == "tau_beta") {
       by_origin <- identical(state$transition_effects, "by_origin")
-      D <- if (by_origin) ncol(state$Z_tau) else ncol(.lta_tau_design(state, 1L))
-      Kd <- length(.lta_tau_keep(state))
+      D <- if (by_origin) ncol(state$Z_tau) else
+        ncol(.lta_tau_design(state, 1L, b$i_mat))
+      Kd <- length(.lta_tau_keep(state, b$i_mat))
       if (!is.null(b$free)) {
         full <- numeric((Kd - 1L) * D); full[b$free] <- v; v <- full
       }
@@ -1367,7 +1369,6 @@
         sum(log(pmax(state$delta_c[[c]][dk], 1e-300)))
   }
   if (Tn > 1L && is.null(state$Z_tau)) {
-    n_pat <- length(.lta_delta_keep(state)) * C
     for (c in seq_len(C)) {
       mats <- state$tau_c[[c]]
       # Under `transition_invariance = "full"` one matrix is estimated and
@@ -1375,6 +1376,7 @@
       idx  <- if (isTRUE(state$tau_homogeneous)) 1L else seq_along(mats)
       allowed <- state$tau_allowed_c[[c]]
       for (i in idx) for (k in seq_len(K)) {
+        n_pat <- .lta_tau_origins(state, i) * C
         ok <- allowed[[i]][k, ]
         if (!any(ok)) next
         val <- val + (alpha / (n_pat * sum(ok))) *
@@ -1563,7 +1565,7 @@
       # patterns -- times C, when a latent class conditions the table too --
       # matching .lta_normalise(patterns = K * C) in the M-step, over the
       # origins a case can start in.
-      a_tau <- alpha / (length(.lta_delta_keep(state)) * C * m)
+      a_tau <- alpha / (.lta_tau_origins(state, b$i_mat) * C * m)
       val <- val + a_tau * sum(log(p))
       g <- a_tau * (1 - m * p[-m])
       h <- -a_tau * m * p[-m] * (1 - p[-m])
@@ -1928,6 +1930,8 @@
   isTRUE(state$tau_independent) == isTRUE(donor$tau_independent) &&
     identical(state$transition_effects, donor$transition_effects) &&
     identical(.lta_tau_keep(state), .lta_tau_keep(donor)) &&
+    identical(state$tau_keep, donor$tau_keep) &&
+    identical(state$tau_origins, donor$tau_origins) &&
     identical(colnames(.lta_tau_design(state, 1L, 1L)),
               colnames(.lta_tau_design(donor, 1L, 1L)))
 }
@@ -1966,9 +1970,11 @@
     mats <- if (isTRUE(state$tau_homogeneous)) 1L else Tn - 1L
     # Over the regression's own destinations (.lta_tau_keep()), the last of
     # them the reference.
-    keep <- .lta_tau_keep(state); Kd <- length(keep)
-    lr_d <- function(p) { l <- log(pmax(p, 1e-6)); l - l[Kd] }
     state$tau_beta <- lapply(seq_len(mats), function(m) {
+      keep <- .lta_tau_keep(state, m); Kd <- length(keep)
+      lr_d <- function(p) { l <- log(pmax(p, 1e-6)); l - l[Kd] }
+      # The pair's own origins (.lta_tau_origin_keep()).
+      Kr <- length(.lta_tau_origin_keep(state, m))
       P <- state$tau_c[[1L]][[m]][, keep, drop = FALSE]
       Lr <- t(apply(P, 1L, lr_d))
       if (identical(state$transition_effects, "by_origin"))

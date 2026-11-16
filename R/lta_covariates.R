@@ -267,11 +267,11 @@
 
   Tn <- state$n_times
   K  <- state$n_statuses
-  keep <- .lta_tau_keep(state)
   # Each (occasion, origin) table once as probabilities, which ride along
   # with (or stand in for) the logarithms (.lta_with_prob()).
   P <- lapply(seq_len(Tn - 1L), function(t) {
     m <- if (isTRUE(state$tau_homogeneous)) 1L else t
+    keep <- .lta_tau_keep(state, m)
     lapply(seq_len(K), function(k) {
       P <- softmax_rows(.lta_tau_design(state, k, t) %*%
                           t(.lta_tau_beta(state, m, k)))
@@ -289,7 +289,22 @@
 # `forbidden_transitions` rules out from every origin is a category the
 # multinomial logit does not have: its probability is exactly zero, and the
 # reference is the last destination that remains. All of them otherwise.
-.lta_tau_keep <- function(state) state$tau_keep %||% seq_len(state$n_statuses)
+.lta_tau_keep <- function(state, m = 1L) {
+  tk <- state$tau_keep
+  # A different number of statuses at each occasion: one set per pair of
+  # occasions (R/lta_unequal.R).
+  if (is.list(tk)) return(tk[[m]])
+  tk %||% seq_len(state$n_statuses)
+}
+
+# The origins the transition regression of pair `m` is fitted over: the
+# statuses of the earlier occasion (R/lta_unequal.R), else the statuses a
+# case can start in (all K but in a joint model).
+.lta_tau_origin_keep <- function(state, m = 1L) {
+  to <- state$tau_origins
+  if (!is.null(to)) return(seq_len(to[m]))
+  .lta_delta_keep(state)
+}
 
 # Design matrix used by the transition regression for origin status k, for the
 # transition out of occasion `occasion`.
@@ -319,7 +334,9 @@
   occ <- .lta_tau_occasion_contrasts(state, nrow(Z), occasion)
   # Origins no case starts in (.lta_delta_keep()) have no data and no dummy:
   # the last real origin is the reference.
-  Ko <- length(.lta_delta_keep(state))
+  # With a different number of statuses at each occasion, the statuses of
+  # the pair's earlier occasion (.lta_tau_origin_keep()).
+  Ko <- length(.lta_tau_origin_keep(state, occasion))
   dummies <- matrix(0, nrow(Z), Ko - 1L)
   if (k < Ko) dummies[, k] <- 1
   colnames(dummies) <- paste0("from:", seq_len(Ko - 1L))
@@ -469,9 +486,9 @@
   mats <- if (isTRUE(state$tau_homogeneous)) 1L else Tn - 1L
   no_beta <- is.null(state$tau_beta)
   tau0    <- state$tau_c[[1L]] %||% state$tau
-  keep    <- .lta_tau_keep(state)
-  rep_row <- function(p, n) matrix(p[keep], n, length(keep), byrow = TRUE)
   for (m in seq_len(mats)) {
+    keep    <- .lta_tau_keep(state, m)
+    rep_row <- function(p, n) matrix(p[keep], n, length(keep), byrow = TRUE)
     ts <- if (isTRUE(state$tau_homogeneous)) seq_len(Tn - 1L) else m
     if (identical(state$transition_effects, "by_origin")) {
       for (k in seq_len(K))
@@ -480,7 +497,7 @@
           beta = if (!no_beta) state$tau_beta[[m]][[k]], Zu = su$Z_tau, a = a,
           P = if (no_beta) rep_row(tau0[[ts[1L]]][k, ], U))
     } else {
-      ks  <- if (isTRUE(state$tau_independent)) 1L else .lta_delta_keep(state)
+      ks  <- if (isTRUE(state$tau_independent)) 1L else .lta_tau_origin_keep(state, m)
       tts <- if (occ) ts else ts[1L]
       Zu  <- do.call(rbind, lapply(tts, function(t) do.call(rbind,
         lapply(ks, function(k) .lta_tau_design(su, k, t)))))
@@ -543,18 +560,18 @@
   betas <- vector("list", mats)
   hess  <- vector("list", mats)
   a_reg <- .lta_tau_cov_alpha(state, alpha)
-  keep  <- .lta_tau_keep(state)
-  # An origin no case starts in has no pairwise mass, and no row of its own in
-  # the design (.lta_tau_design()); it is left out of the stack.
-  origins <- .lta_delta_keep(state)
   fixed   <- .lta_block_fixed(state, "tau_beta")
   # The destinations in the swapped order of a target model whose reference
   # is not last (.lta_reg_perm()); the origins keep their order.
   perm    <- .lta_reg_perm(state)
-  if (!is.null(perm)) keep <- keep[perm]
 
   for (m in seq_len(mats)) {
     ts <- if (isTRUE(state$tau_homogeneous)) seq_len(Tn - 1L) else m
+    keep  <- .lta_tau_keep(state, m)
+    if (!is.null(perm)) keep <- keep[perm]
+    # An origin no case starts in has no pairwise mass, and no row of its own
+    # in the design (.lta_tau_design()); it is left out of the stack.
+    origins <- .lta_tau_origin_keep(state, m)
 
     if (identical(state$transition_effects, "by_origin")) {
       bk <- vector("list", K); hk <- vector("list", K)
@@ -682,7 +699,7 @@
 # no curvature in that direction and the printed value is an artefact of where
 # the climb stopped.
 .lta_tau_unbounded <- function(object, m, k = NULL) {
-  keep <- .lta_tau_keep(object)
+  keep <- .lta_tau_keep(object, m)
   # A target model's destinations in the swapped order (.lta_reg_perm()),
   # the reference last, as its coefficient rows are reported.
   pr <- .lta_reg_perm(object)
@@ -702,7 +719,9 @@
     }
     return(out)
   }
-  cells <- expand.grid(o = seq_len(object$n_statuses), t = occs)
+  cells <- expand.grid(o = if (is.null(object$tau_origins))
+                         seq_len(object$n_statuses) else
+                         .lta_tau_origin_keep(object, m), t = occs)
   Zs    <- Map(function(o, t) .lta_tau_design(object, o, t), cells$o, cells$t)
   A     <- do.call(rbind, lapply(Zs, function(Z) Z[1L, ]))
   B     <- do.call(rbind, Map(edge, cells$t, cells$o))
@@ -723,15 +742,20 @@
 
 .lta_tau_cov_n_params <- function(state) {
   K  <- state$n_statuses
-  Kd <- length(.lta_tau_keep(state))
   mats <- if (isTRUE(state$tau_homogeneous)) 1L else state$n_times - 1L
-  D <- ncol(.lta_tau_design(state, 1L))
-  # A target model's fixed slopes are not parameters (.lta_target_fixed()).
-  per <- length(.lta_block_free(state, "tau_beta") %||% seq_len((Kd - 1L) * D))
+  fr <- .lta_block_free(state, "tau_beta")
+  # Per pair of occasions: with a different number of statuses at each
+  # occasion the destinations and the origin dummies differ by pair.
+  per <- vapply(seq_len(mats), function(m) {
+    Kd <- length(.lta_tau_keep(state, m))
+    D  <- ncol(.lta_tau_design(state, 1L, m))
+    # A target model's fixed slopes are not parameters (.lta_target_fixed()).
+    length(fr %||% seq_len((Kd - 1L) * D))
+  }, integer(1))
   if (identical(state$transition_effects, "by_origin"))
-    mats * K * per
+    K * sum(per)
   else
-    mats * per
+    sum(per)
 }
 
 # ------------------------------------------------------------------------------
@@ -787,10 +811,11 @@ lta_covariate_summary <- function(object, digits = 3) {
 # The statuses a regression's coefficient rows belong to, in order: every
 # destination but the reference (the last one, or the swapped order of
 # .lta_reg_perm()).
-.lta_reg_rows <- function(object, delta = FALSE) {
+.lta_reg_rows <- function(object, delta = FALSE, m = 1L) {
   pr <- .lta_reg_perm(object)
-  if (delta && is.null(pr)) return(seq_len(object$n_statuses - 1L))
-  keep <- .lta_tau_keep(object)
+  if (delta && is.null(pr))
+    return(seq_len(length(.lta_delta_keep(object)) - 1L))
+  keep <- .lta_tau_keep(object, m)
   if (!is.null(pr)) keep <- keep[pr]
   utils::head(keep, -1L)
 }
@@ -832,8 +857,8 @@ lta_covariate_summary <- function(object, digits = 3) {
   fr_t <- .lta_block_free(object, "tau_beta")
   if (!is.null(object$tau_beta)) {
     by_origin <- identical(object$transition_effects, "by_origin")
-    to <- paste0("to Status ", .lta_reg_rows(object))
     for (m in seq_along(object$tau_beta)) {
+      to <- paste0("to Status ", .lta_reg_rows(object, m = m))
       occ <- if (isTRUE(object$tau_homogeneous)) "" else sprintf("(%d)", m)
       tag <- if (length(object$tau_beta) == 1L) "Transition" else
         sprintf("Transition %d", m)
@@ -844,7 +869,7 @@ lta_covariate_summary <- function(object, digits = 3) {
               .lta_tau_unbounded(object, m, k), fr = fr_t)
       } else {
         add(sprintf("tau_beta%s", occ), object$tau_beta[[m]],
-            colnames(.lta_tau_design(object, 1L)), paste(tag, to),
+            colnames(.lta_tau_design(object, 1L, m)), paste(tag, to),
             .lta_tau_unbounded(object, m), fr = fr_t)
       }
     }
@@ -896,8 +921,12 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
   cat("   LATENT TRANSITION MODEL - COVARIATE EFFECTS (logits)\n")
   cat("=========================================================\n")
   if (!is.null(object$delta_beta) || !is.null(object$tau_beta)) {
-    cat(sprintf("Reference status: %d. Coefficients are contrasts against it;\n",
-                .lta_reg_ref(object)))
+    if (is.null(object$n_statuses_by_occasion))
+      cat(sprintf("Reference status: %d. Coefficients are contrasts against it;\n",
+                  .lta_reg_ref(object)))
+    else
+      cat(paste0("Reference status: the last status of each occasion. ",
+                 "Coefficients are\ncontrasts against it; "))
     cat("exp(coefficient) is an odds ratio.\n")
     if (!is.null(object$target_status))
       cat(sprintf(paste0("Status %d against the rest: the other statuses' ",
@@ -991,8 +1020,8 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
           "Intercept + occ:t. The slopes\nare shared across occasions.\n",
           sep = "")
     by_origin <- identical(object$transition_effects, "by_origin")
-    to_lab <- paste0("to Status ", .lta_reg_rows(object))
     for (m in seq_along(object$tau_beta)) {
+      to_lab <- paste0("to Status ", .lta_reg_rows(object, m = m))
       tag <- if (length(object$tau_beta) == 1L) "all occasions" else
         sprintf("occasion %d -> %d", m, m + 1L)
       cat(sprintf("\n  [%s]\n", tag))
@@ -1011,7 +1040,7 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
         }
       } else {
         show_block(object$tau_beta[[m]], object$tau_hessian[[m]],
-                   colnames(.lta_tau_design(object, 1L)),
+                   colnames(.lta_tau_design(object, 1L, m)),
                    to_lab,
                    V = ts_block(sprintf("tau_beta%s", occ)),
                    unbounded = .lta_tau_unbounded(object, m),

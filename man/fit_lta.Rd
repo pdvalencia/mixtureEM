@@ -65,7 +65,24 @@ fit_lta(
 \code{\link[=fit_rmlca]{fit_rmlca()}}: a wide matrix, a three-dimensional array, or a long data
 frame with \code{id} and \code{time}.}
 
-\item{n_statuses}{Integer. Number of latent statuses.}
+\item{n_statuses}{Integer. Number of latent statuses: one number for every
+occasion, or one per occasion when the occasions differ, as when the
+enumeration at each wave picks a different number of profiles
+(\code{c(5, 4, 5)}). Each transition table then has a row per status at the
+earlier occasion and a column per status at the later one, and status
+numbers are kept as fitted rather than sorted by size. With different
+numbers the item parameters are estimated separately at each occasion
+by default (\code{measurement_invariance = "none"}); statuses the occasions
+share can be held equal with \code{invariant_statuses} (or \code{constraints})
+under \code{measurement_invariance = "partial"}, so long as every status named
+exists at every occasion it is tied over. A status that exists at one
+occasion only has nothing to be equal to, so \code{"full"} is refused, as are
+\code{transition_invariance} other than \code{"none"}, more than one latent class,
+a random intercept, \code{predictors_items}, \code{group}, \code{target_status},
+\code{n_steps} other than 1 and, with \code{predictors_transition}, any
+\code{transition_effects} but \code{"common"}. The search adds one start from a
+separate analysis of each occasion, its classes numbered so that the
+most alike across occasions share a number, beside the random starts.}
 
 \item{times}{Integer. Number of occasions. Required for wide input.}
 
@@ -145,7 +162,10 @@ move, or a list of one matrix per pair of adjacent occasions. Forbidden
 cells are fixed at zero and do not count as estimated parameters
 (Collins & Lanza, sec. 7.10). With \code{predictors_transition}, only whole
 destinations can be forbidden (every move into a status, from every
-origin): the transition regression then has no category for them.}
+origin): the transition regression then has no category for them. With
+a different number of statuses at each occasion, give a list with one
+matrix per pair, each with a row per status at the earlier occasion and
+a column per status at the later one.}
 
 \item{n_classes}{Number of latent classes \emph{above} the chain. The default of
 1 is the ordinary latent transition model. With more, each class gets its

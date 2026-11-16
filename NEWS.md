@@ -1,5 +1,33 @@
 # mixtureEM (development version)
 
+## A different number of statuses at each occasion: `n_statuses = c(5, 4, 5)`
+
+* `fit_lta()` now takes one number of statuses per occasion, as when the
+  enumeration at each wave picks a different number of profiles. Each
+  transition table has a row per status at the earlier occasion and a
+  column per status at the later one, and every printout, accessor and plot
+  (`transition_matrix()`, `status_prevalences()`, `class_sizes()`,
+  `class_assignments()`, `transition_patterns()`, `measurement_summary()`,
+  `classification_diagnostics()`, `report_methods()`) shows each occasion's
+  own statuses only. Binary, ordinal and continuous items, with missing
+  data; covariates on the first occasion's status and on the transitions
+  (`transition_effects = "common"`), each pair of occasions with its own
+  destinations and origins.
+* With different numbers the item parameters are estimated at each occasion
+  by default; statuses the occasions share can be held equal with
+  `invariant_statuses` or `constraints`. Holding every status equal is
+  refused, since a status that exists at one occasion only has nothing to be
+  equal to, as is `transition_invariance` other than `"none"`.
+* The search adds one start built from a separate latent class (or profile)
+  analysis of each occasion, its classes numbered so that the most alike
+  across occasions share a number, beside the random starts.
+* Two occasions give exactly what `fit_joint_classes()` gives, and the same
+  number at every occasion exactly the scalar fit; no existing fit changes.
+* Not yet: more than one latent class (or mover-stayer), a random
+  intercept, `predictors_items`, `group`, `target_status`, `n_steps` 2 and
+  3, `"by_origin"` transition effects, and `forbidden_transitions` beside
+  transition covariates.
+
 ## Some statuses held equal over time, the others free: `invariant_statuses`
 
 * New `fit_lta(measurement_invariance = "partial", invariant_statuses = )`:
