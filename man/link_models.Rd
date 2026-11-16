@@ -13,7 +13,11 @@ link_models(
   n_init = 10,
   random_state = NULL,
   standard_errors = TRUE,
-  se = c("corrected", "hessian")
+  se = c("corrected", "hessian"),
+  association = c("free", "none"),
+  weight_type = NULL,
+  strata = NULL,
+  cluster = NULL
 )
 }
 \arguments{
@@ -29,7 +33,8 @@ vector, matrix or data frame with one row per case.}
 step 3; \code{"none"} treats the assigned classes as the true ones, the naive
 classify-analyse baseline.}
 
-\item{weights}{Optional case weights, treated as frequencies.}
+\item{weights}{Optional case weights: frequency counts unless
+\code{weight_type = "sampling"} or a survey design is given.}
 
 \item{n_init}{Number of starting points for step 3; the first is all
 coefficients zero, the rest random.}
@@ -38,24 +43,37 @@ coefficients zero, the rest random.}
 
 \item{standard_errors}{Logical; compute standard errors.}
 
-\item{se}{\code{"corrected"} (default) adds to the inverse observed information
-of step 3 the uncertainty of each model's step-1 estimates, carried
-through its classification-error table (Bakk, Oberski & Vermunt, 2014).
-The models are fitted separately, so their step-1 estimates enter as
-independent blocks. \code{"hessian"} treats the error tables as known. A
-model whose step-1 estimates cannot be perturbed one by one (see
-\link{covariate_se} for the families that can) or that carries a structural
-model of its own cannot be corrected; the standard errors are then the
-\code{"hessian"} ones, with a warning. With \code{correction = "none"} there is no
-error table to correct and \code{se} is ignored.}
+\item{se}{\code{"corrected"} (default) adds to the step-3 variance the
+uncertainty of each model's step-1 estimates, carried through its
+classification-error table (Bakk, Oberski & Vermunt, 2014). The models
+are fitted separately, so their step-1 estimates enter as independent
+blocks. \code{"hessian"} treats the error tables as known. A model whose
+step-1 estimates cannot be perturbed one by one (see \link{covariate_se} for
+the families that can) or that carries a structural model of its own
+cannot be corrected; the standard errors are then the \code{"hessian"} ones,
+with a warning. With \code{correction = "none"} there is no error table to
+correct and \code{se} is ignored.}
+
+\item{association}{\code{"free"} (default) regresses each later class on the
+previous one; \code{"none"} leaves that out, the model of no relation.}
+
+\item{weight_type}{\code{"frequency"} or \code{"sampling"}. Default: the models' own
+type when the weights are taken from them, \code{"sampling"} when \code{strata} or
+\code{cluster} is given, \code{"frequency"} otherwise. Sampling weights are
+rescaled to sum to the number of cases.}
+
+\item{strata, cluster}{Optional survey design, one value per case: the
+stratum and the primary sampling unit.}
 }
 \value{
 An object of class \code{linked_model} with the step-3 log-likelihood
 (\code{loglik}), the number of parameters, BIC, the coefficients and their
 covariance matrix, the implied initial class proportions (\code{initial}) and
 transition probabilities (\code{transitions}, one K_t x K_(t+1) matrix per pair
-of occasions, averaged over cases), the classification-error tables (rows
-the assigned class, columns the true class) and the modal assignments.
+of occasions, averaged over cases), each occasion's posterior class
+probabilities given the assigned classes (\code{posterior}), the
+classification-error tables (rows the assigned class, columns the true
+class) and the modal assignments.
 }
 \description{
 Relates the latent classes of two or more mixture models fitted on the same
@@ -75,6 +93,22 @@ class is regressed on \code{predictors_initial}; each later occasion's class on
 the previous occasion's class and on \code{predictors_transition}, with one slope
 per destination class shared by every origin class. The last class is the
 reference throughout.
+
+\strong{Are the two classifications related at all?} Fit the link twice, with
+\code{association = "free"} and \code{"none"}, and compare them with \code{\link[=lr_test]{lr_test()}}:
+\code{lr_test(none, free)}. The \code{"none"} model keeps every occasion's class
+sizes (and covariate effects) but lets no class depend on the previous one.
+
+\strong{Survey data.} Pass \code{strata} and \code{cluster} (and sampling \code{weights}), or
+fit every model with the same design and leave them out: the link then
+takes the design from the models. Under a design, or with sampling
+weights, the standard errors are a sandwich that sums each case's
+contribution within its cluster, and \code{\link[=lr_test]{lr_test()}} applies the
+scaling correction a weighted likelihood needs.
+
+\strong{New cases.} \link[=predict.linked_model]{predict()} classifies new cases
+under every model and then by the link; \code{\link[=report_methods]{report_methods()}} writes the
+methods paragraph.
 }
 \examples{
 \donttest{
@@ -88,6 +122,9 @@ a <- fit_mixture(X1, n_classes = 3, measurement = "binary", n_init = 5)
 b <- fit_mixture(X2, n_classes = 2, measurement = "continuous", n_init = 5)
 link <- link_models(list(early = a, late = b))
 link
+# Are the two classifications related?
+none <- link_models(list(early = a, late = b), association = "none")
+lr_test(none, link)
 }
 }
 \references{

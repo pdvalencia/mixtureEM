@@ -54,6 +54,11 @@ parameters freed at every occasion after the first.
 \code{"free"}. Whether a covariate moderates that association: the same
 model with the covariate acting on \code{y} in common and by \code{x} class
 (\code{y_effects}).
+\item \strong{Whether two separately fitted classifications are related}:
+link the same models with \code{\link[=link_models]{link_models()}} twice, with
+\code{association = "none"} and \code{"free"}, and test the pair. Two links are
+tested only when they were built from the same models with the same
+weights and design; a link is never tested beside another kind of fit.
 }
 
 The models must be nested and fitted to the same data. That is not checked

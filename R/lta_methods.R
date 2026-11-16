@@ -501,7 +501,62 @@ lta_g2 <- function(object) {
                 has_survey_design = isTRUE(object$has_survey_design),
                 fit = object,
                 label = if (inherits(object, "rmlca")) "RMLCA" else "Mixture"))
+  if (inherits(object, "linked_model"))
+    return(list(ll = object$loglik, n_params = object$n_parameters,
+                weights = object$weights %||% rep(1, object$n_cases),
+                conditional = FALSE,
+                weight_type = object$weight_type %||% "frequency",
+                strata = object$strata, cluster = object$cluster,
+                has_survey_design = isTRUE(object$has_survey_design),
+                fit = object, label = "Linked"))
   stop("Unsupported model object.", call. = FALSE)
+}
+
+# Two link_models() fits are nested only when their step 3s modelled the same
+# data: the same assigned classes, the same error tables and the same weights
+# and design. A link beside any other kind of fit is a step-3 likelihood of
+# the assignments against a likelihood of the items, so it is refused.
+.check_linked_pair <- function(restricted, full) {
+  lk <- c(inherits(restricted, "linked_model"), inherits(full, "linked_model"))
+  if (!any(lk)) return(invisible(NULL))
+  if (!all(lk))
+    stop(paste(
+      "One model is a link_models() fit and the other is not. A link's",
+      "log-likelihood is that of the assigned classes in step 3, so it is on",
+      "a different scale from any other fit's. Compare two links built from",
+      "the same models."), call. = FALSE)
+  same <- identical(restricted$modal, full$modal) &&
+    identical(restricted$correction, full$correction) &&
+    isTRUE(all.equal(restricted$classification_error, full$classification_error)) &&
+    isTRUE(all.equal(restricted$weights, full$weights)) &&
+    identical(restricted$strata, full$strata) &&
+    identical(restricted$cluster, full$cluster)
+  if (!same)
+    stop(paste(
+      "The two links were built on different step-1 results, corrections,",
+      "weights or designs, so their step-3 log-likelihoods are of different",
+      "data. Link the same models both times, changing only `association` or",
+      "the covariates."), call. = FALSE)
+  invisible(NULL)
+}
+
+# The scaling factor c = tr(A^-1 B) / p of a link's step 3 (see
+# .scaling_pieces(), R/vlmr.R): A the information of the step-3
+# log-likelihood, B the meat of its case scores, survey-aggregated under a
+# design. The error tables are held at their step-2 values, as the step-3
+# likelihood holds them.
+.link_scaling_pieces <- function(info) {
+  f <- info$fit
+  if (is.null(f$hessian) || is.null(f$scores)) return(NULL)
+  w <- f$weights %||% rep(1, f$n_cases)
+  s <- .meat_weights(w, f$weight_type %||% "frequency") *
+    f$scores$G[f$scores$grp, , drop = FALSE]
+  B <- if (isTRUE(info$has_survey_design))
+    compute_survey_B(s, info$strata, info$cluster)
+  else
+    crossprod(s)
+  p <- length(f$coefficients)
+  list(c = sum(diag(.psd_pinv(-f$hessian) %*% B)) / p, p = p)
 }
 
 # A `mixture_model` fit whose class-membership regression makes `metrics$ll`
@@ -933,6 +988,11 @@ compare_longitudinal <- function(indicators, k_range = NULL,
 #'     `"free"`. Whether a covariate moderates that association: the same
 #'     model with the covariate acting on `y` in common and by `x` class
 #'     (`y_effects`).
+#'   \item **Whether two separately fitted classifications are related**:
+#'     link the same models with [`link_models()`] twice, with
+#'     `association = "none"` and `"free"`, and test the pair. Two links are
+#'     tested only when they were built from the same models with the same
+#'     weights and design; a link is never tested beside another kind of fit.
 #' }
 #'
 #' The models must be nested and fitted to the same data. That is not checked
@@ -1001,6 +1061,7 @@ lr_test <- function(restricted, full, scaled = c("auto", "yes", "no")) {
   # Checked before the parameter counts: a step-3 fit carries no measurement
   # parameters, so a mixed pair in the right order would otherwise be refused
   # as "reversed", which names the wrong problem.
+  .check_linked_pair(restricted, full)
   .check_threestep_pair(restricted, full)
   .check_twostep_pair(restricted, full)
 

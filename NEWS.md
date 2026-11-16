@@ -1,5 +1,32 @@
 # mixtureEM (development version)
 
+## `link_models()`: survey designs, a test of association, new cases and a methods paragraph
+
+* `link_models()` takes `strata` and `cluster` (and sampling weights through
+  `weights` with `weight_type = "sampling"`). With none of them given it
+  uses the design every linked model was fitted with, and refuses models
+  fitted with different ones. Under a design or sampling weights the
+  standard errors are a survey-linearized sandwich; the corrected ones add
+  each model's step-1 uncertainty measured by that model's own sandwich.
+  This changes the numbers of one existing call: linking models that were
+  fitted with sampling weights used to ignore those weights in step 3 and
+  now applies them. Unweighted links, and links given bare `weights`
+  (still frequency counts), are unchanged.
+* `association = "none"` fits the link with no relation between the
+  occasions' classes, and `lr_test(none, free)` tests whether the two
+  classifications are related; under a design the test carries the
+  scaling correction. `lr_test()` accepts two links built from the same
+  models and refuses a link beside any other kind of fit.
+* `predict()` classifies new cases under every linked model and returns
+  each occasion's class probabilities given all of them; the fit now
+  carries the same probabilities for its own cases in `posterior`.
+  `report_methods()` writes the methods paragraph of a link.
+* `print()` on a link now names the standard errors it shows; it used to
+  say they treated the classification error as known even when they were
+  corrected.
+* Step 3 now uses its exact gradient, so a link with a covariate fits
+  several times faster; the estimates and standard errors are the same.
+
 ## Item-response probabilities with standard errors for a latent transition model
 
 * `measurement_estimates()` now accepts a `fit_lta()` model and returns its

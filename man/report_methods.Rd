@@ -4,6 +4,7 @@
 \alias{report_methods}
 \alias{report_methods.mixture_model}
 \alias{report_methods.lta_model}
+\alias{report_methods.linked_model}
 \alias{report_methods.mixture_comparison}
 \title{Write the Methods Paragraph for a Fitted Mixture Model}
 \usage{
@@ -13,11 +14,14 @@ report_methods(object, ...)
 
 \method{report_methods}{lta_model}(object, ...)
 
+\method{report_methods}{linked_model}(object, ...)
+
 \method{report_methods}{mixture_comparison}(object, k = NULL, ...)
 }
 \arguments{
 \item{object}{A fitted model (\code{\link[=fit_mixture]{fit_mixture()}}, \code{\link[=fit_gmm]{fit_gmm()}}, \code{\link[=fit_lcga]{fit_lcga()}},
-\code{\link[=fit_rmlca]{fit_rmlca()}}, \code{\link[=fit_lta]{fit_lta()}}) or a comparison from \code{\link[=compare_mixtures]{compare_mixtures()}} or
+\code{\link[=fit_rmlca]{fit_rmlca()}}, \code{\link[=fit_lta]{fit_lta()}}), a link from \code{\link[=link_models]{link_models()}}, or a comparison
+from \code{\link[=compare_mixtures]{compare_mixtures()}} or
 \code{\link[=compare_longitudinal]{compare_longitudinal()}}.}
 
 \item{...}{Unused.}

@@ -667,7 +667,8 @@
 #' the end, so the paragraphs serve both in-text and numbered citation styles.
 #'
 #' @param object A fitted model ([fit_mixture()], [fit_gmm()], [fit_lcga()],
-#'   [fit_rmlca()], [fit_lta()]) or a comparison from [compare_mixtures()] or
+#'   [fit_rmlca()], [fit_lta()]), a link from [link_models()], or a comparison
+#'   from [compare_mixtures()] or
 #'   [compare_longitudinal()].
 #' @param k For a comparison only: the number of classes of the model the
 #'   paragraphs describe. Default is the comparison's lowest-BIC model.
@@ -717,6 +718,81 @@ report_methods.mixture_model <- function(object, ...) {
 #' @export
 report_methods.lta_model <- function(object, ...) {
   .report_methods_fit(.report_facts(object))
+}
+
+#' @rdname report_methods
+#' @export
+report_methods.linked_model <- function(object, ...) {
+  .methods_report(.link_paras(object))
+}
+
+# A link's paragraphs: the models it joins and its sample, the three steps,
+# the standard errors, and the line that refits it. Each model's own fit is
+# described by its own report_methods().
+.link_paras <- function(x) {
+  Tn <- length(x$models)
+  what <- vapply(seq_len(Tn), function(t)
+    sprintf("%s, a %s", x$labels[t], .report_model_name(.report_facts(x$models[[t]]))),
+    character(1))
+  s1 <- sprintf(paste0("Class membership was related across %d separately fitted ",
+                       "models, each estimated on the same %d cases: %s."),
+                Tn, x$n_cases, paste(what, collapse = "; "))
+  w <- x$weights %||% 1
+  s1 <- paste0(s1,
+    if (isTRUE(x$has_survey_design))
+      " The link used the sampling weights and the survey design (strata and clusters)."
+    else if (identical(x$weight_type, "sampling") && any(w != 1))
+      " The link used sampling weights."
+    else if (any(w != 1)) " Rows were weighted by frequency counts.")
+  covs <- function(v) if (length(v)) paste0(" and on ", paste(v, collapse = ", ")) else ""
+  pn <- x$predictor_names %||% list()
+  on <- if (identical(x$association, "none"))
+    sprintf(paste0("an intercept%s only, so the occasions' classes were ",
+                   "independent of one another"), covs(pn$transition))
+  else sprintf("the previous occasion's class%s", covs(pn$transition))
+  init <- if (length(pn$initial))
+    sprintf(" The first occasion's class was regressed on %s.",
+            paste(pn$initial, collapse = ", ")) else ""
+  if (identical(x$correction, "ML")) {
+    s2 <- paste0("The models were linked by the bias-adjusted three-step ",
+                 "approach (Vermunt, 2010). Each case was assigned to its most ",
+                 "likely class under each model, and the probability of each ",
+                 "assigned class given the true one was tabulated per model. ",
+                 "A multinomial logistic regression of each later occasion's ",
+                 "latent class on ", on, " was then estimated by maximum ",
+                 "likelihood with those classification-error probabilities ",
+                 "held fixed, so that misclassification does not weaken the ",
+                 "estimated relation.", init, " The last class was the reference.")
+    r2 <- "vermunt2010"
+  } else {
+    s2 <- paste0("Each case was assigned to its most likely class under each ",
+                 "model, and a multinomial logistic regression of each later ",
+                 "occasion's assigned class on ", on, " was estimated with ",
+                 "no correction for classification error.", init,
+                 " The last class was the reference.")
+    r2 <- character()
+  }
+  s3 <- NULL
+  if (!is.null(x$se_method)) {
+    corr <- grepl("corrected", x$se_method, fixed = TRUE)
+    s3 <- list(text = paste0(
+      if (corr) paste0("Standard errors add each model's step-1 estimation ",
+                       "uncertainty to that of the regression (Bakk, Oberski, ",
+                       "& Vermunt, 2014)")
+      else "Standard errors treat the classification errors as known",
+      if (grepl("survey", x$se_method)) ", each linearized over the survey design."
+      else if (grepl("sandwich", x$se_method)) ", each a robust sandwich."
+      else "."), refs = if (corr) "bakk2014" else character())
+  }
+  f <- list(version = .report_version(),
+            r_version = paste(R.version$major, R.version$minor, sep = "."),
+            seed = x$random_state, call = x$call, step3_call = NULL,
+            from_comparison = FALSE)
+  rp <- .para_repro(f)
+  rp$text <- paste(rp$text, paste0("Step 3 used ", x$n_init %||% 10,
+                                   " starting points; each linked model's own ",
+                                   "fit is described by report_methods() on it."))
+  list(list(text = s1, refs = character()), list(text = s2, refs = r2), s3, rp)
 }
 
 #' @rdname report_methods

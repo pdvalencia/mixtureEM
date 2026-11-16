@@ -331,7 +331,8 @@
 
 # Which scaling-factor implementation a nested-model comparison needs.
 .pieces_for <- function(info) {
-  if (inherits(info$fit, "lta_model")) .lta_scaling_pieces(info)
+  if (inherits(info$fit, "linked_model")) .link_scaling_pieces(info)
+  else if (inherits(info$fit, "lta_model")) .lta_scaling_pieces(info)
   else .scaling_pieces(info)
 }
 
