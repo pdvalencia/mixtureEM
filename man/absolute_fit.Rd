@@ -4,11 +4,41 @@
 \alias{absolute_fit}
 \title{Absolute Fit of a Categorical Mixture Model}
 \usage{
-absolute_fit(object)
+absolute_fit(
+  object,
+  bootstrap = FALSE,
+  reps = 500,
+  bootstrap_control = list(),
+  k = NULL
+)
 }
 \arguments{
 \item{object}{A model fitted by \code{\link[=fit_mixture]{fit_mixture()}}, \code{\link[=fit_rmlca]{fit_rmlca()}} or
-\code{\link[=fit_lta]{fit_lta()}}.}
+\code{\link[=fit_lta]{fit_lta()}}, or a comparison of several (see \code{k}).}
+
+\item{bootstrap}{Logical; add bootstrap p-values. Default \code{FALSE}. See
+"Bootstrap p-values".}
+
+\item{reps}{Number of bootstrap draws. Default \code{500}, which puts the
+Monte Carlo error of a p-value near .05 at about .01.}
+
+\item{bootstrap_control}{A list of settings for the draws: \code{n_init}, random
+starts per draw besides the one from the fitted estimates (default \code{0}:
+a draw comes from those estimates, so its fit starts next to its own
+maximum, and in simulations ten extra random starts never improved a
+draw);
+\code{n_cores} (default \code{getOption("mixtureEM.n_cores", 1)}); \code{seed}, an
+integer making the draws reproducible (the session's random number
+state is restored afterwards); and \code{verbose} (default \code{TRUE}). The
+p-values do not depend on \code{n_cores}.}
+
+\item{k}{With a comparison from \code{\link[=compare_mixtures]{compare_mixtures()}} or
+\code{\link[=compare_longitudinal]{compare_longitudinal()}} as \code{object}: the number of classes of the
+model to assess. When the comparison ran the BLRT, its draws for the pair
+\eqn{k} against \eqn{k + 1} already include refits of the
+\eqn{k}-class model to data drawn from it; those are reused as bootstrap
+draws here (data without missing values only), and only the rest of
+\code{reps} is drawn.}
 }
 \value{
 An object of class \code{absolute_fit} with elements \code{g2}, \code{x2},
@@ -19,6 +49,9 @@ statistics do not apply. With missing data, also \code{g2_mcar}, \code{x2_mcar},
 under MCAR, \code{ll_sat} for the saturated model's log-likelihood, and
 \code{mar = TRUE}. For a multiple-group measurement fit, also \code{n_groups} and
 \code{by_group}, a data frame of each group's own \code{g2}/\code{x2}/\code{cressie_read}.
+With \code{bootstrap = TRUE}, also \code{boot}: the bootstrap \code{p_value},
+\code{p_value_x2}, \code{p_value_cressie_read} and \code{p_value_dissimilarity}, the
+\code{draws} themselves, and \code{n_draws}, \code{n_failed} and \code{n_requested}.
 }
 \description{
 Compares the observed response-pattern frequencies with those the model
@@ -31,10 +64,10 @@ of cells in the table and \eqn{P} the number of free parameters.
 
 The statistics require fully categorical indicators. Even then they should
 be read with care: the table has \eqn{W} cells and is usually extremely
-sparse, so the chi-square reference distribution is unreliable and the
-value is best used to compare models rather than to test one in isolation.
-\code{\link[=blrt]{blrt()}} tests a model against one with fewer classes without relying on
-that reference distribution.
+sparse, so the chi-square reference distribution is unreliable.
+\code{bootstrap = TRUE} gives p-values that do not rely on it (see "Bootstrap
+p-values"), and \code{\link[=blrt]{blrt()}} tests a model against one with fewer classes in
+the same way.
 }
 \section{Missing data}{
 
@@ -80,6 +113,31 @@ with figures built the same way.
 model for the prevalence effect and is refused as any conditional model
 is; refit with \code{group_effects = "measurement"} to check the
 measurement side on its own.
+}
+
+\section{Bootstrap p-values}{
+
+The chi-square p-values assume every cell of the table expects a fair
+number of cases. With many items, or several occasions, most cells expect
+almost none, and the chi-square p-value can then be wrong by many orders of
+magnitude in either direction: a true model rejected, or a poor one passed.
+\code{bootstrap = TRUE} replaces the guess with a simulation (Langeheine,
+Pannekoek & van de Pol, 1996). It treats the fitted model as the truth,
+draws \code{reps} data sets of the same size from it, fits the same model to
+each and computes the same statistics. The bootstrap p-value is the share
+of those draws that fit at least as badly as the real data did. It needs no
+degrees of freedom, so it also sidesteps the df problems that empty cells
+and estimates at 0 or 1 cause. With missing data each simulated case keeps
+the real case's missing answers, and the statistic compared is the MAR one
+printed above; the dissimilarity index, which there also measures how far
+the missing answers are from being missing completely at random, gets no
+bootstrap p-value. A p-value below \eqn{1/B} prints as \verb{< 1/B}: with \eqn{B}
+draws, nothing smaller can be measured.
+
+Each draw is a model fit, so this takes time: \code{reps = 500} on a small
+model is seconds, on a large latent transition model minutes. Spread it over
+cores with \code{bootstrap_control = list(n_cores = )}. Interrupting keeps the
+draws already made and reports p-values from them.
 }
 
 \examples{

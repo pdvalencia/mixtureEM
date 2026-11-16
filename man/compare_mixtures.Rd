@@ -120,7 +120,8 @@ shown as pairs finish; an interrupt keeps the pairs already done. A p-value
 that no draw reached is printed as \verb{< 1/B} (\verb{< 0.010} at 100 draws), since
 a bootstrap cannot measure anything smaller. Pairs the bootstrap does not
 cover come back \code{NA}, with one warning naming them, before any draw. A
-finished sweep gets the column later with \code{blrt(x)}.}
+finished sweep gets the column later with \code{blrt(x)}. The draws also
+serve \code{absolute_fit(x, k = , bootstrap = TRUE)}, which reuses them.}
 
 \item{blrt_reps}{Number of bootstrap draws per pair (see \code{\link[=blrt]{blrt()}}'s
 \code{n_reps}). Default \code{100}.}

@@ -5269,7 +5269,8 @@ print.mixture_model <- function(x, ...) {
 #'   that no draw reached is printed as `< 1/B` (`< 0.010` at 100 draws), since
 #'   a bootstrap cannot measure anything smaller. Pairs the bootstrap does not
 #'   cover come back `NA`, with one warning naming them, before any draw. A
-#'   finished sweep gets the column later with `blrt(x)`.
+#'   finished sweep gets the column later with `blrt(x)`. The draws also
+#'   serve `absolute_fit(x, k = , bootstrap = TRUE)`, which reuses them.
 #' @param blrt_reps Number of bootstrap draws per pair (see [`blrt()`]'s
 #'   `n_reps`). Default `100`.
 #' @param blrt_control A list of further settings: `n_init_boot` ([`blrt()`]'s,

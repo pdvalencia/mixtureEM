@@ -193,10 +193,10 @@
 #'
 #' The statistics require fully categorical indicators. Even then they should
 #' be read with care: the table has \eqn{W} cells and is usually extremely
-#' sparse, so the chi-square reference distribution is unreliable and the
-#' value is best used to compare models rather than to test one in isolation.
-#' [`blrt()`] tests a model against one with fewer classes without relying on
-#' that reference distribution.
+#' sparse, so the chi-square reference distribution is unreliable.
+#' `bootstrap = TRUE` gives p-values that do not rely on it (see "Bootstrap
+#' p-values"), and [`blrt()`] tests a model against one with fewer classes in
+#' the same way.
 #'
 #' @section Missing data:
 #' With one or more missing values (categorical `fit_mixture()` or
@@ -240,8 +240,51 @@
 #' is; refit with \code{group_effects = "measurement"} to check the
 #' measurement side on its own.
 #'
+#' @section Bootstrap p-values:
+#' The chi-square p-values assume every cell of the table expects a fair
+#' number of cases. With many items, or several occasions, most cells expect
+#' almost none, and the chi-square p-value can then be wrong by many orders of
+#' magnitude in either direction: a true model rejected, or a poor one passed.
+#' `bootstrap = TRUE` replaces the guess with a simulation (Langeheine,
+#' Pannekoek & van de Pol, 1996). It treats the fitted model as the truth,
+#' draws `reps` data sets of the same size from it, fits the same model to
+#' each and computes the same statistics. The bootstrap p-value is the share
+#' of those draws that fit at least as badly as the real data did. It needs no
+#' degrees of freedom, so it also sidesteps the df problems that empty cells
+#' and estimates at 0 or 1 cause. With missing data each simulated case keeps
+#' the real case's missing answers, and the statistic compared is the MAR one
+#' printed above; the dissimilarity index, which there also measures how far
+#' the missing answers are from being missing completely at random, gets no
+#' bootstrap p-value. A p-value below \eqn{1/B} prints as `< 1/B`: with \eqn{B}
+#' draws, nothing smaller can be measured.
+#'
+#' Each draw is a model fit, so this takes time: `reps = 500` on a small
+#' model is seconds, on a large latent transition model minutes. Spread it over
+#' cores with `bootstrap_control = list(n_cores = )`. Interrupting keeps the
+#' draws already made and reports p-values from them.
+#'
 #' @param object A model fitted by [`fit_mixture()`], [`fit_rmlca()`] or
-#'   [`fit_lta()`].
+#'   [`fit_lta()`], or a comparison of several (see `k`).
+#' @param bootstrap Logical; add bootstrap p-values. Default `FALSE`. See
+#'   "Bootstrap p-values".
+#' @param reps Number of bootstrap draws. Default `500`, which puts the
+#'   Monte Carlo error of a p-value near .05 at about .01.
+#' @param k With a comparison from [`compare_mixtures()`] or
+#'   [`compare_longitudinal()`] as `object`: the number of classes of the
+#'   model to assess. When the comparison ran the BLRT, its draws for the pair
+#'   \eqn{k} against \eqn{k + 1} already include refits of the
+#'   \eqn{k}-class model to data drawn from it; those are reused as bootstrap
+#'   draws here (data without missing values only), and only the rest of
+#'   `reps` is drawn.
+#' @param bootstrap_control A list of settings for the draws: `n_init`, random
+#'   starts per draw besides the one from the fitted estimates (default `0`:
+#'   a draw comes from those estimates, so its fit starts next to its own
+#'   maximum, and in simulations ten extra random starts never improved a
+#'   draw);
+#'   `n_cores` (default `getOption("mixtureEM.n_cores", 1)`); `seed`, an
+#'   integer making the draws reproducible (the session's random number
+#'   state is restored afterwards); and `verbose` (default `TRUE`). The
+#'   p-values do not depend on `n_cores`.
 #' @return An object of class `absolute_fit` with elements `g2`, `x2`,
 #'   `cressie_read`, `df`, the corresponding `p_value`s, `dissimilarity`,
 #'   `n_cells` and `n_patterns`; or `NULL` (with a message) when the
@@ -250,6 +293,9 @@
 #'   under MCAR, `ll_sat` for the saturated model's log-likelihood, and
 #'   `mar = TRUE`. For a multiple-group measurement fit, also `n_groups` and
 #'   `by_group`, a data frame of each group's own `g2`/`x2`/`cressie_read`.
+#'   With `bootstrap = TRUE`, also `boot`: the bootstrap `p_value`,
+#'   `p_value_x2`, `p_value_cressie_read` and `p_value_dissimilarity`, the
+#'   `draws` themselves, and `n_draws`, `n_failed` and `n_requested`.
 #' @seealso [`bivariate_residuals()`] for the local counterpart,
 #'   [`classification_table()`], [`blrt()`], [`mcar_test()`] for testing the
 #'   missingness mechanism on its own.
@@ -265,7 +311,26 @@
 #' Methods & Research}, \emph{24}(4), 492-516.
 #' \doi{10.1177/0049124196024004004}
 #' @export
-absolute_fit <- function(object) {
+absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
+                         bootstrap_control = list(), k = NULL) {
+  reuse <- NULL
+  if (inherits(object, "mixture_comparison")) {
+    pick   <- .af_from_comparison(object, k)
+    object <- pick$fit
+    reuse  <- pick$reuse
+  } else if (!is.null(k)) {
+    stop("`k` picks a model out of a comparison from compare_mixtures(); ",
+         "this is a single fit.", call. = FALSE)
+  }
+  res <- .absolute_fit_stats(object)
+  if (is.null(res) || !isTRUE(bootstrap)) return(res)
+  .af_bootstrap(object, res, reps, bootstrap_control, env = parent.frame(),
+                reuse = reuse)
+}
+
+# The statistics themselves; absolute_fit() adds the bootstrap on top, and
+# every bootstrap draw is scored by this same function.
+.absolute_fit_stats <- function(object) {
   info <- .nested_fit_info(object)
   X    <- info$data
   if (is.null(X)) {
@@ -296,7 +361,7 @@ absolute_fit <- function(object) {
   if (anyNA(X)) return(.absolute_fit_mar(object, info, X, levels_per_col))
 
   w   <- info$weights
-  key <- apply(X, 1, paste, collapse = "\r")
+  key <- .row_keys(X)
   obs <- tapply(w, key, sum)
   # One representative case per pattern carries that pattern's log-likelihood.
   rep_idx <- !duplicated(key)
@@ -352,6 +417,15 @@ absolute_fit <- function(object) {
 # df = W - 1 - n_params, which is the actual test of the model once the
 # missingness mechanism is no longer part of what is being judged.
 
+# One string per row of a matrix, equal for equal rows (NA included), built a
+# column at a time rather than a row at a time: the tables here are keyed on
+# response patterns, and a bootstrap builds them for every draw.
+.row_keys <- function(X, sep = "|") {
+  if (!nrow(X)) return(character(0))
+  do.call(paste, c(lapply(seq_len(ncol(X)), function(j) X[, j]),
+                   list(sep = sep)))
+}
+
 # Fits the saturated model under MAR: one probability per cell of the full,
 # completely-crossed W-cell table, estimated by EM on the (missingness
 # pattern, observed responses) partition of the data. Returns NULL, the same
@@ -363,8 +437,7 @@ absolute_fit <- function(object) {
   if (W > 1e5 || W * n_patterns > 2e7) return(NULL)
 
   cells <- as.matrix(expand.grid(levels))      # W x J, any consistent order
-  key   <- apply(X, 1, function(r)
-             paste(ifelse(is.na(r), ".", r), collapse = "|"))
+  key   <- .row_keys(X)
   np    <- tapply(w, key, sum); pats <- names(np); np <- as.numeric(np)
   comp  <- matrix(TRUE, length(pats), nrow(cells))
   for (p in seq_along(pats)) {
@@ -372,11 +445,16 @@ absolute_fit <- function(object) {
     for (j in seq_len(ncol(X)))
       if (!is.na(r[j])) comp[p, ] <- comp[p, ] & (cells[, j] == r[j])
   }
+  # The EM step written as two matrix-vector products: P(pattern) is the sum
+  # of the probabilities of the cells it is compatible with, and each cell
+  # takes its share of every compatible pattern's count. Same map as the
+  # elementwise form, without building a pattern-by-cell matrix per step.
   N <- sum(np); pi <- rep(1 / nrow(cells), nrow(cells)); old <- -Inf
+  C <- comp * 1; tC <- t(C)
   for (it in 1:5000) {
-    num <- sweep(comp, 2, pi, "*"); den <- rowSums(num)
+    den <- as.vector(C %*% pi)
     ll  <- sum(np * log(den))
-    pi  <- colSums(sweep(num / den, 1, np, "*")) / N
+    pi  <- pi * as.vector(tC %*% (np / den)) / N
     if (abs(ll - old) < 1e-12) break
     old <- ll
   }
@@ -403,20 +481,12 @@ absolute_fit <- function(object) {
   as.vector(prob_k %*% gamma)
 }
 
-# P(cell) under the saturated model, for a subset of columns: the full W-cell
-# table is grouped by its values on that subset and summed, which marginalises
-# out the columns not in the subset.
-.sat_cell_prob <- function(full_cells, pi, cols, cells) {
-  key_full  <- apply(full_cells[, cols, drop = FALSE], 1, paste, collapse = "|")
-  key_cells <- apply(cells, 1, paste, collapse = "|")
-  unname(tapply(pi, key_full, sum)[key_cells])
-}
 
 # The four statistics, accumulated cell by cell over every missingness
 # pattern's own sub-table, for both the model and the saturated baseline.
 .mar_partition_stats <- function(X, items, gamma, sat, w) {
   miss   <- is.na(X)
-  patkey <- apply(miss, 1, function(r) paste(as.integer(r), collapse = ""))
+  patkey <- .row_keys(miss * 1L, sep = "")
   upat   <- unique(patkey)
   lambda <- 2 / 3
 
@@ -424,20 +494,36 @@ absolute_fit <- function(object) {
   g2_s <- x2_s <- cr_s <- 0
   s_terms <- 0L
 
+  # Every cell is addressed by its items' category positions, first item
+  # fastest -- the order .enumerate_cells() lists a sub-table's cells in --
+  # so a case's cell and a full-table cell's image in a sub-table are an
+  # integer each, and the observed and saturated sub-tables are sums over
+  # them.
+  cats <- lapply(items, `[[`, "categories")
+  pos  <- vapply(seq_len(ncol(X)), function(j) match(X[, j], cats[[j]]),
+                 integer(nrow(X)))
+  pos  <- matrix(pos, nrow(X))
+  fpos <- matrix(vapply(seq_len(ncol(X)), function(j)
+    match(sat$cells[, j], cats[[j]]), integer(nrow(sat$cells))),
+    nrow(sat$cells))
+
   for (pk in upat) {
     idx <- which(patkey == pk)
     obs_cols <- which(!miss[idx[1L], ])
     if (length(obs_cols) == 0L) next   # nothing observed, nothing to score
     n_m <- sum(w[idx])
 
-    cells   <- .enumerate_cells(items, obs_cols)
-    subkey  <- apply(X[idx, obs_cols, drop = FALSE], 1, paste, collapse = "|")
-    cellkey <- apply(cells, 1, paste, collapse = "|")
-    o <- tapply(w[idx], factor(subkey, levels = cellkey), sum)
-    o <- ifelse(is.na(o), 0, as.numeric(o))
+    cells <- .enumerate_cells(items, obs_cols)
+    nl    <- lengths(cats[obs_cols])
+    mult  <- cumprod(c(1L, nl))[seq_along(nl)]
+    cid   <- 1L + as.vector((pos[idx, obs_cols, drop = FALSE] - 1L) %*% mult)
+    o     <- numeric(nrow(cells))
+    agg   <- rowsum(w[idx], cid)
+    o[as.integer(rownames(agg))] <- agg[, 1L]
 
     e_model <- n_m * .model_cell_prob(items, gamma, obs_cols, cells)
-    e_sat   <- n_m * .sat_cell_prob(sat$cells, sat$pi, obs_cols, cells)
+    fid     <- 1L + as.vector((fpos[, obs_cols, drop = FALSE] - 1L) %*% mult)
+    e_sat   <- n_m * as.vector(rowsum(sat$pi, fid, reorder = TRUE))
 
     # As in the complete-data statistics: a cell no one took (o == 0)
     # contributes to X^2 and DI but not to L2 or Cressie-Read. A cell the
@@ -619,7 +705,7 @@ absolute_fit <- function(object) {
     # always 1 regardless of how many response patterns actually occurred, so
     # it is the wrong number for the sparsity note the print method gives.
     # Count response patterns directly, the way the ungrouped fast path does.
-    n_resp_patterns <- length(unique(apply(s$X, 1, paste, collapse = "\r")))
+    n_resp_patterns <- length(unique(.row_keys(s$X)))
 
     by_group[[q]] <- data.frame(
       group = s$label, g2 = st$g2_model - st$g2_sat,
@@ -692,25 +778,39 @@ print.absolute_fit <- function(x, ...) {
   cat(sprintf("Table: %d cells, %d observed response patterns\n",
               x$n_cells, x$n_patterns))
   cat(sprintf("Free parameters: %d   df: %d\n\n", x$n_params, x$df))
-  cat(sprintf("%-16s %12s %10s\n", "Statistic", "Value", "p-value"))
-  cat(paste0(rep("-", 40), collapse = ""), "\n")
-  row <- function(lab, v, p)
-    cat(sprintf("%-16s %12.4f %10s\n", lab, v,
-                if (is.na(p)) "--" else sprintf("%.4f", p)))
-  row("L-squared", x$g2, x$p_value)
-  row("X-squared", x$x2, x$p_value_x2)
-  row("Cressie-Read", x$cressie_read, x$p_value_cressie_read)
+  bt <- x$boot
+  fmt_p <- function(p) if (is.na(p)) "--" else sprintf("%.4f", p)
+  fmt_b <- function(p) if (is.null(bt) || is.na(p)) "--" else
+    .blrt_p_format(p, bt$n_draws)
+  cat(sprintf("%-16s %12s %10s%s\n", "Statistic", "Value", "p-value",
+              if (is.null(bt)) "" else sprintf(" %10s", "Boot p")))
+  cat(paste0(rep("-", if (is.null(bt)) 40 else 51), collapse = ""), "\n")
+  row <- function(lab, v, p, pb)
+    cat(sprintf("%-16s %12.4f %10s%s\n", lab, v, p,
+                if (is.null(bt)) "" else sprintf(" %10s", fmt_b(pb))))
+  row("L-squared", x$g2, fmt_p(x$p_value), bt$p_value)
+  row("X-squared", x$x2, fmt_p(x$p_value_x2), bt$p_value_x2)
+  row("Cressie-Read", x$cressie_read, fmt_p(x$p_value_cressie_read),
+      bt$p_value_cressie_read)
   if (!is.null(x$dissimilarity))
-    cat(sprintf("%-16s %12.4f %10s\n", "Dissimilarity", x$dissimilarity, ""))
+    row("Dissimilarity", x$dissimilarity, "", bt$p_value_dissimilarity)
   cat("=========================================================\n")
+  if (!is.null(bt))
+    cat(sprintf("Boot p: share of %d draws from the fitted model at least as large%s%s.\n",
+                bt$n_draws,
+                if (bt$n_draws < bt$n_requested)
+                  sprintf(" (%d of %d requested)", bt$n_draws, bt$n_requested)
+                else "",
+                if (isTRUE(bt$n_reused > 0L))
+                  sprintf(", %d reused from the BLRT", bt$n_reused) else ""))
   if (isTRUE(x$mar))
     cat(sprintf(
       "Model tested jointly with MCAR: L2 %.4f  X2 %.4f  CR %.4f  df %d\n",
       x$g2_mcar, x$x2_mcar, x$cressie_read_mcar, x$df_mcar))
-  else if (x$n_patterns < x$n_cells / 2)
-    cat("Note: the table is sparse, so the chi-square reference\n",
-        "distribution is unreliable. Prefer these statistics for\n",
-        "comparing models over testing one in isolation.\n")
+  else if (x$n_patterns < x$n_cells / 2 && is.null(bt))
+    cat("Note: the table is sparse, so the chi-square p-values are\n",
+        "unreliable. absolute_fit(fit, bootstrap = TRUE) gives\n",
+        "p-values that do not rely on them.\n")
   invisible(x)
 }
 

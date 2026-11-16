@@ -197,7 +197,12 @@ generate_synthetic_data <- function(mm, classes, N) {
                          sub_model = mm$sub_model,
                          invariant_items = mm$invariant_items,
                          status_groups = mm$status_groups,
-                         max_val = mm$max_val, cats = mm$cats))
+                         # The block holds none of these; its occasions'
+                         # sub-models do (R/time_blocks.R), and without them
+                         # a draw that misses a category refits a smaller
+                         # response space.
+                         max_val = mm$max_val %||% mm$models[[1L]]$max_val,
+                         cats = mm$cats %||% mm$models[[1L]]$cats))
   # A mixed fit stores its descriptor resolved, one block per type as
   # `list(model, n_columns)` over the regrouped `fit$data`; blrt() normalises
   # the user's form, a type per block naming its columns.
@@ -676,6 +681,18 @@ blrt <- function(indicators, k_small, k_large, measurement,
 
   obs_diff  <- 2 * (alt_model$metrics$ll - null_model$metrics$ll)
   N         <- nrow(Xd)
+
+  # Each draw refits the smaller model to data simulated from it, which is
+  # exactly one draw of absolute_fit()'s bootstrap for that model. Its fit
+  # statistics cost one pass over the draw's pattern table, so they are kept
+  # (`$fit_draws`) for absolute_fit(<comparison>, k = , bootstrap = TRUE) to
+  # reuse. Only where the two bootstraps draw the same thing: complete
+  # categorical data, no weights (the draws here carry no missing values,
+  # while absolute_fit() gives each simulated case the real case's gaps).
+  collect_fit <- !anyNA(Xd) && !is.finite(scaling_factor) &&
+    is.null(extra$weights) &&
+    !is.null(tryCatch(suppressMessages(.absolute_fit_stats(null_model)),
+                      error = function(e) NULL))
   # A frequency-weighted row stands for that many cases, so the null sample
   # has sum(weights) of them, and a synthetic row is one case: the weights
   # describe the observed rows and do not travel to the replicate fits.
@@ -736,8 +753,14 @@ blrt <- function(indicators, k_small, k_large, measurement,
                              warm_start = .mixture_refine_warm_start(alt_model),
                              args = rep_extra)
 
+    fs <- if (collect_fit) tryCatch({
+      st <- suppressMessages(.absolute_fit_stats(m_null_gen))
+      c(st$g2, st$x2, st$cressie_read, st$dissimilarity)
+    }, error = function(e) NULL)
+    if (length(fs) != 4L) fs <- rep(NA_real_, 4L)
     c(stat    = 2 * (m_alt_gen$metrics$ll - m_null_gen$metrics$ll),
-      ll_null = m_null_gen$metrics$ll)
+      ll_null = m_null_gen$metrics$ll,
+      fit_g2 = fs[1L], fit_x2 = fs[2L], fit_cr = fs[3L], fit_di = fs[4L])
   }
 
   # The re-search of draw i: three times as many restarts again, all of them
@@ -828,6 +851,13 @@ blrt <- function(indicators, k_small, k_large, measurement,
   }
   used       <- seq_len(settled$n_used)
   stat       <- stat[used]
+  fit_draws  <- if (collect_fit) {
+    fd <- do.call(rbind, lapply(draws[used], function(d)
+      unname(d[c("fit_g2", "fit_x2", "fit_cr", "fit_di")])))
+    fd <- fd[stats::complete.cases(fd), , drop = FALSE]
+    stats::setNames(as.data.frame(fd),
+                    c("g2", "x2", "cressie_read", "dissimilarity"))
+  }
   # A negative draw is a search failure whatever the scale, so it is counted
   # before the design rescaling.
   n_negative <- sum(stat < -.blrt_negative_tol)
@@ -856,7 +886,8 @@ blrt <- function(indicators, k_small, k_large, measurement,
     ll_small   = null_model$metrics$ll,
     ll_large   = alt_model$metrics$ll,
     scaled         = is.finite(scaling_factor),
-    scaling_factor = scaling_factor
+    scaling_factor = scaling_factor,
+    fit_draws      = fit_draws
   )
   class(result) <- c("blrt_test", "list")
   result

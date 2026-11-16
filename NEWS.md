@@ -1,5 +1,35 @@
 # mixtureEM (development version)
 
+## A bootstrap p-value for absolute fit: `absolute_fit(fit, bootstrap = TRUE)`
+
+* `absolute_fit()` can now simulate the reference distribution of L², X²,
+  Cressie-Read and the dissimilarity index instead of trusting the
+  chi-square one, which is badly wrong on the sparse tables latent class
+  models usually have. Each of `reps` draws (default 500) is a data set of
+  the same size drawn from the fitted model and fitted with the same
+  specification; the p-value is the share of draws that fit at least as
+  badly as the data. Plain latent class models, repeated-measures and
+  multiple-group (`group_effects = "measurement"`) models and latent
+  transition models are covered. With missing data each simulated case keeps
+  the real case's missing answers and the MAR statistic is the one tested.
+  `bootstrap_control` sets the starts per draw, the cores and a seed; the
+  result does not depend on the number of cores, and an interrupt keeps the
+  draws already made. Fits with sampling weights or a survey design are
+  refused, with the reason. Nothing changes unless `bootstrap = TRUE`.
+* A sweep run with `blrt = TRUE` already refits each smaller model to data
+  drawn from it, which is one bootstrap draw of its fit statistics.
+  `blrt()` now keeps those statistics, and `absolute_fit(x, k = ,
+  bootstrap = TRUE)` on a comparison reuses them and draws only the rest of
+  `reps` (data without missing values; the printout says how many were
+  reused). Nothing new is printed by the sweep.
+* `blrt(from_fit = )` on a repeated-measures model with polytomous items
+  now passes the fitted number of categories to every draw, so a draw in
+  which no case gave an item's top category is still fitted over all of
+  them. Draws that contain every category are fitted as before.
+* The saturated model behind the missing-data statistics (`absolute_fit()`,
+  `mcar_test()`) is fitted several times faster; its estimates and every
+  printed number are unchanged.
+
 ## A different number of statuses at each occasion: `n_statuses = c(5, 4, 5)`
 
 * `fit_lta()` now takes one number of statuses per occasion, as when the
