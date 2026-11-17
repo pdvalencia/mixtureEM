@@ -199,6 +199,8 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # each class's row), intercepts, factor means and (co)variances by class,
   # residual variances.
   if (.is_fmm(emis)) return(.fmm_measurement_rows(emis, K, block, rows))
+  # Linked categorical items (R/categorical_associations.R).
+  if (.is_cat_assoc(emis)) return(.ca_measurement_rows(emis, K, block))
   # A latent profile model with residual covariances (R/lpa_covariances.R):
   # the class means, variances and free covariances of the structured-normal
   # emission with an identity design.

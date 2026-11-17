@@ -18,6 +18,9 @@ sort_model_classes <- function(model_state) {
   model_state$weights <- model_state$weights[new_order]
 
   # --- Sort flat measurement model parameters ---
+  # Linked categorical items (R/categorical_associations.R).
+  if (inherits(model_state$mm, "cat_assoc"))
+    model_state$mm <- .ca_reorder(model_state$mm, new_order)
   if (!is.null(model_state$mm$parameters[["pis"]])) {
     model_state$mm$parameters$pis <-
       model_state$mm$parameters$pis[new_order, , drop = FALSE]
@@ -3749,6 +3752,31 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   apart for the mixed structures, such as class-varying variances with one
 #'   covariance shared by the classes, or one association that differs in
 #'   sign between classes.
+#' @param residual_associations Pairs of categorical items that stay
+#'   associated within a class, for a latent class model whose items are not
+#'   independent once the class is known (local dependence). The same forms
+#'   as \code{residual_covariances}: one pair \code{c("u1", "u2")}, a string
+#'   \code{"u1 with u2"}, a list of either, or \code{"all"}. Needs
+#'   \code{measurement = "binary"}, \code{"categorical"} or \code{"ordinal"}.
+#'   A binary pair adds one parameter, the within-class log odds ratio; an
+#'   ordinal pair adds one too, the log odds ratio per step up both items'
+#'   category codes (the uniform association, Goodman 1979; Asparouhov &
+#'   Muthen 2015); a nominal (\code{"categorical"}) pair adds the full
+#'   \eqn{(l_1 - 1)(l_2 - 1)} table of log odds ratios against the first
+#'   categories (Hagenaars 1988). Items joined through shared pairs form one
+#'   joint table, which may hold at most 4,096 cells. Missing items are
+#'   handled by full-information maximum likelihood, and the categorical
+#'   prior spreads its pseudo-cases over the joint table. Choose the pairs
+#'   with \code{\link{bivariate_residuals}()}, which names the largest pair
+#'   and the line that frees it; the package never frees one for you. Not yet
+#'   available together with \code{group}, \code{constraints},
+#'   \code{predictors_items}, \code{factors} or \code{residual_covariances}.
+#'   \code{print()} shows the associations; \code{measurement_estimates()}
+#'   gives them with standard errors.
+#' @param associations_equal Logical: hold each association equal across
+#'   classes (the default, and the more stable model) or let it differ by
+#'   class, for an association that is strong in one class and absent or
+#'   reversed in another.
 #' @param factors A factor mixture model (mixture confirmatory factor
 #'   analysis): a named list with one element per factor, each naming the
 #'   continuous indicators that load on it, e.g. \code{list(F1 = c("y1",
@@ -4308,6 +4336,8 @@ fit_mixture <- function(indicators = NULL,
                         # which would otherwise partially match.
                         residual_covariances = NULL,
                         covariances_equal = NULL,
+                        residual_associations = NULL,
+                        associations_equal = TRUE,
                         factors = NULL,
                         intercepts_equal = TRUE,
                         factor_variances_equal = TRUE,
@@ -4507,6 +4537,28 @@ fit_mixture <- function(indicators = NULL,
   X_use              <- mm$indicators
   measurement_engine <- mm$descriptor
   cat_args           <- .categorical_engine_args(mm, list(...))
+  # Categorical items with residual associations: one emission carries every
+  # item, a lone item as a table of one (R/categorical_associations.R).
+  ca <- NULL
+  if (!missing(associations_equal) && is.null(residual_associations))
+    stop("`associations_equal` says how the residual associations are ",
+         "shared by the classes; name them with `residual_associations` ",
+         "first.", call. = FALSE)
+  if (!is.null(residual_associations)) {
+    ca <- .ca_setup(
+      residual_associations, associations_equal, measurement, X_use, mm$cats,
+      list(`the legacy X/n_components interface` = legacy,
+           `\`residual_covariances\`` = !is.null(residual_covariances),
+           `\`factors\`` = !is.null(factors),
+           `\`group\`` = !is.null(group),
+           `\`predictors_items\`` = !is.null(predictors_items),
+           `\`constraints\`` = !is.null(constraints),
+           `\`start_from\`` = !is.null(start_from),
+           `\`refine_from\`` = !is.null(refine_from),
+           `\`target_class\`` = !is.null(target_class)))
+    measurement_engine <- "cat_assoc"
+    cat_args <- ca$args
+  }
   group_measurement  <- !is.null(group) &&
     group_effects %in% c("both", "measurement")
   # A multiple-group measurement model reports its empty categories below,
@@ -4961,6 +5013,7 @@ fit_mixture <- function(indicators = NULL,
       fit$residual_covariances <- .lpa_cov_group_report(fit$residual_covariances,
                                                         lpa_cov$groups)
   }
+  if (!is.null(ca)) fit$residual_associations <- .ca_report(fit$mm)
   if (!is.null(fmm)) {
     fit$factor_mixture <- .fmm_report(fit$mm, fmm$spec)
     neg <- .fmm_theta_negative(fit$mm, fit$factor_mixture$items)
@@ -5094,6 +5147,8 @@ print.mixture_model <- function(x, ...) {
   }
   if (!is.null(by_group_gamma))
     cat("  (Prevalence varies by group; see class_sizes(model) for the by-group breakdown.)\n")
+  # Freed pairs of categorical items (R/categorical_associations.R).
+  if (!is.null(x$residual_associations)) .print_ca_report(x$residual_associations)
   cat("=========================================================\n")
   # A warning is transient; someone opening a saved fit months later should
   # still see that its variances collapsed. See R/gaussian_boundary.R.
@@ -5634,6 +5689,10 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
   rc          <- .lpa_cov_dots(dots, measurement, X)
   dots        <- rc$dots
   measurement <- rc$measurement
+  # Linked categorical items likewise (R/categorical_associations.R).
+  ca          <- .ca_dots(dots, measurement, X)
+  dots        <- ca$dots
+  measurement <- ca$measurement
 
   # A class-membership regression at every K above one. The cases missing a
   # predictor are dropped here, once, rather than by each fit: the one-class
@@ -5674,6 +5733,8 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
       fit$residual_covariances <- .lpa_cov_report(fit$mm, rc$spec)
     if (!is.null(fm$spec))
       fit$factor_mixture <- .fmm_report(fit$mm, fm$spec)
+    if (!is.null(ca$spec))
+      fit$residual_associations <- .ca_report(fit$mm)
     models[[paste0("K", k)]] <- fit
     results[[k]] <- data.frame(
       Classes = k, LL = fit$metrics$ll, Params = fit$metrics$n_params,

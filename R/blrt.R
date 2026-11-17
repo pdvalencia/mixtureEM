@@ -7,6 +7,9 @@
 # (Uses "Duck Typing" to perfectly handle any S3 class name)
 # ------------------------------------------------------------------------------
 generate_synthetic_data <- function(mm, classes, N) {
+  # Linked categorical items (R/categorical_associations.R): each component
+  # drawn from its class's joint table.
+  if (inherits(mm, "cat_assoc")) return(.ca_draw(mm, classes[seq_len(N)]))
   # A time-block model is a column-partitioned model just like `nested`: each
   # occasion's sub-model generates its own block and the blocks are laid out
   # time-major, which reproduces the original column order exactly.
@@ -186,6 +189,10 @@ generate_synthetic_data <- function(mm, classes, N) {
     refuse("a model with residual covariances or factors", paste0(
       "give the specification instead: blrt(indicators, k_small, k_large, ",
       "measurement = \"continuous\", residual_covariances = ...)."))
+  if (.is_cat_assoc(fit$mm))
+    refuse("a model with residual associations", paste0(
+      "give the specification instead: blrt(indicators, k_small, k_large, ",
+      "measurement = ..., residual_associations = ...)."))
   mm   <- fit$mm
   args <- c(.refit_cat_args(mm),
             list(variances_equal = isTRUE(mm$variances_equal),
@@ -619,6 +626,15 @@ blrt <- function(indicators, k_small, k_large, measurement,
     rc          <- .lpa_cov_dots(extra, measurement, Xd)
     extra       <- rc$dots
     measurement <- rc$measurement
+  } else if (!is.null(extra$residual_associations) ||
+             !is.null(extra$associations_equal)) {
+    ca          <- .ca_dots(extra, measurement, Xd)
+    extra       <- ca$dots
+    measurement <- ca$measurement
+  } else if (!is.null(fits) && .is_cat_assoc(fits[[2L]]$mm)) {
+    stop("`fits` hold residual associations: pass `residual_associations` ",
+         "as well, so the bootstrap replicates are fitted with them.",
+         call. = FALSE)
   } else if (!is.null(fits) && .is_lpa_cov(fits[[2L]]$mm)) {
     extra <- utils::modifyList(extra, .lpa_cov_refit_args(fits[[2L]]$mm))
     extra$variances_equal <- FALSE

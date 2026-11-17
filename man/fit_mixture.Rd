@@ -50,6 +50,8 @@ fit_mixture(
   ...,
   residual_covariances = NULL,
   covariances_equal = NULL,
+  residual_associations = NULL,
+  associations_equal = TRUE,
   factors = NULL,
   intercepts_equal = TRUE,
   factor_variances_equal = TRUE,
@@ -788,6 +790,33 @@ covariances are shared or class-varying together (Types 3 and 4); set it
 apart for the mixed structures, such as class-varying variances with one
 covariance shared by the classes, or one association that differs in
 sign between classes.}
+
+\item{residual_associations}{Pairs of categorical items that stay
+associated within a class, for a latent class model whose items are not
+independent once the class is known (local dependence). The same forms
+as \code{residual_covariances}: one pair \code{c("u1", "u2")}, a string
+\code{"u1 with u2"}, a list of either, or \code{"all"}. Needs
+\code{measurement = "binary"}, \code{"categorical"} or \code{"ordinal"}.
+A binary pair adds one parameter, the within-class log odds ratio; an
+ordinal pair adds one too, the log odds ratio per step up both items'
+category codes (the uniform association, Goodman 1979; Asparouhov &
+Muthen 2015); a nominal (\code{"categorical"}) pair adds the full
+\eqn{(l_1 - 1)(l_2 - 1)} table of log odds ratios against the first
+categories (Hagenaars 1988). Items joined through shared pairs form one
+joint table, which may hold at most 4,096 cells. Missing items are
+handled by full-information maximum likelihood, and the categorical
+prior spreads its pseudo-cases over the joint table. Choose the pairs
+with \code{\link{bivariate_residuals}()}, which names the largest pair
+and the line that frees it; the package never frees one for you. Not yet
+available together with \code{group}, \code{constraints},
+\code{predictors_items}, \code{factors} or \code{residual_covariances}.
+\code{print()} shows the associations; \code{measurement_estimates()}
+gives them with standard errors.}
+
+\item{associations_equal}{Logical: hold each association equal across
+classes (the default, and the more stable model) or let it differ by
+class, for an association that is strong in one class and absent or
+reversed in another.}
 
 \item{factors}{A factor mixture model (mixture confirmatory factor
 analysis): a named list with one element per factor, each naming the

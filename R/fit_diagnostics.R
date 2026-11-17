@@ -54,6 +54,13 @@
     return(unlist(subs, recursive = FALSE, use.names = FALSE))
   }
 
+  # Linked categorical items (R/categorical_associations.R): each item's
+  # within-class marginal probabilities.
+  if (inherits(mm, "cat_assoc")) {
+    codes <- if (mm$ca_scale == "binary") function(l) c(0, 1) else seq_len
+    return(Map(function(p, l) list(probs = p, categories = codes(l)),
+               .ca_item_probs(mm), mm$ca_levels))
+  }
   pis <- mm$parameters$pis
   if (is.null(pis)) return(NULL)      # gaussian, poisson, structured normal, ...
 
@@ -1207,7 +1214,25 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
   }
 
   resp <- exp(object$log_resp)
-  bvr <- .bvr_matrix(items, X, object$sample_weights, resp)
+  # Linked items (R/categorical_associations.R): two items of one component
+  # are expected from their joint table, not the product of their margins.
+  joint <- if (.is_cat_assoc(object$mm)) {
+    if (n_reps > 0L) {
+      message("`n_reps` bootstrap calibration is not yet available with ",
+              "`residual_associations`; returning the uncalibrated residuals.")
+      n_reps <- 0L
+    }
+    ms <- object$mm
+    function(a, b) if (ms$item_comp[a] == ms$item_comp[b]) .ca_pair_probs(ms, a, b)
+  }
+  bvr <- .bvr_matrix(items, X, object$sample_weights, resp, joint)
+  if (.is_cat_assoc(object$mm))
+    attr(bvr, "freed") <- matrix(colnames(X)[object$mm$ca_pairs], ncol = 2L)
+  # A single-type categorical model can free the pair in fit_mixture().
+  if (.is_cat_assoc(object$mm) ||
+      class(object$mm)[1] %in% c("bernoulli", "bernoulli_nan", "multinoulli",
+                                 "multinoulli_nan", "ordinal", "ordinal_nan"))
+    attr(bvr, "remedy") <- "residual_associations"
 
   if (n_reps > 0L)
     attr(bvr, "p") <- .bvr_bootstrap(object, bvr, n_reps, n_init_boot, verbose,
@@ -1227,7 +1252,7 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
 # each pair, not at the marginal class weights gamma -- the two agree only
 # when the retained subset is the whole sample, i.e. when neither item has
 # missing data.
-.bvr_matrix <- function(items, X, w, resp) {
+.bvr_matrix <- function(items, X, w, resp, joint = NULL) {
   J   <- length(items)
   nms <- vapply(items, `[[`, character(1), "name")
   bvr <- matrix(NA_real_, J, J, dimnames = list(nms, nms))
@@ -1248,7 +1273,9 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
     # gk = sum_i w_i P(class = k | y_i) is the posterior-weighted class total
     # among cases with both items observed.
     gk <- colSums(resp[keep, , drop = FALSE] * w[keep])
-    expected <- crossprod(ia$probs * gk, ib$probs)
+    jt <- if (!is.null(joint)) joint(a, b)
+    expected <- if (is.null(jt)) crossprod(ia$probs * gk, ib$probs) else
+      Reduce(`+`, Map(`*`, jt, gk))
 
     # A cell the model calls impossible contributes nothing if no case took it,
     # and an infinite chi-square if one did. Both are the right answer; what is
@@ -1453,6 +1480,16 @@ print.bivariate_residuals <- function(x, digits = 4, ...) {
               m[worst[1], worst[2]]))
   total <- attr(x, "total")
   if (!is.null(total)) cat(sprintf("Total BVR: %.4f\n", total))
+  # The remedy, never applied for the user (Okkaoglu et al. 2026): name the
+  # pair, say how to free it, and which pairs already are.
+  fr <- attr(x, "freed")
+  if (!is.null(fr))
+    cat(sprintf("Modelled pairs: %s\n",
+                paste(fr[, 1L], fr[, 2L], sep = "-", collapse = ", ")))
+  if (identical(attr(x, "remedy"), "residual_associations") &&
+      is.finite(m[worst[1], worst[2]]) && m[worst[1], worst[2]] > 1)
+    cat(sprintf("To model the largest, refit with\n  residual_associations = c(\"%s\", \"%s\")\n",
+                colnames(m)[worst[2]], rownames(m)[worst[1]]))
   cat("=========================================================\n")
   invisible(x)
 }

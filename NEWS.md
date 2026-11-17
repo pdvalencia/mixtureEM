@@ -1,5 +1,40 @@
 # mixtureEM (development version)
 
+## Residual associations between categorical items
+
+* `fit_mixture(residual_associations = )` frees named pairs of binary,
+  ordinal or nominal items, which then stay associated within a class
+  instead of being forced independent (local dependence). A binary pair
+  adds the within-class log odds ratio; an ordinal pair the log odds ratio
+  per category step (the uniform association of Goodman, 1979, used for
+  latent class models by Asparouhov & Muthen, 2015); a nominal pair the
+  full table of log odds ratios (Hagenaars, 1988). `associations_equal =
+  FALSE` lets each association differ by class. Items joined through
+  shared pairs form one joint table. The likelihood stays closed form, so
+  missing items are handled by full-information maximum likelihood, and the
+  categorical prior spreads its pseudo-cases over each joint table, centred
+  on the independence model of the cases that answered all of its items.
+* `print()` shows the associations and their odds ratios;
+  `measurement_estimates()` reports them with standard errors beside each
+  item's within-class probabilities; `plot()`, `predict()`, `simulate()`,
+  `compare_mixtures()` and `blrt()` (given the specification) take them.
+* `bivariate_residuals()` on a categorical model now names the largest pair
+  and the `residual_associations =` line that frees it, and on a fit with
+  associations computes each linked pair from its joint table and lists the
+  modelled pairs. Pairs are never freed automatically.
+* With one class the estimates are the loglinear model's exactly (log odds
+  ratios of the observed table; the Poisson loglinear fit for an ordinal
+  pair). On simulated data with chains of linked items, class-specific and
+  reversed associations, a small class, sparse cells and missing items, the
+  estimates and standard errors are stable at n = 50,000 in under 30
+  seconds.
+* Not yet available: `group`, `constraints`, `predictors_items`,
+  `factors`, `residual_covariances` alongside, a mixed measurement model,
+  `fit_lta()`/`fit_rmlca()`, `blrt()` from a fitted object, and the
+  bootstrap `n_reps` of `bivariate_residuals()`. Stepwise covariate and
+  distal-outcome analyses run, but their standard errors do not yet carry
+  the step-one correction (a warning says so).
+
 ## `fit_joint_classes()`: two latent profile variables
 
 * `fit_joint_classes()` takes `measurement_x = "continuous"` and

@@ -415,8 +415,10 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                          "negbin", "negbin_nan",
                          "gaussian_diag", "gaussian_diag_nan",
                          "gaussian_unit", "gaussian_unit_nan",
-                         "structured_normal", "lcga", "binary_growth")
-.em_prior_flat_only <- c("structured_normal", "lcga", "binary_growth")
+                         "structured_normal", "lcga", "binary_growth",
+                         "cat_assoc")
+.em_prior_flat_only <- c("structured_normal", "lcga", "binary_growth",
+                         "cat_assoc")
 
 # The marginals every measurement prior is centred on. They are functions of the
 # data and the case weights and never of the parameters, so they are computed
@@ -471,6 +473,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     binary_growth     = .lcga_marginal(X, wt),
     structured_normal = if (isTRUE(mm$theta_prior))
       list(s2 = .marginal_var(X, wt)) else list(),
+    cat_assoc = list(centre = .ca_prior_centre(mm, X, wt)),
     NULL)
 }
 
@@ -687,6 +690,10 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     # carry none, and their objective is the likelihood plus the class-weight
     # term .em_log_prior() adds.
     val <- val + .sn_theta_log_prior(mm, marginals$s2)
+  } else if (fam == "cat_assoc") {
+    # Linked categorical items (R/categorical_associations.R): the Dirichlet
+    # prior on each component's cells.
+    val <- val + .ca_log_prior(mm, K, marginals$centre)
   }
   val
 }
@@ -982,7 +989,8 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                              "poisson", "poisson_nan", "zip", "zip_nan",
                              "negbin", "negbin_nan",
                              "gaussian_diag", "gaussian_diag_nan",
-                             "gaussian_unit", "gaussian_unit_nan")
+                             "gaussian_unit", "gaussian_unit_nan",
+                             "cat_assoc")
 #
 # Each family's term reads one constant, and only that one
 # (.em_flat_family_log_prior()), so a constant no family of the model reads
@@ -994,7 +1002,8 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 .em_prior_family_const <- function(fam) {
   if (fam %in% c("bernoulli", "bernoulli_nan", "bernoulli_dif",
                  "multinoulli", "multinoulli_nan",
-                 "ordinal", "ordinal_nan", "ordinal_dif")) return("categorical")
+                 "ordinal", "ordinal_nan", "ordinal_dif",
+                 "cat_assoc")) return("categorical")
   if (fam %in% c("poisson", "poisson_nan", "zip", "zip_nan",
                  "negbin", "negbin_nan")) return("poisson")
   if (fam %in% c("gaussian_diag", "gaussian_diag_nan")) return("variances")

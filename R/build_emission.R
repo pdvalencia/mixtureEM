@@ -129,6 +129,10 @@ build_emission <- function(descriptor, n_components = 2, ...) {
       # (design, random_effects, psi, residual, residual_equal) reach here
       # through fit_gmm(). See R/structured_normal.R.
       # ------------------------------------------------------------------
+    } else if (descriptor == "cat_assoc") {
+      # Categorical items with residual associations
+      # (R/categorical_associations.R).
+      return(.construct_emission(cat_assoc_model, args_list))
     } else if (descriptor %in% c("structured_normal", "gmm")) {
       return(.construct_emission(structured_normal_model, args_list))
 

@@ -59,7 +59,7 @@
 .prepare_profile_data <- function(mm, indicators = NULL) {
   # A profile model with residual covariances plots its class means as any
   # profile model does.
-  mm <- .lpa_cov_view(mm) %||% mm
+  mm <- .lpa_cov_view(mm) %||% .ca_view(mm) %||% mm
 
   if (inherits(mm, c("nested", "blocks"))) {
     blocks <- lapply(mm$models, .prepare_profile_data, indicators = indicators)
