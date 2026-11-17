@@ -569,7 +569,8 @@ and transition regressions; it keeps its step-1 posterior. A missing
 \code{predictors_items} value is completed in either case. \code{print()} says
 how many cases each step used (\link{missing_data}).}
 
-\item{...}{Ignored.}
+\item{...}{Not used. A name \code{fit_lta()} does not take is refused, so a
+misspelled argument stops the fit rather than being ignored.}
 }
 \value{
 An object of class \code{"lta_model"} with components including \code{delta},

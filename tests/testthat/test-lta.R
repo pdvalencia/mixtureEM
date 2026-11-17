@@ -284,3 +284,13 @@ test_that("nothing is reported when the prior does not reach the transitions", {
     group = factor(sample(c("a", "b"), n, TRUE)), group_effects = "initial"))
   expect_false(is.null(init_fit$smoothing_influence))
 })
+
+test_that("an argument fit_lta() does not take is refused, with the nearest name", {
+  X <- .lta_ordinal_sim(n = 60, Tn = 2)
+  expect_error(fit_lta(X, n_statues = 3, times = 2, measurement = "ordinal",
+                       n_init = 1, n_cores = 1),
+               "no argument `n_statues`.*Did you mean `n_statuses`")
+  expect_error(fit_lta(X, n_statuses = 2, times = 2, measurement = "ordinal",
+                       cats = c(3L, 3L, 2L), n_init = 1, n_cores = 1),
+               "no argument `cats`")
+})

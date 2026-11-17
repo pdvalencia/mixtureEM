@@ -12,18 +12,18 @@ test_that("ncol(S) == n_params for plain and RI ordinal fits", {
     expect_equal(ncol(sc$S), fit$n_params)
   }
   fit_plain <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     n_init = 1, max_iter = 15, random_state = 1, standard_errors = FALSE))
   check(fit_plain)
 
   fit_bin <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     random_intercept = "binary", n_ri = 2,
     n_init = 1, max_iter = 15, random_state = 1, standard_errors = FALSE))
   check(fit_bin)
 
   fit_cont <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     random_intercept = "continuous", n_quadrature = 15,
     n_init = 1, max_iter = 15, random_state = 1, standard_errors = FALSE))
   check(fit_cont)
@@ -47,7 +47,7 @@ test_that("the ordinal score blocks match finite differences (plain, binary-RI, 
   }
 
   fit_plain <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     n_init = 1, max_iter = 15, random_state = 1, standard_errors = FALSE))
   m1    <- fit_plain$mm$models[[1]]
   cols1 <- .ordinal_theta_cols(m1$cats, 1L)
@@ -67,7 +67,7 @@ test_that("the ordinal score blocks match finite differences (plain, binary-RI, 
     list(name = "theta[item 1]", idx = 3, fn = bump_plain_theta(2))))
 
   fit_bin <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     random_intercept = "binary", n_ri = 2,
     n_init = 1, max_iter = 15, random_state = 1, standard_errors = FALSE))
   colsb <- .ordinal_theta_cols(fit_bin$ri$cats, 1L)
@@ -80,7 +80,7 @@ test_that("the ordinal score blocks match finite differences (plain, binary-RI, 
       st <- fit_bin; st$ri$L[1, 1] <- st$ri$L[1, 1] + h; st })))
 
   fit_cont <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     random_intercept = "continuous", n_quadrature = 15,
     n_init = 1, max_iter = 15, random_state = 1, standard_errors = FALSE))
   colsc <- .ordinal_theta_cols(fit_cont$ri$cats, 1L)
@@ -105,12 +105,12 @@ test_that("the packed vector describes the same thing the score matrix does (ord
     expect_equal(.lta_par_pack(st2, layout), par, tolerance = 1e-8)
   }
   fit_plain <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     n_init = 1, max_iter = 15, random_state = 1, standard_errors = FALSE))
   check_roundtrip(fit_plain)
 
   fit_bin <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     random_intercept = "binary", n_ri = 2,
     n_init = 1, max_iter = 15, random_state = 1, standard_errors = FALSE))
   check_roundtrip(fit_bin)
@@ -121,7 +121,7 @@ test_that("refine = TRUE never decreases the ordinal RI log-likelihood, and stan
   for (ri_args in list(list(), list(random_intercept = "binary", n_ri = 2),
                        list(random_intercept = "continuous", n_quadrature = 15))) {
     args <- c(list(X, n_statuses = 2, times = 3, measurement = "ordinal",
-                   cats = c(3L, 3L, 2L), n_init = 2, max_iter = 20,
+                   n_init = 2, max_iter = 20,
                    random_state = 1, standard_errors = TRUE), ri_args)
     fit_norefine <- suppressWarnings(do.call(fit_lta, c(args, list(refine = FALSE))))
     fit_refine   <- suppressWarnings(do.call(fit_lta, c(args, list(refine = TRUE))))
@@ -146,11 +146,11 @@ test_that("at zero loading an RI ordinal fit reproduces the plain ordinal likeli
   # style one. Checked at max_iter = 0 (an E-step only, no M-step drift).
   X <- .lta_ordinal_sim()
   fit_plain <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     n_init = 1, max_iter = 15, random_state = 1, standard_errors = FALSE))
 
   fit_ri <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     random_intercept = "continuous", n_quadrature = 15,
     n_init = 1, max_iter = 1, random_state = 1, standard_errors = FALSE))
   fit_ri$ri$L[] <- 0
@@ -194,7 +194,7 @@ test_that("an ordinal RI fit's stored state reproduces its own reported log-like
   }
 
   args <- list(X, n_statuses = 2, times = 3, measurement = "ordinal",
-               cats = c(3L, 3L, 2L), n_init = 3, max_iter = 200,
+               n_init = 3, max_iter = 200,
                random_state = 5, standard_errors = FALSE)
   check_consistent(suppressWarnings(do.call(fit_lta, args)))
   check_consistent(suppressWarnings(do.call(fit_lta,
@@ -208,7 +208,7 @@ test_that(".sort_lta_statuses() permutes an ordinal random intercept's threshold
   # cannot drop `theta` again without a test naming it.
   X <- .lta_ordinal_sim(n = 300, seed = 8)
   fit <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 3,
-    measurement = "ordinal", cats = c(3L, 3L, 2L),
+    measurement = "ordinal",
     random_intercept = "continuous", n_quadrature = 15,
     n_init = 1, max_iter = 20, random_state = 2, standard_errors = FALSE))
 

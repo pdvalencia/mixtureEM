@@ -456,6 +456,9 @@
 
 ## Smaller fixes
 
+* `fit_lta()` refuses an argument it does not take, naming it and the
+  nearest argument it does take (`n_statues` -> `n_statuses`). It used to
+  drop such an argument without a word and fit the model without it.
 * A latent transition model with ordinal items estimated at each occasion
   (`measurement_invariance = "none"`, or the free statuses under
   `"partial"`) centres the prior on each item's thresholds on that

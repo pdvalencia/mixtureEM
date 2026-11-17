@@ -499,7 +499,8 @@
 #'   and transition regressions; it keeps its step-1 posterior. A missing
 #'   `predictors_items` value is completed in either case. `print()` says
 #'   how many cases each step used ([missing_data]).
-#' @param ... Ignored.
+#' @param ... Not used. A name `fit_lta()` does not take is refused, so a
+#'   misspelled argument stops the fit rather than being ignored.
 #'
 #' @return An object of class `"lta_model"` with components including `delta`,
 #'   `tau` (a list of transition matrices), `prevalences` (status prevalence by
@@ -788,6 +789,8 @@ fit_lta <- function(indicators,
   # Read for the same reason: with a different number of statuses at each
   # occasion the default becomes "none" (R/lta_unequal.R).
   mi_default <- missing(measurement_invariance)
+  .refuse_unknown_dots("fit_lta", names(list(...)), ...length(),
+                       setdiff(names(formals(sys.function())), "..."))
 
   # The transition-free measurement model: every transition row within an
   # occasion is the same vector, so the statuses are independent across

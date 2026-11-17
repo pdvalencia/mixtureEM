@@ -741,6 +741,23 @@ prepare_covariates <- function(Y, min_level_n = 5L) {
 # multiple groups, and direct effects of covariates on items. Refused by name
 # before they reach fit_mixture(), where they would fail on an argument the
 # wrapper never sets.
+# A name in `...` that `fn` does not take was dropped without a word, so a
+# misspelled argument ran a different model. Names starting with a dot are
+# the package's own internal hand-offs and pass. The nearest argument name
+# is suggested when one is close.
+.refuse_unknown_dots <- function(fn, nms, n_dots, takes) {
+  if (n_dots == 0L) return(invisible(NULL))
+  if (is.null(nms) || any(!nzchar(nms)))
+    stop(sprintf("Every argument after the documented ones in %s() must be named.",
+                 fn), call. = FALSE)
+  bad <- setdiff(nms[!startsWith(nms, ".")], takes)
+  if (!length(bad)) return(invisible(NULL))
+  d <- utils::adist(bad[1], takes)[1, ]
+  hint <- if (min(d) <= 3) sprintf(" Did you mean `%s`?", takes[which.min(d)]) else ""
+  stop(sprintf("%s() has no argument %s.%s See ?%s for its arguments.", fn,
+               paste0("`", bad, "`", collapse = ", "), hint, fn), call. = FALSE)
+}
+
 .refuse_wrapper_dots <- function(fn, dots) {
   grp <- intersect(dots, c("group", "group_effects", "group_invariant_items",
                                   "group_invariant_params", "group_prevalence_equal"))
