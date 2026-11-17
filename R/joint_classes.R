@@ -44,10 +44,16 @@
 #' @param x_items,y_items The items measuring each latent variable, one row
 #'   per case, the same cases in the same order. Missing values are allowed.
 #' @param n_x,n_y Integer. Number of classes of each variable.
-#' @param measurement_x,measurement_y `"binary"` (items coded 0/1) or
-#'   `"ordinal"` (ordered categories coded from 0 or from 1). A binary and an
-#'   ordinal side are fitted together as ordinal items, which for a two-category
-#'   item is the same model.
+#' @param measurement_x,measurement_y `"binary"` (items coded 0/1),
+#'   `"ordinal"` (ordered categories coded from 0 or from 1) or `"continuous"`
+#'   (a mean and a variance for each item in each class, so two latent profile
+#'   variables can be linked). A binary and an ordinal side are fitted together
+#'   as ordinal items, which for a two-category item is the same model. Both
+#'   sides continuous is available; a continuous side beside a binary or
+#'   ordinal one is not yet, and `predictors_items` takes binary and ordinal
+#'   items only. Under the default priors a continuous item's variances carry
+#'   the prior described under `bayes_constants` in [`fit_mixture()`], which
+#'   keeps a class from collapsing onto a single value of an item.
 #' @param predictors_x A data frame of covariates predicting `x` class
 #'   membership, or `NULL`.
 #' @param predictors_y A data frame of covariates predicting `y` class
@@ -126,8 +132,8 @@
 #' @export
 fit_joint_classes <- function(x_items, y_items,
                               n_x = 2, n_y = 2,
-                              measurement_x = c("binary", "ordinal"),
-                              measurement_y = c("binary", "ordinal"),
+                              measurement_x = c("binary", "ordinal", "continuous"),
+                              measurement_y = c("binary", "ordinal", "continuous"),
                               predictors_x = NULL,
                               predictors_y = NULL,
                               y_effects = "common",
@@ -168,9 +174,22 @@ fit_joint_classes <- function(x_items, y_items,
       stop("`predictors_items` names items, so `x_items` and `y_items` need ",
            "column names, unique across the two.", call. = FALSE)
   }
+  # Continuous items: a mean and a variance per class. Both sides continuous
+  # is one Gaussian block; a continuous side beside a categorical one is not
+  # available yet.
+  cont <- c(measurement_x, measurement_y) == "continuous"
+  if (any(cont) && !all(cont))
+    stop("A continuous side beside a binary or ordinal one is not available ",
+         "yet; both sides must be continuous, or both binary/ordinal.",
+         call. = FALSE)
+  continuous <- all(cont)
+  if (continuous && dif)
+    stop("`predictors_items` (direct effects on items) is available for ",
+         "binary and ordinal items only.", call. = FALSE)
   # A direct item effect is a proportional-odds shift, so DIF fits every item
   # as ordinal; a binary item is the two-category case of the same model.
   ordinal <- dif || "ordinal" %in% c(measurement_x, measurement_y)
+  meas <- if (continuous) "continuous" else if (ordinal) "ordinal" else "binary"
   if (ordinal) {
     # The ordinal emission reads categories from 1; a 0/1 item becomes 1/2,
     # the same two-category model.
@@ -193,8 +212,12 @@ fit_joint_classes <- function(x_items, y_items,
   n_cat <- function(M) apply(M, 2, function(x)
     if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE))
   m <- min(Ja, Js)
+  # Continuous items are stacked whenever the two lists differ in length: a
+  # padded continuous column has no observed spread, and the variance prior
+  # is scaled by each item's spread.
   stacked <- dif || (ordinal &&
-    any(n_cat(A)[seq_len(m)] != n_cat(S)[seq_len(m)], na.rm = TRUE))
+    any(n_cat(A)[seq_len(m)] != n_cat(S)[seq_len(m)], na.rm = TRUE)) ||
+    (continuous && Ja != Js)
   if (stacked) {
     na <- function(M) matrix(NA_real_, nrow(M), ncol(M))
     X <- cbind(A, na(S), na(A), S)
@@ -253,10 +276,10 @@ fit_joint_classes <- function(x_items, y_items,
   if (n_steps == 2L) {
     lcas <- NULL
     if (!is.null(step1)) {
-      got <- .joint_step1_arg(step1, A, S, n_x, n_y, ordinal, key)
+      got <- .joint_step1_arg(step1, A, S, n_x, n_y, meas, key)
       s1_fit <- got$fit; lcas <- got$lcas
     } else if (!length(list(...))) {
-      lcas <- .joint_fit_lcas(A, S, n_x, n_y, ordinal, Zi, predictors_items,
+      lcas <- .joint_fit_lcas(A, S, n_x, n_y, meas, Zi, predictors_items,
                               smoothing, bayes_constants, n_init, random_state,
                               n_cores)
     }
@@ -280,7 +303,7 @@ fit_joint_classes <- function(x_items, y_items,
                  n_steps = if (redirect) 1L else n_steps,
                  .twostep_independent = n_steps == 2L && !redirect,
                  .transition_free = none,
-                 measurement = if (ordinal) "ordinal" else "binary",
+                 measurement = meas,
                  measurement_invariance = if (stacked) "full" else "none",
                  item_names = if (dif) nm,
                  predictors_items = predictors_items,
@@ -364,18 +387,19 @@ fit_joint_classes <- function(x_items, y_items,
 # Fit the two LCAs of step 1. `Z` is the design step 1 regresses each
 # variable on (the item-slope covariates, or none), `dif` the joint call's
 # `predictors_items`.
-.joint_fit_lcas <- function(A, S, n_x, n_y, ordinal, Z, dif,
+.joint_fit_lcas <- function(A, S, n_x, n_y, meas, Z, dif,
                             smoothing, bayes_constants, n_init, random_state,
                             n_cores) {
   bc <- bayes_constants %||% list()
   if (is.null(bc$latent)) bc$latent <- smoothing
   one <- function(Y, K) {
-    args <- list(Y, n_classes = K,
-                 measurement = if (ordinal) "ordinal" else "binary",
+    args <- list(Y, n_classes = K, measurement = meas,
                  smoothing = smoothing, bayes_constants = bc,
                  n_init = n_init, random_state = random_state,
                  n_cores = n_cores, standard_errors = FALSE)
-    if (ordinal)
+    # The joint model's continuous items have class-varying variances.
+    if (meas == "continuous") args$variances_equal <- FALSE
+    if (meas == "ordinal")
       args$cats <- as.integer(apply(Y, 2, max, na.rm = TRUE))
     if (!is.null(Z)) {
       Zd <- as.data.frame(Z)
@@ -417,7 +441,11 @@ fit_joint_classes <- function(x_items, y_items,
         for (t in mods) {
           m <- state$mm$models[[t]]
           for (j in seq_len(Jv)) {
-            if (is.null(m$cats)) {
+            if (!is.null(m$parameters$means)) {
+              m$parameters$means[seq_len(Kv), cols[j]] <- f$mm$parameters$means[, j]
+              m$parameters$covariances[seq_len(Kv), cols[j]] <-
+                f$mm$parameters$covariances[, j]
+            } else if (is.null(m$cats)) {
               m$parameters$pis[seq_len(Kv), cols[j]] <- p[, j]
             } else {
               m$parameters$pis[seq_len(Kv), .ordinal_pis_cols(m$cats, cols[j])] <-
@@ -476,7 +504,7 @@ fit_joint_classes <- function(x_items, y_items,
 # 1 is reused as it stands), or the two LCAs. Checked against this call's
 # items and class counts; returns list(fit = <lta step 1> or NULL, lcas =
 # <the pair> or NULL).
-.joint_step1_arg <- function(step1, A, S, n_x, n_y, ordinal, key) {
+.joint_step1_arg <- function(step1, A, S, n_x, n_y, meas, key) {
   if (inherits(step1, "joint_classes")) {
     s1 <- if (inherits(step1$step1, "lta_model")) step1$step1 else
       if (identical(step1$n_steps, 2L) && !isTRUE(step1$association_free)) step1
@@ -496,16 +524,23 @@ fit_joint_classes <- function(x_items, y_items,
     same <- function(Y, M) any(vapply(-1:1, function(s)
       isTRUE(all.equal(.joint_item_key(Y), .joint_item_key(M + s))), TRUE))
     ok <- function(f, M, K) identical(as.integer(f$n_components), K) &&
-      same(f$data, M) && (!is.null(f$mm$cats)) == ordinal
+      same(f$data, M) && .joint_lca_meas(f) == meas
     if (!ok(step1$x, A, n_x) || !ok(step1$y, S, n_y))
       stop("`step1$x` and `step1$y` must be fit_mixture() fits of `x_items` ",
            "with `n_x` classes and of `y_items` with `n_y` classes, ",
-           if (ordinal) "ordinal" else "binary", " as this fit is.",
+           meas, " as this fit is.",
            call. = FALSE)
     return(list(fit = NULL, lcas = step1[c("x", "y")]))
   }
   stop("`step1` must be a two-step fit_joint_classes() fit or ",
        "list(x = , y = ) of two fit_mixture() fits.", call. = FALSE)
+}
+
+# The measurement an LCA handed over as `step1` was fitted with, in
+# fit_joint_classes()'s terms.
+.joint_lca_meas <- function(f) {
+  if (!is.null(f$mm$parameters$means)) "continuous"
+  else if (!is.null(f$mm$cats)) "ordinal" else "binary"
 }
 
 # `y_effects` in fit_lta()'s terms: "by_x" for every covariate is the named
@@ -532,18 +567,22 @@ fit_joint_classes <- function(x_items, y_items,
 # side, and every item of the padded classes (`y` items of a padded `y`
 # class, `x` items of a padded `x` class). Each cell costs what its
 # column costs per class (one for a binary item, categories - 1 for an ordinal
-# one). The padded destination column's transition cells are forbidden, so
+# one, two for a continuous one: its mean and variance). The padded
+# destination column's transition cells are forbidden, so
 # fit_lta() never counted them; with covariates on `y` the regression has no
 # category for it (.lta_tau_keep()), so the same holds. The stacked layout has
 # no padded item positions, only the padded classes' `y` items.
 .joint_padding_n_params <- function(fit) {
   K  <- fit$n_statuses
   Ja <- fit$n_items_x; Js <- fit$n_items_y; J <- max(Ja, Js)
-  cats <- fit$mm$models[[1]]$cats
+  m1 <- fit$mm$models[[1]]
+  cats <- m1$cats
+  n_col <- if (isTRUE(fit$joint_stacked)) Ja + Js else J
+  per_item <- if (!is.null(m1$parameters$means)) rep(2L, n_col)
+              else if (is.null(cats)) rep(1L, n_col) else as.integer(cats) - 1L
   if (isTRUE(fit$joint_stacked))
-    return((K - fit$n_y) * sum(as.integer(cats[Ja + seq_len(Js)]) - 1L) +
-             (K - fit$n_x) * sum(as.integer(cats[seq_len(Ja)]) - 1L))
-  per_item <- if (is.null(cats)) rep(1L, J) else as.integer(cats) - 1L
+    return((K - fit$n_y) * sum(per_item[Ja + seq_len(Js)]) +
+             (K - fit$n_x) * sum(per_item[seq_len(Ja)]))
   pad_a <- if (Ja < J) K * sum(per_item[(Ja + 1L):J]) else 0L
   pad_s <- if (Js < J) K * sum(per_item[(Js + 1L):J]) else 0L
   pad_k <- (K - fit$n_y) * sum(per_item[seq_len(Js)]) +
@@ -793,6 +832,22 @@ summary.joint_classes <- function(object, digits = 3, ...) {
     m   <- if (v == "x" || stacked) mods[[1]] else mods[[2]]
     pos <- if (v == "y" && stacked) Ja + i else i
     col <- if (v == "x") i else if (stacked) J + Ja + i else J + i
+    x  <- X[, col]; ok <- !is.na(x)
+    if (!is.null(m$parameters$means)) {
+      # A continuous item: each class's mean and variance, beside the item's
+      # overall mean and variance.
+      mu <- sum(w[ok] * x[ok]) / sum(w[ok])
+      ov <- c(mu, sum(w[ok] * (x[ok] - mu)^2) / sum(w[ok]))
+      est <- c(m$parameters$means[seq_len(K), pos],
+               m$parameters$covariances[seq_len(K), pos])
+      return(data.frame(block = v, parameter = rep(c("mean", "variance"), each = K),
+                        item = name, category = NA_integer_,
+                        class = rep(seq_len(K), 2), estimate = unname(est),
+                        overall = rep(ov, each = K),
+                        label = rep(c(sprintf("%s (mean)", name),
+                                      sprintf("%s (variance)", name)), each = K),
+                        stringsAsFactors = FALSE))
+    }
     P   <- m$parameters$pis
     if (is.null(m$cats)) {
       pr <- cbind(1 - P[seq_len(K), pos], P[seq_len(K), pos]); val <- 0:1
@@ -801,7 +856,6 @@ summary.joint_classes <- function(object, digits = 3, ...) {
       pr <- P[seq_len(K), m$offsets[pos] + seq_len(M), drop = FALSE]
       val <- seq_len(M)
     }
-    x  <- X[, col]; ok <- !is.na(x)
     overall <- vapply(val, function(u) sum(w[ok] * (x[ok] == u)) / sum(w[ok]),
                       numeric(1))
     show <- if (length(val) == 2L) 2L else seq_along(val)
@@ -830,7 +884,9 @@ measurement_summary.joint_classes <- function(object, ...) {
   for (v in c("x", "y")) {
     d <- tab[tab$block == v, , drop = FALSE]
     K <- if (v == "x") object$n_x else object$n_y
-    cat(sprintf("\n%s: item response probabilities by %s class\n", v, v))
+    cat(sprintf(if (all(d$parameter %in% c("mean", "variance")))
+                  "\n%s: item means and variances by %s class\n"
+                else "\n%s: item response probabilities by %s class\n", v, v))
     lab <- unique(d$label)
     w <- max(20L, nchar(lab))
     cat(sprintf("%-*s | Overall", w, "Indicator"))
@@ -843,8 +899,9 @@ measurement_summary.joint_classes <- function(object, ...) {
       cat("\n")
     }
   }
-  cat("\nA two-category item shows its second category: for an item coded 0/1,",
-      "the probability of a 1.\n")
+  if (any(tab$parameter == "probability"))
+    cat("\nA two-category item shows its second category: for an item coded 0/1,",
+        "the probability of a 1.\n")
   .print_boundary_note(tab)
   cat("=========================================================\n")
   tab$label <- NULL

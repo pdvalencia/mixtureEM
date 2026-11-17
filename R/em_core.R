@@ -763,11 +763,27 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
       val <- val + fam_val
     }
   }
-  if (length(inv)) {
+  po <- mm$prior_observed
+  if (length(inv) && (is.null(po) || is.null(mm$prior_statuses))) {
     fam_val <- .em_flat_family_log_prior_items(mm$models[[1]], X_pool, K, inv,
                                                wt_pool, scale = scale)
     if (is.na(fam_val)) return(NA_real_)
     val <- val + fam_val
+  } else if (length(inv)) {
+    # A joint model's invariant item (the stacked layout, fit_joint_classes())
+    # is one equation per occasion it is observed at, over that occasion's
+    # real classes: the grouping and the mass m_step.blocks() updates it with.
+    key <- vapply(inv, function(j) paste(which(po[, j]), collapse = ","), "")
+    for (k in unique(key)) {
+      items <- inv[key == k]
+      occ   <- which(po[, items[1]])
+      if (!length(occ)) next
+      fam_val <- .em_flat_family_log_prior_items(mm$models[[1]], X_pool, K,
+        items, wt_pool, scale = length(occ) * K / mm$prior_statuses[occ[1]],
+        ks = seq_len(mm$prior_statuses[occ[1]]))
+      if (is.na(fam_val)) return(NA_real_)
+      val <- val + fam_val
+    }
   }
   # A group pooling several occasions carries one term on those occasions
   # stacked, scaled by their number (its M-step's `prior_scale`); a means-only

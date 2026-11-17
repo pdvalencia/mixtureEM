@@ -1,5 +1,28 @@
 # mixtureEM (development version)
 
+## `fit_joint_classes()`: two latent profile variables
+
+* `fit_joint_classes()` takes `measurement_x = "continuous"` and
+  `measurement_y = "continuous"`: each variable measured by continuous items
+  with a mean and a variance per class, the association, covariates on
+  either variable, `association = "none"` and the two-step estimator as for
+  categorical items. With equal item counts the fit is the two-occasion
+  latent transition model with a different number of statuses at each
+  occasion (`fit_lta(n_statuses = c(n_x, n_y), measurement = "continuous")`);
+  under plain maximum likelihood with no association and no covariates it
+  is the two separate latent profile analyses with class-varying variances.
+  Both identities hold exactly. Missing item values are handled by full-information maximum
+  likelihood. Not yet available: a continuous side beside a binary or
+  ordinal one, and `predictors_items` on continuous items.
+* The default variance prior keeps a class from collapsing onto one value of
+  an item, where the likelihood has no upper bound. On simulated data with a
+  small class or an item with a floor, every plain maximum-likelihood
+  solution found had such a collapsed variance, and the default fit did not;
+  plain maximum likelihood (`bayes_constants = list(variances = 0)`) is
+  available but should be read with that in mind.
+* Nothing changes for categorical items: the starting values and the prior
+  of every existing model are as before.
+
 ## A continuous distal outcome under ML: several starts, and a warning when a class collapses
 
 * `add_outcome(correction = "ML")` on a continuous outcome (and

@@ -191,11 +191,26 @@ init_params.blocks <- function(model_state, X, resp, random_state = NULL, ...) {
       init_params(model_state$models[[b]], X_sub, resp, random_state)
   }
   # Start on the constraint surface so the first E-step already reflects it.
+  # A shared item whose block-1 start is not a number (a Gaussian item with
+  # no data at block 1: the joint model's stacked layout, where each occasion
+  # carries the other variable's items all missing) starts from the first
+  # block that observes it. Every other item starts from block 1.
   inv <- model_state$invariant_items
   if (length(inv) && model_state$n_blocks > 1L) {
-    for (b in 2:model_state$n_blocks)
+    Bn  <- model_state$n_blocks
+    m1  <- model_state$models[[1]]
+    src <- vapply(inv, function(j) {
+      p <- unlist(lapply(c("pis", "means", "covariances"), function(nm)
+        m1$parameters[[nm]][, .item_param_cols(m1, j)]))
+      if (all(is.finite(p))) return(1L)
+      seen <- vapply(seq_len(Bn), function(b)
+        any(!is.na(X[, .time_block_cols(b, J)[j]])), logical(1))
+      if (any(seen)) which(seen)[1L] else 1L
+    }, integer(1))
+    for (s in unique(src)) for (b in setdiff(seq_len(Bn), s))
       model_state$models[[b]] <-
-        .copy_item_params(model_state$models[[b]], model_state$models[[1]], inv)
+        .copy_item_params(model_state$models[[b]], model_state$models[[s]],
+                          inv[src == s])
   }
   model_state <- .project_status_groups(model_state)
   .project_invariant_params(model_state)

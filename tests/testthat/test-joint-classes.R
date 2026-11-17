@@ -499,3 +499,96 @@ test_that("an argument fit_lta() does not take is refused, never ignored", {
   expect_error(fit_joint_classes(d$A, d$S, group = rep(1:2, 60), n_init = 1),
                "does not fit multiple-group models")
 })
+
+sim_joint_cont <- function(n, K1, K2, Ja, Js, seed) {
+  set.seed(seed)
+  x <- sample(seq_len(K1), n, TRUE)
+  y <- vapply(x, function(a) sample(seq_len(K2), 1, prob = c(4, rep(1, K2 - 1))[
+    (seq_len(K2) - a) %% K2 + 1]), integer(1))
+  A <- sapply(seq_len(Ja), function(j) rnorm(n, c(0, 1.6, 0.8)[x], 1))
+  S <- sapply(seq_len(Js), function(j) rnorm(n, c(0, 1.6, 0.8)[y], 1))
+  list(A = A, S = S)
+}
+cont <- list(measurement_x = "continuous", measurement_y = "continuous")
+
+test_that("continuous items, equal item counts: the two-occasion LTA with unequal statuses", {
+  d <- sim_joint_cont(400, 3, 2, 3, 3, seed = 61)
+  f <- do.call(fit_joint_classes, c(list(d$A, d$S, n_x = 3, n_y = 2, n_init = 3,
+                                         random_state = 4, standard_errors = FALSE),
+                                    cont))
+  expect_false(f$joint_stacked)
+  g <- fit_lta(cbind(d$A, d$S), n_statuses = c(3, 2), times = 2,
+               measurement = "continuous", measurement_invariance = "none",
+               n_init = 3, random_state = 4, standard_errors = FALSE)
+  expect_equal(f$metrics$ll, g$metrics$ll, tolerance = 1e-6)
+  # (3 - 1) x + 3 x (2 - 1) association + 2 x (3 x 3 + 2 x 3) means and variances.
+  expect_equal(f$n_params, 35)
+  expect_equal(f$n_params, g$n_params)
+})
+
+test_that("continuous items, unequal item counts: stacked, the prior priced once per item", {
+  d <- sim_joint_cont(400, 3, 2, 4, 3, seed = 62)
+  off <- list(smoothing = 0, bayes_constants = list(variances = 0))
+  f0 <- do.call(fit_joint_classes, c(list(d$A, d$S, n_x = 3, n_y = 2,
+                                          association = "none", n_init = 5,
+                                          random_state = 2), cont, off))
+  expect_true(f0$joint_stacked)
+  lpa <- function(Y, K) fit_mixture(Y, n_classes = K, measurement = "continuous",
+                                    variances_equal = FALSE, n_init = 5,
+                                    random_state = 2, smoothing = 0,
+                                    bayes_constants = list(variances = 0))
+  la <- lpa(d$A, 3); ls <- lpa(d$S, 2)
+  expect_equal(f0$metrics$ll, la$metrics$ll + ls$metrics$ll, tolerance = 1e-5)
+  # (3 - 1) x + (2 - 1) y + 2 x (3 x 4 + 2 x 3) means and variances.
+  expect_equal(f0$n_params, 39)
+
+  # Default priors: the log-prior EM climbs is the one the finish climbs, and
+  # the padded y class's items carry none of it.
+  g <- do.call(fit_joint_classes, c(list(d$A, d$S, n_x = 3, n_y = 2, n_init = 2,
+                                         random_state = 3, standard_errors = FALSE),
+                                    cont))
+  X  <- as.matrix(g$data)
+  lp <- .lta_log_prior(g, X, alpha = 1)
+  expect_equal(.lta_penalty(g, X, .lta_par_layout(g), 1)$value, lp,
+               tolerance = 1e-8)
+  moved <- g
+  for (t in 1:2) {
+    v <- moved$mm$models[[t]]$parameters$covariances
+    v[3, 5:7] <- 7.5
+    moved$mm$models[[t]]$parameters$covariances <- v
+  }
+  expect_equal(.lta_log_prior(moved, X, 1), lp, tolerance = 1e-12)
+})
+
+test_that("continuous items: summary, step 1 and refusals", {
+  d <- sim_joint_cont(300, 2, 2, 3, 3, seed = 63)
+  colnames(d$A) <- paste0("a", 1:3); colnames(d$S) <- paste0("s", 1:3)
+  f <- do.call(fit_joint_classes, c(list(d$A, d$S, n_init = 2, random_state = 1,
+                                         standard_errors = FALSE), cont))
+  out <- capture.output(tab <- measurement_summary(f))
+  expect_true(any(grepl("item means and variances by x class", out)))
+  expect_false(any(grepl("probability of a 1", out)))
+  expect_equal(nrow(tab), (3 + 3) * 2 * 2)
+  r <- tab[tab$item == "s2" & tab$class == 1 & tab$parameter == "variance", ]
+  expect_equal(r$estimate, unname(f$mm$models[[2]]$parameters$covariances[1, 2]))
+  expect_equal(tab$overall[tab$item == "a1" & tab$parameter == "mean"][1],
+               mean(d$A[, 1]))
+
+  # Two-step: step 1 is the two separate profile analyses.
+  t2 <- do.call(fit_joint_classes, c(list(d$A, d$S, n_steps = 2, n_init = 2,
+                                          random_state = 1), cont))
+  la <- fit_mixture(d$A, n_classes = 2, measurement = "continuous",
+                    variances_equal = FALSE, n_init = 2, random_state = 1)
+  expect_identical(t2$n_steps, 2L)
+  expect_true(is.finite(t2$association$se[1]))
+  expect_error(do.call(fit_joint_classes, c(list(d$A, d$S, n_steps = 2,
+                                                 step1 = list(x = la, y = la)), cont)),
+               "must be fit_mixture() fits", fixed = TRUE)
+
+  expect_error(fit_joint_classes(d$A, d$S, measurement_x = "continuous"),
+               "continuous side beside a binary or ordinal one")
+  expect_error(do.call(fit_joint_classes, c(list(d$A, d$S,
+                         predictors_items = list(a1 = data.frame(z = rnorm(300)))),
+                         cont)),
+               "binary and ordinal items only")
+})

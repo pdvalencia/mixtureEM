@@ -9,8 +9,8 @@ fit_joint_classes(
   y_items,
   n_x = 2,
   n_y = 2,
-  measurement_x = c("binary", "ordinal"),
-  measurement_y = c("binary", "ordinal"),
+  measurement_x = c("binary", "ordinal", "continuous"),
+  measurement_y = c("binary", "ordinal", "continuous"),
   predictors_x = NULL,
   predictors_y = NULL,
   y_effects = "common",
@@ -33,10 +33,16 @@ per case, the same cases in the same order. Missing values are allowed.}
 
 \item{n_x, n_y}{Integer. Number of classes of each variable.}
 
-\item{measurement_x, measurement_y}{\code{"binary"} (items coded 0/1) or
-\code{"ordinal"} (ordered categories coded from 0 or from 1). A binary and an
-ordinal side are fitted together as ordinal items, which for a two-category
-item is the same model.}
+\item{measurement_x, measurement_y}{\code{"binary"} (items coded 0/1),
+\code{"ordinal"} (ordered categories coded from 0 or from 1) or \code{"continuous"}
+(a mean and a variance for each item in each class, so two latent profile
+variables can be linked). A binary and an ordinal side are fitted together
+as ordinal items, which for a two-category item is the same model. Both
+sides continuous is available; a continuous side beside a binary or
+ordinal one is not yet, and \code{predictors_items} takes binary and ordinal
+items only. Under the default priors a continuous item's variances carry
+the prior described under \code{bayes_constants} in \code{\link[=fit_mixture]{fit_mixture()}}, which
+keeps a class from collapsing onto a single value of an item.}
 
 \item{predictors_x}{A data frame of covariates predicting \code{x} class
 membership, or \code{NULL}.}
