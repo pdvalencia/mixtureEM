@@ -295,6 +295,44 @@ fit_bch <- function(model_state, X, Y, assignment = "proportional",
 # Convergence LL = sum_i w_i * sum_k resp1[i,k] * log Z_mat[i,k].
 .step3_em_handover <- 0.1
 
+# fit_ml()'s search for a lone continuous outcome (see there): random starts,
+# EM iterations each gets before the ranking, how many go on to convergence,
+# the draws' own seed, and the cap on the finish that starts the climb from
+# the shared-variance maximum when the variances are per class.
+.step3_cont_starts      <- 20L
+.step3_cont_stage1      <- 10L
+.step3_cont_final       <- 2L
+.step3_cont_seed        <- 20101L
+.step3_alt_finish_maxit <- 50L
+
+# A continuous distal outcome with a variance per class: the classes whose
+# variance has shrunk below a thousandth of the outcome's own. The step-3
+# likelihood has no upper bound there -- a class can sit on one value that
+# many cases share, a floor of zeros say -- so such a class's mean is that
+# value and its standard error carries no information. A thousandth is far
+# below any variance a real class shows (the smallest on the book's floored
+# outcomes is 0.06 of the total) and far above the 1e-5 the M-step stops at.
+.step3_collapsed_classes <- function(sm, Y, w) {
+  y  <- Y[, 1]; ok <- !is.na(y)
+  wy <- w[ok]; y <- y[ok]
+  m  <- sum(wy * y) / sum(wy)
+  vy <- sum(wy * (y - m)^2) / sum(wy)
+  which(sm$parameters$covariances[, 1] < 1e-3 * vy)
+}
+
+.warn_step3_collapsed <- function(sm, Y, w) {
+  k <- .step3_collapsed_classes(sm, Y, w)
+  if (!length(k)) return(invisible())
+  warning(sprintf(paste0(
+    "The outcome's variance in class %s has collapsed to almost 0: most of ",
+    "that class's cases share one value, so its mean (%s) is that value, not ",
+    "an estimate, and its standard error means nothing. Use correction = ",
+    "\"BCH\" (the default for a continuous outcome) or variances = \"equal\"."),
+    paste(k, collapse = ", "),
+    paste(format(round(sm$parameters$means[k, 1], 3) + 0), collapse = ", ")),
+    call. = FALSE)
+}
+
 fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
                    rel_tol = 0, se = "corrected",
                    assignment = "proportional") {
@@ -517,6 +555,96 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   }
   if (!is.null(pol) || em_tol <= abs_tol || max_iter == 0) break
   em_tol <- abs_tol
+  }
+
+  # A lone continuous outcome's step-3 likelihood has more than one maximum
+  # when the outcome is far from normal within the classes (a floor of zeros,
+  # a long tail): from the default start, the class moments under the assigned
+  # classes, EM can settle tens of log-likelihood units below the top. So the
+  # search starts from several places, as a measurement model's does:
+  #   * with a variance per class, the shared-variance model's maximum with
+  #     its variances freed there (EM's first steps from that point inflate a
+  #     small class's variance and walk back to the default start's basin, so
+  #     a capped quasi-Newton finish climbs first);
+  #   * .step3_cont_starts random starts, the class means drawn from the
+  #     observed values, each given .step3_cont_stage1 EM iterations, of which
+  #     the best .step3_cont_final are climbed to abs_tol.
+  # The draws use their own fixed seed and leave the session's stream as it
+  # was, so the result is reproducible and calling this changes nothing else.
+  # The highest end point wins, among those with no collapsed class
+  # (.step3_collapsed_classes()): a variance shrinking onto one value raises
+  # the likelihood without limit, so "higher" means nothing there. Only when
+  # every start collapses is a collapsed solution reported, with a warning.
+  if (max_iter > 0 && inherits(model_state$sm, "distal_continuous")) {
+    cs <- identical(model_state$sm$variances, "class_specific")
+    collapsed <- function(sm) cs && length(.step3_collapsed_classes(sm, Y_clean, w_s)) > 0
+    polish <- function(sm, maxit = .qn_maxit) {
+      p <- .step3_outcome_polish(sm, Y_clean, A1, C_row_norm, w_s, pi_step3,
+                                 maxit = maxit)
+      if (is.null(p)) return(sm)
+      pi_step3 <<- p$pi
+      p$sm
+    }
+    climb <- function(sm, tol, n = max_iter) {
+      prev <- -Inf
+      for (it in seq_len(n)) {
+        e <- step3_e(sm)
+        if (it > 1 && abs(e$current_ll - prev) < tol) break
+        prev <- e$current_ll
+        sm <- m_step(sm, Y_clean, e$W, weights = w_s)
+        pi_step3 <<- colSums(e$W * w_s) / sum(w_s)
+      }
+      sm
+    }
+    point <- function(sm) list(sm = sm, pi = pi_step3, ll = step3_e(sm)$current_ll)
+    first <- list(sm = model_state$sm, pi = pi_step3, ll = current_ll)
+    pi0 <- colSums(A1 * w_s) / sum(w_s)
+    y_obs <- Y_clean[!is.na(Y_clean[, 1]), 1]
+    v_obs <- stats::var(y_obs)
+
+    # Stage 1: short climbs from the random starts.
+    old_seed <- if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+      get(".Random.seed", envir = globalenv())
+    set.seed(.step3_cont_seed)
+    draws <- lapply(seq_len(.step3_cont_starts), function(r)
+      sample(unique(y_obs), K, replace = length(unique(y_obs)) < K))
+    if (is.null(old_seed)) rm(".Random.seed", envir = globalenv()) else
+      assign(".Random.seed", old_seed, envir = globalenv())
+    stage1 <- lapply(draws, function(mu) {
+      sm <- first$sm
+      sm$parameters$means[, 1] <- mu
+      sm$parameters$covariances[, 1] <- v_obs
+      pi_step3 <<- pi0
+      point(climb(sm, abs_tol, .step3_cont_stage1))
+    })
+    stage1 <- Filter(function(x) is.finite(x$ll) && !collapsed(x$sm), stage1)
+    stage1 <- stage1[order(-vapply(stage1, `[[`, 0, "ll"))]
+    cands <- utils::head(stage1, .step3_cont_final)
+    if (cs) {
+      sm_eq <- first$sm
+      sm_eq$variances <- "equal"
+      sm_eq <- m_step(init_params(sm_eq, Y_clean, A1), Y_clean, A1, weights = w_s)
+      pi_step3 <- pi0
+      sm_eq <- climb(sm_eq, .step3_em_handover)
+      sm_eq$variances <- "class_specific"
+      cands <- c(list(point(polish(sm_eq, maxit = .step3_alt_finish_maxit))), cands)
+    }
+    # Stage 2: each candidate climbed to abs_tol; the full finish is spent
+    # only on the end point that is kept.
+    ends <- lapply(cands, function(x) { pi_step3 <<- x$pi; point(climb(x$sm, abs_tol)) })
+    ends <- Filter(function(x) is.finite(x$ll) && !collapsed(x$sm), ends)
+    best <- if (length(ends)) ends[[which.max(vapply(ends, `[[`, 0, "ll"))]]
+    first_ok <- !collapsed(first$sm)
+    if (!is.null(best) && (!first_ok || best$ll > first$ll + 1e-6)) {
+      pi_step3 <- best$pi
+      sm_best <- polish(best$sm)
+      e_best <- step3_e(sm_best)
+      model_state$sm <- sm_best
+      W <- e_best$W; ll_case <- e_best$ll_case; current_ll <- e_best$current_ll
+    } else {
+      model_state$sm <- first$sm; pi_step3 <- first$pi
+    }
+    .warn_step3_collapsed(model_state$sm, Y_clean, w_s)
   }
 
   # With max_iter = 0 the loop never ran: take one E-step at the start so the
@@ -795,7 +923,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
 # both sides since each row of A1 sums to one. Returns the finished
 # structural model and class sizes, or NULL when the finish is unavailable or
 # gains nothing over the EM point.
-.step3_outcome_polish <- function(sm, Y, A1, Cn, w, pk) {
+.step3_outcome_polish <- function(sm, Y, A1, Cn, w, pk, maxit = .qn_maxit) {
   K  <- length(pk)
   pq <- .qn_pack_sm(sm)
   if (is.null(pq) || !length(pq$par) || K < 2L) return(NULL)
@@ -836,6 +964,28 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
       v <- at(th)
       Reduce(`+`, lapply(seq_len(K), function(k)
         v$st$Q[, k] * v$d$G[[k]][, idx, drop = FALSE]))
+    } else if (inherits(sm, "distal_continuous"))
+    # A lone normal outcome's scores in closed form. With Q the case's share
+    # of each class (the step-3 E-step's W), over (size logits, means, log
+    # SDs): Q_ij - pi_j sum_k Q_ik, Q_ik (y - mu_k) / v_k and
+    # Q_ik ((y - mu_k)^2 / v_k - 1), the last summed over the classes when the
+    # variance is shared. A case missing the outcome scores on the sizes only.
+    function(th, idx) {
+      s  <- .qn_unpack_sm(sm, th[-ia])
+      pk <- sizes(th)
+      mu <- s$parameters$means[, 1]
+      v  <- s$parameters$covariances[, 1]
+      ls <- log_likelihood(s, Y)
+      J  <- sweep(exp(ls - .row_max(ls)), 2, pk, "*")
+      Q  <- J * ((A1 / pmax(J %*% Cn, 1e-300)) %*% t(Cn))
+      y  <- Y[, 1]
+      ok <- !is.na(y)
+      R  <- outer(ifelse(ok, y, 0), mu, "-")
+      Gm <- Q * sweep(R, 2, v, "/") * ok
+      Gs <- Q * (sweep(R^2, 2, v, "/") - 1) * ok
+      if (identical(s$variances, "equal")) Gs <- matrix(rowSums(Gs), ncol = 1L)
+      Ga <- Q[, ia, drop = FALSE] - outer(rowSums(Q), pk[ia])
+      cbind(Ga, Gm, Gs)[, idx, drop = FALSE]
     }
   # With the exact curvature in hand (.step3_cat_info(), one pass over the
   # data, plus the outcome prior's), the finish takes Newton steps from its
@@ -852,7 +1002,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
          })
   r  <- tryCatch(.qn_finish(case_ll, w, par0, prior = prior, kind = kind,
                             scores = scores, gtol_stop = .qn_gtol_stop_fd,
-                            curvature = curvature),
+                            curvature = curvature, maxit = maxit),
                  error = function(e) NULL)
   if (is.null(r) || !is.finite(r$value) || !is.finite(v0) || r$value <= v0)
     return(NULL)

@@ -1,5 +1,35 @@
 # mixtureEM (development version)
 
+## A continuous distal outcome under ML: several starts, and a warning when a class collapses
+
+* `add_outcome(correction = "ML")` on a continuous outcome (and
+  `fit_mixture()`'s three-step outcome under ML) now searches from several
+  starts instead of one: twenty random ones, the best two climbed to the
+  end, and, with `variances = "class_specific"`, the shared-variance
+  model's maximum with its variances freed. From its single start the
+  search could stop well below the maximum when the outcome is far from
+  normal within the classes, a floor of zeros or a long tail. On simulated
+  floored outcomes the log-likelihood rose by 1.6 to 100 and class means
+  moved by up to 5.8; on one growth mixture with an outcome half of whose
+  values are zero it rose by 2.7 (class mean 1.62 to 1.05) and on another
+  by 14.6. Wherever the old start already reached the maximum, which was
+  every outcome near normality, nothing moves (log-likelihoods within
+  2e-10). The starts use their own seed and leave the session's random
+  numbers untouched, so results are reproducible. The step is faster than
+  before, because its final climb now uses the exact gradient.
+* With `variances = "class_specific"` a class's variance can shrink onto a
+  value many cases share, where the likelihood has no upper bound. Such a
+  solution is now never preferred to one without a collapsed class, and
+  when every start collapses, `add_outcome()` warns that the class's mean
+  is not an estimate and points to `correction = "BCH"` or
+  `variances = "equal"`. Before, it reported that class silently.
+  Fits with `correction = "BCH"`, with a categorical outcome, or with
+  outcome covariates are unchanged.
+* `?add_outcome` has a new section, "The outcome as a covariate of class
+  membership", on relating classes to a distal outcome by entering the
+  outcome as a covariate (Lanza, Tan & Bray, 2013): what that approach
+  assumes, and how each such analysis maps to an `add_outcome()` call.
+
 ## `link_models()`: survey designs, a test of association, new cases and a methods paragraph
 
 * `link_models()` takes `strata` and `cluster` (and sampling weights through

@@ -457,3 +457,27 @@ test_that("the ML step-3 sandwich of a categorical outcome has exact derivatives
     expect_equal(I0$H, t(I0$H))
   }
 })
+
+test_that("the ML search for a continuous outcome leaves the session's random numbers alone", {
+  d <- .sim_step3_data()
+  fit <- suppressMessages(suppressWarnings(fit_mixture(d$items, n_classes = 2,
+    measurement = "binary", n_init = 3, random_state = 1)))
+  set.seed(7); before <- runif(3)
+  set.seed(7)
+  for (v in c("equal", "class_specific"))
+    suppressMessages(suppressWarnings(add_outcome(fit, d$bmi, outcome_type = "continuous",
+      correction = "ML", variances = v)))
+  expect_identical(runif(3), before)
+})
+
+test_that("a collapsed outcome variance is flagged and warned about", {
+  y  <- matrix(c(rep(0, 40), rnorm(60, 2)), ncol = 1)
+  w  <- rep(1, 100)
+  sm <- list(parameters = list(means = matrix(c(0, 2, 2.5), 3),
+                               covariances = matrix(c(1e-6, 1, 0.8), 3)))
+  expect_identical(.step3_collapsed_classes(sm, y, w), 1L)
+  expect_warning(.warn_step3_collapsed(sm, y, w), "class 1 has collapsed")
+  sm$parameters$covariances[1] <- 0.05
+  expect_length(.step3_collapsed_classes(sm, y, w), 0L)
+  expect_silent(.warn_step3_collapsed(sm, y, w))
+})

@@ -605,6 +605,29 @@ add_covariates <- function(fit, predictors,
 #' agree (Little, 1992). For class predictors see "Missing predictors" in
 #' [add_covariates()].
 #'
+#' @section The outcome as a covariate of class membership:
+#' Lanza, Tan and Bray (2013) relate classes to a distal outcome differently:
+#' the outcome enters the latent class model as a covariate predicting class
+#' membership, and each class's outcome distribution is then recovered from
+#' that model by Bayes' theorem. Its logistic link between outcome and class is
+#' exactly right only when a continuous outcome is normal with the same
+#' variance in every class. When the classes differ in spread, its class means
+#' are biased, increasingly so as the variances drift apart, and its interval
+#' coverage is low even when they do not (Bakk & Vermunt, 2016). It also takes
+#' one outcome at a time, and because the outcome helps define the classes, the
+#' classes can shift from one outcome's analysis to the next.
+#'
+#' `add_outcome()` answers the same question with the classes held at the
+#' measurement model: `correction = "BCH"`, the default for a continuous
+#' outcome, assumes nothing about the outcome's distribution within a class and
+#' stayed unbiased in every condition Bakk and Vermunt (2016) studied, unequal
+#' variances included; `correction = "ML"`, the default for a categorical
+#' outcome, estimates the class-specific probabilities. An analysis written for
+#' the covariate approach maps one to one: each outcome is one `add_outcome()`
+#' call on the same fit, [summary()] gives the overall test that the class means
+#' or probabilities are equal, and [outcome_contrasts()] gives the class-by-class
+#' comparisons.
+#'
 #' @return A `mixture_model` with the distal-outcome model attached. Use
 #'   [summary()] for class-specific means or probabilities and their tests, and
 #'   [outcome_contrasts()] for which classes differ from which, rather than
@@ -631,6 +654,10 @@ add_covariates <- function(fit, predictors,
 #' Little, R. J. A. (1992). Regression with missing X's: A review.
 #' \emph{Journal of the American Statistical Association}, \emph{87}(420),
 #' 1227–1237. \doi{10.1080/01621459.1992.10476282}
+#'
+#' Lanza, S. T., Tan, X., & Bray, B. C. (2013). Latent class analysis with
+#' distal outcomes: A flexible model-based approach. \emph{Structural Equation
+#' Modeling}, \emph{20}(1), 1–26. \doi{10.1080/10705511.2013.742377}
 #'
 #' @seealso [outcome_contrasts()] for class-vs-class differences on the
 #'   outcome; [add_covariates()] for predictors of class membership;
