@@ -406,13 +406,28 @@
     .qn_pack_flat(sub$models[[nm]], map[[nm]] %||% integer(0))))
 }
 
+# How many coordinates .qn_pack_items(sub, items) packs. For unconstrained
+# nominal and ordinal items that is K (categories - 1) per item, counted
+# rather than packed: every unpack walks the blocks by these lengths, and
+# packing a block's log-ratios only to count them was a third of a nominal
+# latent transition model's finish. Anything else packs and counts.
+.qn_items_len <- function(sub, items) {
+  if (!is.null(items) && !inherits(sub, "nested") &&
+      .step1_family(sub) %in% c("multinoulli", "ordinal") &&
+      (.step1_family(sub) == "ordinal" ||
+         is.null(.constraints_pack_grids(sub, items))))
+    return(sub$n_components * sum(vapply(items, function(j)
+      length(.qn_cat_cols(sub, j)) - 1L, integer(1))))
+  .qn_len(.qn_pack_items(sub, items))
+}
+
 .qn_unpack_items <- function(sub, par, items) {
   if (!inherits(sub, "nested")) return(.qn_unpack_flat(sub, par, items))
   map <- .item_submodel_map(sub, items)
   at <- 0L
   for (nm in names(sub$models)) {
     it <- map[[nm]] %||% integer(0)
-    n  <- .qn_len(.qn_pack_flat(sub$models[[nm]], it))
+    n  <- .qn_items_len(sub$models[[nm]], it)
     sub$models[[nm]] <- .qn_unpack_flat(sub$models[[nm]], par[at + seq_len(n)], it)
     at <- at + n
   }
@@ -525,7 +540,7 @@
   }
   free <- .blocks_free_items(mm)
   for (b in seq_along(mm$models)) {
-    n <- .qn_len(.qn_pack_items(mm$models[[b]], free[[b]]))
+    n <- .qn_items_len(mm$models[[b]], free[[b]])
     mm$models[[b]] <- .qn_unpack_items(mm$models[[b]], par[at + seq_len(n)],
                                        free[[b]])
     at <- at + n

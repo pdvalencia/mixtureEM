@@ -961,9 +961,9 @@
 # carried over untouched, since the packing's round trip is exact only to the
 # last bit.
 .qn_lta_analytic_families <- c("bernoulli", "bernoulli_nan", "ordinal",
-                               "ordinal_nan", "gaussian_diag",
-                               "gaussian_diag_nan", "gaussian_unit",
-                               "gaussian_unit_nan")
+                               "ordinal_nan", "multinoulli", "multinoulli_nan",
+                               "gaussian_diag", "gaussian_diag_nan",
+                               "gaussian_unit", "gaussian_unit_nan")
 
 .qn_lta_measurement_fixed <- function(state)
   isTRUE(state$mm_fixed) || "mm" %in% state$frozen

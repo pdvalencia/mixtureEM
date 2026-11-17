@@ -58,13 +58,32 @@ test_that("ordinal items are labelled by item and category", {
   expect_true(all(is.finite(me$se)))
 })
 
-test_that("categorical items get estimates and a pointer to ordinal", {
+test_that("categorical items get the standard errors of the same model fitted as ordinal", {
+  # With a free threshold per status the ordinal model is the nominal one
+  # written in cumulative logits, and a nominal item is packed that way.
   X <- .lta_ordinal_sim(n = 150, Tn = 2)
-  fit <- suppressWarnings(fit_lta(X, n_statuses = 2, times = 2,
-    measurement = "categorical", n_init = 3, random_state = 1, n_cores = 1))
-  expect_message(me <- measurement_estimates(fit), "measurement = \"ordinal\"")
-  expect_true(all(is.na(me$se)))
-  expect_true(all(is.finite(me$estimate)))
+  fit <- function(meas) suppressWarnings(fit_lta(X, n_statuses = 2, times = 2,
+    measurement = meas, n_init = 3, random_state = 1, n_cores = 1))
+  fc <- fit("categorical"); fo <- fit("ordinal")
+  expect_equal(fc$metrics$ll, fo$metrics$ll, tolerance = 1e-8)
+  expect_false(isTRUE(fc$se$conditional))
+  mc <- measurement_estimates(fc, "hessian")
+  mo <- measurement_estimates(fo, "hessian")
+  expect_true(all(is.finite(mc$se)))
+  key <- function(d) paste(d$item, d$category, d$status, d$occasion)
+  mo <- mo[match(key(mc), key(mo)), ]
+  expect_equal(mc$estimate, mo$estimate, tolerance = 1e-6)
+  expect_equal(mc$se, mo$se, tolerance = 1e-5)
+  # The analytic scores against central differences of the log-likelihood.
+  lay <- .lta_par_layout(fc); par <- .lta_par_pack(fc, lay)
+  g <- colSums(fc$weights_vec * .lta_score_matrix(fc, X)$S)
+  fd <- vapply(seq_along(par), function(j) {
+    h <- 1e-5 * max(1, abs(par[j])); a <- par; a[j] <- a[j] + h
+    b <- par; b[j] <- b[j] - h
+    sum(fc$weights_vec * (.lta_ll_case(fc, X, a, lay) -
+                            .lta_ll_case(fc, X, b, lay))) / (2 * h)
+  }, numeric(1))
+  expect_lt(max(abs(g - fd)), 1e-5)
 })
 
 test_that("item covariates are refused and a stepwise fit reports step 1", {

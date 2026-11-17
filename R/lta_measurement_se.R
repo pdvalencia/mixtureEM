@@ -74,8 +74,9 @@
 
   packable <- .lta_par_packable(fit) && !isTRUE(fit$se$conditional)
   if (!packable) {
-    # No packing (nominal, count or mixed items): the estimates alone, and
-    # rows that are exactly the same number at every occasion read as one.
+    # No packing (count items, or a nominal fit made before nominal items
+    # were packed): the estimates alone, and rows that are exactly the same
+    # number at every occasion read as one.
     if (inherits(fit$mm$models[[1]], c("multinoulli", "multinoulli_nan")) &&
         is.null(fit$ri))
       message("Standard errors are not available for measurement = ",

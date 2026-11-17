@@ -974,10 +974,9 @@
       for (g in .lta_item_groups(state, j)) {
         grp <- g$grp; ks <- g$ks; nk <- length(ks)
         if (kind == "theta") {
-          cats <- .lta_block_sub(state, grp[1], at)$cats
+          Sj <- .lta_cat_info(.lta_block_sub(state, grp[1], at), at$jl %||% j)$S
           out[[length(out) + 1L]] <- c(list(kind = "theta", j = j, grp = grp,
-                                            ks = ks,
-                                            len = nk * (cats[at$jl %||% j] - 1L)),
+                                            ks = ks, len = nk * (Sj - 1L)),
                                        at)
           next
         }
@@ -996,14 +995,33 @@
   out
 }
 
-# Layout kind of a flat item family.
+# Layout kind of a flat item family. A nominal item without a random
+# intercept is packed as an ordinal one is, in the increment form of its
+# cumulative logits: any category probabilities with positive entries have
+# strictly falling cumulative sums, so the map is one-to-one and the item's
+# likelihood, prior and scores are the ordinal ones on the same table. Only
+# the table's columns differ (.lta_cat_info()).
 .lta_family_kind <- function(fam) {
   if (fam %in% c("bernoulli", "bernoulli_nan")) "rho"
-  else if (fam %in% c("ordinal", "ordinal_nan")) "theta"
+  else if (fam %in% c("ordinal", "ordinal_nan", "multinoulli",
+                      "multinoulli_nan")) "theta"
   else if (fam %in% c("gaussian_diag", "gaussian_diag_nan",
                       "gaussian_unit", "gaussian_unit_nan")) "mu"
   else stop("`.lta_par_layout()` does not recognise measurement ",
             "family '", fam, "'.", call. = FALSE)
+}
+
+# Item jl's number of categories and its columns of the `pis` table, for an
+# ordinal sub-model (ragged columns) or a nominal one (`max_val` columns per
+# item, its own categories first), and its threshold block, K x (S - 1).
+.lta_cat_info <- function(m, jl) {
+  if (inherits(m, c("multinoulli", "multinoulli_nan")))
+    return(list(S = .multinoulli_cats(m)[jl], cols = .multinoulli_item_cols(m, jl)))
+  list(S = m$cats[jl], cols = .ordinal_pis_cols(m$cats, jl))
+}
+.lta_cat_theta <- function(m, jl) {
+  ci <- .lta_cat_info(m, jl)
+  .ordinal_theta_from_pis(m$parameters$pis[, ci$cols, drop = FALSE], ci$S)
 }
 
 # The flat sub-model at occasion `tt` that holds a layout block's item, and the
@@ -1095,10 +1113,9 @@
         cols <- .ordinal_theta_cols(state$ri$cats, b$j)
         as.vector(state$ri$theta[, cols, drop = FALSE])
       } else {
-        m    <- .lta_block_sub(state, b$grp[1], b)
-        cols <- .ordinal_theta_cols(m$cats, .lta_block_col(b))
-        as.vector(.ordinal_theta_from_pis(m$parameters$pis, m$cats)[
-          b$ks %||% seq_len(K), cols, drop = FALSE])
+        m <- .lta_block_sub(state, b$grp[1], b)
+        as.vector(.lta_cat_theta(m, .lta_block_col(b))[b$ks %||% seq_len(K), ,
+                                                       drop = FALSE])
       },
       alpha  = state$ri$A[, b$j],
       lambda = state$ri$L[b$j, ],
@@ -1191,14 +1208,12 @@
       cols <- .ordinal_theta_cols(cats, b$j)
       state$ri$theta[, cols] <- matrix(v, K, cats[b$j] - 1L)
     } else if (b$kind == "theta") {
-      m    <- .lta_block_sub(state, b$grp[1], b)
-      cats <- m$cats
-      jl   <- .lta_block_col(b)
-      Sj   <- cats[jl]
+      ci   <- .lta_cat_info(.lta_block_sub(state, b$grp[1], b), .lta_block_col(b))
+      Sj   <- ci$S
       ks   <- b$ks %||% seq_len(K)
       theta_j <- matrix(v, length(ks), Sj - 1L)
       probs   <- .ordinal_cat_probs(theta_j, shift = 0, cats_j = Sj)
-      cols    <- .ordinal_pis_cols(cats, jl)
+      cols    <- ci$cols
       for (tt in b$grp) {
         m <- .lta_block_sub(state, tt, b)
         m$parameters$pis[ks, cols] <- probs
@@ -1797,11 +1812,8 @@
       # Non-RI ordinal: the single-node case of the RI arm above (shift = 0),
       # mirroring .lta_log_prior()'s own ordinal arm exactly (fact (j)).
       m    <- .lta_block_sub(state, b$grp[1], b)
-      cats <- m$cats
-      Sj   <- cats[.lta_block_col(b)]
-      cols <- .ordinal_theta_cols(cats, .lta_block_col(b))
-      theta_j <- .ordinal_theta_from_pis(m$parameters$pis, cats)[, cols,
-                                                                  drop = FALSE]
+      Sj   <- .lta_cat_info(m, .lta_block_col(b))$S
+      theta_j <- .lta_cat_theta(m, .lta_block_col(b))
       occ   <- .lta_prior_occasions(state, b$grp, b$j)
       mj    <- .lta_ordinal_prior_marginal(state, X, b$j, Sj, occ)
       rows  <- if (length(occ)) .lta_prior_rows(state, occ[1], b$j) else integer(0)

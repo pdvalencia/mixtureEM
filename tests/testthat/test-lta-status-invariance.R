@@ -101,10 +101,13 @@ test_that("a nominal fit keeps the tie through the finish", {
               invariant_statuses = 1, standard_errors = FALSE)
   expect_equal(unname(f$mm$models[[1]]$parameters$pis[1, ]),
                unname(f$mm$models[[2]]$parameters$pis[1, ]))
-  # The finish declines this model, so the fit is EM's own.
+  # The finish climbs on the tied cells' own coordinates (a nominal item is
+  # packed as cumulative-logit increments, one block per tied group), so it
+  # ends no lower than EM and with the same parameter count.
   em <- .fit_s(X, "categorical", measurement_invariance = "partial",
                invariant_statuses = 1, standard_errors = FALSE, refine = FALSE)
-  expect_equal(f$metrics$ll, em$metrics$ll, tolerance = 1e-10)
+  expect_gte(f$metrics$ll, em$metrics$ll - 1e-8)
+  expect_identical(f$n_params, em$n_params)
 })
 
 test_that("a means-only tie keeps a variance per occasion", {

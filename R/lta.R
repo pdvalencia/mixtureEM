@@ -3617,14 +3617,26 @@ fit_lta <- function(indicators,
 # has to decide deliberately whether it supports the polish, not just the
 # packing.
 .lta_scores_full <- function(state) {
-  .lta_scores_supported(state) &&
-    all(.lta_item_families(state) %in% .lta_packable_families)
+  .lta_scores_supported(state) && .lta_families_packable(state)
+}
+
+# Every item family is one the packing knows. A nominal emission held fixed
+# (a three-step's step 3, whose "item" is each occasion's assigned status
+# with its classification-error table) stays outside: its variance is the
+# three-step's own (R/lta_threestep.R), formed from the structural scores,
+# and only estimated nominal items are packed (.lta_family_kind()).
+.lta_families_packable <- function(state) {
+  fam <- .lta_item_families(state)
+  if (isTRUE(state$mm_fixed) &&
+      any(fam %in% c("multinoulli", "multinoulli_nan"))) return(FALSE)
+  all(fam %in% .lta_packable_families)
 }
 
 # The item families the packing, the score matrix and the penalty know.
 .lta_packable_families <- c("bernoulli", "bernoulli_nan", "gaussian_diag",
                             "gaussian_diag_nan", "gaussian_unit",
-                            "gaussian_unit_nan", "ordinal", "ordinal_nan")
+                            "gaussian_unit_nan", "ordinal", "ordinal_nan",
+                            "multinoulli", "multinoulli_nan")
 
 # The flat item families of the occasion model: its own class, or, for a
 # mixed (`nested`) occasion model, each sub-model's.
@@ -3647,7 +3659,7 @@ fit_lta <- function(indicators,
 .lta_par_packable <- function(state) {
   if (!.lta_scores_supported(state)) return(FALSE)
   if (!is.null(state$ri)) return(TRUE)
-  all(.lta_item_families(state) %in% .lta_packable_families)
+  .lta_families_packable(state)
 }
 
 # The n x p matrix of case-level scores, one column per free parameter, on the
@@ -4073,7 +4085,7 @@ fit_lta <- function(indicators,
   # parameters sit at the item's own column there (`jl`). The data column is
   # always the item's place in the occasion's block of X.
   m1 <- state$mm$models[[1]]
-  if (all(.lta_item_families(state) %in% .lta_packable_families)) {
+  if (.lta_families_packable(state)) {
   conditional <- FALSE
   for (j in seq_len(J)) {
     own <- .item_owner(m1, j)
@@ -4146,18 +4158,17 @@ fit_lta <- function(indicators,
           add_block(s_v[, ks, drop = FALSE], NULL, NULL,
                     sprintf("log_sd[item %d]", j))
       }
-  } else if (fam %in% c("ordinal", "ordinal_nan")) {
+  } else if (fam %in% c("ordinal", "ordinal_nan", "multinoulli",
+                        "multinoulli_nan")) {
     # Non-RI ordinal: the single-"node" case of the RI arm above (shift = 0,
     # one status-posterior `gam[[tt]]` in place of a node-and-status joint
     # posterior), so it reuses the same .ordinal_theta_score_block() helper.
+    # A nominal item is packed the same way (.lta_family_kind(), R/lta_core.R).
       for (g in .lta_item_groups(state, j)) {
         grp <- g$grp; ks <- g$ks
         m       <- sub_at(grp[1])
-        cats    <- m$cats
-        Sj      <- cats[jl]
-        cols    <- .ordinal_theta_cols(cats, jl)
-        theta_j <- .ordinal_theta_from_pis(m$parameters$pis, cats)[, cols,
-                                                                    drop = FALSE]
+        Sj      <- .lta_cat_info(m, jl)$S
+        theta_j <- .lta_cat_theta(m, jl)
         s <- matrix(0, nr, K * (Sj - 1L))
         for (tt in grp) {
           xj <- X[, .time_block_cols(tt, J)[j]]

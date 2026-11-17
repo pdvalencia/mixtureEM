@@ -72,6 +72,26 @@
   standard errors move only in their seventh significant digit or beyond.
   A random-intercept model keeps the old route.
 
+## Latent transition models with nominal items: standard errors, and minutes become seconds
+
+* `fit_lta(measurement = "categorical")` without a random intercept now
+  reports standard errors for every parameter, item parameters included
+  (`measurement_estimates()`), and its transition standard errors are the
+  full observed-information ones rather than conditional on the item
+  parameters. A nominal item's category probabilities are carried as the
+  cumulative logits of its categories with a free set of thresholds per
+  status, which describes any set of category probabilities, so the model,
+  its likelihood and its estimates are unchanged: the same data fitted as
+  `"categorical"` and as `"ordinal"` give the same log-likelihood and the
+  same item standard errors.
+* The same change gives these models the finishing climb with exact
+  derivatives that the other item types already had. A 400-case model with
+  items free over occasions took 368 s and now takes 3.7 s, reaching the
+  same log-likelihood; before, the climb ran out of iterations along a flat
+  ridge and the fit was reported as not converged. Estimates can move by
+  the small amount the old climb stopped short of the maximum.
+* A three-step model's step 3 is unchanged.
+
 ## Faster standard errors and finishing for cross-sectional models
 
 * `measurement_estimates()`, `growth_estimates()` and the one-step class
