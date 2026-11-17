@@ -140,6 +140,24 @@ time_blocks_model <- function(n_components, n_items, n_times,
   map
 }
 
+# The flat sub-model that owns item j of `m`, and j's index inside it. For a
+# flat `m` that is `m` itself at j; for a `nested` one (mixed measurement), the
+# sub-model .item_submodel_map() names, at its local index. `name` is NULL for
+# a flat `m`, so .item_owner_set() writes back to the right level either way.
+.item_owner <- function(m, j) {
+  if (!inherits(m, "nested")) return(list(m = m, jl = as.integer(j), name = NULL))
+  map <- .item_submodel_map(m, j)
+  nm  <- names(map)[1L]
+  list(m = m$models[[nm]], jl = map[[nm]], name = nm)
+}
+
+# Write a modified owner (from .item_owner()) back into `m`.
+.item_owner_set <- function(m, own, sub) {
+  if (is.null(own$name)) return(sub)
+  m$models[[own$name]] <- sub
+  m
+}
+
 # Copy the parameter columns of the given items from `src` into `dst`. For a
 # `nested` src (a mixed-measurement sub-model), this recurses through
 # .item_submodel_map() so a constrained item is copied inside its own
@@ -200,8 +218,9 @@ init_params.blocks <- function(model_state, X, resp, random_state = NULL, ...) {
     Bn  <- model_state$n_blocks
     m1  <- model_state$models[[1]]
     src <- vapply(inv, function(j) {
+      o <- .item_owner(m1, j)
       p <- unlist(lapply(c("pis", "means", "covariances"), function(nm)
-        m1$parameters[[nm]][, .item_param_cols(m1, j)]))
+        o$m$parameters[[nm]][, .item_param_cols(o$m, o$jl)]))
       if (all(is.finite(p))) return(1L)
       seen <- vapply(seq_len(Bn), function(b)
         any(!is.na(X[, .time_block_cols(b, J)[j]])), logical(1))

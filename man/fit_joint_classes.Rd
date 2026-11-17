@@ -37,10 +37,10 @@ per case, the same cases in the same order. Missing values are allowed.}
 \code{"ordinal"} (ordered categories coded from 0 or from 1) or \code{"continuous"}
 (a mean and a variance for each item in each class, so two latent profile
 variables can be linked). A binary and an ordinal side are fitted together
-as ordinal items, which for a two-category item is the same model. Both
-sides continuous is available; a continuous side beside a binary or
-ordinal one is not yet, and \code{predictors_items} takes binary and ordinal
-items only. Under the default priors a continuous item's variances carry
+as ordinal items, which for a two-category item is the same model. A
+continuous side may sit beside a continuous, binary or ordinal one; each
+side keeps its own item model. \code{predictors_items} takes binary and
+ordinal items only. Under the default priors a continuous item's variances carry
 the prior described under \code{bayes_constants} in \code{\link[=fit_mixture]{fit_mixture()}}, which
 keeps a class from collapsing onto a single value of an item.}
 

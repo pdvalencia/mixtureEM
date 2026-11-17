@@ -585,10 +585,122 @@ test_that("continuous items: summary, step 1 and refusals", {
                                                  step1 = list(x = la, y = la)), cont)),
                "must be fit_mixture() fits", fixed = TRUE)
 
-  expect_error(fit_joint_classes(d$A, d$S, measurement_x = "continuous"),
-               "continuous side beside a binary or ordinal one")
   expect_error(do.call(fit_joint_classes, c(list(d$A, d$S,
                          predictors_items = list(a1 = data.frame(z = rnorm(300)))),
                          cont)),
                "binary and ordinal items only")
+})
+
+# A continuous side beside a binary or ordinal one: each occasion holds a mixed
+# block (continuous sub-model for x's items, binary/ordinal for y's).
+sim_joint_mixed <- function(n, K1, K2, Ja, Js, seed, cats = 2, miss = 0,
+                            sep = 1) {
+  set.seed(seed)
+  x <- sample(seq_len(K1), n, TRUE)
+  y <- vapply(x, function(a) sample(seq_len(K2), 1, prob = c(4, rep(1, K2 - 1))[
+    (seq_len(K2) - a) %% K2 + 1]), integer(1))
+  A <- sapply(seq_len(Ja), function(j) rnorm(n, sep * c(0, 1.6, 0.8)[x], 1))
+  S <- sapply(seq_len(Js), function(j) {
+    u <- runif(n)
+    if (cats == 2) as.integer(u < c(0.85, 0.15, 0.5)[y])
+    else 1L + (u > c(0.7, 0.15, 0.3)[y]) + (u > c(0.9, 0.5, 0.8)[y])
+  })
+  if (miss > 0) S[matrix(runif(n * Js) < miss, n)] <- NA
+  list(A = A, S = S)
+}
+
+test_that("a continuous side beside a binary one: the two separate analyses, and the full scores", {
+  # Separated, so plain ML on the profile side has a maximum to reach.
+  d <- sim_joint_mixed(400, 3, 2, 4, 5, seed = 71, miss = 0.1, sep = 2.5)
+  off <- list(smoothing = 0, bayes_constants = list(categorical = 0, variances = 0))
+  f0 <- do.call(fit_joint_classes, c(list(d$A, d$S, n_x = 3, n_y = 2,
+                                          measurement_x = "continuous",
+                                          association = "none", n_init = 5,
+                                          random_state = 2), off))
+  expect_true(f0$joint_stacked)
+  expect_s3_class(f0$mm$models[[1]], "nested")
+  la <- fit_mixture(d$A, n_classes = 3, measurement = "continuous",
+                    variances_equal = FALSE, n_init = 5, random_state = 2,
+                    smoothing = 0, bayes_constants = list(variances = 0))
+  ls <- fit_mixture(d$S, n_classes = 2, measurement = "binary", n_init = 5,
+                    random_state = 2, smoothing = 0,
+                    bayes_constants = list(categorical = 0))
+  expect_equal(f0$metrics$ll, la$metrics$ll + ls$metrics$ll, tolerance = 1e-5)
+  # (3 - 1) x + (2 - 1) y + 2 x 3 x 4 means and variances + 2 x 5 probabilities.
+  expect_equal(f0$n_params, 37)
+
+  # With the association: every parameter is scored (no conditional SEs),
+  # and the analytic scores are the derivatives of the likelihood.
+  f <- do.call(fit_joint_classes, c(list(d$A, d$S, n_x = 3, n_y = 2,
+                                         measurement_x = "continuous",
+                                         n_init = 3, random_state = 2), off))
+  expect_true(.lta_par_packable(f))
+  expect_true(all(is.finite(f$association$se)))
+  X <- as.matrix(f$data); w <- f$weights_vec
+  layout <- .lta_par_layout(f)
+  par <- .lta_par_pack(f, layout)
+  sc <- .lta_score_matrix(f, X)
+  expect_equal(ncol(sc$S), length(par))
+  expect_false(sc$conditional)
+  analytic <- colSums(sweep(sc$S, 1, w, "*"))
+  at <- function(v) sum(w * .lta_ll_case(f, X, v, layout))
+  eps <- 1e-5
+  for (i in unique(round(seq(1, length(par), length.out = 12)))) {
+    up <- dn <- par; up[i] <- up[i] + eps; dn[i] <- dn[i] - eps
+    fd <- (at(up) - at(dn)) / (2 * eps)
+    expect_lt(abs(analytic[i] - fd) / max(1, abs(fd)), 1e-4)
+  }
+  # The round trip through the packed vector is exact.
+  expect_equal(.lta_par_pack(.lta_par_unpack(par, f, layout), layout), par,
+               tolerance = 1e-10)
+})
+
+test_that("a mixed pair under the default priors: one objective, none of it on the padding", {
+  d <- sim_joint_mixed(400, 3, 2, 4, 5, seed = 72)
+  g <- fit_joint_classes(d$A, d$S, n_x = 3, n_y = 2, measurement_x = "continuous",
+                         n_init = 2, random_state = 3, standard_errors = FALSE)
+  X  <- as.matrix(g$data)
+  lp <- .lta_log_prior(g, X, alpha = 1)
+  expect_true(is.finite(lp))
+  expect_equal(.lta_penalty(g, X, .lta_par_layout(g), 1)$value, lp,
+               tolerance = 1e-8)
+  # The padded y class (3) carries no prior on y's items.
+  moved <- g
+  for (t in 1:2) moved$mm$models[[t]]$models$binary$parameters$pis[3, ] <- 0.9
+  expect_equal(.lta_log_prior(moved, X, 1), lp, tolerance = 1e-12)
+})
+
+test_that("binary/ordinal beside continuous: summary, coding, step 1", {
+  d <- sim_joint_mixed(300, 2, 3, 3, 4, seed = 73, cats = 3)
+  colnames(d$A) <- paste0("a", 1:3); colnames(d$S) <- paste0("s", 1:4)
+  f <- fit_joint_classes(d$A, d$S, n_x = 2, n_y = 3, measurement_x = "continuous",
+                         measurement_y = "ordinal", n_init = 2, random_state = 1,
+                         standard_errors = FALSE)
+  out <- capture.output(tab <- measurement_summary(f))
+  expect_true(any(grepl("item means and variances by x class", out)))
+  expect_true(any(grepl("item response probabilities by y class", out)))
+  expect_equal(nrow(tab), 3 * 2 * 2 + 4 * 3 * 3)
+  r <- tab[tab$item == "s2" & tab$class == 1 & tab$parameter == "probability", ]
+  expect_equal(sum(r$estimate), 1, tolerance = 1e-10)
+  expect_equal(tab$overall[tab$item == "a1" & tab$parameter == "mean"][1],
+               mean(d$A[, 1]))
+
+  # Binary x beside continuous y; a 1/2-coded binary side is the same fit.
+  e <- sim_joint_mixed(300, 2, 2, 3, 4, seed = 74)
+  b01 <- fit_joint_classes(e$S, e$A, measurement_y = "continuous", n_init = 2,
+                           random_state = 1, standard_errors = FALSE)
+  b12 <- fit_joint_classes(e$S + 1L, e$A, measurement_y = "continuous", n_init = 2,
+                           random_state = 1, standard_errors = FALSE)
+  expect_equal(b12$metrics$ll, b01$metrics$ll, tolerance = 1e-8)
+
+  # Two-step: step 1 is a profile analysis and a class analysis.
+  t2 <- fit_joint_classes(e$S, e$A, measurement_y = "continuous", n_steps = 2,
+                          n_init = 2, random_state = 1)
+  expect_identical(t2$n_steps, 2L)
+  expect_true(is.finite(t2$association$se[1]))
+  lb <- fit_mixture(e$S, n_classes = 2, measurement = "binary", n_init = 2,
+                    random_state = 1)
+  expect_error(fit_joint_classes(e$S, e$A, measurement_y = "continuous",
+                                 n_steps = 2, step1 = list(x = lb, y = lb)),
+               "(continuous), as this fit is", fixed = TRUE)
 })

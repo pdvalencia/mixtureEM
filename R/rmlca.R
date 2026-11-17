@@ -390,10 +390,13 @@ fit_rmlca <- function(indicators,
           "unidentified."), j), call. = FALSE)
     }
   } else if (is.list(sub_model)) {
-    # Mixed block: resolve each sub-block against the first occasion's columns
-    # so that block-wise FIML upgrading matches the data actually seen there.
+    # Mixed block: resolve each sub-block against every occasion's columns
+    # stacked, so a sub-block missing anywhere gets its FIML family. Resolved
+    # on occasion 1 alone, a sub-block complete there and missing later (the
+    # joint model's stacked layout leaves each side all missing at the other
+    # occasion) kept its complete-data family and every likelihood came out NA.
     sub_model <- .resolve_emission_descriptor(
-      measurement, X[, .time_block_cols(1L, n_items), drop = FALSE])
+      measurement, .stack_blocks(X, n_items, n_times))
     # A categorical sub-block's items get their counts pooled over occasions
     # here too; left to each occasion's own data, a category one occasion
     # happens not to use would change that occasion's response space.

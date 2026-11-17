@@ -12,8 +12,16 @@
   under plain maximum likelihood with no association and no covariates it
   is the two separate latent profile analyses with class-varying variances.
   Both identities hold exactly. Missing item values are handled by full-information maximum
-  likelihood. Not yet available: a continuous side beside a binary or
-  ordinal one, and `predictors_items` on continuous items.
+  likelihood. `predictors_items` takes binary and ordinal items only.
+* A continuous side may also sit beside a binary or an ordinal one
+  (`measurement_x = "continuous", measurement_y = "binary"`, or the other
+  way round). Each side keeps its own item model: the occasion model is a
+  mixed block, a continuous sub-model for one variable's items and a
+  binary or ordinal one for the other's. Under plain maximum likelihood with
+  no association and no covariates the fit is the latent profile analysis
+  of one side plus the latent class analysis of the other, exactly. Standard
+  errors are the full observed-information ones, every item parameter
+  included. A binary side coded 1/2 is read as 0/1.
 * The default variance prior keeps a class from collapsing onto one value of
   an item, where the likelihood has no upper bound. On simulated data with a
   small class or an item with a floor, every plain maximum-likelihood
@@ -22,6 +30,47 @@
   available but should be read with that in mind.
 * Nothing changes for categorical items: the starting values and the prior
   of every existing model are as before.
+
+## `fit_lta()` with a mixed item block: three fixes
+
+* Sorting the statuses by size (`order_by_size = TRUE`, the default)
+  reordered the status sizes and the transition matrices but left a mixed
+  block's item parameters where they were. Whenever the search found the
+  statuses in another order than their sizes, each status was reported with
+  another status's item means, variances and probabilities. On a simulated
+  two-status example, five starts in six showed the larger status (78% of
+  the cases, whose continuous items average 0.05) with an item mean of
+  2.9. The fitted model and its log-likelihood were right; the item table
+  was attached to the wrong status labels. It is now permuted with the rest.
+* A mixed block's sub-models took their missing-data form from the first
+  occasion only, so a continuous item complete there and missing later gave
+  every start a log-likelihood that was not a number, and the fit stopped
+  with "Every random start failed". Every occasion is now read.
+* A mixed block of binary, ordinal and continuous items is now packed and
+  scored item by item: its standard errors are the observed-information
+  ones (they were the outer product of the case scores, conditional on the
+  measurement model) and the fit gets the same finishing climb as a model
+  with one item type. Under the default priors, with the items held equal
+  across occasions (the default), the prior of a mixed block could not be
+  priced, so EM stopped and the starts were ranked on the plain
+  log-likelihood rather than on the objective EM climbs; it is priced now.
+  On three simulated two-status data sets with 5% missing values the
+  estimates moved by at most 0.001 and the log-likelihood by less than
+  0.001. `measurement_summary()` shows the overall column for a mixed
+  block.
+
+## Faster standard errors for latent transition models under a prior
+
+* The prior's curvature in a latent transition model's standard errors is
+  now taken by differencing the prior's analytic gradient (2p evaluations
+  for p parameters) instead of the log-prior itself (2p(p + 1)). On
+  50,000-case joint models with default settings the whole fit took 58.8 s
+  instead of 94.5 s (two continuous sides) and 82.0 s instead of 161.1 s
+  (continuous beside binary). The two routes agree to 1e-7 on every model
+  compared (binary, ordinal, continuous and mixed items, with and without
+  covariates), the size of the old route's own differencing error, so
+  standard errors move only in their seventh significant digit or beyond.
+  A random-intercept model keeps the old route.
 
 ## A continuous distal outcome under ML: several starts, and a warning when a class collapses
 

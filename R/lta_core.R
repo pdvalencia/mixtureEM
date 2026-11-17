@@ -957,39 +957,67 @@
     if (!is.null(state$Z_ri))
       out[[length(out) + 1L]] <- list(kind = "ri_beta", len = ncol(state$Z_ri))
   } else {
-    fam <- class(state$mm$models[[1]])[1]
-    kind <- if (fam %in% c("bernoulli", "bernoulli_nan")) "rho"
-            else if (fam %in% c("ordinal", "ordinal_nan")) "theta"
-            else if (fam %in% c("gaussian_diag", "gaussian_diag_nan",
-                                "gaussian_unit", "gaussian_unit_nan")) "mu"
-            else stop("`.lta_par_layout()` does not recognise measurement ",
-                     "family '", fam, "'.", call. = FALSE)
+    # The kind is the family of the sub-model that owns item j: one family for
+    # a flat occasion model, one per item for a mixed (`nested`) one, whose
+    # blocks also carry the owning sub-model (`sub`) and the item's index
+    # inside it (`jl`); .lta_block_sub() reads them.
+    m1 <- state$mm$models[[1]]
+    mixed <- inherits(m1, "nested")
     # One block per group of cells sharing a parameter vector
     # (.lta_item_groups()): `ks` names the statuses it holds, all K unless the
     # item is tied for some statuses only. A means-only group carries one
     # variance block per occasion after its shared means.
     for (j in seq_len(J)) {
+      own  <- .item_owner(m1, j)
+      kind <- .lta_family_kind(class(own$m)[1])
+      at   <- if (mixed) list(sub = own$name, jl = own$jl)
       for (g in .lta_item_groups(state, j)) {
         grp <- g$grp; ks <- g$ks; nk <- length(ks)
         if (kind == "theta") {
-          cats <- state$mm$models[[grp[1]]]$cats
-          out[[length(out) + 1L]] <- list(kind = "theta", j = j, grp = grp,
-                                          ks = ks, len = nk * (cats[j] - 1L))
+          cats <- .lta_block_sub(state, grp[1], at)$cats
+          out[[length(out) + 1L]] <- c(list(kind = "theta", j = j, grp = grp,
+                                            ks = ks,
+                                            len = nk * (cats[at$jl %||% j] - 1L)),
+                                       at)
           next
         }
-        out[[length(out) + 1L]] <- list(kind = kind, j = j, grp = grp, ks = ks,
-                                        len = nk)
+        out[[length(out) + 1L]] <- c(list(kind = kind, j = j, grp = grp, ks = ks,
+                                          len = nk), at)
         if (kind == "mu" &&
-            !is.null(state$mm$models[[grp[1]]]$parameters$covariances)) {
+            !is.null(.lta_block_sub(state, grp[1], at)$parameters$covariances)) {
           vg <- if (isTRUE(g$means_only)) as.list(grp) else list(grp)
           for (gv in vg)
-            out[[length(out) + 1L]] <- list(kind = "log_sd", j = j, grp = gv,
-                                            ks = ks, len = nk)
+            out[[length(out) + 1L]] <- c(list(kind = "log_sd", j = j, grp = gv,
+                                              ks = ks, len = nk), at)
         }
       }
     }
   }
   out
+}
+
+# Layout kind of a flat item family.
+.lta_family_kind <- function(fam) {
+  if (fam %in% c("bernoulli", "bernoulli_nan")) "rho"
+  else if (fam %in% c("ordinal", "ordinal_nan")) "theta"
+  else if (fam %in% c("gaussian_diag", "gaussian_diag_nan",
+                      "gaussian_unit", "gaussian_unit_nan")) "mu"
+  else stop("`.lta_par_layout()` does not recognise measurement ",
+            "family '", fam, "'.", call. = FALSE)
+}
+
+# The flat sub-model at occasion `tt` that holds a layout block's item, and the
+# item's column in it: the occasion model itself at `b$j`, or, for a mixed
+# occasion model, its sub-model `b$sub` at `b$jl`.
+.lta_block_sub <- function(state, tt, b) {
+  m <- state$mm$models[[tt]]
+  if (is.null(b$sub)) m else m$models[[b$sub]]
+}
+.lta_block_col <- function(b) b$jl %||% b$j
+.lta_block_sub_set <- function(state, tt, b, sub) {
+  if (is.null(b$sub)) state$mm$models[[tt]] <- sub
+  else state$mm$models[[tt]]$models[[b$sub]] <- sub
+  state
 }
 
 # Which of the layout's blocks are structural, and which are measurement.
@@ -1055,18 +1083,20 @@
         if (is.null(b$free)) v else v[b$free]
       },
       rho = {
-        p <- state$mm$models[[b$grp[1]]]$parameters$pis[b$ks %||% seq_len(K), b$j]
+        p <- .lta_block_sub(state, b$grp[1], b)$parameters$pis[
+          b$ks %||% seq_len(K), .lta_block_col(b)]
         stats::qlogis(pmin(pmax(p, 1e-12), 1 - 1e-12))
       },
-      mu = state$mm$models[[b$grp[1]]]$parameters$means[b$ks %||% seq_len(K), b$j],
-      log_sd = 0.5 * log(state$mm$models[[b$grp[1]]]$parameters$covariances[
-        b$ks %||% seq_len(K), b$j]),
+      mu = .lta_block_sub(state, b$grp[1], b)$parameters$means[
+        b$ks %||% seq_len(K), .lta_block_col(b)],
+      log_sd = 0.5 * log(.lta_block_sub(state, b$grp[1], b)$parameters$covariances[
+        b$ks %||% seq_len(K), .lta_block_col(b)]),
       theta = if (!is.null(state$ri)) {
         cols <- .ordinal_theta_cols(state$ri$cats, b$j)
         as.vector(state$ri$theta[, cols, drop = FALSE])
       } else {
-        m    <- state$mm$models[[b$grp[1]]]
-        cols <- .ordinal_theta_cols(m$cats, b$j)
+        m    <- .lta_block_sub(state, b$grp[1], b)
+        cols <- .ordinal_theta_cols(m$cats, .lta_block_col(b))
         as.vector(.ordinal_theta_from_pis(m$parameters$pis, m$cats)[
           b$ks %||% seq_len(K), cols, drop = FALSE])
       },
@@ -1144,26 +1174,36 @@
       else state$tau_beta[[b$i_mat]] <- B
     } else if (b$kind == "rho") {
       ks <- b$ks %||% seq_len(K)
-      for (tt in b$grp)
-        state$mm$models[[tt]]$parameters$pis[ks, b$j] <- stats::plogis(v)
+      for (tt in b$grp) {
+        m <- .lta_block_sub(state, tt, b)
+        m$parameters$pis[ks, .lta_block_col(b)] <- stats::plogis(v)
+        state <- .lta_block_sub_set(state, tt, b, m)
+      }
     } else if (b$kind == "log_sd") {
       ks <- b$ks %||% seq_len(K)
-      for (tt in b$grp)
-        state$mm$models[[tt]]$parameters$covariances[ks, b$j] <- exp(2 * v)
+      for (tt in b$grp) {
+        m <- .lta_block_sub(state, tt, b)
+        m$parameters$covariances[ks, .lta_block_col(b)] <- exp(2 * v)
+        state <- .lta_block_sub_set(state, tt, b, m)
+      }
     } else if (b$kind == "theta" && !is.null(state$ri)) {
       cats <- state$ri$cats
       cols <- .ordinal_theta_cols(cats, b$j)
       state$ri$theta[, cols] <- matrix(v, K, cats[b$j] - 1L)
     } else if (b$kind == "theta") {
-      m    <- state$mm$models[[b$grp[1]]]
+      m    <- .lta_block_sub(state, b$grp[1], b)
       cats <- m$cats
-      Sj   <- cats[b$j]
+      jl   <- .lta_block_col(b)
+      Sj   <- cats[jl]
       ks   <- b$ks %||% seq_len(K)
       theta_j <- matrix(v, length(ks), Sj - 1L)
       probs   <- .ordinal_cat_probs(theta_j, shift = 0, cats_j = Sj)
-      cols    <- .ordinal_pis_cols(cats, b$j)
-      for (tt in b$grp)
-        state$mm$models[[tt]]$parameters$pis[ks, cols] <- probs
+      cols    <- .ordinal_pis_cols(cats, jl)
+      for (tt in b$grp) {
+        m <- .lta_block_sub(state, tt, b)
+        m$parameters$pis[ks, cols] <- probs
+        state <- .lta_block_sub_set(state, tt, b, m)
+      }
     } else if (b$kind == "alpha") {
       state$ri$A[, b$j] <- v
     } else if (b$kind == "lambda") {
@@ -1183,8 +1223,11 @@
       state$mm$distal$prob[, b$p] <- stats::plogis(v)
     } else {
       ks <- b$ks %||% seq_len(K)
-      for (tt in b$grp)
-        state$mm$models[[tt]]$parameters$means[ks, b$j] <- v
+      for (tt in b$grp) {
+        m <- .lta_block_sub(state, tt, b)
+        m$parameters$means[ks, .lta_block_col(b)] <- v
+        state <- .lta_block_sub_set(state, tt, b, m)
+      }
     }
   }
   # Covariate models don't write state$delta_c/tau_c above -- they replace
@@ -1482,7 +1525,8 @@
     if (inherits(state$mm, "blocks")) {
       w  <- state$weights_vec
       mp <- .em_blocks_family_log_prior(state$mm, X, state$n_statuses,
-                                        if (all(w == 1)) NULL else w)
+                                        if (all(w == 1)) NULL else w,
+                                        nested_ok = TRUE)
       if (!is.na(mp)) return(.lta_log_prior_dt(state, alpha) + mp)
     }
     return(NA_real_)
@@ -1618,8 +1662,8 @@
       # A target model's fixed coefficients are not in the vector.
       if (!is.null(b$free)) { g <- g[b$free]; h <- h[b$free] }
     } else if (b$kind == "rho" && a_cat > 0) {
-      p  <- pmin(pmax(state$mm$models[[b$grp[1]]]$parameters$pis[, b$j],
-                      1e-300), 1 - 1e-300)
+      p  <- pmin(pmax(.lta_block_sub(state, b$grp[1], b)$parameters$pis[
+                        , .lta_block_col(b)], 1e-300), 1 - 1e-300)
       mj <- .lta_rho_prior_marginal(state, X, b)
       # The prior is one term per measurement equation, and there is one
       # equation per occasion with a_cat/K on each, so an item held invariant
@@ -1643,7 +1687,8 @@
       hk[use] <- (-a_rho * p * (1 - p))[use]
       g <- gk[sel]; h <- hk[sel]
     } else if (b$kind == "log_sd" && a_var > 0) {
-      v  <- state$mm$models[[b$grp[1]]]$parameters$covariances[, b$j]
+      v  <- .lta_block_sub(state, b$grp[1], b)$parameters$covariances[
+        , .lta_block_col(b)]
       s2 <- .lta_var_prior_marginal(state, X, b)
       # Truncated inverse-Wishart prior centred on the item's observed
       # marginal variance, spread over `length(grp)` occasions the same way
@@ -1751,10 +1796,10 @@
     } else if (b$kind == "theta" && a_cat > 0) {
       # Non-RI ordinal: the single-node case of the RI arm above (shift = 0),
       # mirroring .lta_log_prior()'s own ordinal arm exactly (fact (j)).
-      m    <- state$mm$models[[b$grp[1]]]
+      m    <- .lta_block_sub(state, b$grp[1], b)
       cats <- m$cats
-      Sj   <- cats[b$j]
-      cols <- .ordinal_theta_cols(cats, b$j)
+      Sj   <- cats[.lta_block_col(b)]
+      cols <- .ordinal_theta_cols(cats, .lta_block_col(b))
       theta_j <- .ordinal_theta_from_pis(m$parameters$pis, cats)[, cols,
                                                                   drop = FALSE]
       occ   <- .lta_prior_occasions(state, b$grp, b$j)

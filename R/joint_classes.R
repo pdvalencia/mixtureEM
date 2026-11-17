@@ -48,10 +48,10 @@
 #'   `"ordinal"` (ordered categories coded from 0 or from 1) or `"continuous"`
 #'   (a mean and a variance for each item in each class, so two latent profile
 #'   variables can be linked). A binary and an ordinal side are fitted together
-#'   as ordinal items, which for a two-category item is the same model. Both
-#'   sides continuous is available; a continuous side beside a binary or
-#'   ordinal one is not yet, and `predictors_items` takes binary and ordinal
-#'   items only. Under the default priors a continuous item's variances carry
+#'   as ordinal items, which for a two-category item is the same model. A
+#'   continuous side may sit beside a continuous, binary or ordinal one; each
+#'   side keeps its own item model. `predictors_items` takes binary and
+#'   ordinal items only. Under the default priors a continuous item's variances carry
 #'   the prior described under `bayes_constants` in [`fit_mixture()`], which
 #'   keeps a class from collapsing onto a single value of an item.
 #' @param predictors_x A data frame of covariates predicting `x` class
@@ -175,27 +175,42 @@ fit_joint_classes <- function(x_items, y_items,
            "column names, unique across the two.", call. = FALSE)
   }
   # Continuous items: a mean and a variance per class. Both sides continuous
-  # is one Gaussian block; a continuous side beside a categorical one is not
-  # available yet.
+  # is one Gaussian block. A continuous side beside a binary or ordinal one
+  # keeps each side's own family: the occasion model is a mixed block, the
+  # `x` items in one sub-model and the `y` items in the other.
   cont <- c(measurement_x, measurement_y) == "continuous"
-  if (any(cont) && !all(cont))
-    stop("A continuous side beside a binary or ordinal one is not available ",
-         "yet; both sides must be continuous, or both binary/ordinal.",
-         call. = FALSE)
+  mixed <- any(cont) && !all(cont)
   continuous <- all(cont)
-  if (continuous && dif)
+  if (any(cont) && dif)
     stop("`predictors_items` (direct effects on items) is available for ",
          "binary and ordinal items only.", call. = FALSE)
   # A direct item effect is a proportional-odds shift, so DIF fits every item
   # as ordinal; a binary item is the two-category case of the same model.
   ordinal <- dif || "ordinal" %in% c(measurement_x, measurement_y)
   meas <- if (continuous) "continuous" else if (ordinal) "ordinal" else "binary"
-  if (ordinal) {
-    # The ordinal emission reads categories from 1; a 0/1 item becomes 1/2,
-    # the same two-category model.
-    up <- function(M) apply(M, 2, function(x)
-      if (isTRUE(min(x, na.rm = TRUE) == 0)) x + 1 else x)
-    A <- up(A); S <- up(S)
+  # Each side's family, as the two LCAs of step 1 are fitted.
+  meas_xy <- if (mixed) c(measurement_x, measurement_y) else c(meas, meas)
+  # The ordinal emission reads categories from 1; a 0/1 item becomes 1/2,
+  # the same two-category model. A binary side of a mixed pair is read as
+  # 0/1, so a 1/2 item comes down by one.
+  up <- function(M) apply(M, 2, function(x)
+    if (isTRUE(min(x, na.rm = TRUE) == 0)) x + 1 else x)
+  down <- function(M) apply(M, 2, function(x)
+    if (all(x[!is.na(x)] %in% 1:2)) x - 1 else x)
+  side <- function(M, ms) if (ms == "ordinal") up(M)
+                          else if (ms == "binary" && mixed) down(M) else M
+  A <- side(A, meas_xy[1]); S <- side(S, meas_xy[2])
+  # A mixed pair's measurement, as fit_lta() takes a mixed block: the `x`
+  # items' sub-model first, then the `y` items'.
+  # An ordinal side carries its category counts.
+  if (mixed) {
+    block <- function(M, ms) {
+      b <- list(model = ms, n_columns = ncol(M))
+      if (ms == "ordinal") b$cats <- as.integer(apply(M, 2, max, na.rm = TRUE))
+      b
+    }
+    meas <- stats::setNames(list(block(A, meas_xy[1]), block(S, meas_xy[2])),
+                            meas_xy)
   }
   Ja <- ncol(A); Js <- ncol(S); J <- max(Ja, Js); K <- max(n_x, n_y)
   # Paired: occasion t carries one variable's items, padded to the longer
@@ -215,7 +230,8 @@ fit_joint_classes <- function(x_items, y_items,
   # Continuous items are stacked whenever the two lists differ in length: a
   # padded continuous column has no observed spread, and the variance prior
   # is scaled by each item's spread.
-  stacked <- dif || (ordinal &&
+  # A mixed pair is always stacked: each occasion holds both sub-models.
+  stacked <- dif || mixed || (ordinal &&
     any(n_cat(A)[seq_len(m)] != n_cat(S)[seq_len(m)], na.rm = TRUE)) ||
     (continuous && Ja != Js)
   if (stacked) {
@@ -276,10 +292,10 @@ fit_joint_classes <- function(x_items, y_items,
   if (n_steps == 2L) {
     lcas <- NULL
     if (!is.null(step1)) {
-      got <- .joint_step1_arg(step1, A, S, n_x, n_y, meas, key)
+      got <- .joint_step1_arg(step1, A, S, n_x, n_y, meas_xy, key)
       s1_fit <- got$fit; lcas <- got$lcas
     } else if (!length(list(...))) {
-      lcas <- .joint_fit_lcas(A, S, n_x, n_y, meas, Zi, predictors_items,
+      lcas <- .joint_fit_lcas(A, S, n_x, n_y, meas_xy, Zi, predictors_items,
                               smoothing, bayes_constants, n_init, random_state,
                               n_cores)
     }
@@ -384,15 +400,16 @@ fit_joint_classes <- function(x_items, y_items,
   c(ncol(M), colSums(!is.na(M)), colSums(M, na.rm = TRUE))
 }
 
-# Fit the two LCAs of step 1. `Z` is the design step 1 regresses each
-# variable on (the item-slope covariates, or none), `dif` the joint call's
-# `predictors_items`.
+# Fit the two LCAs of step 1. `meas` is each side's family (`x`, `y`), `Z`
+# the design step 1 regresses each variable on (the item-slope covariates, or
+# none), `dif` the joint call's `predictors_items`.
 .joint_fit_lcas <- function(A, S, n_x, n_y, meas, Z, dif,
                             smoothing, bayes_constants, n_init, random_state,
                             n_cores) {
   bc <- bayes_constants %||% list()
   if (is.null(bc$latent)) bc$latent <- smoothing
-  one <- function(Y, K) {
+  meas_xy <- rep_len(meas, 2L)
+  one <- function(Y, K, meas) {
     args <- list(Y, n_classes = K, measurement = meas,
                  smoothing = smoothing, bayes_constants = bc,
                  n_init = n_init, random_state = random_state,
@@ -412,7 +429,7 @@ fit_joint_classes <- function(x_items, y_items,
     }
     do.call(fit_mixture, args)
   }
-  list(x = one(A, n_x), y = one(S, n_y))
+  list(x = one(A, n_x, meas_xy[1]), y = one(S, n_y, meas_xy[2]))
 }
 
 # A start writer for fit_lta(`.start_writer`): the two LCAs' solution written
@@ -439,20 +456,24 @@ fit_joint_classes <- function(x_items, y_items,
             th[, .ordinal_theta_cols(fc, j), drop = FALSE]
       } else {
         for (t in mods) {
-          m <- state$mm$models[[t]]
+          mt <- state$mm$models[[t]]
           for (j in seq_len(Jv)) {
+            # The sub-model holding the item, in a mixed block.
+            own <- .item_owner(mt, cols[j])
+            m <- own$m; cj <- own$jl
             if (!is.null(m$parameters$means)) {
-              m$parameters$means[seq_len(Kv), cols[j]] <- f$mm$parameters$means[, j]
-              m$parameters$covariances[seq_len(Kv), cols[j]] <-
+              m$parameters$means[seq_len(Kv), cj] <- f$mm$parameters$means[, j]
+              m$parameters$covariances[seq_len(Kv), cj] <-
                 f$mm$parameters$covariances[, j]
             } else if (is.null(m$cats)) {
-              m$parameters$pis[seq_len(Kv), cols[j]] <- p[, j]
+              m$parameters$pis[seq_len(Kv), cj] <- p[, j]
             } else {
-              m$parameters$pis[seq_len(Kv), .ordinal_pis_cols(m$cats, cols[j])] <-
+              m$parameters$pis[seq_len(Kv), .ordinal_pis_cols(m$cats, cj)] <-
                 p[, .ordinal_pis_cols(fc, j), drop = FALSE]
             }
+            mt <- .item_owner_set(mt, own, m)
           }
-          state$mm$models[[t]] <- m
+          state$mm$models[[t]] <- mt
         }
       }
       sl <- f$mm$parameters$dif_slopes
@@ -523,12 +544,13 @@ fit_joint_classes <- function(x_items, y_items,
     # an LCA of the same items may be one off in either direction.
     same <- function(Y, M) any(vapply(-1:1, function(s)
       isTRUE(all.equal(.joint_item_key(Y), .joint_item_key(M + s))), TRUE))
-    ok <- function(f, M, K) identical(as.integer(f$n_components), K) &&
-      same(f$data, M) && .joint_lca_meas(f) == meas
-    if (!ok(step1$x, A, n_x) || !ok(step1$y, S, n_y))
+    meas <- rep_len(meas, 2L)
+    ok <- function(f, M, K, ms) identical(as.integer(f$n_components), K) &&
+      same(f$data, M) && .joint_lca_meas(f) == ms
+    if (!ok(step1$x, A, n_x, meas[1]) || !ok(step1$y, S, n_y, meas[2]))
       stop("`step1$x` and `step1$y` must be fit_mixture() fits of `x_items` ",
-           "with `n_x` classes and of `y_items` with `n_y` classes, ",
-           meas, " as this fit is.",
+           "with `n_x` classes (", meas[1], ") and of `y_items` with `n_y` ",
+           "classes (", meas[2], "), as this fit is.",
            call. = FALSE)
     return(list(fit = NULL, lcas = step1[c("x", "y")]))
   }
@@ -576,10 +598,14 @@ fit_joint_classes <- function(x_items, y_items,
   K  <- fit$n_statuses
   Ja <- fit$n_items_x; Js <- fit$n_items_y; J <- max(Ja, Js)
   m1 <- fit$mm$models[[1]]
-  cats <- m1$cats
   n_col <- if (isTRUE(fit$joint_stacked)) Ja + Js else J
-  per_item <- if (!is.null(m1$parameters$means)) rep(2L, n_col)
-              else if (is.null(cats)) rep(1L, n_col) else as.integer(cats) - 1L
+  per_of <- function(m, n) if (!is.null(m$parameters$means)) rep(2L, n)
+    else if (is.null(m$cats)) rep(1L, n) else as.integer(m$cats) - 1L
+  # A mixed block (always stacked): each sub-model prices its own items.
+  per_item <- if (inherits(m1, "nested"))
+    unlist(lapply(names(m1$models), function(nm)
+      per_of(m1$models[[nm]], m1$columns_per_model[[nm]])), use.names = FALSE)
+  else per_of(m1, n_col)
   if (isTRUE(fit$joint_stacked))
     return((K - fit$n_y) * sum(per_item[Ja + seq_len(Js)]) +
              (K - fit$n_x) * sum(per_item[seq_len(Ja)]))
@@ -831,6 +857,8 @@ summary.joint_classes <- function(object, digits = 3, ...) {
     K   <- if (v == "x") fit$n_x else fit$n_y
     m   <- if (v == "x" || stacked) mods[[1]] else mods[[2]]
     pos <- if (v == "y" && stacked) Ja + i else i
+    # The sub-model holding the item, in a mixed block.
+    own <- .item_owner(m, pos); m <- own$m; pos <- own$jl
     col <- if (v == "x") i else if (stacked) J + Ja + i else J + i
     x  <- X[, col]; ok <- !is.na(x)
     if (!is.null(m$parameters$means)) {

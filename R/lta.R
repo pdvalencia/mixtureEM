@@ -2998,13 +2998,19 @@ fit_lta <- function(indicators,
     state$xi_by_class <- lapply(state$xi_by_class, perm_mats)
   }
 
-  for (t in seq_along(state$mm$models)) {
-    sub <- state$mm$models[[t]]
+  # A mixed (`nested`) occasion model keeps its parameters in its sub-models.
+  perm_items <- function(sub) {
+    if (inherits(sub, "nested")) {
+      sub$models <- lapply(sub$models, perm_items)
+      return(sub)
+    }
     for (nm in c("pis", "means", "covariances"))
       if (!is.null(sub$parameters[[nm]]))
         sub$parameters[[nm]] <- sub$parameters[[nm]][ord, , drop = FALSE]
-    state$mm$models[[t]] <- sub
+    sub
   }
+  for (t in seq_along(state$mm$models))
+    state$mm$models[[t]] <- perm_items(state$mm$models[[t]])
   .lta_pack(state)
 }
 
@@ -3190,9 +3196,10 @@ fit_lta <- function(indicators,
 # Hd, the log-likelihood's, by central differences of its analytic gradient
 # (the case scores summed under the case weights) -- 2p score passes, where
 # differencing the log-likelihood itself would take 2p(p + 1) -- and Hp, the
-# prior's, by differences of .lta_log_prior(), which runs no forward-backward
-# pass. A prior that cannot be written down (NA) contributes nothing, the
-# convention of the three-step's variance.
+# prior's, the same way from the penalty's analytic gradient
+# (.lta_prior_hessian_grad()), or, where that gradient does not describe the
+# prior, by differences of .lta_log_prior(). A prior that cannot be written
+# down (NA) contributes nothing, the convention of the three-step's variance.
 .lta_penalised_hessian <- function(state, X, alpha, n_cores = 1L) {
   force(X)  # a promise would carry its caller's frame to the workers
   layout <- .lta_par_layout(state)
@@ -3264,7 +3271,8 @@ fit_lta <- function(indicators,
   # 2p(p + 1) evaluations for nothing.
   no_prior <- .lta_prior_is_zero(state, alpha) || is.na(lp(par))
   Hp <- if (no_prior) matrix(0, length(par), length(par)) else
-    .step1_fd_hessian(lp, par, .fd_hessian_step)
+    .lta_prior_hessian_grad(state, X, layout, par, alpha, lp) %||%
+      .step1_fd_hessian(lp, par, .fd_hessian_step)
 
   # Hn, the prior's curvature as the sandwich's meat takes it: on each
   # parameter's natural scale, as in .reported_vcov() (R/gmm_se.R). Logits
@@ -3285,6 +3293,34 @@ fit_lta <- function(indicators,
     }
   }
   list(Hd = Hd, Hp = Hp, Ht = Hd + Hp, Hn = Hn)
+}
+
+# The prior's curvature by central differences of .lta_penalty()'s analytic
+# gradient: 2p evaluations of the penalty, where differencing the log-prior
+# itself takes 2p(p + 1), each of which reprices every item over the whole
+# sample (a 50,000-case joint model: 47 s of a 95 s fit, RECORDS "0.8-1
+# slice 1 graded"). Used only where the penalty is the prior: same value at
+# the fit and one gradient entry per packed coordinate; anything else (a
+# random intercept, whose penalty prices the value on its alpha blocks only,
+# or a block the penalty does not price) returns NULL and the caller
+# differences the log-prior as before. The two agree to the differencing
+# error of the old route.
+.lta_prior_hessian_grad <- function(state, X, layout, par, alpha, lp) {
+  if (!is.null(state$ri)) return(NULL)
+  pen <- function(p) tryCatch(
+    .lta_penalty(.lta_par_unpack(p, state, layout, average = FALSE), X,
+                 layout, alpha), error = function(e) NULL)
+  p0 <- pen(par)
+  if (is.null(p0) || length(p0$gradient) != length(par)) return(NULL)
+  v0 <- lp(par)
+  if (!is.finite(v0) || abs(p0$value - v0) > 1e-8 * max(1, abs(v0)))
+    return(NULL)
+  H <- vapply(seq_along(par), function(j) {
+    h <- 1e-5 * max(1, abs(par[j]))
+    e <- numeric(length(par)); e[j] <- h
+    (pen(par + e)$gradient - pen(par - e)$gradient) / (2 * h)
+  }, numeric(length(par)))
+  (H + t(H)) / 2
 }
 
 # Delta method onto the probability scale. For a multinomial logit with the
@@ -3582,9 +3618,21 @@ fit_lta <- function(indicators,
 # packing.
 .lta_scores_full <- function(state) {
   .lta_scores_supported(state) &&
-    class(state$mm$models[[1]])[1] %in%
-      c("bernoulli", "bernoulli_nan", "gaussian_diag", "gaussian_diag_nan",
-        "gaussian_unit", "gaussian_unit_nan", "ordinal", "ordinal_nan")
+    all(.lta_item_families(state) %in% .lta_packable_families)
+}
+
+# The item families the packing, the score matrix and the penalty know.
+.lta_packable_families <- c("bernoulli", "bernoulli_nan", "gaussian_diag",
+                            "gaussian_diag_nan", "gaussian_unit",
+                            "gaussian_unit_nan", "ordinal", "ordinal_nan")
+
+# The flat item families of the occasion model: its own class, or, for a
+# mixed (`nested`) occasion model, each sub-model's.
+.lta_item_families <- function(state) {
+  m <- state$mm$models[[1]]
+  if (inherits(m, "nested"))
+    return(vapply(m$models, function(x) class(x)[1], ""))
+  class(m)[1]
 }
 
 # Whether the packed vector describes this model's full free parameter set,
@@ -3599,9 +3647,7 @@ fit_lta <- function(indicators,
 .lta_par_packable <- function(state) {
   if (!.lta_scores_supported(state)) return(FALSE)
   if (!is.null(state$ri)) return(TRUE)
-  class(state$mm$models[[1]])[1] %in%
-    c("bernoulli", "bernoulli_nan", "gaussian_diag", "gaussian_diag_nan",
-      "gaussian_unit", "gaussian_unit_nan", "ordinal", "ordinal_nan")
+  all(.lta_item_families(state) %in% .lta_packable_families)
 }
 
 # The n x p matrix of case-level scores, one column per free parameter, on the
@@ -4022,10 +4068,20 @@ fit_lta <- function(indicators,
     }
     fam <- NULL
   } else {
-  fam <- class(state$mm$models[[1]])[1]
+  # One family per item: the occasion model's own, or, for a mixed (`nested`)
+  # occasion model, the family of the sub-model that owns the item, whose
+  # parameters sit at the item's own column there (`jl`). The data column is
+  # always the item's place in the occasion's block of X.
+  m1 <- state$mm$models[[1]]
+  if (all(.lta_item_families(state) %in% .lta_packable_families)) {
+  conditional <- FALSE
+  for (j in seq_len(J)) {
+    own <- .item_owner(m1, j)
+    at  <- if (inherits(m1, "nested")) list(sub = own$name, jl = own$jl)
+    jl  <- own$jl
+    fam <- class(own$m)[1]
+    sub_at <- function(tt) .lta_block_sub(state, tt, at)
   if (fam %in% c("bernoulli", "bernoulli_nan")) {
-    conditional <- FALSE
-    for (j in seq_len(J)) {
       for (g in .lta_item_groups(state, j)) {
         grp <- g$grp; ks <- g$ks
         # Summed under `weights`, sum_i w_i obs_i gam_ik (x_i - rho_k) is two
@@ -4033,7 +4089,7 @@ fit_lta <- function(indicators,
         s <- if (is.null(weights)) matrix(0, n, K) else numeric(K)
         for (tt in grp) {
           xj  <- X[, .time_block_cols(tt, J)[j]]
-          rho <- state$mm$models[[tt]]$parameters$pis[, j]
+          rho <- sub_at(tt)$parameters$pis[, jl]
           obs <- !is.na(xj); xj[!obs] <- 0
           if (is.null(weights))
             s <- s + gam[[tt]] * (xj - matrix(rho, n, K, byrow = TRUE)) *
@@ -4049,17 +4105,14 @@ fit_lta <- function(indicators,
         else add_block(matrix(s, 1L)[, ks, drop = FALSE], NULL, NULL,
                        sprintf("rho[item %d]", j), summed = TRUE)
       }
-    }
   } else if (fam %in% c("gaussian_diag", "gaussian_diag_nan",
                         "gaussian_unit", "gaussian_unit_nan")) {
     # Both means and (where free) variances are scored below, so this family
     # is fully unconditional -- the same status the Bernoulli branch above
     # already gets.
-    conditional <- FALSE
-    for (j in seq_len(J)) {
       for (g in .lta_item_groups(state, j)) {
         grp <- g$grp; ks <- g$ks
-        has_var <- !is.null(state$mm$models[[grp[1]]]$parameters$covariances)
+        has_var <- !is.null(sub_at(grp[1])$parameters$covariances)
         s_mu <- matrix(0, n, K)
         s_v  <- if (has_var) matrix(0, n, K) else NULL
         # A means-only group keeps one variance per occasion: a log-sd block
@@ -4067,9 +4120,9 @@ fit_lta <- function(indicators,
         s_vt <- list()
         for (tt in grp) {
           xj  <- X[, .time_block_cols(tt, J)[j]]
-          sub <- state$mm$models[[tt]]
-          mu  <- sub$parameters$means[, j]
-          v   <- if (has_var) sub$parameters$covariances[, j] else rep(1, K)
+          sub <- sub_at(tt)
+          mu  <- sub$parameters$means[, jl]
+          v   <- if (has_var) sub$parameters$covariances[, jl] else rep(1, K)
           obs <- !is.na(xj); xj[!obs] <- 0
           resid <- matrix(xj, n, K) - matrix(mu, n, K, byrow = TRUE)
           s_mu <- s_mu + gam[[tt]] * sweep(resid, 2, v, "/") * obs
@@ -4093,19 +4146,16 @@ fit_lta <- function(indicators,
           add_block(s_v[, ks, drop = FALSE], NULL, NULL,
                     sprintf("log_sd[item %d]", j))
       }
-    }
   } else if (fam %in% c("ordinal", "ordinal_nan")) {
     # Non-RI ordinal: the single-"node" case of the RI arm above (shift = 0,
     # one status-posterior `gam[[tt]]` in place of a node-and-status joint
     # posterior), so it reuses the same .ordinal_theta_score_block() helper.
-    conditional <- FALSE
-    for (j in seq_len(J)) {
       for (g in .lta_item_groups(state, j)) {
         grp <- g$grp; ks <- g$ks
-        m       <- state$mm$models[[grp[1]]]
+        m       <- sub_at(grp[1])
         cats    <- m$cats
-        Sj      <- cats[j]
-        cols    <- .ordinal_theta_cols(cats, j)
+        Sj      <- cats[jl]
+        cols    <- .ordinal_theta_cols(cats, jl)
         theta_j <- .ordinal_theta_from_pis(m$parameters$pis, cats)[, cols,
                                                                     drop = FALSE]
         s <- matrix(0, nr, K * (Sj - 1L))
@@ -4118,7 +4168,8 @@ fit_lta <- function(indicators,
         add_block(s[, sel, drop = FALSE], NULL, NULL, sprintf("theta[item %d]", j),
                   summed = TRUE)
       }
-    }
+  }
+  }
   }
   }
 

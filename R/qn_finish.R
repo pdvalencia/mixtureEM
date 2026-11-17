@@ -948,12 +948,13 @@
 # Every latent transition model. Two routes to the scores:
 #
 #   * analytic, from .lta_score_matrix(), wherever its blocks describe the
-#     whole packed vector: binary, ordinal and Gaussian items, and a fixed
-#     emission (the three-step's step 3), whose vector is the structural
-#     block alone -- one forward-backward pass per iteration;
+#     whole packed vector: binary, ordinal and Gaussian items, a mixed block
+#     of those, and a fixed emission (the three-step's step 3), whose vector
+#     is the structural block alone -- one forward-backward pass per
+#     iteration;
 #   * central differences of .lta_ll_case() for the rest: nominal and count
-#     items, a mixed item block, and a step-3 outcome the score blocks do not
-#     cover.
+#     items, a mixed block holding one, and a step-3 outcome the score blocks
+#     do not cover.
 #
 # A measurement model held at its step-1 estimate (the two-step's step 2) is
 # packed with the rest and its coordinates are `fixed`; the model itself is
@@ -970,7 +971,7 @@
 .qn_lta_analytic <- function(state) {
   .lta_scores_supported(state, shared_ok = TRUE) &&
     (isTRUE(state$mm_fixed) ||
-       class(state$mm$models[[1]])[1] %in% .qn_lta_analytic_families)
+       all(.lta_item_families(state) %in% .qn_lta_analytic_families))
 }
 
 # A freely loading random intercept is finished on binary and ordinal items.

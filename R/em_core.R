@@ -538,7 +538,28 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 # per-block or whole-model term exactly.
 .em_flat_family_log_prior_items <- function(sub, X_view, K, items, wt,
                                             scale = 1, ks = seq_len(K),
-                                            memo = FALSE) {
+                                            memo = FALSE, nested_ok = FALSE) {
+  # A block of mixed item types (a `nested` model): each item is priced by the
+  # sub-model that owns it, on that sub-model's own columns of `X_view`. Only
+  # for a caller whose finish prices the same prior item by item
+  # (`nested_ok`, the occasions of fit_lta(), whose .lta_penalty() does);
+  # a multiple-group fit has no such gradient and keeps NA, which keeps its
+  # finish off.
+  if (inherits(sub, "nested") && nested_ok) {
+    map <- .item_submodel_map(sub, items)
+    off <- cumsum(c(0, sub$columns_per_model))
+    names(off) <- c(names(sub$models), "")
+    val <- 0
+    for (nm in names(map)) {
+      cols <- off[[nm]] + seq_len(sub$columns_per_model[[nm]])
+      v <- .em_flat_family_log_prior_items(sub$models[[nm]],
+             X_view[, cols, drop = FALSE], K, map[[nm]], wt, scale = scale,
+             ks = ks, memo = memo, nested_ok = TRUE)
+      if (is.na(v)) return(NA_real_)
+      val <- val + v
+    }
+    return(val)
+  }
   fam <- class(sub)[1]
   if (!fam %in% .em_prior_supported || fam %in% .em_prior_flat_only)
     return(NA_real_)
@@ -718,7 +739,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 # observed marginal variance, whether its variances are its own or shared with
 # the other blocks (.em_blocks_ecm_log_prior() below). Checked by the finish
 # landing on a long EM run of the same fit (internal/RECORDS.md, Part 53).
-.em_blocks_family_log_prior <- function(mm, X, K, wt) {
+.em_blocks_family_log_prior <- function(mm, X, K, wt, nested_ok = FALSE) {
   if (length(mm$invariant_params)) return(.em_blocks_ecm_log_prior(mm, X, K, wt))
 
   J      <- mm$n_items
@@ -764,9 +785,13 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     }
   }
   po <- mm$prior_observed
+  # fit_lta() prices a mixed block item by item (`nested_ok`); see
+  # .em_flat_family_log_prior_items().
+  lta <- nested_ok
   if (length(inv) && (is.null(po) || is.null(mm$prior_statuses))) {
     fam_val <- .em_flat_family_log_prior_items(mm$models[[1]], X_pool, K, inv,
-                                               wt_pool, scale = scale)
+                                               wt_pool, scale = scale,
+                                               nested_ok = lta)
     if (is.na(fam_val)) return(NA_real_)
     val <- val + fam_val
   } else if (length(inv)) {
@@ -780,7 +805,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
       if (!length(occ)) next
       fam_val <- .em_flat_family_log_prior_items(mm$models[[1]], X_pool, K,
         items, wt_pool, scale = length(occ) * K / mm$prior_statuses[occ[1]],
-        ks = seq_len(mm$prior_statuses[occ[1]]))
+        ks = seq_len(mm$prior_statuses[occ[1]]), nested_ok = lta)
       if (is.na(fam_val)) return(NA_real_)
       val <- val + fam_val
     }

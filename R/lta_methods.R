@@ -1549,10 +1549,20 @@ measurement_summary.lta_model <- function(object, ...) {
   if (is.null(X)) return(NULL)
   X <- as.matrix(X)
 
-  pars <- sub$parameters$pis %||% sub$parameters$means
-  if (is.null(pars)) return(NULL)
-  nm <- colnames(pars)
-  J  <- if (!is.null(sub$max_val)) ncol(pars) / sub$max_val else ncol(pars)
+  # A mixed block's items are its sub-models' items, in order.
+  if (inherits(sub, "nested")) {
+    nm <- unlist(lapply(sub$models, function(m)
+      if (!is.null(m$max_val)) m$item_names
+      else colnames(m$parameters$pis %||% m$parameters$means)), use.names = FALSE)
+    J  <- sum(sub$columns_per_model)
+    if (length(nm) != J) return(NULL)
+    sub <- list(item_names = nm, max_val = 1L)
+  } else {
+    pars <- sub$parameters$pis %||% sub$parameters$means
+    if (is.null(pars)) return(NULL)
+    nm <- colnames(pars)
+    J  <- if (!is.null(sub$max_val)) ncol(pars) / sub$max_val else ncol(pars)
+  }
   if (J != round(J) || is.null(nm)) return(NULL)
 
   n_times <- lg$n_times
