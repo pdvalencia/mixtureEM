@@ -123,8 +123,7 @@ test_that("measurement-model scores equal central differences", {
                      predictors = ~ z, data = d,
                      predictors_items = list(o1 = ~ z, o3 = ~ z),
                      predictors_items_by_class = "o3"),
-              label = paste("ordinal with item covariates", if (na) "NA"),
-              prior = FALSE)
+              label = paste("ordinal with item covariates", if (na) "NA"))
   }
 })
 

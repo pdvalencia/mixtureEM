@@ -910,6 +910,7 @@
     return(list(g = c(out$g, gs), h = c(out$h, hs), item = c(jj, vj),
                 part = c(out$part, rep("var", length(vj)))))
   }
+  if (fam == "ordinal_dif") return(.qn_ordinal_dif_prior_gh(sub, mg$m, scale))
   if (fam %in% c("multinoulli", "ordinal")) {
     A <- scale * .bayes_alpha(sub, "categorical") / K
     if (fam == "multinoulli" && !is.null(sub$constraints))
@@ -935,6 +936,54 @@
   NULL
 }
 
+# Ordinal items with covariate effects, in .ordinal_dif_pack()'s order. The
+# prior is the ordinal one priced at z = 0 (R/ordinal_dif.R), A sum_c m_c
+# log P_kc per class with A = alpha / K, so the slopes carry none of it. With
+# F_s = plogis(eta_s), f_s = F_s (1 - F_s) and I_cs = 1[c = s + 1] - 1[c = s],
+# its derivatives in eta are g_s = A sum_c m_c f_s I_cs / P_c and
+# H_st = A sum_c m_c (1[s = t] f_s (1 - 2 F_s) I_cs / P_c - f_s f_t I_cs I_ct / P_c^2).
+# The first threshold moves every eta_s by 1; the log gap u_s (s >= 2) moves
+# eta_t, t >= s, by -exp(u_s), whose second derivative is the same -exp(u_s);
+# the chain rule gives the gradient and the diagonal curvature.
+.qn_ordinal_dif_prior_gh <- function(sub, m, scale = 1) {
+  K    <- sub$n_components
+  cats <- sub$cats
+  A    <- scale * .bayes_alpha(sub, "categorical") / K
+  th   <- .ordinal_theta_from_pis(sub$parameters$pis, cats)
+  g <- h <- numeric(length(th))
+  item <- integer(length(th))
+  for (j in seq_along(cats)) {
+    S  <- cats[j]
+    ms <- S - 1L
+    tc <- .ordinal_theta_cols(cats, j)
+    mj <- m[.ordinal_item_cols(sub, j)]
+    Ic <- outer(seq_len(S), seq_len(ms), function(c, s) (c == s + 1L) - (c == s))
+    for (k in seq_len(K)) {
+      u   <- th[k, tc]
+      eta <- cumsum(c(u[1L], -exp(u[-1L])))
+      Fs  <- stats::plogis(eta)
+      fs  <- Fs * (1 - Fs)
+      P   <- pmax(c(1, Fs) - c(Fs, 0), 1e-300)
+      ge  <- A * fs * colSums(mj * Ic / P)
+      He  <- -A * crossprod(sqrt(mj) * Ic / P) * outer(fs, fs)
+      diag(He) <- diag(He) + A * fs * (1 - 2 * Fs) * colSums(mj * Ic / P)
+      at  <- (tc - 1L) * K + k
+      g[at[1L]] <- sum(ge); h[at[1L]] <- sum(He)
+      for (s in seq_len(ms)[-1L]) {
+        up <- s:ms
+        e  <- exp(u[s])
+        g[at[s]] <- -e * sum(ge[up])
+        h[at[s]] <- e^2 * sum(He[up, up]) - e * sum(ge[up])
+      }
+      item[at] <- j
+    }
+  }
+  n_sl <- length(.ordinal_dif_pack(sub)) - length(th)
+  list(g = c(g, numeric(n_sl)), h = c(h, numeric(n_sl)),
+       item = c(item, rep(NA_integer_, n_sl)),
+       part = c(rep("p", length(th)), rep("slope", n_sl)))
+}
+
 # The marginals a block's prior term is centred on, computed as
 # .em_flat_family_log_prior_items() computes them (every item at once: each
 # marginal is a function of its own column only).
@@ -945,7 +994,7 @@
     multinoulli = , multinoulli_nan = list(m = .em_onehot_marginal(
       Xv, one_hot(Xv, sub$max_val), wt,
       function(j) ((j - 1L) * sub$max_val + 1L):(j * sub$max_val))),
-    ordinal = , ordinal_nan = list(m = .em_onehot_marginal(
+    ordinal = , ordinal_nan = , ordinal_dif = list(m = .em_onehot_marginal(
       Xv, one_hot_ragged(Xv, sub$cats), wt,
       function(j) .ordinal_item_cols(sub, j))),
     poisson = , poisson_nan = {

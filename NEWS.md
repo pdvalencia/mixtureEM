@@ -72,6 +72,32 @@
   standard errors move only in their seventh significant digit or beyond.
   A random-intercept model keeps the old route.
 
+## Faster standard errors and finishing for cross-sectional models
+
+* `measurement_estimates()`, `growth_estimates()` and the one-step class
+  regression and distal outcome standard errors take the prior's curvature
+  by differencing the prior's analytic gradient (2p evaluations) instead of
+  the log-prior itself (2p(p + 1)). On 1,000-case models the standard-error
+  step took 0.49 s instead of 3.65 s (a three-group binary model), 0.53 s
+  instead of 2.16 s (four-category items) and 0.24 s instead of 1.29 s (a
+  repeated-measures model). Over thirteen models of nine kinds the standard
+  errors agree with the old route to 1e-9 relative or closer; the largest
+  move, 6e-5 relative, is on a probability of 6e-6 whose standard error is
+  4e-6 either way.
+* The step-one variance in the corrected (Bakk-Oberski-Vermunt) standard
+  errors of a three-step or two-step model is taken by differencing the
+  likelihood's analytic gradient instead of the likelihood itself. On
+  2,000-3,000-case models a corrected covariate step three took 0.7 s
+  instead of 5.2 s (binary, continuous and nominal items together), 0.8 s
+  instead of 4.9 s (nominal items), 0.5 s instead of 2.4 s (a latent
+  profile model) and 0.3 s instead of 1.0 s (counts). The corrected
+  standard errors agree with the old route to 6e-7 relative or closer.
+  The likelihood-ratio tests that use the same matrix are unchanged.
+* With ordinal items, item covariates (`predictors_items`) and the default
+  prior, the finishing climb after EM now has the prior's gradient and
+  curvature in closed form rather than by differences. Same iterations and
+  log-likelihood; a 2,000-case model fitted in 8.5-9.2 s instead of 11.4 s.
+
 ## A continuous distal outcome under ML: several starts, and a warning when a class collapses
 
 * `add_outcome(correction = "ML")` on a continuous outcome (and

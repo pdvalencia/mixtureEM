@@ -323,12 +323,17 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # coordinate. Logits and log rates are natural already.
   if (prior && is.finite(pr$prior(par))) {
     hp  <- 1e-4 * pmax(1, abs(par))
-    # The class regression's prior is a sum over the covariate rows and
-    # moves with its own coordinates alone: differenced over those, the rest
-    # of the prior over everything (p^2 evaluations of a cheap term instead
-    # of an expensive one; the sum is the same matrix).
+    # The prior's curvature from its analytic gradient where every block has
+    # one (.reported_prior_hessian() below), 2p gradient evaluations; else by
+    # differences of the prior itself. There the class regression's prior is
+    # a sum over the covariate rows and moves with its own coordinates alone:
+    # differenced over those, the rest of the prior over everything (p^2
+    # evaluations of a cheap term instead of an expensive one; the sum is the
+    # same matrix).
+    ph <- .reported_prior_hessian(st, pr, fit$data, par)
     is <- pr$lay$idx$sm
-    Ipo <- if (!is.null(pr$prior_sm) && length(is)) {
+    Ipo <- if (!is.null(ph)) -ph$H
+    else if (!is.null(pr$prior_sm) && length(is)) {
       H <- .step1_fd_hessian(pr$prior_em, par, step = 1e-4)
       H[is, is] <- H[is, is] + .step1_fd_hessian(function(v) {
         a <- par; a[is] <- v; pr$prior_sm(a) }, par[is], step = 1e-4)
@@ -337,9 +342,11 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     Ipo <- (Ipo + t(Ipo)) / 2
     Ipn <- Ipo
     for (j in which(pr$kind == "scale")) {
-      a <- par; a[j] <- a[j] + hp[j]
-      b <- par; b[j] <- b[j] - hp[j]
-      Ipn[j, j] <- Ipn[j, j] - 2 * (pr$prior(a) - pr$prior(b)) / (2 * hp[j])
+      Ipn[j, j] <- Ipn[j, j] - 2 * if (!is.null(ph)) ph$fd[j] else {
+        a <- par; a[j] <- a[j] + hp[j]
+        b <- par; b[j] <- b[j] - hp[j]
+        (pr$prior(a) - pr$prior(b)) / (2 * hp[j])
+      }
     }
     info <- info + Ipo
     meat <- meat + Ipn
@@ -384,6 +391,45 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
        hessian = map(Hi),
        opg     = map(Bi),
        robust  = if (is.null(Hi)) NULL else map(Hi %*% meat %*% Hi))
+}
+
+# The log-prior's curvature at `par` by central differences of its analytic
+# gradient (.qn_mixture_prior_grad(), R/qn_scores.R, the gradient the finish
+# climbs with): 2p gradient evaluations, where differencing the log-prior
+# itself takes 2p(p + 1), each of which reprices every item (a 30,000-case
+# binary latent class model: 31 s of standard errors for a 0.3 s fit). Used
+# only where that gradient is the prior's: it must cover every packed
+# coordinate and agree with central differences of the log-prior at `par`;
+# anything else returns NULL and the caller differences the log-prior. Also
+# returns those differences (`fd`), which the meat's variance term reads.
+.reported_prior_hessian <- function(st, pr, X, par) {
+  pg <- tryCatch(.qn_mixture_prior_grad(st, pr$lay, X, pr$Yp, pr$wt),
+                 error = function(e) NULL)
+  if (is.null(pg)) return(NULL)
+  p  <- length(par)
+  gr <- function(x) {
+    g <- tryCatch(pg(pr$unpack(x), x)$g, error = function(e) NULL)
+    if (length(g) == p && all(is.finite(g))) g
+  }
+  g0 <- gr(par)
+  if (is.null(g0)) return(NULL)
+  h  <- 1e-4 * pmax(1, abs(par))
+  fd <- vapply(seq_len(p), function(j) {
+    a <- par; a[j] <- a[j] + h[j]
+    b <- par; b[j] <- b[j] - h[j]
+    (pr$prior(a) - pr$prior(b)) / (2 * h[j])
+  }, numeric(1))
+  if (!all(is.finite(fd)) || any(abs(fd - g0) > 1e-5 * pmax(1, abs(g0))))
+    return(NULL)
+  hg <- 1e-5 * pmax(1, abs(par))
+  H  <- matrix(NA_real_, p, p)
+  for (j in seq_len(p)) {
+    e  <- numeric(p); e[j] <- hg[j]
+    ga <- gr(par + e); gb <- gr(par - e)
+    if (is.null(ga) || is.null(gb)) return(NULL)
+    H[, j] <- (ga - gb) / (2 * hg[j])
+  }
+  list(H = (H + t(H)) / 2, fd = fd)
 }
 
 # A binomial trajectory class can run off along a ridge: a class that

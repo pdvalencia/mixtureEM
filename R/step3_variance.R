@@ -826,7 +826,8 @@ NULL
   H <- .step1_closed_hessian(model_state, X, par, w)
   if (is.null(H)) {
     if (prior_on) ll <- local({ f <- ll; function(v) f(v) + lp(v) })
-    H <- .step1_fd_hessian(ll, par)
+    H <- .step1_grad_hessian(model_state, X, par, Xh, wh, prior_on, ll)
+    if (is.null(H)) H <- .step1_fd_hessian(ll, par)
   } else if (prior_on) {
     H <- H + .step1_fd_hessian(lp, par)
   }
@@ -847,6 +848,81 @@ NULL
     return(list(V = outer_v(), method = "outer", fallback = TRUE))
   }
   list(V = V1, method = "hessian", fallback = FALSE)
+}
+
+# The step-one objective's curvature by central differences of its analytic
+# gradient: 2p gradient passes where .step1_fd_hessian() takes 2p(p + 1)
+# evaluations of the whole likelihood (on a 56-parameter nominal model, 3.2 of
+# a corrected step three's 5.2 seconds). The scores and the prior's gradient
+# are the finish's (.qn_mixture_scores(), .qn_mixture_prior_grad(),
+# R/qn_scores.R), on the finish's packing; the chain rule carries them to the
+# step-one packing, through the Jacobian of the map from one packing to the
+# other, which reads no data. Used only where every block has those
+# derivatives and the result agrees with central differences of `obj` (the
+# objective .step1_variance() would difference) at `par`; NULL otherwise,
+# and the caller differences `obj` as before.
+.step1_grad_hessian <- function(model_state, X, par, Xh, wh, prior_on, obj) {
+  ms <- model_state
+  ms$sm <- NULL; ms$frozen <- NULL
+  ms <- .step1_unpack(ms, par)
+  lay <- tryCatch(.qn_mixture_layout(ms, NULL), error = function(e) NULL)
+  if (is.null(lay)) return(NULL)
+  p  <- length(par)
+  q_of <- function(v) .qn_mixture_layout(.step1_unpack(ms, v), NULL)$par
+  if (length(tryCatch(q_of(par), error = function(e) NULL)) != length(lay$par))
+    return(NULL)
+  pg <- if (prior_on) tryCatch(.qn_mixture_prior_grad(ms, lay, X, NULL, NULL),
+                               error = function(e) NULL)
+  if (prior_on && is.null(pg)) return(NULL)
+  nq <- length(lay$par)
+  hs <- 1e-6 * pmax(1, abs(par))
+  jac <- function(v) matrix(vapply(seq_len(p), function(j) {
+    a <- v; a[j] <- a[j] + hs[j]
+    b <- v; b[j] <- b[j] - hs[j]
+    (q_of(a) - q_of(b)) / (2 * hs[j])
+  }, numeric(nq)), nq)
+  # Between most families' two packings the map is linear (logits against
+  # another reference category, a log variance against a log standard
+  # deviation), so its Jacobian is one matrix; checked along a step of 0.05
+  # in every coordinate, else rebuilt at each point.
+  J0 <- jac(par)
+  d  <- 0.05 * pmax(1, abs(par)) * rep_len(c(1, -1, 0.5), p)
+  lin <- isTRUE(max(abs(q_of(par + d) - q_of(par) - J0 %*% d)) <=
+                  1e-7 * (1 + max(abs(J0 %*% d))))
+  grad <- function(v) {
+    st <- .step1_unpack(ms, v)
+    sc <- tryCatch(.qn_mixture_scores(st, lay, Xh, NULL), error = function(e) NULL)
+    if (is.null(sc)) return(NULL)
+    gq <- colSums(wh * sc$S)
+    if (prior_on) {
+      a <- pg(st, q_of(v))
+      if (is.null(a)) return(NULL)
+      gq <- gq + a$g
+    }
+    if (length(gq) != nq) return(NULL)
+    g <- as.vector(crossprod(if (lin) J0 else jac(v), gq))
+    if (all(is.finite(g))) g
+  }
+  g0 <- grad(par)
+  if (is.null(g0)) return(NULL)
+  h  <- .step1_fd_step * pmax(1, abs(par))
+  f0 <- obj(par)
+  fd <- vapply(seq_len(p), function(j) {
+    a <- par; a[j] <- a[j] + h[j]
+    b <- par; b[j] <- b[j] - h[j]
+    (obj(a) - obj(b)) / (2 * h[j])
+  }, numeric(1))
+  if (!all(is.finite(fd)) ||
+      max(abs(g0 - fd)) > 1e-5 * (1 + max(abs(fd))) + 1e-9 * abs(f0))
+    return(NULL)
+  H <- matrix(NA_real_, p, p)
+  for (j in seq_len(p)) {
+    e  <- numeric(p); e[j] <- h[j]
+    ga <- grad(par + e); gb <- grad(par - e)
+    if (is.null(ga) || is.null(gb)) return(NULL)
+    H[, j] <- (ga - gb) / (2 * h[j])
+  }
+  (H + t(H)) / 2
 }
 
 # The step-one data as distinct response patterns with their summed weights,
