@@ -92,7 +92,14 @@ equivalent when measurement is invariant across groups (their sec. 6.10.2).}
 \item{...}{Further arguments passed to \code{\link[=fit_mixture]{fit_mixture()}}, such as \code{outcome},
 \code{n_init}, \code{random_state}, \code{weights}, \code{strata} or \code{cluster}. The EM
 convergence rule is \code{\link[=fit_mixture]{fit_mixture()}}'s fixed one, since this function
-estimates through it; there is no \code{tol}-style argument to pass here.}
+estimates through it; there is no \code{tol}-style argument to pass here.
+\code{residual_associations} links categorical items beyond what the class
+explains, as in \code{\link[=fit_lta]{fit_lta()}}: \code{"u4 with u5"} at every occasion,
+\code{"u1 with u1"} an item with itself at adjacent occasions, \code{"across_time"}
+every item. That fit sums over the classes exactly and returns an
+\code{"lta_assoc"} object (\link{lta_assoc-methods}); it takes \code{n_init},
+\code{random_state}, \code{max_iter}, \code{bayes_constants} and \code{order_by_size}, and no
+predictors, weights or class-specific ties yet.}
 }
 \value{
 An object of class \code{c("rmlca", "mixture_model")}. In addition to the

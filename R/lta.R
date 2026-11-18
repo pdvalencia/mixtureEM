@@ -499,6 +499,22 @@
 #'   and transition regressions; it keeps its step-1 posterior. A missing
 #'   `predictors_items` value is completed in either case. `print()` says
 #'   how many cases each step used ([missing_data]).
+#' @param residual_associations Links between categorical items that the
+#'   statuses do not explain (Asparouhov & Muthen, 2015). `"u4 with u5"` (or
+#'   `c("u4", "u5")`) links two items at every occasion: one coefficient over
+#'   the occasions when both items are held equal across them, else one per
+#'   occasion. `"u1 with u1"` links an item with itself at adjacent
+#'   occasions, one coefficient for every step, and `"across_time"` does this
+#'   for every item. Give several as a list. Each linked set of items is one
+#'   loglinear table given the status path; a binary or ordinal pair carries
+#'   one coefficient on the product of the codes (the log odds ratio for a
+#'   binary pair), a nominal pair the full table. The model sums over every
+#'   status path, so it is limited to 1,024 paths (statuses to the power of
+#'   occasions), and it fits one chain of statuses with no covariates,
+#'   classes, groups, random intercept or survey design. The result has class
+#'   `"lta_assoc"` (see [lta_assoc-methods]).
+#' @param associations_equal Must be `TRUE`: each association is the same in
+#'   every status.
 #' @param ... Not used. A name `fit_lta()` does not take is refused, so a
 #'   misspelled argument stops the fit rather than being ignored.
 #'
@@ -781,6 +797,8 @@ fit_lta <- function(indicators,
                     assignment = c("proportional", "modal"),
                     distal = NULL,
                     missing_predictors = c("listwise", "mean"),
+                    residual_associations = NULL,
+                    associations_equal = TRUE,
                     ...) {
 
   # Read before anything can touch `n_init`: `refine_from` refuses to be given
@@ -861,6 +879,44 @@ fit_lta <- function(indicators,
   n_steps <- as.integer(n_steps)[1L]
   if (is.na(n_steps) || !(n_steps %in% 1:3))
     stop("`n_steps` must be 1, 2 or 3.", call. = FALSE)
+
+  # Residual associations (R/lta_associations.R) sum over the status paths and
+  # fit one chain of statuses; what that route does not carry is refused here,
+  # before anything else is read.
+  if (!is.null(residual_associations)) {
+    if (!isTRUE(associations_equal))
+      stop("In `fit_lta()` each association is the same in every status; ",
+           "`associations_equal = FALSE` is not available yet.", call. = FALSE)
+    bad <- c(
+      "n_steps > 1"           = n_steps != 1L,
+      "n_classes > 1"         = n_classes > 1,
+      "mover_stayer"          = isTRUE(mover_stayer),
+      "random_intercept"      = !identical(random_intercept[1L], "none"),
+      "predictors"            = !is.null(predictors_initial) ||
+        !is.null(predictors_transition) || !is.null(predictors_items) ||
+        !is.null(predictors_random_intercept),
+      "group"                 = !is.null(group),
+      "weights"               = !is.null(weights),
+      "strata or cluster"     = !is.null(strata) || !is.null(cluster),
+      "constraints"           = !is.null(constraints),
+      "invariant_statuses"    = !is.null(invariant_statuses),
+      "invariant_params"      = !is.null(invariant_params),
+      "forbidden_transitions" = !is.null(forbidden_transitions),
+      "target_status"         = !is.null(target_status),
+      "refine_from"           = !is.null(refine_from),
+      "different numbers of statuses" = length(n_statuses) > 1L,
+      "standard_errors = \"robust\"" = identical(standard_errors, "robust"),
+      "transition_invariance = \"slopes\"" =
+        identical(transition_invariance[1L], "slopes"),
+      "this measurement" = !(is.character(measurement) &&
+        length(measurement) == 1L &&
+        measurement %in% c("binary", "bernoulli", "categorical",
+                           "multinoulli", "ordinal")))
+    if (any(bad))
+      stop("`residual_associations` is not available yet together with ",
+           paste(names(bad)[bad], collapse = ", "), ". It fits one chain of ",
+           "statuses on binary, categorical or ordinal items.", call. = FALSE)
+  }
 
   # A different number of statuses at each occasion (R/lta_unequal.R): the
   # engine runs at the largest K with the smaller occasions padded. A vector
@@ -1118,6 +1174,47 @@ fit_lta <- function(indicators,
                            prep$time_labels, "occasion")
 
   X <- prep$X
+
+  if (!is.null(residual_associations)) {
+    # The warm start: the same model without associations, by this
+    # function's own search; its per-occasion posteriors multiply into one
+    # over the status paths.
+    Kn <- as.integer(n_statuses); Tn0 <- prep$n_times
+    inv <- seq_len(prep$n_items) %in% spec$invariant_items
+    warm <- function() {
+      plain <- suppressWarnings(suppressMessages(fit_lta(
+        X, n_statuses = Kn, times = Tn0, measurement = measurement,
+        measurement_invariance = if (all(inv)) "full" else if (!any(inv))
+          "none" else "partial",
+        invariant_items = if (any(inv) && !all(inv)) which(inv),
+        item_names = prep$item_names, time_labels = prep$time_labels,
+        transition_invariance = if (tau_homogeneous) "full" else "none",
+        smoothing = alpha, bayes_constants = bayes_constants,
+        n_init = max(5L, ceiling(n_init / 4)), random_state = random_state,
+        standard_errors = FALSE)))
+      # Its exact posterior over the paths: initial x transitions x each
+      # occasion's item likelihood, normalised per case.
+      paths <- as.matrix(expand.grid(rep(list(seq_len(Kn)), Tn0)))
+      lb <- .lta_emission_loglik(plain$mm, X)
+      d0 <- plain$delta_c[[1]]; tr <- plain$tau_c[[1]]
+      L <- matrix(log(pmax(d0[paths[, 1]], 1e-300)), nrow(X), nrow(paths),
+                  byrow = TRUE)
+      for (t in seq_len(Tn0)) {
+        L <- L + lb[[t]][, paths[, t], drop = FALSE]
+        if (t < Tn0)
+          L <- L + matrix(log(pmax(tr[[min(t, length(tr))]][
+            cbind(paths[, t], paths[, t + 1L])], 1e-300)), nrow(X),
+            nrow(paths), byrow = TRUE)
+      }
+      exp(L - apply(L, 1L, max))
+    }
+    return(.lta_ca_fit(X, prep, engine, measurement, Kn,
+                       spec$invariant_items, residual_associations,
+                       tau_homogeneous, alpha, bayes_constants, n_init,
+                       max_iter, tol, random_state, order_by_size,
+                       standard_errors, empty_rows, n_input_rows,
+                       match.call(), warm = warm))
+  }
   n <- nrow(X)
 
   if (weight_type == "sampling" && .looks_like_frequencies(weights, n))

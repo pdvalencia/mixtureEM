@@ -82,6 +82,13 @@
 #'   `n_init`, `random_state`, `weights`, `strata` or `cluster`. The EM
 #'   convergence rule is [`fit_mixture()`]'s fixed one, since this function
 #'   estimates through it; there is no `tol`-style argument to pass here.
+#'   `residual_associations` links categorical items beyond what the class
+#'   explains, as in [`fit_lta()`]: `"u4 with u5"` at every occasion,
+#'   `"u1 with u1"` an item with itself at adjacent occasions, `"across_time"`
+#'   every item. That fit sums over the classes exactly and returns an
+#'   `"lta_assoc"` object ([lta_assoc-methods]); it takes `n_init`,
+#'   `random_state`, `max_iter`, `bayes_constants` and `order_by_size`, and no
+#'   predictors, weights or class-specific ties yet.
 #'
 #' @return An object of class `c("rmlca", "mixture_model")`. In addition to the
 #'   usual fields it carries `$longitudinal`, holding the item and occasion
@@ -143,6 +150,57 @@ fit_rmlca <- function(indicators,
   prep$X <- engine$X
   .warn_empty_categories(engine$empty, prep$item_names, spec$invariant_items,
                          prep$time_labels, "occasion")
+
+  # Residual associations (R/lta_associations.R): the transition model's
+  # path route with every path staying put, so one class per case.
+  dots <- list(...)
+  if (!is.null(dots$residual_associations)) {
+    ok  <- c("residual_associations", "associations_equal", "n_init",
+             "random_state", "max_iter", "bayes_constants", "order_by_size",
+             "n_cores")
+    bad <- c(if (!is.null(predictors)) "predictors", setdiff(names(dots), ok),
+             if (!is.null(constraints)) "constraints",
+             if (!is.null(invariant_classes) || !is.null(invariant_params))
+               "class-specific ties",
+             if (!(is.character(measurement) && length(measurement) == 1L &&
+                   measurement %in% c("binary", "bernoulli", "categorical",
+                                      "multinoulli", "ordinal")))
+               "this measurement")
+    if (length(bad))
+      stop("`residual_associations` is not available yet together with ",
+           paste(bad, collapse = ", "), ".", call. = FALSE)
+    if (!isTRUE(dots$associations_equal %||% TRUE))
+      stop("In `fit_rmlca()` each association is the same in every class; ",
+           "`associations_equal = FALSE` is not available yet.", call. = FALSE)
+    X  <- prep$X
+    er <- .empty_rows(X)
+    n_input_rows <- nrow(X)
+    if (length(er)) {
+      X <- X[-er, , drop = FALSE]
+      warning(sprintf(paste0("%d case%s with no observed item at any occasion ",
+                             "removed before estimation."), length(er),
+                      if (length(er) == 1L) "" else "s"), call. = FALSE)
+    }
+    bc <- .resolve_bayes_constants(dots$bayes_constants)
+    n_init <- dots$n_init %||% 20L
+    rs <- dots$random_state
+    warm <- function() {
+      plain <- suppressWarnings(suppressMessages(fit_rmlca(
+        X, n_classes = n_classes, times = prep$n_times,
+        measurement = measurement,
+        measurement_invariance = measurement_invariance,
+        invariant_items = invariant_items, item_names = prep$item_names,
+        time_labels = prep$time_labels, n_init = n_init, random_state = rs,
+        bayes_constants = dots$bayes_constants)))
+      exp(plain$log_resp)
+    }
+    return(.lta_ca_fit(X, prep, engine, measurement, as.integer(n_classes),
+                       spec$invariant_items, dots$residual_associations,
+                       FALSE, bc[["latent"]], bc, n_init,
+                       dots$max_iter %||% 1000L, 1e-8, rs,
+                       dots$order_by_size %||% TRUE, TRUE, er, n_input_rows,
+                       match.call(), rmlca = TRUE, warm = warm))
+  }
 
   if (!is.null(predictors))
     predictors <- .as_named_covariates(predictors, substitute(predictors),

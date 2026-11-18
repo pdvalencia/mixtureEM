@@ -57,6 +57,8 @@ fit_lta(
   assignment = c("proportional", "modal"),
   distal = NULL,
   missing_predictors = c("listwise", "mean"),
+  residual_associations = NULL,
+  associations_equal = TRUE,
   ...
 )
 }
@@ -568,6 +570,24 @@ error, and gives it weight zero in the step that fits the initial-status
 and transition regressions; it keeps its step-1 posterior. A missing
 \code{predictors_items} value is completed in either case. \code{print()} says
 how many cases each step used (\link{missing_data}).}
+
+\item{residual_associations}{Links between categorical items that the
+statuses do not explain (Asparouhov & Muthen, 2015). \code{"u4 with u5"} (or
+\code{c("u4", "u5")}) links two items at every occasion: one coefficient over
+the occasions when both items are held equal across them, else one per
+occasion. \code{"u1 with u1"} links an item with itself at adjacent
+occasions, one coefficient for every step, and \code{"across_time"} does this
+for every item. Give several as a list. Each linked set of items is one
+loglinear table given the status path; a binary or ordinal pair carries
+one coefficient on the product of the codes (the log odds ratio for a
+binary pair), a nominal pair the full table. The model sums over every
+status path, so it is limited to 1,024 paths (statuses to the power of
+occasions), and it fits one chain of statuses with no covariates,
+classes, groups, random intercept or survey design. The result has class
+\code{"lta_assoc"} (see \link{lta_assoc-methods}).}
+
+\item{associations_equal}{Must be \code{TRUE}: each association is the same in
+every status.}
 
 \item{...}{Not used. A name \code{fit_lta()} does not take is refused, so a
 misspelled argument stops the fit rather than being ignored.}

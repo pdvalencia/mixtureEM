@@ -28,10 +28,29 @@
   reversed associations, a small class, sparse cells and missing items, the
   estimates and standard errors are stable at n = 50,000 in under 30
   seconds.
+* `fit_lta(residual_associations = )` does the same in a latent transition
+  model, within an occasion (`"u4 with u5"`, at every occasion) and across
+  occasions (`"u1 with u1"`, an item with itself at adjacent occasions;
+  `"across_time"` for every item), the alternative to a random intercept
+  for dependence between occasions (Asparouhov & Muthen, 2015). A within
+  pair is one coefficient over the occasions when both items are held
+  equal across them, else one per occasion; an item linked with itself is
+  one coefficient over all its steps. An item linked over three or more
+  occasions is one table whose normaliser depends on the whole status path,
+  so the model sums over every path exactly (up to 1,024 paths). Missing
+  items are summed out, standard errors come from the observed information,
+  and the prior is the transition model's own, spread over each joint
+  table. The fit has class `"lta_assoc"` with `print()`, `summary()`,
+  `logLik()` (so `AIC()` and `BIC()`), `coef()`, `vcov()` and `predict()`.
+  It fits one chain of statuses: classes, covariates, groups, a random
+  intercept, survey designs and `constraints` are refused for now.
+* `fit_rmlca(residual_associations = )` takes the same pairs in a
+  repeated-measures latent class model, where each case keeps one class
+  over the occasions; it returns the same `"lta_assoc"` object.
 * Not yet available: `group`, `constraints`, `predictors_items`,
   `factors`, `residual_covariances` alongside, a mixed measurement model,
-  `fit_lta()`/`fit_rmlca()`, `blrt()` from a fitted object, and the
-  bootstrap `n_reps` of `bivariate_residuals()`.
+  `blrt()` from a fitted object, and the bootstrap `n_reps` of
+  `bivariate_residuals()`.
 * Stepwise analyses on such a fit carry step one's uncertainty:
   `se = "corrected"` in `n_steps = 3`, `add_covariates()` and
   `add_outcome()` (BCH, and ML with class predictors) adds the
