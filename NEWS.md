@@ -31,9 +31,14 @@
 * Not yet available: `group`, `constraints`, `predictors_items`,
   `factors`, `residual_covariances` alongside, a mixed measurement model,
   `fit_lta()`/`fit_rmlca()`, `blrt()` from a fitted object, and the
-  bootstrap `n_reps` of `bivariate_residuals()`. Stepwise covariate and
-  distal-outcome analyses run, but their standard errors do not yet carry
-  the step-one correction (a warning says so).
+  bootstrap `n_reps` of `bivariate_residuals()`.
+* Stepwise analyses on such a fit carry step one's uncertainty:
+  `se = "corrected"` in `n_steps = 3`, `add_covariates()` and
+  `add_outcome()` (BCH, and ML with class predictors) adds the
+  Bakk-Oberski-Vermunt term, and `n_steps = 2` gives the pseudo-ML
+  variance, instead of warning and reporting the step-3 sandwich. The
+  `vlmr_test()` of two such fits runs as well. Fits without associations
+  are untouched.
 
 ## `fit_joint_classes()`: two latent profile variables
 

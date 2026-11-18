@@ -126,6 +126,33 @@ test_that("the categorical residuals name the pair to free", {
                 'residual_associations = c\\("u1", "u2"\\)')
 })
 
+test_that("stepwise routes carry step one's uncertainty", {
+  X <- ra_binary(800, seed = 4)
+  X[sample(length(X), 300)] <- NA
+  f <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                   residual_associations = c("u1", "u2"), n_init = 5,
+                   n_cores = 1, random_state = 1, bayes_constants = plain)
+  # The packed step-one vector is the model's free parameters and unpacks to
+  # the same likelihood.
+  th <- mixtureEM:::.step1_pack(f)
+  expect_length(th, f$metrics$n_params)
+  expect_equal(sum(mixtureEM:::.step1_ll_case(f, as.matrix(f$data), th)),
+               f$metrics$ll, tolerance = 1e-8)
+  set.seed(5)
+  x <- data.frame(x = rnorm(nrow(X)))
+  rob <- suppressMessages(add_covariates(f, predictors = x, se = "robust"))
+  expect_no_warning(cor <- suppressMessages(
+    add_covariates(f, predictors = x, se = "corrected")))
+  expect_match(cor$sm$parameters$V_method, "Bakk-Oberski-Vermunt corrected")
+  # The step-one term is a covariance added to the step-3 sandwich.
+  expect_true(all(diag(cor$sm$parameters$V_robust) >=
+                    diag(rob$sm$parameters$V_robust) - 1e-12))
+  expect_no_warning(j <- suppressMessages(
+    add_outcome(f, outcome = rnorm(nrow(X)), predictors = x, correction = "ML",
+                se = "corrected")))
+  expect_match(j$sm$parameters$V_method, "Bakk-Oberski-Vermunt corrected")
+})
+
 test_that("what is not available is refused by name", {
   X <- ra_binary()
   expect_error(fit_mixture(X, n_classes = 2, measurement = "binary",

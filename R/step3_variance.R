@@ -571,7 +571,10 @@ NULL
 # and D1 transform by the same Jacobian), so any such packing gives the same
 # corrected variance. The Psi unit that packing divides by is read from the
 # state an unpack starts from, which here is always the fitted step 1.
-.step1_growth_families <- c("structured_normal", "lcga", "binary_growth")
+# Categorical items with residual associations (`cat_assoc`) take the same
+# route: each linked set's loglinear terms are already unconstrained there.
+.step1_growth_families <- c("structured_normal", "lcga", "binary_growth",
+                            "cat_assoc")
 
 # Pack an emission (measurement model) — NULL when the family is unsupported.
 .step1_pack_mm <- function(mm) {
@@ -934,7 +937,7 @@ NULL
 # three's 6.4 seconds over the rows.
 .step1_patterns <- function(model_state, X, w) {
   categorical <- c("bernoulli", "bernoulli_nan", "multinoulli",
-                   "multinoulli_nan", "ordinal", "ordinal_nan")
+                   "multinoulli_nan", "ordinal", "ordinal_nan", "cat_assoc")
   if (!class(model_state$mm)[1] %in% categorical || length(w) != nrow(X))
     return(NULL)
   pat <- .pattern_index(X)
