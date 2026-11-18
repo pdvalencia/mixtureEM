@@ -963,7 +963,10 @@
 .qn_lta_analytic_families <- c("bernoulli", "bernoulli_nan", "ordinal",
                                "ordinal_nan", "multinoulli", "multinoulli_nan",
                                "gaussian_diag", "gaussian_diag_nan",
-                               "gaussian_unit", "gaussian_unit_nan")
+                               "gaussian_unit", "gaussian_unit_nan",
+                               # Residual covariances (R/lta_covariances.R):
+                               # .lta_score_matrix()'s "sn" blocks.
+                               "structured_normal")
 
 .qn_lta_measurement_fixed <- function(state)
   isTRUE(state$mm_fixed) || "mm" %in% state$frozen
@@ -1051,8 +1054,11 @@
   }
   r0 <- full[match(seq_len(n_red), src)]
   if (max(abs(r0[src] - full), 0) > 1e-8) return(NULL)
-  kind_full <- rep(vapply(lay, function(b) .qn_lta_block_kind(b$kind),
-                          character(1)), len)
+  # A structured-normal block (residual covariances) carries its own kinds:
+  # means and covariances free, log standard deviations a scale.
+  kind_full <- unlist(lapply(lay, function(b)
+    if (identical(b$kind, "sn")) .qn_pack_sn(st$mm$models[[b$grp[1L]]])$kind
+    else rep(.qn_lta_block_kind(b$kind), b$len)), use.names = FALSE)
   reach_full <- unlist(lapply(lay, function(b) .qn_lta_block_reach(st, b)))
   first <- match(seq_len(n_red), src)
   list(state = st, layout = lay, src = src, r0 = r0, shared = shared,

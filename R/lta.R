@@ -515,6 +515,24 @@
 #'   `"lta_assoc"` (see [lta_assoc-methods]).
 #' @param associations_equal Must be `TRUE`: each association is the same in
 #'   every status.
+#' @param residual_covariances Within-status covariances between continuous
+#'   items that the statuses do not explain ("correlated residuals"). Name
+#'   the pairs by the item base names, as in [`fit_mixture()`]: `"y1 with
+#'   y2"`, `c("y1", "y2")`, a list of pairs, or `"all"`. Each pair is freed
+#'   at every occasion, inside that occasion only, so the statuses still form
+#'   a chain and the likelihood is exact with missing items (full
+#'   information). Under `measurement_invariance = "full"` a status's means,
+#'   variances and covariances are held equal across occasions; under
+#'   `"none"` every occasion has its own. Covariates on the initial statuses
+#'   and the transitions (`predictors_initial`, `predictors_transition`) are
+#'   available with it; ties by item or by status, a random intercept,
+#'   several classes, item covariates, groups, weights, survey designs and
+#'   the two- and three-step routes are not available with it yet. The
+#'   variance prior (`bayes_constants$variances`) applies to each status's
+#'   covariance matrix, centred on each occasion's marginal variances.
+#' @param covariances_equal `TRUE` shares each pair's covariance by the
+#'   statuses; the default (`NULL`, read as `FALSE`) gives each status its
+#'   own, as each status already has its own variances.
 #' @param ... Not used. A name `fit_lta()` does not take is refused, so a
 #'   misspelled argument stops the fit rather than being ignored.
 #'
@@ -799,6 +817,8 @@ fit_lta <- function(indicators,
                     missing_predictors = c("listwise", "mean"),
                     residual_associations = NULL,
                     associations_equal = TRUE,
+                    residual_covariances = NULL,
+                    covariances_equal = NULL,
                     ...) {
 
   # Read before anything can touch `n_init`: `refine_from` refuses to be given
@@ -1174,6 +1194,29 @@ fit_lta <- function(indicators,
                            prep$time_labels, "occasion")
 
   X <- prep$X
+
+  # Residual covariances between continuous items (R/lta_covariances.R): each
+  # occasion model becomes the structured-normal emission. What the route
+  # has not been graded on is refused by name.
+  lta_cov <- .lta_cov_setup(residual_covariances, covariances_equal,
+    measurement, prep$item_names, c(
+      "random_intercept"      = !identical(random_intercept[1L], "none"),
+      "residual_associations" = !is.null(residual_associations),
+      "n_classes > 1"         = n_classes > 1,
+      "mover_stayer"          = isTRUE(mover_stayer),
+      "n_steps > 1"           = n_steps != 1L,
+      "predictors_items"      = !is.null(predictors_items) ||
+        !is.null(predictors_items_by_status),
+      "predictors_random_intercept" = !is.null(predictors_random_intercept),
+      "group"                 = !is.null(group),
+      "weights"               = !is.null(weights),
+      "strata or cluster"     = !is.null(strata) || !is.null(cluster),
+      "constraints"           = !is.null(constraints),
+      "invariant_statuses"    = !is.null(invariant_statuses),
+      "invariant_params"      = !is.null(invariant_params),
+      "refine_from"           = !is.null(refine_from),
+      "different numbers of statuses" = length(n_statuses) > 1L))
+  if (!is.null(lta_cov)) .lta_cov_check_invariance(spec, prep$n_items)
 
   if (!is.null(residual_associations)) {
     # The warm start: the same model without associations, by this
@@ -1563,10 +1606,12 @@ fit_lta <- function(indicators,
     bayes_constants = bayes_constants,
     mm              = .with_status_groups(
                         time_blocks_model(K, prep$n_items, Tn,
-                                          sub_model       = engine$sub_model,
+                                          sub_model       = if (is.null(lta_cov))
+                                            engine$sub_model else "structured_normal",
                                           invariant_items = spec$invariant_items,
                                           max_val         = engine$max_val,
-                                          cats            = engine$cats),
+                                          cats            = engine$cats,
+                                          sub_extra       = lta_cov$args),
                         spec$status_groups),
     ri              = .lta_ri_init(random_intercept, n_quadrature, n_ri),
     dif             = if (is.null(predictors_items)) NULL else
@@ -1613,6 +1658,7 @@ fit_lta <- function(indicators,
   # indicator's variance prior comes from `bayes_constants$variances`, which is
   # why the two are not the same knob.
   state$mm <- .attach_bayes_constants(state$mm, bayes_constants)
+  if (!is.null(lta_cov)) state$mm <- .lta_cov_prior_fill(state$mm, X, w)
 
   # A mixture over chains converges much more slowly than a single chain, and
   # the shared stopping rule is a *relative* one, so on a log-likelihood of
@@ -2313,6 +2359,9 @@ fit_lta <- function(indicators,
   # named `smoothing`: `$` would partially match `smoothing_influence` on a
   # fit saved before this field existed.
   best$prior_smoothing <- alpha
+  # The pairs a covariance fit frees (R/lta_covariances.R), for its printers.
+  if (!is.null(lta_cov))
+    best$occasion_covariances <- lta_cov[c("items", "pairs", "covariances_equal")]
   best$longitudinal <- list(
     model           = "lta",
     n_items         = prep$n_items,
@@ -3104,6 +3153,7 @@ fit_lta <- function(indicators,
       sub$models <- lapply(sub$models, perm_items)
       return(sub)
     }
+    if (inherits(sub, "structured_normal")) return(.lta_cov_permute(sub, ord))
     for (nm in c("pis", "means", "covariances"))
       if (!is.null(sub$parameters[[nm]]))
         sub$parameters[[nm]] <- sub$parameters[[nm]][ord, , drop = FALSE]
@@ -3736,7 +3786,8 @@ fit_lta <- function(indicators,
 .lta_packable_families <- c("bernoulli", "bernoulli_nan", "gaussian_diag",
                             "gaussian_diag_nan", "gaussian_unit",
                             "gaussian_unit_nan", "ordinal", "ordinal_nan",
-                            "multinoulli", "multinoulli_nan")
+                            "multinoulli", "multinoulli_nan",
+                            "structured_normal")
 
 # The flat item families of the occasion model: its own class, or, for a
 # mixed (`nested`) occasion model, each sub-model's.
@@ -4187,7 +4238,24 @@ fit_lta <- function(indicators,
   m1 <- state$mm$models[[1]]
   if (.lta_families_packable(state)) {
   conditional <- FALSE
-  for (j in seq_len(J)) {
+  # Residual covariances (R/lta_covariances.R): each layout block is an
+  # occasion model's whole structured-normal vector, its case scores those
+  # of .qn_sn_scores() under that occasion's status posterior, summed over
+  # the occasions sharing the block.
+  sn_blocks <- if (inherits(m1, "structured_normal"))
+    Filter(function(b) b$kind == "sn", .lta_par_layout(state))
+  for (b in sn_blocks) {
+    s <- 0
+    for (tt in b$grp) {
+      if (!measurement) { s <- matrix(0, n, b$len); break }
+      s <- s + .qn_sn_scores(state$mm$models[[tt]],
+        .strip_block_prefix(X[, .time_block_cols(tt, J), drop = FALSE]),
+        gam[[tt]])
+    }
+    add_block(s, NULL, NULL, sprintf("sn[occasion %s]",
+                                     paste(b$grp, collapse = ",")))
+  }
+  for (j in seq_len(if (length(sn_blocks)) 0L else J)) {
     own <- .item_owner(m1, j)
     at  <- if (inherits(m1, "nested")) list(sub = own$name, jl = own$jl)
     jl  <- own$jl

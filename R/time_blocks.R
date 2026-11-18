@@ -38,7 +38,8 @@
                           invariant_params = character(0),
                           variances_equal = FALSE,
                           max_val = NULL, cats = NULL,
-                          prefix = "B", extra_class = "blocks") {
+                          prefix = "B", extra_class = "blocks",
+                          sub_extra = NULL) {
   n_items  <- as.integer(n_items)
   n_blocks <- as.integer(n_blocks)
   invariant_items <- sort(unique(as.integer(invariant_items)))
@@ -73,6 +74,10 @@
                    variances_equal = isTRUE(variances_equal))
   if (!is.null(max_val)) sub_args$max_val <- max_val
   if (!is.null(cats)) sub_args$cats <- cats
+  # Further constructor arguments for every block's sub-model: a continuous
+  # occasion model with residual covariances (R/lta_covariances.R) is the
+  # structured-normal emission, built from its design and pairs.
+  if (length(sub_extra)) sub_args[names(sub_extra)] <- sub_extra
 
   for (b in seq_len(n_blocks))
     state$models[[paste0(prefix, b)]] <- do.call(build_emission, sub_args)
@@ -92,14 +97,14 @@ time_blocks_model <- function(n_components, n_items, n_times,
                               invariant_params = character(0),
                               variances_equal = FALSE,
                               max_val = NULL, cats = NULL,
-                              status_groups = NULL, ...) {
+                              status_groups = NULL, sub_extra = NULL, ...) {
   state <- .blocks_model(n_components, n_items, n_blocks = n_times,
                          sub_model = sub_model,
                          invariant_items = invariant_items,
                          invariant_params = invariant_params,
                          variances_equal = variances_equal,
                          max_val = max_val, cats = cats, prefix = "T",
-                         extra_class = "time_blocks")
+                         extra_class = "time_blocks", sub_extra = sub_extra)
   state$n_times <- state$n_blocks
   if (length(status_groups)) state$status_groups <- status_groups
   state
@@ -164,6 +169,12 @@ time_blocks_model <- function(n_components, n_items, n_times,
 # sub-model and nowhere else; `dst` must have the same sub-model structure.
 .copy_item_params <- function(dst, src, items) {
   if (!length(items)) return(dst)
+  # A structured-normal occasion model (residual covariances) ties its items
+  # all together or not at all (.lta_cov_setup()), so it is copied whole.
+  if (inherits(src, "structured_normal")) {
+    dst$parameters <- src$parameters
+    return(dst)
+  }
   if (inherits(src, "nested")) {
     map <- .item_submodel_map(src, items)
     for (name in names(map))
@@ -214,6 +225,13 @@ init_params.blocks <- function(model_state, X, resp, random_state = NULL, ...) {
   # carries the other variable's items all missing) starts from the first
   # block that observes it. Every other item starts from block 1.
   inv <- model_state$invariant_items
+  # Residual covariances: every item is held equal or none is
+  # (.lta_cov_setup()), so block 1's start is every block's.
+  if (length(inv) && inherits(model_state$models[[1]], "structured_normal")) {
+    for (b in seq_len(model_state$n_blocks)[-1L])
+      model_state$models[[b]]$parameters <- model_state$models[[1]]$parameters
+    return(model_state)
+  }
   if (length(inv) && model_state$n_blocks > 1L) {
     Bn  <- model_state$n_blocks
     m1  <- model_state$models[[1]]

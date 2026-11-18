@@ -1256,6 +1256,8 @@ print.lta_model <- function(x, ...) {
                        .lta_status_tie_text(lg)
                      else sprintf("%d of %d held equal across occasions",
                                   length(lg$invariant_items), lg$n_items))))
+  if (!is.null(x$occasion_covariances))
+    cat(sprintf("Within-status      : %s\n", .lta_cov_line(x$occasion_covariances)))
   cat(sprintf("Transitions        : %s\n",
               if (isTRUE(x$tau_homogeneous))
                 "one table, shared by every pair of occasions"
@@ -1527,6 +1529,11 @@ measurement_summary.lta_model <- function(object, ...) {
       tmp$data           <- slice$data
       tmp$sample_weights <- slice$weights
     }
+    # Residual covariances (R/lta_covariances.R): the occasion's means,
+    # variances, covariances and implied correlations, as fit_mixture()'s.
+    if (!is.null(object$occasion_covariances))
+      tmp$residual_covariances <- .lta_cov_report(sub, object$occasion_covariances,
+                                                  "Status")
     class(tmp) <- "mixture_model"
     measurement_summary(tmp)
   }
@@ -1557,6 +1564,10 @@ measurement_summary.lta_model <- function(object, ...) {
     J  <- sum(sub$columns_per_model)
     if (length(nm) != J) return(NULL)
     sub <- list(item_names = nm, max_val = 1L)
+  } else if (inherits(sub, "structured_normal")) {
+    # Residual covariances: the items are the design's rows.
+    nm <- rownames(sub$design)
+    J  <- nrow(sub$design)
   } else {
     pars <- sub$parameters$pis %||% sub$parameters$means
     if (is.null(pars)) return(NULL)

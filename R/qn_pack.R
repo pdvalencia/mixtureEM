@@ -503,6 +503,12 @@
   # finish packs these through .lta_par_layout() instead and does not come
   # here for them (.qn_lta_supported(), R/qn_finish.R).
   if (length(mm$status_groups)) return(.qn_pack_blocks_cells(mm))
+  # Residual covariances (R/lta_covariances.R): an occasion model's whole
+  # structured-normal vector, once when every item is held equal, else once
+  # per occasion.
+  if (inherits(mm$models[[1L]], "structured_normal"))
+    return(.qn_join(lapply(.qn_sn_blocks(mm), function(b)
+      .qn_pack_sn(mm$models[[b]]))))
   if (length(mm$invariant_params)) {
     if (!all(vapply(mm$models, .step1_family, character(1)) %in%
              c("gaussian_diag", "gaussian_unit"))) return(NULL)
@@ -517,6 +523,17 @@
 .qn_unpack_blocks <- function(mm, par) {
   if (length(mm$status_groups)) return(.qn_unpack_blocks_cells(mm, par))
   at <- 0L
+  if (inherits(mm$models[[1L]], "structured_normal")) {
+    bs <- .qn_sn_blocks(mm)
+    for (b in bs) {
+      n <- length(.qn_pack_sn(mm$models[[b]])$par)
+      mm$models[[b]] <- .qn_unpack_sn(mm$models[[b]], par[at + seq_len(n)])
+      at <- at + n
+    }
+    if (length(bs) == 1L && mm$n_blocks > 1L)
+      for (b in 2:mm$n_blocks) mm$models[[b]]$parameters <- mm$models[[1L]]$parameters
+    return(mm)
+  }
   if (length(mm$invariant_params)) {
     ip <- mm$invariant_params
     for (b in seq_along(mm$models)) {
@@ -554,6 +571,11 @@
                                        mm$invariant_items)
   mm
 }
+
+# The blocks that carry a structured-normal occasion model's coordinates: the
+# first alone when every item is held equal across the blocks, else each.
+.qn_sn_blocks <- function(mm)
+  if (length(mm$invariant_items) == mm$n_items) 1L else seq_len(mm$n_blocks)
 
 # ------------------------------------------------------------------------------
 # Any measurement model

@@ -89,6 +89,12 @@
 #'   `"lta_assoc"` object ([lta_assoc-methods]); it takes `n_init`,
 #'   `random_state`, `max_iter`, `bayes_constants` and `order_by_size`, and no
 #'   predictors, weights or class-specific ties yet.
+#'   `residual_covariances` frees within-class covariances between continuous
+#'   items at every occasion, as in [`fit_lta()`] (`covariances_equal` shares
+#'   them by the classes; the default gives each class its own). Every item
+#'   is then held equal across occasions or none is, and predictors, weights,
+#'   survey designs, constraints and class-specific ties are not available
+#'   with it yet.
 #'
 #' @return An object of class `c("rmlca", "mixture_model")`. In addition to the
 #'   usual fields it carries `$longitudinal`, holding the item and occasion
@@ -206,20 +212,51 @@ fit_rmlca <- function(indicators,
     predictors <- .as_named_covariates(predictors, substitute(predictors),
                                        "predictor")
 
-  fit <- fit_mixture(
+  # Residual covariances between continuous items (R/lta_covariances.R): each
+  # occasion model is the structured-normal emission, its prior centred and
+  # weighted as fit_lta()'s. They are taken out of `...`, where
+  # fit_mixture() would read them as its own cross-sectional option.
+  lta_cov <- .lta_cov_setup(dots$residual_covariances, dots$covariances_equal,
+    measurement, prep$item_names, c(
+      "predictors"          = !is.null(predictors),
+      "residual_associations" = !is.null(dots$residual_associations),
+      "constraints"         = !is.null(constraints),
+      "class-specific ties" = !is.null(invariant_classes) ||
+        !is.null(invariant_params),
+      "weights"             = !is.null(dots$weights),
+      "strata or cluster"   = !is.null(dots$strata) || !is.null(dots$cluster),
+      "variances_equal"     = isTRUE(dots$variances_equal)),
+    fn = "fit_rmlca", unit = "class")
+  sub_extra <- NULL
+  if (!is.null(lta_cov)) {
+    .lta_cov_check_invariance(spec, prep$n_items, "fit_rmlca")
+    sub_extra <- lta_cov$args
+    if (length(spec$invariant_items) == prep$n_items && prep$n_times > 1L) {
+      sub_extra$prior_s2 <- .lta_cov_mean_marginal(prep$X, prep$n_items,
+                                                   prep$n_times)
+      sub_extra$prior_scale <- prep$n_times
+    }
+    dots$residual_covariances <- NULL
+    dots$covariances_equal <- NULL
+  }
+
+  fit <- do.call(fit_mixture, c(list(
     indicators      = prep$X,
     n_classes       = n_classes,
     measurement     = "time_blocks",
     predictors      = predictors,
     n_items         = prep$n_items,
     n_times         = prep$n_times,
-    sub_model       = engine$sub_model,
+    sub_model       = if (is.null(lta_cov)) engine$sub_model else
+      "structured_normal",
     invariant_items = spec$invariant_items,
     status_groups   = spec$status_groups,
     max_val         = engine$max_val,
-    cats            = engine$cats,
-    ...
-  )
+    cats            = engine$cats),
+    if (!is.null(sub_extra)) list(sub_extra = sub_extra),
+    dots))
+  if (!is.null(lta_cov))
+    fit$occasion_covariances <- lta_cov[c("items", "pairs", "covariances_equal")]
 
   fit$longitudinal <- list(
     model           = "rmlca",
@@ -540,6 +577,9 @@ print.rmlca <- function(x, ...) {
                      partial = sprintf("%s held equal across occasions",
                                        paste(lg$item_names[lg$invariant_items],
                                              collapse = ", ")))))
+  if (!is.null(x$occasion_covariances))
+    cat(sprintf("Within-class       : %s\n",
+                .lta_cov_line(x$occasion_covariances, "class")))
   if (any(lg$wave_missing))
     cat(sprintf("Wave attrition     : %d case-occasions with no observed item\n",
                 sum(lg$wave_missing)))

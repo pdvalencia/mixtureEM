@@ -499,7 +499,10 @@ measurement_summary.default <- function(object,
                           paste("Continuous Means:", toupper(name)),
                           sub_mm, "mean", name)
       # A continuous block with residual covariances (R/lpa_covariances.R).
-      rc <- object$residual_covariances
+      # Or one per occasion of fit_rmlca(residual_covariances =).
+      rc <- if (!is.null(object$occasion_covariances) && .is_lpa_cov(sub_mm))
+        .lta_cov_report(sub_mm, object$occasion_covariances, "Class") else
+          object$residual_covariances
       if (.is_lpa_cov(sub_mm) && !is.null(rc)) {
         hd <- paste0(": ", toupper(name))
         print_item_matrix(rc$means, paste0("Continuous Means", hd), NULL,

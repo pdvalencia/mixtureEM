@@ -748,6 +748,10 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 # landing on a long EM run of the same fit (internal/RECORDS.md, Part 53).
 .em_blocks_family_log_prior <- function(mm, X, K, wt, nested_ok = FALSE) {
   if (length(mm$invariant_params)) return(.em_blocks_ecm_log_prior(mm, X, K, wt))
+  # Occasion models with residual covariances (R/lta_covariances.R) carry
+  # their prior's centre and mass on themselves.
+  if (inherits(mm$models[[1]], "structured_normal"))
+    return(.lta_cov_log_prior(mm, X, wt))
 
   J      <- mm$n_items
   Bn     <- mm$n_blocks

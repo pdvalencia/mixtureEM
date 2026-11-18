@@ -1,5 +1,39 @@
 # mixtureEM (development version)
 
+## Correlated residuals in latent profile transition and repeated-measures models
+
+* `fit_lta(residual_covariances = )` and `fit_rmlca(residual_covariances = )`
+  free named pairs of continuous items, which then stay correlated within a
+  status (or class) instead of being forced independent. The pairs are
+  named on the item base names, as in `fit_mixture()` (`"y1 with y2"`,
+  `c("y1", "y2")`, a list, or `"all"`), and freed at every occasion.
+  `covariances_equal = TRUE` shares each covariance by the statuses; by
+  default each status has its own, as it has its own variances.
+* A covariance inside one occasion links no two occasions, so the statuses
+  still form a chain and the likelihood is exact, with missing items handled
+  by full-information maximum likelihood. Under `measurement_invariance =
+  "full"` a status's means, variances and covariances are held equal across
+  occasions; under `"none"` each occasion has its own.
+* The variance prior applies to each status's covariance matrix, one
+  measurement equation per occasion, each centred on its own occasion's
+  marginal variances.
+* `print()` names the pairs; `measurement_summary()` shows each occasion's
+  means, variances, covariances and implied within-status correlations;
+  `measurement_estimates()` reports them with standard errors.
+* Covariates on the initial statuses and the transitions
+  (`predictors_initial`, `predictors_transition`) can be added.
+* The reported log-likelihood is the exact one: it equals a brute-force sum
+  over every status path, with and without missing items. Standard errors
+  come from the observed information of the whole model, measurement
+  included. On simulated data with up to every pair free, covariances that
+  reverse sign between statuses, a 6% status, 15% missing at random and
+  30,000 cases, the 30,000-case model takes about a minute on four cores.
+* Not yet available with it: ties by item or by status, a random intercept,
+  several classes of chains, item covariates, groups, weights, survey
+  designs, constraint tables and the two- and three-step routes. Each is
+  refused by name. Without `residual_covariances` nothing changes
+  numerically.
+
 ## Residual associations between categorical items
 
 * `fit_mixture(residual_associations = )` frees named pairs of binary,

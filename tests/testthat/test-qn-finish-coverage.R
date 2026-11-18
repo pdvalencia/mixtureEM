@@ -78,6 +78,8 @@
   negbin_nan        = function() list(fit = .cov_fm(.cov_count(na = TRUE), measurement = "negbin")),
   nested            = function() list(fit = .cov_fm(cbind(.cov_bin(J = 3), .cov_cont(J = 2)),
                                         measurement = list(binary = 1:3, continuous = 4:5))),
+  cat_assoc         = function() list(fit = .cov_fm(.cov_bin(), measurement = "binary",
+                                                    residual_associations = "u1 with u2")),
   group_blocks      = function() {
     X <- .cov_cont(); g <- factor(rep(1:2, length.out = nrow(X)))
     list(fit = .cov_fm(X, measurement = "continuous", group = g,
@@ -174,7 +176,7 @@
   zip = "zip", zip_nan = "zip_nan", negbin = "negbin", negbin_nan = "negbin_nan",
   ordinal = "lta:ordinal", ordinal_nan = "lta:ordinal",
   time_blocks = "lta:time_blocks", group_blocks = "group_blocks",
-  lcga = "lcga", structured_normal = "structured_normal",
+  lcga = "lcga", cat_assoc = "cat_assoc", structured_normal = "structured_normal",
   gmm = "structured_normal", binary_growth = "binary_growth",
   covariate = "covariate", predict_class = "covariate",
   distal_regression = "distal_regression",
@@ -239,6 +241,9 @@ test_that("every latent transition model is finished, or refused by name", {
     binary      = .cov_lta(bin, measurement = "binary"),
     ordinal     = .cov_lta(cat3, measurement = "ordinal"),
     continuous  = .cov_lta(cont, measurement = "continuous"),
+    covariances = .cov_lta(cont, measurement = "continuous",
+                           item_names = c("y1", "y2", "y3"),
+                           residual_covariances = "y1 with y2"),
     categorical = .cov_lta(cat3, measurement = "categorical"),
     count       = .cov_lta(cnt, measurement = "count"),
     two_chains  = .cov_lta(bin3, times = 3, measurement = "binary", n_classes = 2),

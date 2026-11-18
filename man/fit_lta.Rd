@@ -59,6 +59,8 @@ fit_lta(
   missing_predictors = c("listwise", "mean"),
   residual_associations = NULL,
   associations_equal = TRUE,
+  residual_covariances = NULL,
+  covariances_equal = NULL,
   ...
 )
 }
@@ -588,6 +590,25 @@ classes, groups, random intercept or survey design. The result has class
 
 \item{associations_equal}{Must be \code{TRUE}: each association is the same in
 every status.}
+
+\item{residual_covariances}{Within-status covariances between continuous
+items that the statuses do not explain ("correlated residuals"). Name
+the pairs by the item base names, as in \code{\link[=fit_mixture]{fit_mixture()}}: \code{"y1 with y2"}, \code{c("y1", "y2")}, a list of pairs, or \code{"all"}. Each pair is freed
+at every occasion, inside that occasion only, so the statuses still form
+a chain and the likelihood is exact with missing items (full
+information). Under \code{measurement_invariance = "full"} a status's means,
+variances and covariances are held equal across occasions; under
+\code{"none"} every occasion has its own. Covariates on the initial statuses
+and the transitions (\code{predictors_initial}, \code{predictors_transition}) are
+available with it; ties by item or by status, a random intercept,
+several classes, item covariates, groups, weights, survey designs and
+the two- and three-step routes are not available with it yet. The
+variance prior (\code{bayes_constants$variances}) applies to each status's
+covariance matrix, centred on each occasion's marginal variances.}
+
+\item{covariances_equal}{\code{TRUE} shares each pair's covariance by the
+statuses; the default (\code{NULL}, read as \code{FALSE}) gives each status its
+own, as each status already has its own variances.}
 
 \item{...}{Not used. A name \code{fit_lta()} does not take is refused, so a
 misspelled argument stops the fit rather than being ignored.}

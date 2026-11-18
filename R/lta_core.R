@@ -963,6 +963,18 @@
     # inside it (`jl`); .lta_block_sub() reads them.
     m1 <- state$mm$models[[1]]
     mixed <- inherits(m1, "nested")
+    # Residual covariances (R/lta_covariances.R): one block for an occasion
+    # model's whole structured-normal parameter vector (.qn_pack_sn()), shared
+    # by every occasion when the items are held equal, else one per occasion.
+    if (inherits(m1, "structured_normal")) {
+      Tn <- state$n_times
+      grps <- if (length(state$mm$invariant_items) == J) list(seq_len(Tn)) else
+        as.list(seq_len(Tn))
+      for (g in grps)
+        out[[length(out) + 1L]] <- list(kind = "sn", grp = g,
+                                        len = length(.qn_pack_sn(m1)$par))
+      return(out)
+    }
     # One block per group of cells sharing a parameter vector
     # (.lta_item_groups()): `ks` names the statuses it holds, all K unless the
     # item is tied for some statuses only. A means-only group carries one
@@ -1105,6 +1117,7 @@
           b$ks %||% seq_len(K), .lta_block_col(b)]
         stats::qlogis(pmin(pmax(p, 1e-12), 1 - 1e-12))
       },
+      sn = .qn_pack_sn(state$mm$models[[b$grp[1]]])$par,
       mu = .lta_block_sub(state, b$grp[1], b)$parameters$means[
         b$ks %||% seq_len(K), .lta_block_col(b)],
       log_sd = 0.5 * log(.lta_block_sub(state, b$grp[1], b)$parameters$covariances[
@@ -1196,6 +1209,9 @@
         m$parameters$pis[ks, .lta_block_col(b)] <- stats::plogis(v)
         state <- .lta_block_sub_set(state, tt, b, m)
       }
+    } else if (b$kind == "sn") {
+      for (tt in b$grp)
+        state$mm$models[[tt]] <- .qn_unpack_sn(state$mm$models[[tt]], v)
     } else if (b$kind == "log_sd") {
       ks <- b$ks %||% seq_len(K)
       for (tt in b$grp) {
@@ -1701,6 +1717,14 @@
       gk[use] <- (a_rho * (mj - p))[use]
       hk[use] <- (-a_rho * p * (1 - p))[use]
       g <- gk[sel]; h <- hk[sel]
+    } else if (b$kind == "sn") {
+      # An occasion model with residual covariances (R/lta_covariances.R):
+      # the matrix prior, its centre and mass carried on the sub-model, once
+      # per block (.lta_cov_log_prior()).
+      m  <- state$mm$models[[b$grp[1]]]
+      val <- val + .sn_theta_log_prior(m, m$theta_prior_s2)
+      tp <- .sn_theta_prior_gh(m, m$theta_prior_s2)
+      if (!is.null(tp)) { g <- tp$g; h <- diag(tp$H) }
     } else if (b$kind == "log_sd" && a_var > 0) {
       v  <- .lta_block_sub(state, b$grp[1], b)$parameters$covariances[
         , .lta_block_col(b)]
@@ -1904,7 +1928,7 @@
   # `dif`, a proportional-odds slope on the threshold scale, is unbounded for
   # the same reason `lambda` is.
   bounded <- unlist(lapply(layout, function(b)
-    rep(!(b$kind %in% c("mu", "lambda", "ri_beta", "dif")), b$len)),
+    rep(!(b$kind %in% c("mu", "lambda", "ri_beta", "dif", "sn")), b$len)),
     use.names = FALSE)
   lo <- ifelse(bounded, -25, -Inf)
   hi <- ifelse(bounded,  25,  Inf)

@@ -494,6 +494,15 @@
 # as separate parts.
 .qn_blocks_scores <- function(mm, X, R) {
   J  <- mm$n_items
+  # Residual covariances (R/lta_covariances.R): each occasion model's whole
+  # vector, summed over the occasions when they share it (.qn_sn_blocks()).
+  if (inherits(mm$models[[1L]], "structured_normal")) {
+    Sb <- lapply(seq_len(mm$n_blocks), function(b)
+      .qn_sn_scores(mm$models[[b]],
+                    .strip_block_prefix(X[, .time_block_cols(b, J), drop = FALSE]), R))
+    if (length(.qn_sn_blocks(mm)) == 1L) return(Reduce(`+`, Sb))
+    return(do.call(cbind, Sb))
+  }
   Sb <- lapply(seq_len(mm$n_blocks), function(b)
     .qn_items_scores(mm$models[[b]], X[, .time_block_cols(b, J), drop = FALSE], R))
   if (any(vapply(Sb, is.null, logical(1)))) return(NULL)
@@ -1075,6 +1084,25 @@
   if (inherits(mm, "blocks")) {
     J  <- mm$n_items
     Bn <- mm$n_blocks
+    # Residual covariances (R/lta_covariances.R): the matrix prior of each
+    # packed occasion model, centred where its M-step centres it.
+    if (inherits(mm$models[[1L]], "structured_normal")) {
+      bs <- .qn_sn_blocks(mm)
+      s2 <- lapply(bs, function(b) mm$models[[b]]$theta_prior_s2 %||%
+        .marginal_var(.strip_block_prefix(X[, .time_block_cols(b, J),
+                                            drop = FALSE]), wt))
+      return(function(mm) {
+        parts <- lapply(seq_along(bs), function(i) {
+          m  <- mm$models[[bs[i]]]
+          tp <- .sn_theta_prior_gh(m, s2[[i]])
+          np <- length(.qn_pack_sn(m)$par)
+          if (is.null(tp)) list(g = numeric(np), h = numeric(np)) else
+            list(g = tp$g, h = diag(tp$H))
+        })
+        list(g = unlist(lapply(parts, `[[`, "g")),
+             h = unlist(lapply(parts, `[[`, "h")))
+      })
+    }
     if (any(vapply(mm$models, inherits, logical(1), "nested"))) return(NULL)
     if (length(mm$status_groups)) return(.qn_blocks_cells_prior_builder(mm, X, wt))
     ip     <- mm$invariant_params

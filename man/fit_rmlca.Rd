@@ -99,7 +99,13 @@ explains, as in \code{\link[=fit_lta]{fit_lta()}}: \code{"u4 with u5"} at every 
 every item. That fit sums over the classes exactly and returns an
 \code{"lta_assoc"} object (\link{lta_assoc-methods}); it takes \code{n_init},
 \code{random_state}, \code{max_iter}, \code{bayes_constants} and \code{order_by_size}, and no
-predictors, weights or class-specific ties yet.}
+predictors, weights or class-specific ties yet.
+\code{residual_covariances} frees within-class covariances between continuous
+items at every occasion, as in \code{\link[=fit_lta]{fit_lta()}} (\code{covariances_equal} shares
+them by the classes; the default gives each class its own). Every item
+is then held equal across occasions or none is, and predictors, weights,
+survey designs, constraints and class-specific ties are not available
+with it yet.}
 }
 \value{
 An object of class \code{c("rmlca", "mixture_model")}. In addition to the
