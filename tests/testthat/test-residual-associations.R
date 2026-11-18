@@ -292,3 +292,39 @@ test_that("mixed measurement: a linked categorical block beside continuous items
   cat_mm <- Filter(mixtureEM:::.is_cat_assoc, f$mm$models)[[1]]
   expect_s3_class(cat_mm, "cat_assoc")
 })
+
+test_that("bootstrap residuals and the BLRT refit the pairs", {
+  X <- ra_binary(300, seed = 11)[, 1:4]
+  f <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                   residual_associations = c("u1", "u2"), n_init = 2,
+                   n_cores = 1, random_state = 1, bayes_constants = plain)
+  # Each replicate is refitted with the pair and scored from its joint table,
+  # so the modelled pair's residual stays near zero in every one of them.
+  set.seed(1)
+  b <- bivariate_residuals(f, n_reps = 3, n_init_boot = 2, n_cores = 1)
+  p <- attr(b, "p")
+  expect_true(all(p[lower.tri(p)] >= 0 & p[lower.tri(p)] <= 1))
+  expect_lt(unclass(b)["u2", "u1"], 1e-3)
+  # blrt() from the fit is the specification form, draw for draw.
+  set.seed(2)
+  r1 <- suppressWarnings(blrt(from_fit = f, k_small = 1, k_large = 2,
+                              n_reps = 2, n_init_base = 2, n_init_boot = 2,
+                              n_cores = 1, verbose = FALSE, sequential = FALSE))
+  set.seed(2)
+  r2 <- suppressWarnings(blrt(X, k_small = 1, k_large = 2, measurement = "binary",
+                              residual_associations = c("u1", "u2"),
+                              bayes_constants = plain, n_reps = 2,
+                              n_init_base = 2, n_init_boot = 2, n_cores = 1,
+                              verbose = FALSE, sequential = FALSE))
+  expect_equal(r1$obs_diff, r2$obs_diff)
+  expect_equal(r1$null_dist, r2$null_dist)
+  # A constraint row names a class: refused, as for every family.
+  fc <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                    residual_associations = c("u1", "u2"), n_init = 2,
+                    constraints = data.frame(parameter = "association",
+                                             item = "u1 with u2", class = 1,
+                                             value = 0),
+                    n_cores = 1, random_state = 1)
+  expect_error(blrt(from_fit = fc, k_small = 1, k_large = 2, n_reps = 2,
+                    verbose = FALSE), "constraint table")
+})

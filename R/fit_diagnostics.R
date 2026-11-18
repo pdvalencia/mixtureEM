@@ -1098,7 +1098,10 @@ print.mcar_test <- function(x, ...) {
 #'   measurement model.
 #' @param n_init_boot Random starts per bootstrap replicate. Replicates are
 #'   refit without the final refinement step, since a replicate needs a
-#'   residual rather than polished estimates.
+#'   residual rather than polished estimates. Each replicate is fitted with
+#'   the fitted model's own prior strengths and, for a model with
+#'   `residual_associations`, its pairs, so a modelled pair is re-estimated in
+#'   every replicate and scored from its joint table there too.
 #' @param n_cores Positive integer. Number of processes to spread the
 #'   bootstrap replicates over. Default \code{1} (sequential), or the value
 #'   of \code{options(mixtureEM.n_cores = )} where that has been set; an
@@ -1216,16 +1219,15 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
   resp <- exp(object$log_resp)
   # Linked items (R/categorical_associations.R): two items of one component
   # are expected from their joint table, not the product of their margins.
-  joint <- if (.is_cat_assoc(object$mm)) {
-    if (n_reps > 0L) {
-      message("`n_reps` bootstrap calibration is not yet available with ",
-              "`residual_associations`; returning the uncalibrated residuals.")
-      n_reps <- 0L
-    }
-    ms <- object$mm
-    function(a, b) if (ms$item_comp[a] == ms$item_comp[b]) .ca_pair_probs(ms, a, b)
+  # Each bootstrap replicate is refitted with the same pairs and scored the
+  # same way, from its own fit's joint tables.
+  if (.is_cat_assoc(object$mm) && !is.null(object$mm$ca_group) && n_reps > 0L) {
+    message("`n_reps` bootstrap calibration is not yet available for a ",
+            "multiple-group model with `residual_associations`; returning ",
+            "the uncalibrated residuals.")
+    n_reps <- 0L
   }
-  bvr <- .bvr_matrix(items, X, object$sample_weights, resp, joint)
+  bvr <- .bvr_matrix(items, X, object$sample_weights, resp, .bvr_joint(object$mm))
   if (.is_cat_assoc(object$mm))
     attr(bvr, "freed") <- matrix(colnames(X)[object$mm$ca_pairs], ncol = 2L)
   # A single-type categorical model can free the pair in fit_mixture().
@@ -1241,6 +1243,14 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
   attr(bvr, "total") <- sum(bvr, na.rm = TRUE)
   class(bvr) <- c("bivariate_residuals", "matrix", "array")
   bvr
+}
+
+# The joint within-class table of a pair whose items are linked in the model
+# (R/categorical_associations.R), as a function of the two item indices; NULL
+# for a pair or a model without one, which is then the product of margins.
+.bvr_joint <- function(mm) {
+  if (!.is_cat_assoc(mm)) return(NULL)
+  function(a, b) if (mm$item_comp[a] == mm$item_comp[b]) .ca_pair_probs(mm, a, b)
 }
 
 # The residual matrix itself, given the pieces the caller has already resolved.
@@ -1389,7 +1399,11 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
       n_init = n_init_boot, refine = FALSE,
       # Not the caller's `n_cores`: this body is what the workers run, so a
       # fit that spread its own restarts would nest one cluster in another.
-      n_cores = 1L), .refit_cat_args(object$mm))), silent = TRUE)
+      n_cores = 1L,
+      # The fit's own prior strengths, so a plain-ML fit's residuals are
+      # referred to plain-ML replicates.
+      bayes_constants = object$bayes_constants), .refit_cat_args(object$mm))),
+      silent = TRUE)
     if (inherits(rep_fit, "try-error")) return(NULL)
 
     items_r <- .fit_item_probs(rep_fit$mm, ncol(X_gen), colnames(X_gen))
@@ -1397,7 +1411,7 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
     if (is.null(items_r) || is.null(gamma_r)) return(NULL)
 
     .bvr_matrix(items_r, X_gen, rep_fit$sample_weights,
-                exp(rep_fit$log_resp))
+                exp(rep_fit$log_resp), .bvr_joint(rep_fit$mm))
   }
 
   draws <- if (n_cores > 1L) {

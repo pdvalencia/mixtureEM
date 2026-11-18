@@ -3232,9 +3232,11 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
     # A constrained model is refitted under the same table (R/constraints.R).
     if (!is.null(fitted_mm$constraints))
       list(constraints = fitted_mm$constraints$table),
-    # A profile model with residual covariances is refitted with them, and a
-    # factor mixture with its factors.
-    .lpa_cov_refit_args(fitted_mm), .fmm_refit_args(fitted_mm))
+    # A profile model with residual covariances is refitted with them, a
+    # factor mixture with its factors, linked categorical items with their
+    # pairs.
+    .lpa_cov_refit_args(fitted_mm), .fmm_refit_args(fitted_mm),
+    .ca_refit_args(fitted_mm))
 
 # Level labels for every column of the user's indicators, so a recoded item can
 # say which of the original categories is the one whose probability is reported.

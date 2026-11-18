@@ -560,7 +560,7 @@ m_step.cat_assoc <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   out
 }
 
-# Packing for the differenced standard errors (.reported_vcov()): the free
+# Packing for the finish and the standard errors (.reported_vcov()): the free
 # vector of the parameter map (.ca_apply_map()), which without constraints is
 # every component's free parameters in .ca_free_index() order. The item terms
 # are log odds against the first category, walled like every other packed
@@ -569,6 +569,78 @@ m_step.cat_assoc <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   list(par = .ca_get_free(ms), kind = ms$ca_kind)
 
 .qn_unpack_cat_assoc <- function(ms, par) .ca_set_logp(.ca_set_free(ms, par))
+
+# The p x q matrix carrying a class's row of a component's parameter cells
+# onto the free coordinates (zero rows for fixed cells; a coordinate shared by
+# several cells collects them all).
+.ca_cell_to_free <- function(ms, g, k) {
+  m <- ms$ca_map[[g]][k, ]
+  A <- matrix(0, length(m), ms$ca_q)
+  f <- which(m > 0L)
+  if (length(f)) A[cbind(f, m[f])] <- 1
+  A
+}
+
+# Each case's score in the packed coordinates (R/qn_scores.R), n x q. In
+# class k a case's log-probability on a component is the log of the cells
+# consistent with its observed items, so its derivative in the loglinear
+# term d is the design averaged over those cells (the class's table
+# restricted to them) less the design averaged over every cell: "observed
+# minus expected", with the unobserved items completed by the class's own
+# table. A case that answered none of the component's items contributes
+# nothing. Weighted by the posterior, summed over classes.
+.ca_scores <- function(ms, X, R) {
+  K   <- ms$n_components
+  map <- .ca_data_map(ms, X)
+  S   <- matrix(0, nrow(R), ms$ca_q)
+  for (g in seq_along(ms$comps)) {
+    mp <- map[[g]]
+    D  <- ms$comps[[g]]$D
+    if (!ncol(D)) next
+    P  <- exp(ms$parameters$logp[[g]])
+    for (k in seq_len(K)) {
+      A <- .ca_cell_to_free(ms, g, k)
+      if (!any(A != 0)) next
+      Wk <- sweep(mp$mask, 2L, P[k, ], "*")
+      Ec <- (Wk %*% D) / pmax(rowSums(Wk), 1e-300)
+      dU <- sweep(Ec, 2L, drop(crossprod(D, P[k, ])), "-")
+      dU[mp$empty, ] <- 0
+      S  <- S + (R[, k] * dU[mp$pat, , drop = FALSE]) %*% A
+    }
+  }
+  S
+}
+
+# The prior's gradient and diagonal curvature in the packed coordinates.
+# The log-prior (.ca_log_prior()) is (a/K) sum_c centre_c log P_k(c) per
+# class, a pseudo-table, so its gradient in a term is (a/K) times centre's
+# design total less the centre's mass times the class's expected design, and
+# its curvature is minus (a/K) times that mass times the design's covariance
+# under the class's table. A coordinate shared by several cells of one class
+# carries their cross terms.
+.ca_prior_gh <- function(ms, centre, scale = 1) {
+  K <- ms$n_components
+  A <- scale * .bayes_alpha(ms, "categorical") / (ms$ca_group$G %||% 1L) / K
+  g <- h <- numeric(ms$ca_q)
+  if (!(A > 0)) return(list(g = g, h = h))
+  for (gi in seq_along(ms$comps)) {
+    D <- ms$comps[[gi]]$D
+    if (!ncol(D)) next
+    cen <- centre[[gi]]
+    P   <- exp(ms$parameters$logp[[gi]])
+    tot <- sum(cen)
+    cd  <- drop(crossprod(D, cen))
+    for (k in seq_len(K)) {
+      Am <- .ca_cell_to_free(ms, gi, k)
+      if (!any(Am != 0)) next
+      ed <- drop(crossprod(D, P[k, ]))
+      Hk <- -A * tot * (crossprod(D, P[k, ] * D) - tcrossprod(ed))
+      g  <- g + drop(crossprod(Am, A * (cd - tot * ed)))
+      h  <- h + colSums(Am * (Hk %*% Am))
+    }
+  }
+  list(g = g, h = h)
+}
 
 # The rows measurement_estimates() reports: each item's within-class
 # probabilities (a binary item's P(1), as for any binary item), then the
@@ -997,6 +1069,18 @@ m_step.cat_assoc <- function(model_state, X, resp, weights = NULL, alpha = NULL,
 }
 
 .is_cat_assoc <- function(mm) inherits(mm, "cat_assoc")
+
+# The engine arguments that rebuild a fitted emission at the same number of
+# classes (a bootstrap replicate, .refit_cat_args()): the pairs, how they are
+# shared, the constraint map and the group layout. A mixed model carries them
+# in its stored descriptor already, so NULL for anything but this emission.
+.ca_refit_args <- function(mm) {
+  if (!.is_cat_assoc(mm)) return(NULL)
+  Filter(Negate(is.null), list(
+    ca_scale = mm$ca_scale, ca_levels = mm$ca_levels, ca_pairs = mm$ca_pairs,
+    ca_equal = mm$ca_equal, item_names = mm$item_names,
+    ca_labels = mm$ca_lab, ca_fixed = mm$ca_fixin, ca_group = mm$ca_group))
+}
 
 # The block print() and summary() show.
 .ca_report <- function(ms) {

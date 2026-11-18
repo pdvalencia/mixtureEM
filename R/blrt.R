@@ -189,10 +189,9 @@ generate_synthetic_data <- function(mm, classes, N) {
     refuse("a model with residual covariances or factors", paste0(
       "give the specification instead: blrt(indicators, k_small, k_large, ",
       "measurement = \"continuous\", residual_covariances = ...)."))
-  if (.is_cat_assoc(fit$mm))
-    refuse("a model with residual associations", paste0(
-      "give the specification instead: blrt(indicators, k_small, k_large, ",
-      "measurement = ..., residual_associations = ...)."))
+  # Residual associations: the replicates and the two observed fits carry
+  # the fit's pairs (.ca_refit_args(), through .refit_cat_args() below).
+  .blrt_ca_check(fit$mm, refuse)
   mm   <- fit$mm
   args <- c(.refit_cat_args(mm),
             list(variances_equal = isTRUE(mm$variances_equal),
@@ -224,6 +223,26 @@ generate_synthetic_data <- function(mm, classes, N) {
   }
   list(indicators = fit$data, measurement = meas,
        args = Filter(Negate(is.null), args))
+}
+
+# What a residual-association model must not carry to be bootstrapped at
+# another number of classes: groups (the bootstrap draws one sample) and a
+# mixed measurement (the specification form refuses it too); a constraint
+# table is refused for every family at the top of blrt(). `refuse(what, how)`
+# raises the error.
+.blrt_ca_check <- function(mm, refuse) {
+  nested_ca <- inherits(mm, "nested") &&
+    any(vapply(mm$models, .is_cat_assoc, logical(1)))
+  if (nested_ca)
+    refuse("a mixed model with residual associations", paste0(
+      "choose the number of classes on the categorical block alone, or by ",
+      "BIC and vlmr_test()."))
+  if (!.is_cat_assoc(mm)) return(invisible())
+  if (!is.null(mm$ca_group))
+    refuse("a multiple-group model", paste0(
+      "the bootstrap draws one sample, not one per group. Compare the ",
+      "numbers of classes by BIC or vlmr_test()."))
+  invisible()
 }
 
 # The descriptor and engine arguments that reproduce a fitted growth model at a
@@ -326,10 +345,12 @@ generate_synthetic_data <- function(mm, classes, N) {
 #'   \code{\link{fit_lcga}}, whose data and specification (item types,
 #'   equal or class-specific variances, prior strengths) are used for both
 #'   models and every replicate. \code{k_small} and \code{k_large} still say
-#'   which class counts to compare; everything else comes from the fit. Not
-#'   available for a multiple-group fit, one with class predictors fitted in
-#'   one step or direct effects on the items, or one with residual
-#'   covariances or factors (give their specification instead).
+#'   which class counts to compare; everything else comes from the fit,
+#'   including its \code{residual_associations}, which every replicate is
+#'   refitted with. Not available for a multiple-group fit, one with class
+#'   predictors fitted in one step or direct effects on the items, one with a
+#'   constraint table, a mixed measurement with residual associations, or one
+#'   with residual covariances or factors (give their specification instead).
 #' @param k_small Number of classes in the smaller (null) model.
 #' @param k_large Number of classes in the larger (alternative) model. Must be
 #'   strictly greater than \code{k_small}.
@@ -631,10 +652,15 @@ blrt <- function(indicators, k_small, k_large, measurement,
     ca          <- .ca_dots(extra, measurement, Xd)
     extra       <- ca$dots
     measurement <- ca$measurement
-  } else if (!is.null(fits) && .is_cat_assoc(fits[[2L]]$mm)) {
-    stop("`fits` hold residual associations: pass `residual_associations` ",
-         "as well, so the bootstrap replicates are fitted with them.",
-         call. = FALSE)
+  } else if (!is.null(fits) && (.is_cat_assoc(fits[[2L]]$mm) ||
+             (inherits(fits[[2L]]$mm, "nested") &&
+              any(vapply(fits[[2L]]$mm$models, .is_cat_assoc, logical(1)))))) {
+    # The pairs the fits in hand were fitted with.
+    .blrt_ca_check(fits[[2L]]$mm, function(what, how)
+      stop(sprintf("blrt(fits = ) cannot bootstrap %s; %s", what, how),
+           call. = FALSE))
+    extra <- utils::modifyList(extra, .ca_refit_args(fits[[2L]]$mm))
+    measurement <- "cat_assoc"
   } else if (!is.null(fits) && .is_lpa_cov(fits[[2L]]$mm)) {
     extra <- utils::modifyList(extra, .lpa_cov_refit_args(fits[[2L]]$mm))
     extra$variances_equal <- FALSE

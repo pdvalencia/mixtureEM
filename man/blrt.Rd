@@ -111,10 +111,12 @@ replicates are fitted as that factor mixture.}
 \code{\link{fit_lcga}}, whose data and specification (item types,
 equal or class-specific variances, prior strengths) are used for both
 models and every replicate. \code{k_small} and \code{k_large} still say
-which class counts to compare; everything else comes from the fit. Not
-available for a multiple-group fit, one with class predictors fitted in
-one step or direct effects on the items, or one with residual
-covariances or factors (give their specification instead).}
+which class counts to compare; everything else comes from the fit,
+including its \code{residual_associations}, which every replicate is
+refitted with. Not available for a multiple-group fit, one with class
+predictors fitted in one step or direct effects on the items, one with a
+constraint table, a mixed measurement with residual associations, or one
+with residual covariances or factors (give their specification instead).}
 
 \item{X}{Deprecated alias for \code{indicators}.}
 

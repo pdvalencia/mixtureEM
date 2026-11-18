@@ -69,9 +69,24 @@
 * `measurement_summary()` now shows such a fit's item probabilities and
   associations (it printed an empty table).
 * Not yet available: `predictors_items`, `factors`, `residual_covariances`
-  alongside, `group` or `constraints` on a mixed measurement model,
-  `blrt()` from a fitted object, and the bootstrap `n_reps` of
-  `bivariate_residuals()`.
+  alongside, and `group` or `constraints` on a mixed measurement model.
+* Standard errors on these fits come from each case's exact score (the
+  design averaged over the cells a case is consistent with, less its
+  average over every cell), as for every other categorical family, instead
+  of differencing the likelihood: on 50,000 cases with three pairs they take
+  18 seconds instead of 113, and agree with the differenced ones to 3e-5.
+  The same scores serve the quasi-Newton finish and the stepwise
+  corrections. No reported number moves beyond the fit's convergence
+  tolerance.
+* `bivariate_residuals(n_reps = )` now calibrates such a fit: each bootstrap
+  replicate is refitted with the same pairs and scored from its own joint
+  tables, so a modelled pair stays near zero in every replicate.
+  `blrt(from_fit = )`, and `blrt(fits = )`, take such a fit and refit every
+  replicate with its pairs.
+* The bootstrap replicates of `bivariate_residuals(n_reps = )` are now
+  fitted with the fitted model's own prior strengths (`bayes_constants`),
+  for every family. A model fitted by plain maximum likelihood had its
+  residuals referred to replicates fitted with the default priors.
 * Stepwise analyses on such a fit carry step one's uncertainty:
   `se = "corrected"` in `n_steps = 3`, `add_covariates()` and
   `add_outcome()` (BCH, and ML with class predictors) adds the

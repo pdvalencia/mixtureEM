@@ -26,7 +26,10 @@ measurement model.}
 
 \item{n_init_boot}{Random starts per bootstrap replicate. Replicates are
 refit without the final refinement step, since a replicate needs a
-residual rather than polished estimates.}
+residual rather than polished estimates. Each replicate is fitted with
+the fitted model's own prior strengths and, for a model with
+\code{residual_associations}, its pairs, so a modelled pair is re-estimated in
+every replicate and scored from its joint table there too.}
 
 \item{n_cores}{Positive integer. Number of processes to spread the
 bootstrap replicates over. Default \code{1} (sequential), or the value

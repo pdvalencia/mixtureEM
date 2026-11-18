@@ -25,9 +25,10 @@
 # so column m of the score matrix is coordinate m of the packed vector. A
 # parameter the packing holds once for several places (an item or a parameter
 # equal across groups, a variance equal across classes) sums its places'
-# terms. Anything without scores here -- latent class growth (R/lcga.R) other
-# than the zero-inflated Poisson, which carries few parameters and a cheap
-# likelihood -- returns NULL, and the finish differences that fit as before; no fit is ever part analytic, part
+# terms. Linked categorical items (R/categorical_associations.R) have theirs
+# beside their packing (.ca_scores()). Anything without scores here -- latent
+# class growth (R/lcga.R) other than the zero-inflated Poisson, which carries
+# few parameters and a cheap likelihood -- returns NULL, and the finish differences that fit as before; no fit is ever part analytic, part
 # differenced. Every family is checked
 # against central differences to 1e-5 (tests/testthat/test-qn-mixture-scores.R).
 
@@ -51,6 +52,10 @@
     return(list(S = .qn_bg_scores(emis, X, R), item = NA_integer_, part = "p"))
   if (fam == "structured_normal")
     return(list(S = .qn_sn_scores(emis, X, R), item = NA_integer_, part = "p"))
+  # Linked categorical items (R/categorical_associations.R), in the parameter
+  # map's order; never a block of a multiple-group composite.
+  if (fam == "cat_assoc")
+    return(list(S = .ca_scores(emis, X, R), item = NA_integer_, part = "p"))
   if (fam == "lcga")
     return(if (identical(emis$fam$name, "zip"))
       list(S = .qn_lcga_zip_scores(emis, X, R), item = NA_integer_, part = "p"))
@@ -911,6 +916,12 @@
                 part = c(out$part, rep("var", length(vj)))))
   }
   if (fam == "ordinal_dif") return(.qn_ordinal_dif_prior_gh(sub, mg$m, scale))
+  if (fam == "cat_assoc") {
+    if (is.null(mg$centre)) return(NULL)
+    out <- .ca_prior_gh(sub, mg$centre, scale)
+    return(c(out, list(item = rep(NA_integer_, length(out$g)),
+                       part = rep("p", length(out$g)))))
+  }
   if (fam %in% c("multinoulli", "ordinal")) {
     A <- scale * .bayes_alpha(sub, "categorical") / K
     if (fam == "multinoulli" && !is.null(sub$constraints))

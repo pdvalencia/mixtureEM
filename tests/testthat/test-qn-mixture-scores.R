@@ -127,6 +127,44 @@ test_that("measurement-model scores equal central differences", {
   }
 })
 
+test_that("residual-association scores equal central differences", {
+  # Linked categorical items (R/categorical_associations.R): equal and
+  # class-specific pairs, missing cells, ordinal and nominal pairs, a tie and
+  # a fixed cell from the constraint table, two groups, a mixed model.
+  X <- .sc_bin(J = 5, K = 2)
+  .sc_check(.sc_fm(X, K = 2, measurement = "binary",
+                   residual_associations = list(c("u1", "u2"), c("u2", "u3"))),
+            label = "assoc binary")
+  .sc_check(.sc_fm(.sc_bin(J = 5, K = 2, na = TRUE), K = 2,
+                   measurement = "binary", associations_equal = FALSE,
+                   residual_associations = list(c("u1", "u2"), c("u4", "u5"))),
+            label = "assoc binary by class NA")
+  Xc <- .sc_cat(na = TRUE); colnames(Xc) <- paste0("o", 1:3)
+  .sc_check(.sc_fm(Xc, K = 2, measurement = "ordinal",
+                   residual_associations = c("o1", "o2")),
+            label = "assoc ordinal NA")
+  .sc_check(.sc_fm(Xc, K = 2, measurement = "categorical",
+                   residual_associations = c("o1", "o3")),
+            label = "assoc nominal NA")
+  cn <- rbind(data.frame(parameter = "association",
+                         item = c("u1 with u2", "u4 with u5"), class = 1,
+                         label = "a", value = NA),
+              data.frame(parameter = "probability", item = "u3", class = 2,
+                         label = NA, value = .3))
+  .sc_check(.sc_fm(X, K = 2, measurement = "binary", constraints = cn,
+                   residual_associations = list(c("u1", "u2"), c("u4", "u5"))),
+            label = "assoc tie and fixed cell")
+  .sc_check(.sc_fm(X, K = 2, measurement = "binary", group = .sc_grp(nrow(X)),
+                   group_effects = "both", n_steps = 1,
+                   residual_associations = c("u1", "u2")),
+            label = "assoc groups")
+  Y <- cbind(X, y1 = .sc_cont(J = 1)[, 1])
+  .sc_check(.sc_fm(Y, K = 2, measurement = list(binary = paste0("u", 1:5),
+                                                continuous = "y1"),
+                   residual_associations = c("u1", "u2")),
+            label = "assoc mixed")
+})
+
 test_that("multiple-group measurement scores equal central differences", {
   g <- .sc_grp()
   .sc_check(.sc_fm(.sc_bin(), measurement = "binary", group = g,
