@@ -120,6 +120,9 @@ sort_model_classes <- function(model_state) {
   # A block can itself be nested -- a multiple-group model whose items are of
   # mixed types holds one nested model per group -- so the sort recurses.
   sort_sub <- function(sub) {
+    # Linked categorical items (R/categorical_associations.R): their `theta`
+    # is a list over components, not a matrix.
+    if (inherits(sub, "cat_assoc")) return(.ca_reorder(sub, new_order))
     # `alpha`, `theta`, `theta_cov`: a continuous block with residual
     # covariances (R/lpa_covariances.R), a structured-normal sub-model.
     for (nm in c("pis", "means", "covariances", "rates", "inflation",
@@ -474,9 +477,15 @@ measurement_summary.default <- function(object,
   show_overall <- identical(scale, "probability")
 
   mm <- object$mm
+  # Linked categorical items (R/categorical_associations.R) read as the flat
+  # categorical family they report like: each item's within-class marginal
+  # probabilities. Their associations are printed under the tables.
+  ca_mm <- if (inherits(mm, "cat_assoc")) mm else
+    if (inherits(mm, "nested")) Filter(.is_cat_assoc, mm$models)[1][[1]]
+  mm <- .ca_view(mm) %||% mm
   if (inherits(mm, c("nested", "blocks"))) {
     for (name in names(mm$models)) {
-      sub_mm <- mm$models[[name]]
+      sub_mm <- .ca_view(mm$models[[name]]) %||% mm$models[[name]]
       if (!is.null(sub_mm$parameters$pis)) {
         tr <- .scale_categorical_block(sub_mm$parameters$pis, scale)
         print_item_matrix(tr$mat,
@@ -572,6 +581,7 @@ measurement_summary.default <- function(object,
                         "OVERDISPERSION (alpha, shared by the classes)", mm,
                         "overdispersion", show_overall = FALSE)
   }
+  if (!is.null(ca_mm)) .print_ca_report(.ca_report(ca_mm))
   if (any_no_overall)
     cat("\nThe Overall column, holding the observed marginal for each item, is ",
         "omitted above: this fit either does not store its raw indicators - in ",
@@ -3560,7 +3570,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   the fully heterogeneous one, that their invariance test compares against.
 #'   The two are alternatives, not combinable. Categorical indicators have a
 #'   single kind of parameter, so for them this constraint and
-#'   \code{group_invariant_items} coincide and only the latter is offered.
+#'   \code{group_invariant_items} coincide and only the latter is offered,
+#'   except with \code{residual_associations}, where the kinds are
+#'   \code{"probabilities"} (every item's terms) and \code{"associations"}.
 #'   For a factor mixture (\code{factors}) the kinds are \code{"loadings"}
 #'   (metric invariance), \code{"intercepts"} (with \code{"loadings"},
 #'   scalar invariance) and \code{"variances"} (the residual variances).
@@ -3757,7 +3769,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   independent once the class is known (local dependence). The same forms
 #'   as \code{residual_covariances}: one pair \code{c("u1", "u2")}, a string
 #'   \code{"u1 with u2"}, a list of either, or \code{"all"}. Needs
-#'   \code{measurement = "binary"}, \code{"categorical"} or \code{"ordinal"}.
+#'   \code{measurement = "binary"}, \code{"categorical"} or \code{"ordinal"},
+#'   or a mixed \code{measurement} list whose pairs all lie inside one of its
+#'   categorical blocks.
 #'   A binary pair adds one parameter, the within-class log odds ratio; an
 #'   ordinal pair adds one too, the log odds ratio per step up both items'
 #'   category codes (the uniform association, Goodman 1979; Asparouhov &
@@ -3768,9 +3782,19 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   handled by full-information maximum likelihood, and the categorical
 #'   prior spreads its pseudo-cases over the joint table. Choose the pairs
 #'   with \code{\link{bivariate_residuals}()}, which names the largest pair
-#'   and the line that frees it; the package never frees one for you. Not yet
-#'   available together with \code{group}, \code{constraints},
-#'   \code{predictors_items}, \code{factors} or \code{residual_covariances}.
+#'   and the line that frees it; the package never frees one for you.
+#'
+#'   With \code{group} and \code{group_effects = "both"} or
+#'   \code{"measurement"}, each group has its own copy of the items and their
+#'   associations; \code{group_invariant_params} holds \code{"probabilities"}
+#'   (every item's terms) and/or \code{"associations"} equal across groups,
+#'   and \code{group_invariant_items} holds whole items (with every pair both
+#'   of whose items are held). \code{constraints} takes rows on the
+#'   associations (see that argument). Survey weights, strata and clusters
+#'   work as for any other model. Not yet available together with
+#'   \code{predictors_items}, \code{factors} or \code{residual_covariances},
+#'   nor with \code{group} or \code{constraints} on a mixed
+#'   \code{measurement}.
 #'   \code{print()} shows the associations; \code{measurement_estimates()}
 #'   gives them with standard errors.
 #' @param associations_equal Logical: hold each association equal across
@@ -3908,8 +3932,25 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   shared across groups is a cross-group equality and partial invariance is
 #'   a few rows.
 #'
-#'   Available for binary, continuous and nominal items and factor mixtures,
-#'   on single-group models (multiple-group for a factor mixture) without
+#'   With \code{residual_associations} a freed pair is a parameter too:
+#'   \code{parameter = "association"} with the pair in \code{item} as
+#'   \code{"u1 with u2"} (either order; one cell of a nominal pair as
+#'   \code{"u1 with u2 [2:3]"}, the whole pair without the brackets). Its
+#'   \code{class} matters only with \code{associations_equal = FALSE};
+#'   otherwise the row fixes or ties the one association the classes share,
+#'   and a label shared by two pairs holds them equal. A \code{label} on an
+#'   item's \code{"probability"} holds the item's terms equal across the
+#'   classes (or items) sharing it: for an item in no pair that is its whole
+#'   distribution, for a linked item its distribution given its partners,
+#'   since a linked item's marginal probabilities mix in its partners and the
+#'   association. A \code{value} fixes only a binary item in no pair. This
+#'   is how Hagenaars's (1988) local dependence models with two latent
+#'   variables are written, as one variable whose classes are their
+#'   combinations, with each item's terms tied across the other variable.
+#'
+#'   Available for binary, continuous and nominal items, factor mixtures and
+#'   models with residual associations (also ordinal there), on single-group
+#'   models (multiple-group for a factor mixture) without
 #'   \code{predictors_items}; ordinal and count items follow.
 #' @param n_steps Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 #'   (bias-adjusted three-step; recommended when a structural model is
@@ -4550,14 +4591,24 @@ fit_mixture <- function(indicators = NULL,
       list(`the legacy X/n_components interface` = legacy,
            `\`residual_covariances\`` = !is.null(residual_covariances),
            `\`factors\`` = !is.null(factors),
-           `\`group\`` = !is.null(group),
            `\`predictors_items\`` = !is.null(predictors_items),
-           `\`constraints\`` = !is.null(constraints),
            `\`start_from\`` = !is.null(start_from),
            `\`refine_from\`` = !is.null(refine_from),
-           `\`target_class\`` = !is.null(target_class)))
-    measurement_engine <- "cat_assoc"
-    cat_args <- ca$args
+           `\`target_class\`` = !is.null(target_class),
+           `\`group\` with a mixed \`measurement\`` = is.list(measurement) &&
+             !is.null(group) && group_effects %in% c("both", "measurement"),
+           `\`constraints\` with a mixed \`measurement\`` = is.list(measurement) &&
+             !is.null(constraints)))
+    if (is.null(ca$block)) {
+      measurement_engine <- "cat_assoc"
+      cat_args <- ca$args
+    } else {
+      # A mixed model: the categorical block becomes this emission.
+      mm$descriptor[[ca$block]] <- c(
+        list(model = "cat_assoc",
+             n_columns = mm$descriptor[[ca$block]]$n_columns), ca$args)
+      measurement_engine <- mm$descriptor
+    }
   }
   group_measurement  <- !is.null(group) &&
     group_effects %in% c("both", "measurement")
@@ -4668,6 +4719,49 @@ fit_mixture <- function(indicators = NULL,
       }
       X_use <- gs$X
       fmm   <- gs$fmm
+    } else if (group_effects %in% c("both", "measurement") && !is.null(ca)) {
+      # Residual associations: one emission on the padded data, the cells held
+      # equal across groups tied (R/categorical_associations.R).
+      gs <- .ca_group_setup(ca, X_use, group_info$factor, group_invariant_items,
+                            group_invariant_params, n_classes)
+      G  <- nlevels(group_info$factor)
+      .ca_sub_fit <- function(rows, args) {
+        out <- try(suppressWarnings(suppressMessages(do.call(
+          fit_mixture_internal, c(list(
+            X = if (is.null(rows)) X_use else X_use[rows, , drop = FALSE],
+            Y = NULL, n_components = n_classes, measurement = "cat_assoc",
+            structural = NULL, n_steps = 1, correction = "none",
+            n_init = n_init, max_iter = max_iter, random_state = random_state,
+            order_by_size = order_by_size,
+            weights = if (is.null(rows)) weights else weights[rows],
+            weight_type = weight_type,
+            strata  = if (is.null(rows)) strata  else strata[rows],
+            cluster = if (is.null(rows)) cluster else cluster[rows],
+            refine = refine, bayes_constants = bayes_constants, se = se,
+            n_cores = n_cores), args)))), silent = TRUE)
+        if (inherits(out, "try-error")) NULL else out
+      }
+      if (is.null(start_from)) {
+        pooled_fit <- .ca_sub_fit(NULL, ca$args)
+        # Held equal in everything, the pooled fit is already the start; each
+        # group's own fit is wanted only where something varies by group.
+        full <- setequal(gs$spec$groups$invariant_params,
+                         c("probabilities", "associations"))
+        if (!is.null(pooled_fit)) {
+          g_idx <- as.integer(group_info$factor)
+          group_mms <- lapply(seq_len(G), function(g) {
+            rows <- which(g_idx == g)
+            if (full || length(rows) < 2L * n_classes) return(NULL)
+            one <- .ca_sub_fit(rows, gs$spec$group_args)
+            if (is.null(one)) NULL else one$mm
+          })
+          group_warm_start <- .ca_group_warm(pooled_fit, group_mms, G,
+                                             gs$spec$groups$n_comp)
+        }
+      }
+      X_use    <- gs$X
+      ca       <- gs$spec
+      cat_args <- ca$args
     } else if (group_effects %in% c("both", "measurement")) {
       # Warm start (see R/group_blocks.R). The pooled measurement model is fitted
       # first, on the unpadded data, and replicated into every group block as one
@@ -4978,7 +5072,8 @@ fit_mixture <- function(indicators = NULL,
     fit$group_info    <- group_info
     fit$group_effects <- group_effects
     fit <- .fix_group_block_reporting(fit, X_unpadded, group_info,
-                                      padded = !is.null(lpa_cov$groups))
+                                      padded = !is.null(lpa_cov$groups) ||
+                                        !is.null(ca$groups))
     fit <- .add_knownclass_scale(fit, group_info)
   }
 
@@ -5013,7 +5108,8 @@ fit_mixture <- function(indicators = NULL,
       fit$residual_covariances <- .lpa_cov_group_report(fit$residual_covariances,
                                                         lpa_cov$groups)
   }
-  if (!is.null(ca)) fit$residual_associations <- .ca_report(fit$mm)
+  if (!is.null(ca)) fit$residual_associations <- .ca_report(
+    if (is.null(ca$block)) fit$mm else fit$mm$models[[ca$block]])
   if (!is.null(fmm)) {
     fit$factor_mixture <- .fmm_report(fit$mm, fmm$spec)
     neg <- .fmm_theta_negative(fit$mm, fit$factor_mixture$items)

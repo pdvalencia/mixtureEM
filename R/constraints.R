@@ -51,6 +51,7 @@
                         covariance = "theta_cov", loading = "lambda"))
 
 .constraints_family <- function(mm) {
+  if (inherits(mm, "cat_assoc")) return("cat_assoc")
   fam <- sub("_nan$", "", class(mm)[1])
   # The structured-normal emission only on the latent profile route; the
   # growth models take their own `fix`.
@@ -96,6 +97,8 @@
     label     = as.character(col("label", NA_character_)),
     group     = as.character(col("group", NA_character_)),
     stringsAsFactors = FALSE)
+  # Linked categorical items (R/categorical_associations.R) read their own rows.
+  if (inherits(mm, "cat_assoc")) return(cn)
   if (any(!is.na(cn$group)) && is.null(mm$fmm$groups))
     stop("`constraints` names a `group`, but this model has no groups; a ",
          "`group` column belongs to a factor mixture fitted with `group =`.",
@@ -195,6 +198,7 @@
 # `variances_equal` each item's variance column is one tie with no label, so
 # the constrained packing and count reproduce the unconstrained ones there.
 .constraints_build <- function(cn, item_names, K, mm) {
+  if (inherits(mm, "cat_assoc")) return(.ca_cons_build(cn, item_names, K, mm))
   if (.constraints_family(mm) == "multinoulli")
     return(.constraints_build_cat(cn, item_names, K, mm))
   if (.constraints_family(mm) == "structured_normal")
@@ -254,6 +258,8 @@
   }
   cn <- .constraints_validate(constraints, item_names, K, mm)
   mm$constraints <- .constraints_build(cn, item_names, K, mm)
+  if (inherits(mm, "cat_assoc"))
+    mm <- .ca_apply_map(mm, mm$constraints$lab, mm$constraints$fix)
   mm
 }
 
@@ -389,6 +395,7 @@
 # "fixed", the tie's label, or NA. `n_rows` caps it, since
 # measurement_summary() shows a continuous item's means alone.
 .constraints_row_labels <- function(mm, n_rows) {
+  if (inherits(mm, "cat_assoc")) return(.ca_cons_row_labels(mm, n_rows))
   if (.is_fmm(mm)) return(.fmm_row_labels(mm, n_rows))
   out <- rep(NA_character_, n_rows)
   lab <- unlist(lapply(mm$constraints$grids, function(g)

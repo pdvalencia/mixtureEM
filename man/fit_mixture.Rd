@@ -236,7 +236,9 @@ indicator variances invariant, i.e.
 the fully heterogeneous one, that their invariance test compares against.
 The two are alternatives, not combinable. Categorical indicators have a
 single kind of parameter, so for them this constraint and
-\code{group_invariant_items} coincide and only the latter is offered.
+\code{group_invariant_items} coincide and only the latter is offered,
+except with \code{residual_associations}, where the kinds are
+\code{"probabilities"} (every item's terms) and \code{"associations"}.
 For a factor mixture (\code{factors}) the kinds are \code{"loadings"}
 (metric invariance), \code{"intercepts"} (with \code{"loadings"},
 scalar invariance) and \code{"variances"} (the residual variances).}
@@ -426,8 +428,25 @@ grouping variable or its number; \code{NA} for every group), so a label
 shared across groups is a cross-group equality and partial invariance is
 a few rows.
 
-Available for binary, continuous and nominal items and factor mixtures,
-on single-group models (multiple-group for a factor mixture) without
+With \code{residual_associations} a freed pair is a parameter too:
+\code{parameter = "association"} with the pair in \code{item} as
+\code{"u1 with u2"} (either order; one cell of a nominal pair as
+\code{"u1 with u2 [2:3]"}, the whole pair without the brackets). Its
+\code{class} matters only with \code{associations_equal = FALSE};
+otherwise the row fixes or ties the one association the classes share,
+and a label shared by two pairs holds them equal. A \code{label} on an
+item's \code{"probability"} holds the item's terms equal across the
+classes (or items) sharing it: for an item in no pair that is its whole
+distribution, for a linked item its distribution given its partners,
+since a linked item's marginal probabilities mix in its partners and the
+association. A \code{value} fixes only a binary item in no pair. This
+is how Hagenaars's (1988) local dependence models with two latent
+variables are written, as one variable whose classes are their
+combinations, with each item's terms tied across the other variable.
+
+Available for binary, continuous and nominal items, factor mixtures and
+models with residual associations (also ordinal there), on single-group
+models (multiple-group for a factor mixture) without
 \code{predictors_items}; ordinal and count items follow.}
 
 \item{n_steps}{Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
@@ -796,7 +815,9 @@ associated within a class, for a latent class model whose items are not
 independent once the class is known (local dependence). The same forms
 as \code{residual_covariances}: one pair \code{c("u1", "u2")}, a string
 \code{"u1 with u2"}, a list of either, or \code{"all"}. Needs
-\code{measurement = "binary"}, \code{"categorical"} or \code{"ordinal"}.
+\code{measurement = "binary"}, \code{"categorical"} or \code{"ordinal"},
+or a mixed \code{measurement} list whose pairs all lie inside one of its
+categorical blocks.
 A binary pair adds one parameter, the within-class log odds ratio; an
 ordinal pair adds one too, the log odds ratio per step up both items'
 category codes (the uniform association, Goodman 1979; Asparouhov &
@@ -807,9 +828,19 @@ joint table, which may hold at most 4,096 cells. Missing items are
 handled by full-information maximum likelihood, and the categorical
 prior spreads its pseudo-cases over the joint table. Choose the pairs
 with \code{\link{bivariate_residuals}()}, which names the largest pair
-and the line that frees it; the package never frees one for you. Not yet
-available together with \code{group}, \code{constraints},
-\code{predictors_items}, \code{factors} or \code{residual_covariances}.
+and the line that frees it; the package never frees one for you.
+
+With \code{group} and \code{group_effects = "both"} or
+\code{"measurement"}, each group has its own copy of the items and their
+associations; \code{group_invariant_params} holds \code{"probabilities"}
+(every item's terms) and/or \code{"associations"} equal across groups,
+and \code{group_invariant_items} holds whole items (with every pair both
+of whose items are held). \code{constraints} takes rows on the
+associations (see that argument). Survey weights, strata and clusters
+work as for any other model. Not yet available together with
+\code{predictors_items}, \code{factors} or \code{residual_covariances},
+nor with \code{group} or \code{constraints} on a mixed
+\code{measurement}.
 \code{print()} shows the associations; \code{measurement_estimates()}
 gives them with standard errors.}
 

@@ -47,8 +47,29 @@
 * `fit_rmlca(residual_associations = )` takes the same pairs in a
   repeated-measures latent class model, where each case keeps one class
   over the occasions; it returns the same `"lta_assoc"` object.
-* Not yet available: `group`, `constraints`, `predictors_items`,
-  `factors`, `residual_covariances` alongside, a mixed measurement model,
+* `constraints` takes rows on the associations (`parameter =
+  "association"`, `item = "u1 with u2"`, one cell of a nominal pair as
+  `"u1 with u2 [2:3]"`): fixed at a value, held equal across classes or
+  across pairs. A `label` on an item's `"probability"` holds its terms
+  equal across classes; for a linked item that is its distribution given
+  its partners. Hagenaars's (1988) local dependence model with two latent
+  variables, written as four classes with each item tied across the other
+  variable, reproduces his published log-likelihood (-2905.510, 12
+  parameters).
+* `group` with `group_effects = "both"` or `"measurement"` gives each group
+  its own copy of the items and their associations, with
+  `group_invariant_params = c("probabilities", "associations")` or
+  `group_invariant_items` holding them equal across groups. The configural
+  model equals the groups fitted one by one, and the fully invariant one
+  equals `group_effects = "prevalence"`, to the last digit. Survey weights,
+  strata and clusters work as for any other model (design-based standard
+  errors).
+* A mixed `measurement` list may carry the pairs inside one of its
+  categorical blocks, beside continuous items.
+* `measurement_summary()` now shows such a fit's item probabilities and
+  associations (it printed an empty table).
+* Not yet available: `predictors_items`, `factors`, `residual_covariances`
+  alongside, `group` or `constraints` on a mixed measurement model,
   `blrt()` from a fitted object, and the bootstrap `n_reps` of
   `bivariate_residuals()`.
 * Stepwise analyses on such a fit carry step one's uncertainty:

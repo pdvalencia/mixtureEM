@@ -161,8 +161,134 @@ test_that("what is not available is refused by name", {
   expect_error(fit_mixture(X * 1.5, n_classes = 2, measurement = "continuous",
                            residual_associations = c("u1", "u2")),
                "links categorical items")
+  g <- rep(1:2, length.out = nrow(X))
+  expect_error(fit_mixture(X, n_classes = 2, measurement = "binary", group = g,
+                           group_effects = "both", n_steps = 1,
+                           residual_associations = c("u1", "u2"),
+                           group_invariant_params = "means"),
+               "takes \"probabilities\"")
+  # Constraint rows: a linked item's marginal is not a parameter of the model.
   expect_error(fit_mixture(X, n_classes = 2, measurement = "binary",
-                           group = rep(1:2, length.out = nrow(X)),
-                           residual_associations = c("u1", "u2")),
-               "not available yet together with `group`")
+                           residual_associations = c("u1", "u2"),
+                           constraints = data.frame(parameter = "probability",
+                                                    item = "u1", class = 1,
+                                                    value = .5)),
+               "binary item in no pair")
+  expect_error(fit_mixture(X, n_classes = 2, measurement = "binary",
+                           residual_associations = c("u1", "u2"),
+                           constraints = data.frame(parameter = "association",
+                                                    item = "u3 with u4", class = 1,
+                                                    value = 0)),
+               "not among the freed pairs")
+  # A mixed model: the pairs stay inside one categorical block.
+  Y <- cbind(X, y1 = rnorm(nrow(X)))
+  expect_error(fit_mixture(Y, n_classes = 2,
+                           measurement = list(binary = paste0("u", 1:6),
+                                              continuous = "y1"),
+                           residual_associations = c("u1", "y1")),
+               "inside one categorical block")
+  expect_error(fit_mixture(Y, n_classes = 2,
+                           measurement = list(binary = paste0("u", 1:6),
+                                              continuous = "y1"),
+                           residual_associations = c("u1", "u2"), group = g),
+               "`group` with a mixed `measurement`")
+})
+
+test_that("constraint rows: Hagenaars's (1988) local dependence model", {
+  # Hagenaars (1988, Table 4, model b): two dichotomous latent variables Y and
+  # Z as four classes (1,1), (1,2), (2,1), (2,2); A and C depend on Y only, B
+  # and D on Z only, and A and B share one association. His Table 4 data.
+  cnt <- c(193, 44, 26, 34, 103, 77, 15, 58, 58, 16, 32, 48, 84, 54, 60, 283)
+  g16 <- as.matrix(expand.grid(D = 0:1, C = 0:1, B = 0:1, A = 0:1))[, 4:1]
+  X <- g16[rep(seq_len(16), cnt), ]
+  colnames(X) <- paste0("u", 1:4)
+  tie <- function(item, sets) do.call(rbind, lapply(seq_along(sets), function(s)
+    data.frame(parameter = "probability", item = item, class = sets[[s]],
+               label = paste0(item, ".", s))))
+  y <- list(c(1, 2), c(3, 4)); z <- list(c(1, 3), c(2, 4))
+  cn <- rbind(tie("u1", y), tie("u3", y), tie("u2", z), tie("u4", z))
+  f <- fit_mixture(X, n_classes = 4, measurement = "binary",
+                   residual_associations = "u1 with u2", constraints = cn,
+                   n_init = 5, n_cores = 1, random_state = 1,
+                   bayes_constants = plain)
+  expect_equal(f$metrics$ll, -2905.50968, tolerance = 1e-3, scale = 1)
+  expect_equal(f$metrics$n_params, 12)
+  expect_equal(f$residual_associations$table$estimate[1], 1.0096,
+               tolerance = 1e-3, scale = 1)
+  expect_equal(sort(f$weights), sort(c(.4065, .1467, .0809, .3660)),
+               tolerance = 1e-3, scale = 1)
+  me <- suppressMessages(measurement_estimates(f))
+  # A tied lone item has one probability over its tied classes.
+  p3 <- me$estimate[me$item == "u3"]
+  expect_equal(p3[1], p3[2]); expect_equal(p3[3], p3[4])
+  expect_identical(me$constrained[me$item == "u4"], c("u4.1", "u4.2", "u4.1", "u4.2"))
+})
+
+test_that("constraint rows: fixed and tied associations, a fixed lone item", {
+  X <- ra_binary(800, seed = 6)
+  cn <- data.frame(parameter = c("association", "probability"),
+                   item = c("u4 with u3", "u6"), class = c(2, 1),
+                   value = c(0, .3))
+  f <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                   residual_associations = list(c("u1", "u2"), c("u3", "u4")),
+                   associations_equal = FALSE, constraints = cn, n_init = 3,
+                   n_cores = 1, random_state = 1, bayes_constants = plain)
+  at <- f$residual_associations$table
+  expect_equal(at$estimate[at$pair == "u3 with u4" & at$class == 2], 0)
+  me <- suppressMessages(measurement_estimates(f))
+  expect_equal(me$estimate[me$item == "u6" & me$class == 1], .3, tolerance = 1e-10)
+  expect_equal(f$metrics$n_params, 1 + 12 + 4 - 2)
+  # Two pairs held to one association.
+  t2 <- data.frame(parameter = "association", item = c("u1 with u2", "u3 with u4"),
+                   class = 1, label = "a")
+  f2 <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                    residual_associations = list(c("u1", "u2"), c("u3", "u4")),
+                    constraints = t2, n_init = 3, n_cores = 1, random_state = 1,
+                    bayes_constants = plain)
+  a2 <- f2$residual_associations$table$estimate
+  expect_equal(a2[1], a2[length(a2)])
+  expect_equal(f2$metrics$n_params, 1 + 12 + 1)
+})
+
+test_that("groups: configural = each group alone, invariant = groups on the sizes only", {
+  X <- rbind(ra_binary(500, seed = 7), ra_binary(500, seed = 8))
+  g <- rep(1:2, each = 500)
+  conf <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                      residual_associations = c("u1", "u2"), group = g,
+                      group_effects = "both", n_steps = 1, n_init = 5,
+                      n_cores = 1, random_state = 1, bayes_constants = plain)
+  alone <- vapply(1:2, function(k) fit_mixture(
+    X[g == k, ], n_classes = 2, measurement = "binary",
+    residual_associations = c("u1", "u2"), n_init = 5, n_cores = 1,
+    random_state = 1, bayes_constants = plain)$metrics$ll, 0)
+  expect_equal(conf$metrics$ll, sum(alone), tolerance = 1e-5, scale = 1)
+  expect_equal(conf$metrics$n_params, 2 * 14)
+  inv <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                     residual_associations = c("u1", "u2"), group = g,
+                     group_effects = "both", n_steps = 1,
+                     group_invariant_params = c("probabilities", "associations"),
+                     n_init = 5, n_cores = 1, random_state = 1,
+                     bayes_constants = plain)
+  prev <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                      residual_associations = c("u1", "u2"), group = g,
+                      group_effects = "prevalence", n_steps = 1, n_init = 5,
+                      n_cores = 1, random_state = 1, bayes_constants = plain)
+  expect_equal(inv$metrics$ll, prev$metrics$ll, tolerance = 1e-5, scale = 1)
+  expect_equal(inv$metrics$n_params, prev$metrics$n_params)
+})
+
+test_that("mixed measurement: a linked categorical block beside continuous items", {
+  X <- ra_binary(600, seed = 9)
+  set.seed(9)
+  Y <- cbind(X, y1 = rnorm(600, 2 * X[, 3]), y2 = rnorm(600))
+  meas <- list(binary = paste0("u", 1:6), continuous = c("y1", "y2"))
+  f <- fit_mixture(Y, n_classes = 2, measurement = meas,
+                   residual_associations = c("u1", "u2"), n_init = 3,
+                   n_cores = 1, random_state = 1, bayes_constants = plain)
+  # 1 class logit, 12 + 1 categorical, 2 x 2 means and 2 x 2 variances.
+  expect_equal(f$metrics$n_params, 1 + 13 + 8)
+  expect_equal(nrow(f$residual_associations$table), 2)
+  # The categorical block's likelihood is the emission's own.
+  cat_mm <- Filter(mixtureEM:::.is_cat_assoc, f$mm$models)[[1]]
+  expect_s3_class(cat_mm, "cat_assoc")
 })
