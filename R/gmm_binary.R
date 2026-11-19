@@ -1380,7 +1380,7 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
   # tolerance, the winner is continued on the shared rule, which then has
   # the last word; the continuation starts next to its maximum.
   adaptive <- !is.null(growth_covariates) && n_quadrature > 1L
-  run <- function(adaptive, refine = NULL) {
+  run <- function(adaptive, refine = NULL, nodes = NULL) {
     dots <- list(...)
     if (!is.null(refine)) { dots$n_init <- NULL; dots$refine_from <- refine }
     do.call(fit_mixture, c(list(
@@ -1391,31 +1391,49 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
       design         = design,
       random_effects = random_effects,
       psi            = psi,
-      n_quadrature   = if (adaptive) max(5L, as.integer(ceiling(n_quadrature / 3)))
-                       else n_quadrature,
+      n_quadrature   = if (adaptive) nodes else n_quadrature,
       adaptive       = adaptive,
       start_pool     = if (is.null(refine)) pool,
       growth_covariates       = growth_covariates,
       growth_covariates_equal = growth_covariates_equal,
       psi_fixed      = psi_fixed), dots))
   }
-  fit <- run(adaptive)
+  # A continuation keeps the search's record (its starts and how many reached
+  # the winner): it ran one start itself.
+  carry <- function(fit, search) {
+    keep <- c("start_lls", "n_starts", "n_replicated", "n_requested",
+              "kdel_ll", "kdel_best", "kdel_disagrees")
+    for (nm in keep) {
+      if (!is.null(search[[nm]])) fit[[nm]] <- search[[nm]]
+      if (!is.null(search$metrics[[nm]])) fit$metrics[[nm]] <- search$metrics[[nm]]
+    }
+    fit
+  }
+  # The starts are compared on a coarser adaptive rule, seven tenths of the
+  # nodes per random effect (7 at the default), and only the winner is
+  # continued on the full one. Each start costs the same number of EM
+  # iterations on either rule, and on 20,000 cases a start took 421 s at 7
+  # nodes against about 1,400 s at 10, while the 7-node log-likelihood sat
+  # within 0.007 of the limit, a hundredth of the gap between distinct
+  # maxima there; the continuation then needs a few iterations (RECORDS.md,
+  # "0.8-9 row 11.4: the search on a coarser rule").
+  nq_polish <- max(5L, as.integer(ceiling(n_quadrature / 3)))
+  nq_search <- max(5L, as.integer(ceiling(0.7 * nq_polish)))
+  if (adaptive && nq_search < nq_polish) {
+    search <- run(TRUE, nodes = nq_search)
+    fit <- carry(run(TRUE, refine = search, nodes = nq_polish), search)
+    fit$adaptive_search <- list(nodes = nq_search,
+                                log_likelihood = as.numeric(search$metrics$ll))
+  } else fit <- run(adaptive, nodes = nq_polish)
   if (adaptive) {
     qa <- .bg_quadrature_check(fit, shared = n_quadrature)
     if (!is.null(qa) && is.finite(qa$difference) &&
         abs(qa$difference) > .bg_quadrature_tol) {
       search <- fit
-      fit <- run(FALSE, refine = search)
-      # The search's record (its starts and how many reached the winner)
-      # stays with the fit: the continuation ran one start.
-      keep <- c("start_lls", "n_starts", "n_replicated", "n_requested",
-                "kdel_ll", "kdel_best", "kdel_disagrees")
-      for (nm in keep) {
-        if (!is.null(search[[nm]])) fit[[nm]] <- search[[nm]]
-        if (!is.null(search$metrics[[nm]])) fit$metrics[[nm]] <- search$metrics[[nm]]
-      }
-      fit$adaptive_search <- list(log_likelihood = as.numeric(search$metrics$ll),
-                                  rule_difference = qa$difference)
+      fit <- carry(run(FALSE, refine = search), search)
+      fit$adaptive_search <- c(search$adaptive_search,
+                               list(polished_log_likelihood = as.numeric(search$metrics$ll),
+                                    rule_difference = qa$difference))
     }
   }
 

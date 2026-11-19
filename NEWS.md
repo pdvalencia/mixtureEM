@@ -37,6 +37,12 @@
 * The per-case nodes are now worked through a block of nodes at a time,
   so a fit of 20,000 cases holds about 0.7 GB in each worker rather than
   1.7 GB. The results are unchanged to rounding.
+* The starts are now compared on a coarser per-case rule (seven tenths of
+  the nodes, 7 per random effect at the default) and only the winner is
+  continued on the full one, then checked against the shared rule as
+  before. On 20,000 cases the search of 20 starts takes half the time; on
+  the stress sets the reported maxima are unchanged except where the
+  shared-rule check now has the last word.
 * A binary growth mixture whose class has no spread in one direction (a
   growth-factor variance at zero, or two growth factors correlated at +1 or
   -1) is now noted in `print()` and `summary()`, and the lines are kept in
