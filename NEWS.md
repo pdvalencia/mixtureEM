@@ -21,10 +21,12 @@
 * The leading starts of these models are finished with Newton steps on the
   exact curvature of the log-likelihood, now available with growth
   covariates as well; standard errors from `growth_estimates()` use the same
-  closed form. On simulated three-outcome data (1,000 cases; one set of
-  30,000) a three-class model with everything class-specific takes 2-20
-  seconds on eight cores; a model with growth predictors and 10% of answers
-  missing at random, 90 seconds.
+  closed form. Their search runs in two stages: every start for 20 EM
+  iterations, then the best fifth (at least four) to convergence. On
+  simulated three-outcome data (1,000 cases; one set of 30,000) a
+  three-class model with everything class-specific takes 2-4 seconds on
+  eight cores at `n_init = 50` (20 seconds at 30,000 cases); a model with
+  growth predictors and 10% of answers missing at random, 24 seconds.
 
 ## Correlated residuals in latent profile transition and repeated-measures models
 

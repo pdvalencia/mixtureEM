@@ -241,8 +241,24 @@ structured_normal_model <- function(n_components, design,
     # is exactly what a short first stage penalises. No first-stage length fixes
     # that, so the class-free model runs every start to convergence instead:
     # -3221.290 against the -3223.379 a staged search settles for.
-    em_stage1              = if (plain && identical(psi, "equal") &&
-                                 isTRUE(residual_equal))
+    #
+    # The model with free residual covariances (several outcomes) whose EM
+    # nothing accelerates (`pairs_slow`: something by class, a fixed cell or
+    # growth covariates) stages its search the same way, and there the short
+    # pass ranks well: each start is handed to the Newton finish after 50 EM
+    # iterations anyway, so a slow early climb is not penalised twice. On
+    # twelve simulated stress sets of three outcomes over five waves (Psi
+    # and Theta by class, pairs by class or shared, growth covariates shared
+    # and by class, a class with Psi fixed at zero, 3% and 5% classes, K = 4,
+    # n = 350 to 30,000, whole-wave and item-level missingness) the staged
+    # search reports the same maximum and estimates as running every start
+    # through, wherever that maximum is admissible, at 50 starts and at 20
+    # under three seeds; 2-7x faster. On three weakly separated sets both
+    # searches report an unreplicated tiny class with a negative or
+    # not-positive-definite variance block, warned either way (RECORDS.md,
+    # "0.8-9 E2.2: the staged search").
+    em_stage1              = if ((plain && identical(psi, "equal") &&
+                                  isTRUE(residual_equal)) || pairs_slow)
       list(iter = 20L, frac = 0.2, min_keep = 4L) else NULL,
     # EM crawls along the growth covariance here, 200 to 1,300 iterations per
     # surviving start at n = 30,000, so it is accelerated (.em_squarem(),
@@ -340,8 +356,7 @@ structured_normal_model <- function(n_components, design,
   # finish after 50 iterations), the 30,000-case Type 4 fit 3x faster
   # (RECORDS.md, "0.8-A23 slice 1").
   if (isTRUE(theta_prior) && !length(r_cols))
-    state$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L)
-  # A multiple-group profile model fitted as one emission on the group-padded
+    state$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L)  # A multiple-group profile model fitted as one emission on the group-padded
   # data (.lpa_cov_group_setup(), R/lpa_covariances.R): the covariance prior
   # centred on every group's data (`prior_s2`) at 1 / G of its strength
   # (`prior_scale`), and the cells held equal across groups (`ties`: label
