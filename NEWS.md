@@ -1,5 +1,29 @@
 # mixtureEM (development version)
 
+## Binary growth mixtures: growth predictors and fixed variances
+
+* `fit_gmm(family = "binomial")` now takes `growth_predictors`: each
+  case's log-odds trajectory is shifted by its own covariates,
+  `Lambda_t (alpha_k + Gamma_k x_i + b_i)`, with the regressions shared
+  by the classes or by class (`growth_predictors_equal = FALSE`). Each case
+  is integrated over its random effects about its own curve, on
+  Gauss-Hermite nodes centred on that case's posterior (`n_quadrature / 3`
+  per random effect), which needs a fifth of the work of the shared rule
+  when the random effects are moderate. The winner is rescored on the
+  shared rule at `n_quadrature`, and where the two differ by more than
+  0.01 (a wide random effect, whose posterior is far from normal) the fit
+  is continued on the shared rule, which then gives the reported solution.
+  The standard errors of the regressions come with the rest from
+  `growth_estimates()`. `predict()` needs the covariates in `newdata`, and
+  `blrt()` draws its replicates at the observed covariates.
+* `fix` holds a growth-factor variance at zero in a class (with its
+  covariances), the intercept's variance at any value and its covariances,
+  under `psi = "equal"` or `"free"`: for example a class whose slope does
+  not vary beside one whose slope does.
+* Not available yet: growth predictors with `random_effects = "none"` (the
+  binary latent class growth model) and other fixed values with a binary
+  outcome; both are refused with a message.
+
 ## Growth mixture models of several outcomes: classes may differ in spread
 
 * `fit_gmm()` with several outcomes (or with `residual_covariances`) no

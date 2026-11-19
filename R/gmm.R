@@ -308,6 +308,9 @@
 #' the observed class means estimate -- and `fit$growth$fitted_at_mean` holds
 #' the probability at the class's mean growth factors, which is lower than the
 #' average where it is above one half and higher where it is below.
+#' `growth_predictors` enter the log-odds as \eqn{\Lambda_t (\alpha_k +
+#' \Gamma_k x_i + b_i)}, so each case is integrated about its own curve, and
+#' both trajectories are then reported at the covariates' sample means.
 #'
 #' A class whose cases answer exactly as its curve predicts, every one of them
 #' (all 1 early and all 0 late, say), has no finite maximum: its curve keeps
@@ -549,8 +552,12 @@
 #'   binary one in `{0, 1}`, modelled on the logit scale (see Details). There
 #'   is no default: the outcome's distribution is the model's most
 #'   consequential choice.
-#'   `residual`, `residual_equal`, `growth_predictors` and `fix` apply to the
-#'   continuous outcome only.
+#'   `residual` and `residual_equal` apply to the continuous outcome only.
+#'   With a binary outcome `growth_predictors` shift each case's log-odds
+#'   trajectory by \eqn{\Lambda \Gamma_k x_i} and need random effects, and
+#'   `fix` can hold a growth-factor variance at zero (with its covariances),
+#'   the intercept's variance at any value and its covariances, under
+#'   `psi = "equal"` or `"free"`.
 #' @param n_quadrature `family = "binomial"` only: the density of the
 #'   Gauss-Hermite rule over the random effects. With one random effect it is
 #'   the number of nodes. With two or more, the rule is laid along each
@@ -731,9 +738,6 @@ fit_gmm <- function(indicator,
       stop(paste0("A binary outcome has no residual variance to specify: on ",
                   "the logit scale it is fixed by the distribution. Drop ",
                   "`residual` and `residual_equal`."), call. = FALSE)
-    if (!is.null(growth_predictors) || !is.null(fix))
-      stop(paste0("`growth_predictors` and `fix` are not available yet for ",
-                  "family = \"binomial\"."), call. = FALSE)
     if (J != 1L || random_named)
       stop(paste0("A binary growth mixture model takes one repeated outcome ",
                   "and a `random_effects` keyword; several outcomes are ",
@@ -742,6 +746,11 @@ fit_gmm <- function(indicator,
     # latent class growth model, so it is fitted as one: both doors return
     # the same fit.
     if (identical(random_effects, "none")) {
+      if (!is.null(growth_predictors) || !is.null(fix))
+        stop(paste0("`growth_predictors` and `fix` with a binary outcome need ",
+                    "random effects: random_effects = \"none\" has no growth-",
+                    "factor variances to fix, and regressions of its growth ",
+                    "factors are not available yet."), call. = FALSE)
       mc <- match.call()
       mc[[1L]] <- fit_lcga
       mc$random_effects <- NULL
@@ -756,7 +765,12 @@ fit_gmm <- function(indicator,
                            if (is.null(predictors)) NULL else
                              .as_named_covariates(predictors,
                                                   substitute(predictors),
-                                                  "predictor"), ...)
+                                                  "predictor"),
+                           growth_covariates = .gmm_growth_covariates(
+                             growth_predictors, growth_predictors_expr, prep$X,
+                             .gmm_distal_retained(list(...), prep$X)),
+                           growth_covariates_equal = growth_predictors_equal,
+                           fix = fix, ...)
     fit$call <- match.call()
     return(fit)
   }

@@ -191,6 +191,9 @@ e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
   if (!lcga_discrete && !rm_discrete && !class(model_state$mm)[1] %in%
       c(categorical, "bernoulli_dif", "ordinal_dif", "binary_growth"))
     return(NULL)
+  # A binary growth mixture with growth covariates holds them row by row and
+  # groups its cases itself, by answers and covariates (.bg_units()).
+  if (!is.null(model_state$mm$xmat)) return(NULL)
   if (isTRUE(model_state$has_survey_design)) return(NULL)
 
   n  <- nrow(X)

@@ -67,6 +67,14 @@ sort_model_classes <- function(model_state) {
   # centres go with it.
   if (inherits(model_state$mm, "binary_growth")) {
     L <- model_state$mm$parameters$chol[new_order]
+    # Fixed values and the growth-factor regressions belong to their class.
+    if (!is.null(model_state$mm$psi_fixed)) {
+      model_state$mm$psi_fixed <- model_state$mm$psi_fixed[new_order]
+      model_state$mm <- .bg_attach_fixed(model_state$mm)
+    }
+    if (!is.null(model_state$mm$parameters[["gamma"]]))
+      model_state$mm$parameters$gamma <-
+        model_state$mm$parameters$gamma[new_order]
     model_state$mm <- .bg_set_psi(model_state$mm,
                                   .bg_psi_unmap(model_state$mm, L))
     ad <- model_state$mm$node_centres

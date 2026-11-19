@@ -81,10 +81,21 @@ generate_synthetic_data <- function(mm, classes, N) {
   if (inherits(mm, "binary_growth")) {
     D  <- mm$design; Lr <- D[, mm$r_cols, drop = FALSE]
     X_gen <- matrix(0, nrow = N, ncol = nrow(D))
+    # Growth covariates, as for the continuous model above: conditional on
+    # the observed x, so one replicate case per original case.
+    has_x <- !is.null(mm$xmat)
+    if (has_x && N != nrow(mm$xmat))
+      stop(sprintf(
+        paste0("A growth mixture model with covariates on the growth factors ",
+               "generates replicates conditional on the observed covariates, ",
+               "so a replicate must have one case per original case (%d ",
+               "requested, %d available)."), N, nrow(mm$xmat)), call. = FALSE)
     for (i in seq_len(N)) {
       k   <- classes[i]
       b   <- mm$parameters$chol[[k]] %*% stats::rnorm(length(mm$r_cols))
-      eta <- as.vector(D %*% mm$parameters$coefs[k, ] + Lr %*% b)
+      a   <- mm$parameters$coefs[k, ]
+      if (has_x) a <- a + as.vector(mm$parameters$gamma[[k]] %*% mm$xmat[i, ])
+      eta <- as.vector(D %*% a + Lr %*% b)
       X_gen[i, ] <- stats::rbinom(length(eta), 1L, stats::plogis(eta))
     }
     return(X_gen)
@@ -282,7 +293,10 @@ generate_synthetic_data <- function(mm, classes, N) {
          inflation_design = g$inflation_design)
   else if (binary)
     list(design = g$design, random_effects = g$random_effects,
-         psi = g$psi_type, n_quadrature = g$n_quadrature)
+         psi = g$psi_type, n_quadrature = fit$mm$n_quadrature,
+         adaptive = isTRUE(fit$mm$adaptive),
+         growth_covariates = fit$mm$xmat,
+         growth_covariates_equal = isTRUE(g$covariate_equal))
   else
     list(design                  = g$design,
          random_effects          = g$random_effects,

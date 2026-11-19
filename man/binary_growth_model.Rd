@@ -13,6 +13,9 @@ binary_growth_model(
   adaptive = FALSE,
   principal = TRUE,
   start_pool = NULL,
+  growth_covariates = NULL,
+  growth_covariates_equal = TRUE,
+  psi_fixed = NULL,
   ...
 )
 }
@@ -46,6 +49,20 @@ each standardised random effect.}
 trajectory matrices that half the random starts are drawn around;
 \code{NULL} draws every start from the pooled trajectory and the observed
 response patterns.}
+
+\item{growth_covariates}{Optional numeric matrix of case-level covariates,
+one row per case, on which every growth factor is regressed within each
+class: a case's log-odds at occasion t become
+\eqn{\Lambda_t (\alpha_k + \Gamma_k x_i) + \Lambda_{r,t} L_k z_i}.}
+
+\item{growth_covariates_equal}{Logical. Hold \eqn{\Gamma_k} equal across
+classes (\code{TRUE}, the default) or estimate one per class.}
+
+\item{psi_fixed}{Optional list of one q x q matrix per class holding the
+growth-factor variances and covariances fixed at a value (\code{NA} where
+free), as \code{\link[=fit_gmm]{fit_gmm()}}'s \code{fix} builds it. With a binary outcome a
+variance can be fixed at zero, the first random effect's variance at any
+value, and its covariances with the others.}
 
 \item{...}{Additional arguments, ignored.}
 }

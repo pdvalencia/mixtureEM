@@ -233,8 +233,12 @@ effects: \code{"gaussian"} for a continuous outcome, \code{"binomial"} for a
 binary one in \verb{\{0, 1\}}, modelled on the logit scale (see Details). There
 is no default: the outcome's distribution is the model's most
 consequential choice.
-\code{residual}, \code{residual_equal}, \code{growth_predictors} and \code{fix} apply to the
-continuous outcome only.}
+\code{residual} and \code{residual_equal} apply to the continuous outcome only.
+With a binary outcome \code{growth_predictors} shift each case's log-odds
+trajectory by \eqn{\Lambda \Gamma_k x_i} and need random effects, and
+\code{fix} can hold a growth-factor variance at zero (with its covariances),
+the intercept's variance at any value and its covariances, under
+\code{psi = "equal"} or \code{"free"}.}
 
 \item{n_quadrature}{\code{family = "binomial"} only: the density of the
 Gauss-Hermite rule over the random effects. With one random effect it is
@@ -318,6 +322,9 @@ the share of the class expected to answer 1 at each occasion, which is what
 the observed class means estimate -- and \code{fit$growth$fitted_at_mean} holds
 the probability at the class's mean growth factors, which is lower than the
 average where it is above one half and higher where it is below.
+\code{growth_predictors} enter the log-odds as \eqn{\Lambda_t (\alpha_k +
+\Gamma_k x_i + b_i)}, so each case is integrated about its own curve, and
+both trajectories are then reported at the covariates' sample means.
 
 A class whose cases answer exactly as its curve predicts, every one of them
 (all 1 early and all 0 late, say), has no finite maximum: its curve keeps

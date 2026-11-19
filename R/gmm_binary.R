@@ -88,6 +88,17 @@
 #'   trajectory matrices that half the random starts are drawn around;
 #'   `NULL` draws every start from the pooled trajectory and the observed
 #'   response patterns.
+#' @param growth_covariates Optional numeric matrix of case-level covariates,
+#'   one row per case, on which every growth factor is regressed within each
+#'   class: a case's log-odds at occasion t become
+#'   \eqn{\Lambda_t (\alpha_k + \Gamma_k x_i) + \Lambda_{r,t} L_k z_i}.
+#' @param growth_covariates_equal Logical. Hold \eqn{\Gamma_k} equal across
+#'   classes (`TRUE`, the default) or estimate one per class.
+#' @param psi_fixed Optional list of one q x q matrix per class holding the
+#'   growth-factor variances and covariances fixed at a value (`NA` where
+#'   free), as [`fit_gmm()`]'s `fix` builds it. With a binary outcome a
+#'   variance can be fixed at zero, the first random effect's variance at any
+#'   value, and its covariances with the others.
 #' @param ... Additional arguments, ignored.
 #'
 #' @return A list object of class \code{c("binary_growth", "emission")}.
@@ -96,10 +107,21 @@ binary_growth_model <- function(n_components, design,
                                 random_effects = "intercept_slope",
                                 psi = "equal", n_quadrature = 30,
                                 adaptive = FALSE, principal = TRUE,
-                                start_pool = NULL, ...) {
+                                start_pool = NULL, growth_covariates = NULL,
+                                growth_covariates_equal = TRUE,
+                                psi_fixed = NULL, ...) {
   p <- ncol(design)
   if (!psi %in% c("equal", "variances", "free"))
     stop("Unknown `psi` specification: ", psi, call. = FALSE)
+  if (!is.null(growth_covariates)) {
+    growth_covariates <- as.matrix(growth_covariates)
+    if (!is.numeric(growth_covariates))
+      stop("`growth_covariates` must be numeric.", call. = FALSE)
+    if (anyNA(growth_covariates))
+      stop("`growth_covariates` must be complete; see fit_gmm() for why.",
+           call. = FALSE)
+    if (ncol(growth_covariates) == 0L) growth_covariates <- NULL
+  }
   r_cols <- switch(
     random_effects,
     intercept       = 1L,
@@ -124,7 +146,12 @@ binary_growth_model <- function(n_components, design,
     r_cols         = r_cols,
     random_effects = random_effects,
     psi_type       = psi,
-    psi_equal      = identical(psi, "equal"),
+    # Fixed values make the classes' matrices differ even where the free
+    # elements are shared, as in R/structured_normal.R.
+    psi_equal      = identical(psi, "equal") && is.null(psi_fixed),
+    psi_fixed      = psi_fixed,
+    xmat           = growth_covariates,
+    gamma_equal    = isTRUE(growth_covariates_equal),
     n_quadrature   = as.integer(n_quadrature),
     adaptive       = isTRUE(adaptive) && n_quadrature > 1L,
     principal      = isTRUE(principal) && !isTRUE(adaptive) && q >= 2L &&
@@ -159,7 +186,7 @@ binary_growth_model <- function(n_components, design,
     edge_map       = .bg_anchor(design)
   )
   class(state) <- c("binary_growth", "emission")
-  state
+  .bg_attach_fixed(state)
 }
 
 # EM is stopped a little before the shared rule (.em_tol_unpolished) and the
@@ -260,8 +287,73 @@ binary_growth_model <- function(n_components, design,
 }
 
 .bg_n_psi <- function(ms) {
+  if (!is.null(ms$psi_cells)) return(max(0L, ms$psi_cells$slot))
   K <- ms$n_components; nl <- nrow(ms$chol_index)
   switch(.bg_psi_type(ms), equal = nl, free = K * nl, variances = 2L * K + 1L)
+}
+
+# Fixed values (`psi_fixed`, Psi's own elements by class) as cells of the
+# factors L_k. Psi_k = L_k L_k', so a fixed element of Psi is a fixed cell of
+# L_k where the triangle makes it one: a variance at zero is a row of zeros
+# (the factor does not vary, and neither do its covariances), the first
+# factor's variance v is L_k[1, 1] = sqrt(v), and its covariance c with factor
+# j is L_k[j, 1] = c / L_k[1, 1], which is a fixed cell when c is zero or the
+# first variance is fixed too. Anything else has no cell of its own and is
+# refused. `slot` (K x cells, in .chol_index order) numbers each free cell's
+# coordinate of the free vector, 0 where the cell is fixed at `val`: under
+# psi = "free" every class's free cells are their own coordinates, under
+# "equal" a cell is one coordinate shared by the classes where it is free.
+.bg_attach_fixed <- function(ms) {
+  ms$psi_cells <- NULL
+  F <- ms$psi_fixed
+  if (is.null(F)) return(ms)
+  K <- ms$n_components; li <- ms$chol_index; nl <- nrow(li)
+  q <- length(ms$r_cols); nm <- colnames(ms$design)[ms$r_cols]
+  if (identical(.bg_psi_type(ms), "variances"))
+    stop(paste0("`fix` with a binary outcome is available with psi = ",
+                "\"equal\" or \"free\"."), call. = FALSE)
+  fixed <- matrix(FALSE, K, nl); val <- matrix(0, K, nl)
+  for (k in seq_len(K)) {
+    Fk <- F[[k]]; Lf <- matrix(NA_real_, q, q)
+    zero <- which(vapply(seq_len(q), function(j) isTRUE(Fk[j, j] == 0), NA))
+    for (j in zero) Lf[j, seq_len(j)] <- 0
+    if (!is.na(Fk[1L, 1L]) && Fk[1L, 1L] > 0) Lf[1L, 1L] <- sqrt(Fk[1L, 1L])
+    for (j in setdiff(seq_len(q)[-1L], zero)) {
+      if (is.na(Fk[j, 1L])) next
+      if (Fk[j, 1L] == 0) Lf[j, 1L] <- 0
+      else if (!is.na(Lf[1L, 1L]) && Lf[1L, 1L] > 0)
+        Lf[j, 1L] <- Fk[j, 1L] / Lf[1L, 1L]
+      else stop(sprintf(paste0(
+        "With a binary outcome a nonzero covariance of %s with %s can be ",
+        "fixed only together with the variance of %s (class %d)."),
+        nm[1L], nm[j], nm[1L], k), call. = FALSE)
+    }
+    # Every fixed element of Psi must now be implied by the fixed cells.
+    for (i in seq_len(q)) for (j in seq_len(i)) {
+      if (is.na(Fk[i, j])) next
+      ok <- i %in% zero || j %in% zero || (i == 1L && j == 1L) ||
+        (j == 1L && !is.na(Lf[i, 1L]))
+      if (!ok)
+        stop(sprintf(paste0(
+          "With a binary outcome `fix` can hold a growth-factor variance at ",
+          "zero, the variance of %s at any value, and the covariances of %s; ",
+          "%s in class %d is none of these."), nm[1L], nm[1L],
+          if (i == j) paste("the variance of", nm[i])
+          else paste("the covariance of", nm[j], "with", nm[i]), k),
+          call. = FALSE)
+    }
+    fixed[k, ] <- !is.na(Lf[li]); val[k, ] <- ifelse(fixed[k, ], Lf[li], 0)
+  }
+  slot <- matrix(0L, K, nl)
+  if (identical(.bg_psi_type(ms), "equal")) {
+    used <- which(colSums(!fixed) > 0)
+    for (l in seq_along(used)) slot[!fixed[, used[l]], used[l]] <- l
+  } else {
+    free <- which(t(!fixed))                 # class by class, cells in order
+    st <- t(slot); st[free] <- seq_along(free); slot <- t(st)
+  }
+  ms$psi_cells <- list(slot = slot, val = val, fixed = fixed)
+  ms
 }
 
 .bg_psi_map <- function(ms, v) {
@@ -269,6 +361,16 @@ binary_growth_model <- function(n_components, design,
   q <- length(ms$r_cols); nv <- length(v)
   fill <- function(l) { L <- matrix(0, q, q); L[li] <- l; L }
   out <- list(L = vector("list", K), J = vector("list", K))
+  pc <- ms$psi_cells
+  if (!is.null(pc)) {
+    for (k in seq_len(K)) {
+      s <- pc$slot[k, ]; f <- s > 0L
+      l <- pc$val[k, ]; l[f] <- v[s[f]]
+      J <- matrix(0, nl, nv); J[cbind(which(f), s[f])] <- 1
+      out$L[[k]] <- fill(l); out$J[[k]] <- J
+    }
+    return(out)
+  }
   for (k in seq_len(K)) {
     switch(.bg_psi_type(ms),
       equal = { l <- v; J <- diag(1, nl) },
@@ -290,6 +392,15 @@ binary_growth_model <- function(n_components, design,
 # The free vector that reproduces the given factors (the inverse of the map).
 .bg_psi_unmap <- function(ms, L) {
   li <- ms$chol_index
+  pc <- ms$psi_cells
+  if (!is.null(pc)) {
+    v <- numeric(max(0L, pc$slot))
+    for (k in rev(seq_along(L))) {          # the first class where free wins
+      s <- pc$slot[k, ]; f <- s > 0L
+      v[s[f]] <- L[[k]][li][f]
+    }
+    return(v)
+  }
   switch(.bg_psi_type(ms),
     equal = L[[1L]][li],
     free  = unlist(lapply(L, function(M) M[li])),
@@ -417,21 +528,28 @@ binary_growth_model <- function(n_components, design,
 #
 # Its value, and with `deriv` its gradient and negative curvature in the
 # factor's lower elements (in .chol_index order), for one class's factor L.
-.bg_var_prior <- function(ms, L, deriv = FALSE) {
+.bg_var_prior <- function(ms, L, deriv = FALSE, k = 1L) {
   a <- .bayes_alpha(ms, "variances")
   if (!(a > 0)) return(list(value = 0))
   K  <- ms$n_components
   Lr <- ms$design[, ms$r_cols, drop = FALSE]
   s0 <- unname(1 / pmax(apply(Lr^2, 2L, max), 1e-8))
-  ps <- pmax(rowSums(L^2), 1e-300)
-  c0 <- a / (2 * K)
-  val <- -c0 * sum(log(ps) + s0 / ps)
-  if (!deriv) return(list(value = val))
   li <- ms$chol_index; nl <- nrow(li)
-  d1 <- -c0 * (1 / ps - s0 / ps^2)                  # d / d psi_jj
-  d2 <- -c0 * (-1 / ps^2 + 2 * s0 / ps^3)           # d2 / d psi_jj^2
+  # A variance the user fixed is not estimated, and carries no prior.
+  use <- rep(TRUE, nrow(L))
+  if (!is.null(ms$psi_cells)) {
+    dg <- li[, 1L] == li[, 2L]
+    use[li[dg, 1L]] <- !ms$psi_cells$fixed[k, dg]
+  }
+  ps <- ifelse(use, pmax(rowSums(L^2), 1e-300), 1)
+  c0 <- a / (2 * K)
+  val <- -c0 * sum((log(ps) + s0 / ps)[use])
+  if (!deriv) return(list(value = val))
+  d1 <- ifelse(use, -c0 * (1 / ps - s0 / ps^2), 0)            # d / d psi_jj
+  d2 <- ifelse(use, -c0 * (-1 / ps^2 + 2 * s0 / ps^3), 0)     # d2 / d psi_jj^2
   r  <- li[, 1L]; cc <- li[, 2L]
   Lv <- L[li]
+  if (!is.null(ms$psi_cells)) Lv[ms$psi_cells$fixed[k, ]] <- 0
   g  <- 2 * d1[r] * Lv
   H  <- matrix(0, nl, nl)
   for (l in seq_len(nl)) for (m in seq_len(nl)) if (r[l] == r[m])
@@ -444,7 +562,7 @@ binary_growth_model <- function(n_components, design,
 # whether or not the classes share their factor).
 .bg_var_log_prior <- function(ms)
   sum(vapply(seq_len(ms$n_components), function(k)
-    .bg_var_prior(ms, ms$parameters$chol[[k]])$value, 0))
+    .bg_var_prior(ms, ms$parameters$chol[[k]], k = k)$value, 0))
 
 # ------------------------------------------------------------------------------
 # Likelihood
@@ -473,8 +591,58 @@ binary_growth_model <- function(n_components, design,
   pat
 }
 
+# The units the likelihood is computed on. Without growth covariates they are
+# the response patterns (.bg_patterns()). With them a case's curve is moved by
+# its own covariates, so two cases share a unit only when they share both
+# their answers and their covariate values: `Xu` holds each unit's covariates,
+# and `key` names the unit by both.
+.bg_unit_cache <- new.env(parent = emptyenv())
+.bg_units <- function(ms, X) {
+  xm <- ms$xmat
+  if (is.null(xm)) return(.bg_patterns(X))
+  if (identical(X, .bg_unit_cache$X) && identical(xm, .bg_unit_cache$xm))
+    return(.bg_unit_cache$pat)
+  if (nrow(xm) != nrow(X))
+    stop(sprintf(paste0("The growth covariates have %d rows and the data %d; ",
+                        "they must describe the same cases."),
+                 nrow(xm), nrow(X)), call. = FALSE)
+  pt  <- .bg_patterns(X)
+  key <- do.call(paste, c(list(pt$idx), unname(as.data.frame(xm)), sep = "|"))
+  first <- !duplicated(key)
+  idx <- match(key, key[first])
+  at  <- pt$idx[first]
+  pat <- list(idx = idx, key = key[first], Y0 = pt$Y0[at, , drop = FALSE],
+              O = pt$O[at, , drop = FALSE], Xu = xm[first, , drop = FALSE])
+  .bg_unit_cache$X <- X; .bg_unit_cache$xm <- xm; .bg_unit_cache$pat <- pat
+  pat
+}
+
+# Each unit's shift of class k's log-odds by its covariates,
+# Lambda Gamma_k x_u (P x T); NULL without covariates.
+.bg_offset <- function(ms, k, pat) {
+  if (is.null(pat$Xu)) return(NULL)
+  tcrossprod(pat$Xu %*% t(ms$parameters$gamma[[k]]), ms$design)
+}
+
+# The node-wise log-likelihood (P x Q) of units with their own offsets `off`
+# (P x T) on shared nodes whose log-odds are `E` (Q x T), occasion by
+# occasion over the units observed there.
+.bg_offset_lp <- function(E, off, pat) {
+  lp <- matrix(0, nrow(off), nrow(E))
+  for (t in seq_len(ncol(E))) {
+    ok <- pat$O[, t] > 0
+    if (!any(ok)) next
+    # log P(y | eta) = log plogis(+-eta), one compiled pass.
+    s <- 2 * pat$Y0[ok, t] - 1
+    v <- stats::plogis(s * outer(off[ok, t], E[, t], "+"), log.p = TRUE)
+    if (all(ok)) lp <- lp + v else lp[ok, ] <- lp[ok, , drop = FALSE] + v
+  }
+  lp
+}
+
 # log(1 + exp(x)) without overflow.
 .bg_log1pexp <- function(x) pmax(x, 0) + log1p(exp(-abs(x)))
+
 
 # Class k's nodes for every pattern: `Z`, (P Q) x q with the pattern varying
 # fastest, and `lw`, their log weights, P x Q. The standard rule's where the
@@ -529,13 +697,20 @@ binary_growth_model <- function(n_components, design,
   if (.bg_fixed_nodes(ms, pat)) {
     nd <- .bg_std_nodes(ms, k)
     E  <- .bg_eta_at(ms, k, nd$Z)
+    off <- .bg_offset(ms, k, pat)
+    if (!is.null(off))
+      return(list(Z = nd$Z, E = E, fixed = TRUE, off = off, lw = nd$lw,
+                  lp = sweep(.bg_offset_lp(E, off, pat), 2L, nd$lw, "+")))
     lp <- pat$Y0 %*% t(E) - pat$O %*% t(.bg_log1pexp(E))
     return(list(Z = nd$Z, E = E, fixed = TRUE,
                 lp = sweep(lp, 2L, nd$lw, "+")))
   }
   nd <- .bg_nodes(ms, k, pat)
   E  <- .bg_eta_at(ms, k, nd$Z)
-  list(Z = nd$Z, E = E, fixed = FALSE, lp = .bg_node_lp(ms, E, pat, nd$lw))
+  off <- .bg_offset(ms, k, pat)
+  if (!is.null(off)) E <- E + off[rep(seq_len(nrow(pat$Y0)), ncol(nd$lw)), , drop = FALSE]
+  list(Z = nd$Z, E = E, fixed = FALSE, off = off, lw = nd$lw,
+       lp = .bg_node_lp(ms, E, pat, nd$lw))
 }
 
 # Every class's .bg_class_lp() with its row sums done once: `ll`, each
@@ -548,7 +723,8 @@ binary_growth_model <- function(n_components, design,
 .bg_class_lps <- function(ms, pat) {
   key <- list(ms$parameters$coefs, ms$parameters$psi_par, ms$node_centres,
               ms$nodes, ms$adaptive, ms$principal, ms$node_rule,
-              ms$n_quadrature, pat$key, pat$O)
+              ms$n_quadrature, pat$key, pat$O, ms$parameters$gamma,
+              ms$psi_cells)
   if (identical(key, .bg_lp_cache$key)) return(.bg_lp_cache$val)
   val <- lapply(seq_len(ms$n_components), function(k) {
     cl <- .bg_class_lp(ms, k, pat)
@@ -571,13 +747,38 @@ binary_growth_model <- function(n_components, design,
 
 #' @exportS3Method
 log_likelihood.binary_growth <- function(model_state, X, ...) {
-  pat <- .bg_patterns(X)
+  pat <- .bg_units(model_state, X)
   .bg_pattern_ll(model_state, pat)[pat$idx, , drop = FALSE]
 }
 
 #' @exportS3Method
 n_parameters.binary_growth <- function(model_state, ...)
-  length(model_state$parameters$coefs) + .bg_n_psi(model_state)
+  length(model_state$parameters$coefs) + length(.bg_gamma_par(model_state)) +
+    .bg_n_psi(model_state)
+
+# The growth-factor regressions as a free vector: Gamma (p x m) by column,
+# once when the classes share it and class after class otherwise; empty
+# without covariates.
+.bg_gamma_par <- function(ms) {
+  G <- ms$parameters$gamma
+  if (is.null(ms$xmat) || is.null(G)) return(numeric(0))
+  if (isTRUE(ms$gamma_equal)) as.vector(G[[1L]]) else unlist(lapply(G, as.vector))
+}
+
+.bg_set_gamma <- function(ms, g) {
+  if (is.null(ms$xmat)) return(ms)
+  K <- ms$n_components; p <- ncol(ms$design); m <- ncol(ms$xmat)
+  ms$parameters$gamma <- if (isTRUE(ms$gamma_equal))
+    rep(list(matrix(g, p, m)), K)
+  else lapply(seq_len(K), function(k) matrix(g[(k - 1L) * p * m + seq_len(p * m)], p, m))
+  ms
+}
+
+# Class k's coordinates of that vector.
+.bg_gamma_index <- function(ms, k) {
+  pm <- ncol(ms$design) * ncol(ms$xmat)
+  (if (isTRUE(ms$gamma_equal)) 0L else (k - 1L) * pm) + seq_len(pm)
+}
 
 # Starting values. A class whose curve is close to a step (cases that answer 1
 # until some occasion and 0 after it, or always 1 in a sample that mostly
@@ -632,6 +833,10 @@ init_params.binary_growth <- function(model_state, X, resp, random_state = NULL,
   Lr <- D[, model_state$r_cols, drop = FALSE]
   L0 <- diag(1 / sqrt(pmax(apply(Lr^2, 2L, max), 1e-8)), ncol(Lr))
   model_state$parameters$coefs <- coefs
+  # The covariates start with no effect: the starts above are curves at x = 0.
+  if (!is.null(model_state$xmat))
+    model_state$parameters$gamma <- rep(list(matrix(0, ncol(D),
+                                                    ncol(model_state$xmat))), K)
   model_state$node_centres <- NULL
   model_state$node_rule    <- NULL
   .bg_set_psi(model_state, .bg_psi_unmap(model_state, rep(list(L0), K)))
@@ -648,9 +853,16 @@ init_params.binary_growth <- function(model_state, X, resp, random_state = NULL,
 # design is Lambda_t (alpha) or Lambda_r,t[a] z[b] (element (a, b) of L), so
 # every sum it needs is a time-by-time sum of the residual or the curvature
 # times 1, z_b or z_b z_d, taken once over the cells.
-.bg_cell_derivs <- function(ms, k, Z, Wy, Wo, deriv = TRUE) {
+.bg_cell_derivs <- function(ms, k, Z, Wy, Wo, deriv = TRUE, pat = NULL,
+                            pr = NULL, v0 = NULL) {
   E   <- .bg_eta_at(ms, k, Z)
-  val <- sum(Wy * E - Wo * .bg_log1pexp(E))
+  # Cells of units with growth covariates (`pr`, each cell's unit) carry
+  # their unit's offset, and its covariates join [1, z] as the columns the
+  # regressions multiply.
+  xc  <- !is.null(pr) && !is.null(pat$Xu)
+  if (xc) E <- E + .bg_offset(ms, k, pat)[pr, , drop = FALSE]
+  # `v0`: the value at these parameters, kept from the E-step.
+  val <- v0 %||% sum(Wy * E - Wo * .bg_log1pexp(E))
   if (!deriv) return(list(value = val))
   D  <- ms$design; Lr <- D[, ms$r_cols, drop = FALSE]
   li <- ms$chol_index; p <- ncol(D); nl <- nrow(li)
@@ -662,8 +874,16 @@ init_params.binary_growth <- function(model_state, X, resp, random_state = NULL,
   zix  <- c(rep(0L, p), li[, 2L])
   # The time-by-time sums, all at once: Z1 = [1, z] against the residual, and
   # every product of two of its columns against the curvature.
-  q  <- ncol(Z); nj <- p + nl
+  q  <- ncol(Z)
   Z1 <- cbind(1, Z)
+  if (xc) {
+    m    <- ncol(pat$Xu)
+    prof <- cbind(prof, D[, rep(seq_len(p), m), drop = FALSE])
+    zix  <- c(zix, q + rep(seq_len(m), each = p))
+    Z1   <- cbind(Z1, pat$Xu[pr, , drop = FALSE])
+    q    <- q + m
+  }
+  nj <- ncol(prof)
   pq <- which(upper.tri(diag(q + 1L), diag = TRUE), arr.ind = TRUE)
   M1 <- crossprod(Z1, R)                                     # (q + 1) x T
   M2 <- crossprod(Z1[, pq[, 1L], drop = FALSE] * Z1[, pq[, 2L], drop = FALSE], C)
@@ -677,22 +897,94 @@ init_params.binary_growth <- function(model_state, X, resp, random_state = NULL,
   list(value = val, g = g, H = H)
 }
 
+# The same summaries for units with their own covariates (.bg_units()), on
+# shared nodes `Z` (Q x q) with posterior weights `G` (P x Q, node weight
+# times class weight): the value, and the gradient and curvature in
+# (alpha_k, L_k's lower elements, Gamma_k by column). A unit's log-odds at
+# occasion t and node q are off_ut + E_qt, so nothing sums over units before
+# the logistic function is applied, and each occasion is one P x Q pass.
+# Every parameter column is a time profile times one of [1, z] times one of
+# [1, x], and never z and x at once, so each pair needs one of three sums of
+# the curvature: over z products (Czz), over x products (Cxx), or one of each
+# (Cxz), all taken with matrix products.
+.bg_unit_derivs <- function(ms, k, Z, G, pat, deriv = TRUE, v0 = NULL) {
+  E   <- .bg_eta_at(ms, k, Z)
+  off <- .bg_offset(ms, k, pat)
+  Tn  <- ncol(E); q <- ncol(Z); m <- ncol(pat$Xu)
+  val <- 0
+  if (deriv) {
+    Z1 <- cbind(1, Z); X1 <- cbind(1, pat$Xu)
+    zpq <- which(upper.tri(diag(q + 1L), diag = TRUE), arr.ind = TRUE)
+    xpq <- which(upper.tri(diag(m + 1L), diag = TRUE), arr.ind = TRUE)
+    Zp <- Z1[, zpq[, 1L], drop = FALSE] * Z1[, zpq[, 2L], drop = FALSE]
+    Xp <- X1[, xpq[, 1L], drop = FALSE] * X1[, xpq[, 2L], drop = FALSE]
+    M1  <- array(0, c(m + 1L, q + 1L, Tn)); Cxz <- M1
+    Czz <- matrix(0, nrow(zpq), Tn); Cxx <- matrix(0, nrow(xpq), Tn)
+  }
+  for (t in seq_len(Tn)) {
+    ok <- pat$O[, t] > 0
+    if (!any(ok)) next
+    eta <- outer(off[ok, t], E[, t], "+")
+    Gt  <- G[ok, , drop = FALSE]
+    y   <- pat$Y0[ok, t]
+    if (is.null(v0))
+      val <- val + sum(Gt * stats::plogis((2 * y - 1) * eta, log.p = TRUE))
+    if (!deriv) next
+    mu <- stats::plogis(eta)
+    Rt <- Gt * (y - mu)
+    Ct <- Gt * mu * (1 - mu)
+    Xo <- X1[ok, , drop = FALSE]
+    M1[, , t]  <- crossprod(Xo, Rt %*% Z1)
+    Cxz[, , t] <- crossprod(Xo, Ct %*% Z1)
+    Czz[, t]   <- crossprod(Zp, colSums(Ct))
+    Cxx[, t]   <- crossprod(Xp[ok, , drop = FALSE], rowSums(Ct))
+  }
+  if (!is.null(v0)) val <- v0
+  if (!deriv) return(list(value = val))
+  D  <- ms$design; Lr <- D[, ms$r_cols, drop = FALSE]
+  li <- ms$chol_index; p <- ncol(D); nl <- nrow(li)
+  prof <- cbind(D, Lr[, li[, 1L], drop = FALSE], D[, rep(seq_len(p), m), drop = FALSE])
+  zi <- c(rep(0L, p), li[, 2L], rep(0L, p * m)) + 1L
+  xi <- c(rep(0L, p + nl), rep(seq_len(m), each = p)) + 1L
+  zslot <- matrix(0L, q + 1L, q + 1L)
+  zslot[zpq] <- seq_len(nrow(zpq)); zslot[zpq[, 2:1, drop = FALSE]] <- seq_len(nrow(zpq))
+  xslot <- matrix(0L, m + 1L, m + 1L)
+  xslot[xpq] <- seq_len(nrow(xpq)); xslot[xpq[, 2:1, drop = FALSE]] <- seq_len(nrow(xpq))
+  nj <- ncol(prof)
+  g <- vapply(seq_len(nj), function(j) sum(prof[, j] * M1[xi[j], zi[j], ]), 0)
+  H <- matrix(0, nj, nj)
+  for (j in seq_len(nj)) for (l in seq_len(j)) {
+    s <- if (xi[j] == 1L && xi[l] == 1L) Czz[zslot[zi[j], zi[l]], ]
+         else if (zi[j] == 1L && zi[l] == 1L) Cxx[xslot[xi[j], xi[l]], ]
+         else if (xi[j] > 1L) Cxz[xi[j], zi[l], ]
+         else Cxz[xi[l], zi[j], ]
+    H[j, l] <- H[l, j] <- sum(prof[, j] * prof[, l] * s)
+  }
+  list(value = val, g = g, H = H)
+}
+
 # The objective over all classes in (alpha, v), with each class's cells
 # (`cells[[k]]`: nodes Z and weights Wy, Wo) and the prior's pseudo-rows `pr`
 # (.lcga_prior_rows()) on each class's trajectory; with `deriv`, the gradient
 # and curvature, exact in (alpha, L) and carried to v through the map's
 # Jacobian (Gauss-Newton where the map is not linear).
-.bg_q <- function(ms, cells, pr, deriv = FALSE) {
+.bg_q <- function(ms, cells, pr, deriv = FALSE, pat = NULL, at_cells = FALSE) {
   K  <- ms$n_components; p <- ncol(ms$design)
   nl <- nrow(ms$chol_index); nv <- length(ms$parameters$psi_par)
+  ng <- length(.bg_gamma_par(ms)); nt <- K * p + ng + nv
   mp <- if (deriv) .bg_psi_map(ms, ms$parameters$psi_par)
   val <- 0
-  if (deriv) { g <- numeric(K * p + nv); H <- matrix(0, K * p + nv, K * p + nv) }
+  if (deriv) { g <- numeric(nt); H <- matrix(0, nt, nt) }
   for (k in seq_len(K)) {
     a  <- ms$parameters$coefs[k, ]
     ck <- cells[[k]]
-    d  <- .bg_cell_derivs(ms, k, ck$Z, ck$Wy, ck$Wo, deriv)
-    vp <- .bg_var_prior(ms, ms$parameters$chol[[k]], deriv)
+    # `at_cells`: these are the parameters the cells were built at, so the
+    # value kept with them holds.
+    d  <- if (isTRUE(ck$unit)) .bg_unit_derivs(ms, k, ck$Z, ck$G, pat, deriv,
+                                               if (at_cells) ck$v0)
+          else .bg_cell_derivs(ms, k, ck$Z, ck$Wy, ck$Wo, deriv, pat, ck$pr,
+                               if (at_cells) ck$v0)
+    vp <- .bg_var_prior(ms, ms$parameters$chol[[k]], deriv, k = k)
     val <- val + d$value + vp$value
     ep <- if (length(pr$y)) as.vector(pr$D %*% a)
     if (length(pr$y)) val <- val + sum(pr$w * (pr$y * ep - .bg_log1pexp(ep)))
@@ -710,14 +1002,26 @@ init_params.binary_growth <- function(model_state, X, resp, random_state = NULL,
     }
     J  <- mp$J[[k]]
     # coefs is packed by column (as.vector()), so class k's coefficient j is
-    # coordinate (j - 1) K + k.
-    ak <- (ia - 1L) * K + k; iv <- K * p + seq_len(nv)
+    # coordinate (j - 1) K + k. The regressions follow, then v; a shared
+    # regression's coordinates collect every class's contribution.
+    ak <- (ia - 1L) * K + k; iv <- K * p + ng + seq_len(nv)
     g[ak] <- gk[ia]
     g[iv] <- g[iv] + crossprod(J, gk[il])
     H[ak, ak] <- Hk[ia, ia]
     H[ak, iv] <- Hk[ia, il, drop = FALSE] %*% J
     H[iv, ak] <- t(H[ak, iv])
     H[iv, iv] <- H[iv, iv] + crossprod(J, Hk[il, il, drop = FALSE] %*% J)
+    if (ng) {
+      ig <- p + nl + seq_len(length(gk) - p - nl)
+      gg <- K * p + .bg_gamma_index(ms, k)
+      g[gg] <- g[gg] + gk[ig]
+      H[gg, gg] <- H[gg, gg] + Hk[ig, ig]
+      H[ak, gg] <- H[ak, gg] + Hk[ia, ig]
+      H[gg, ak] <- t(H[ak, gg])
+      Hgv <- Hk[ig, il, drop = FALSE] %*% J
+      H[gg, iv] <- H[gg, iv] + Hgv
+      H[iv, gg] <- t(H[gg, iv])
+    }
   }
   if (!deriv) return(val)
   list(value = val, g = g, H = H)
@@ -736,6 +1040,24 @@ init_params.binary_growth <- function(model_state, X, resp, random_state = NULL,
               numeric(P))
   m <- matrix(m, P, q)
   S <- matrix(as.vector(diag(q)), P, q * q, byrow = TRUE)
+  # One or two random effects: the factor in closed form, every pattern at
+  # once (with growth covariates there is one per case).
+  if (q <= 2L) {
+    mom <- function(a, b) rowsum(h * Z[, a] * Z[, b], pr, reorder = TRUE)[, 1L] -
+      m[, a] * m[, b]
+    c11 <- mom(1L, 1L)
+    if (q == 1L) {
+      ok <- is.finite(c11) & c11 > 1e-12
+      S[ok, 1L] <- sqrt(c11[ok])
+      return(list(m = m, S = S))
+    }
+    c21 <- mom(2L, 1L); c22 <- mom(2L, 2L)
+    l11 <- sqrt(pmax(c11, 0)); l21 <- c21 / l11
+    l22 <- sqrt(pmax(c22 - l21^2, 0))
+    ok <- is.finite(l11 + l21 + l22) & l11 > 1e-6 & l22 > 1e-6
+    S[ok, ] <- cbind(l11, l21, 0, l22)[ok, , drop = FALSE]
+    return(list(m = m, S = S))
+  }
   for (i in seq_len(P)) {
     w  <- h[pr == i]; zi <- Z[pr == i, , drop = FALSE]
     Ci <- crossprod(zi, w * zi) - tcrossprod(m[i, ])
@@ -754,7 +1076,7 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
   # The edge holds whatever brought the state here, an accelerated step
   # (.em_squarem()) included, not only this M-step's own moves.
   ms$parameters$coefs <- .bg_clamp(ms, ms$parameters$coefs)
-  pat <- .bg_patterns(X)
+  pat <- .bg_units(ms, X)
   P   <- nrow(pat$Y0)
   R   <- rowsum(resp, pat$idx, reorder = TRUE)   # P x K, patterns in order
   pr  <- .lcga_prior_rows(ms, .lcga_marginal(X, weights))
@@ -768,14 +1090,23 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
     cl <- cls[[k]]
     Hp <- cl$H                                            # P x Q
     # Shared nodes: each node's cells summed over the patterns first.
-    cells[[k]] <- if (cl$fixed) {
+    cells[[k]] <- if (!is.null(cl$off) && cl$fixed) {
+      # Units with their own covariates keep their own cells. The objective
+      # at these parameters is the E-step's node-wise log-likelihood without
+      # the node weights, weighted by G: kept, so the curvature's pass needs
+      # no logarithms.
+      G <- Hp * R[, k]
+      list(Z = cl$Z, G = G, unit = TRUE,
+           v0 = sum(G * sweep(cl$lp, 2L, cl$lw)))
+    } else if (cl$fixed) {
       G <- Hp * R[, k]
       list(Z = cl$Z, Wy = crossprod(G, pat$Y0), Wo = crossprod(G, pat$O))
     } else {
       G   <- as.vector(Hp * R[, k])
       pr_ <- rep(seq_len(P), ncol(Hp))
       list(Z = cl$Z, Wy = G * pat$Y0[pr_, , drop = FALSE],
-           Wo = G * pat$O[pr_, , drop = FALSE])
+           Wo = G * pat$O[pr_, , drop = FALSE], pr = pr_,
+           v0 = sum(G * as.vector(cl$lp - cl$lw)))
     }
     if (isTRUE(ms$adaptive)) {
       Zc <- if (cl$fixed) ms$nodes[rep(seq_len(nrow(ms$nodes)), each = P), , drop = FALSE]
@@ -790,31 +1121,35 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
   # halving keeps the step an ascent. Iterating the M-step to its maximum gave
   # the same fits at a third more cost: the acceleration and the finish do the
   # rest (RECORDS.md, "Part 54 E1 (W11)").
-  get <- function(s) c(as.vector(s$parameters$coefs), s$parameters$psi_par)
+  ng  <- length(.bg_gamma_par(ms))
+  get <- function(s) c(as.vector(s$parameters$coefs), .bg_gamma_par(s),
+                       s$parameters$psi_par)
   # The trajectory is held inside its edge (.bg_clamp()): a class whose
   # curve is close to a step would otherwise be walked off towards infinity
   # by EM itself.
   put <- function(s, th) {
     s$parameters$coefs[] <- .bg_clamp(s, matrix(th[seq_len(K * p)], K))
-    .bg_set_psi(s, th[-seq_len(K * p)])
+    s <- .bg_set_gamma(s, th[K * p + seq_len(ng)])
+    .bg_set_psi(s, th[-seq_len(K * p + ng)])
   }
-  cur <- .bg_q(ms, cells, pr, deriv = TRUE)
-  for (it in seq_len(1L)) {
+  cur <- .bg_q(ms, cells, pr, deriv = TRUE, pat = pat, at_cells = TRUE)
+  n_newton <- 1L
+  for (it in seq_len(n_newton)) {
     step <- tryCatch(solve(cur$H + diag(1e-8, nrow(cur$H)), cur$g),
                      error = function(e) NULL)
     if (is.null(step) || !all(is.finite(step))) break
     th <- get(ms); s <- 1; moved <- FALSE
     repeat {
       cand <- put(ms, th + s * step)
-      f1 <- .bg_q(cand, cells, pr)
+      f1 <- .bg_q(cand, cells, pr, pat = pat)
       if (is.finite(f1) && f1 >= cur$value - 1e-12) { moved <- TRUE; break }
       s <- s / 2
       if (s < 1e-6) break
     }
     if (!moved) break
     ms  <- cand
-    if (max(abs(s * step)) < 1e-8) break
-    cur <- .bg_q(ms, cells, pr, deriv = TRUE)
+    if (max(abs(s * step)) < 1e-8 || it == n_newton) break
+    cur <- .bg_q(ms, cells, pr, deriv = TRUE, pat = pat)
   }
   # The next E-step builds its rule on the posterior just used, or on the
   # new parameters' principal axes.
@@ -827,8 +1162,17 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
 # the growth factors (the default) and averaged over the random effects
 # (`marginal`, the proportion of the class expected to answer 1), on the
 # standard nodes, since this average belongs to no response pattern.
+#
+# With growth covariates both are taken at the covariates' sample means, the
+# class's curve for a case at the centre of the data.
 .bg_fitted <- function(mm, marginal = FALSE) {
   K <- mm$n_components
+  if (!is.null(mm$xmat)) {
+    xb <- colMeans(mm$xmat)
+    for (k in seq_len(K))
+      mm$parameters$coefs[k, ] <- mm$parameters$coefs[k, ] +
+        as.vector(mm$parameters$gamma[[k]] %*% xb)
+  }
   if (!marginal)
     return(t(stats::plogis(mm$design %*% t(mm$parameters$coefs))))
   t(vapply(seq_len(K), function(k) {
@@ -856,8 +1200,10 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
 # edge (.qn_wall_hit(), R/qn_finish.R), which EM makes at a crawl.
 .qn_pack_binary_growth <- function(ms) {
   em <- ms$edge_map %||% .bg_anchor(ms$design)
-  .qn_join(list(.qn_part(ms$parameters$coefs %*% t(em$A), "logodds"),
-                .qn_part(ms$parameters$psi_par, "free")))
+  gp <- .bg_gamma_par(ms)
+  .qn_join(c(list(.qn_part(ms$parameters$coefs %*% t(em$A), "logodds")),
+             if (length(gp)) list(.qn_part(gp, "free")),
+             list(.qn_part(ms$parameters$psi_par, "free"))))
 }
 
 # Each case's score in that packed order, for the finish's analytic route
@@ -866,20 +1212,41 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
 # L_k's columns carried to v through the map's Jacobian.
 .qn_bg_scores <- function(ms, X, R) {
   K   <- ms$n_components; p <- ncol(ms$design)
-  pat <- .bg_patterns(X); P <- nrow(pat$Y0)
+  pat <- .bg_units(ms, X); P <- nrow(pat$Y0)
   D   <- ms$design; Lr <- D[, ms$r_cols, drop = FALSE]
   li  <- ms$chol_index; nl <- nrow(li); nv <- length(ms$parameters$psi_par)
+  ng  <- length(.bg_gamma_par(ms)); m <- if (ng) ncol(ms$xmat) else 0L
   prof <- cbind(D, Lr[, li[, 1L], drop = FALSE])
   zix  <- c(rep(0L, p), li[, 2L])
   mp  <- .bg_psi_map(ms, ms$parameters$psi_par)
   em  <- ms$edge_map %||% .bg_anchor(D)
-  S   <- matrix(0, nrow(X), K * p + nv)
+  S   <- matrix(0, nrow(X), K * p + ng + nv)
   cls <- .bg_class_lps(ms, pat)
   for (k in seq_len(K)) {
     cl <- cls[[k]]
     Hm <- cl$H                                            # P x Q
-    mu <- stats::plogis(cl$E)
-    Sp <- if (cl$fixed) {
+    unit <- !is.null(cl$off) && cl$fixed
+    mu <- if (!unit) stats::plogis(cl$E)
+    Sp <- if (unit) {
+      # Units with their own offsets: occasion by occasion, sum_q H_uq
+      # [1, z_q] (y_ut - mu_uqt), then times the column's time profile and,
+      # for a regression, the unit's covariate.
+      Z1 <- cbind(1, cl$Z); X1 <- cbind(1, pat$Xu)
+      pr2 <- cbind(prof, D[, rep(seq_len(p), m), drop = FALSE])
+      zi2 <- c(zix, rep(0L, p * m)) + 1L
+      xi2 <- c(rep(0L, p + nl), rep(seq_len(m), each = p)) + 1L
+      out <- matrix(0, P, ncol(pr2))
+      for (t in seq_len(nrow(D))) {
+        ok <- pat$O[, t] > 0
+        if (!any(ok)) next
+        mu_t <-stats::plogis(outer(cl$off[ok, t], cl$E[, t], "+"))
+        A <- (Hm[ok, , drop = FALSE] * (pat$Y0[ok, t] - mu_t)) %*% Z1
+        out[ok, ] <- out[ok, , drop = FALSE] +
+          A[, zi2, drop = FALSE] * X1[ok, xi2, drop = FALSE] *
+          rep(pr2[t, ], each = sum(ok))
+      }
+      out
+    } else if (cl$fixed) {
       # sum_q H_pq z_q (y_pt - mu_qt), observed cells only.
       vapply(seq_len(p + nl), function(j) {
         z <- if (zix[j] == 0L) rep(1, nrow(cl$Z)) else cl$Z[, zix[j]]
@@ -890,28 +1257,39 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
       pr <- rep(seq_len(P), ncol(Hm))
       Rc <- as.vector(Hm) * pat$O[pr, , drop = FALSE] *
         (pat$Y0[pr, , drop = FALSE] - mu)                 # (P Q) x T
-      vapply(seq_len(p + nl), function(j) {
+      # With growth covariates (adaptive nodes), each regression's column is
+      # the intercept's or slope's times the unit's covariate.
+      Sa <- vapply(seq_len(p + nl), function(j) {
         z <- if (zix[j] == 0L) 1 else cl$Z[, zix[j]]
         as.vector(rowsum((z * Rc) %*% prof[, j], pr, reorder = TRUE))
       }, numeric(P))
+      if (ng) cbind(matrix(Sa, P), Sa[, rep(seq_len(p), m), drop = FALSE] *
+                      pat$Xu[, rep(seq_len(m), each = p), drop = FALSE])
+      else Sa
     }
     # The trajectory's columns carried to the anchors' log-odds, alpha = A^-1 eta.
     Sp <- matrix(Sp, P)
     Sp[, seq_len(p)] <- Sp[, seq_len(p), drop = FALSE] %*% em$Ainv
     Sk <- Sp[pat$idx, , drop = FALSE] * R[, k]
     S[, (seq_len(p) - 1L) * K + k] <- Sk[, seq_len(p)]
-    S[, K * p + seq_len(nv)] <- S[, K * p + seq_len(nv)] +
-      Sk[, p + seq_len(nl), drop = FALSE] %*% mp$J[[k]]
+    iv <- K * p + ng + seq_len(nv)
+    S[, iv] <- S[, iv] + Sk[, p + seq_len(nl), drop = FALSE] %*% mp$J[[k]]
+    if (ng) {
+      gg <- K * p + .bg_gamma_index(ms, k)
+      S[, gg] <- S[, gg] + Sk[, p + nl + seq_len(p * m), drop = FALSE]
+    }
   }
   S
 }
 
 .qn_unpack_binary_growth <- function(ms, par) {
   n  <- length(ms$parameters$coefs)
+  ng <- length(.bg_gamma_par(ms))
   em <- ms$edge_map %||% .bg_anchor(ms$design)
   if (isTRUE(ms$principal) && is.null(ms$node_rule)) ms$node_rule <- .bg_rules(ms)
   ms$parameters$coefs[] <- matrix(par[seq_len(n)], ms$n_components) %*% t(em$Ainv)
-  .bg_set_psi(ms, par[-seq_len(n)])
+  ms <- .bg_set_gamma(ms, par[n + seq_len(ng)])
+  .bg_set_psi(ms, par[-seq_len(n + ng)])
 }
 
 # ------------------------------------------------------------------------------
@@ -919,30 +1297,81 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
 # ------------------------------------------------------------------------------
 
 .fit_gmm_binary <- function(prep, n_classes, degree, random_effects, psi,
-                            time_scores, n_quadrature, predictors, ...) {
+                            time_scores, n_quadrature, predictors,
+                            growth_covariates = NULL,
+                            growth_covariates_equal = TRUE, fix = NULL, ...) {
   n_quadrature <- suppressWarnings(as.integer(n_quadrature))
   if (length(n_quadrature) != 1L || is.na(n_quadrature) || n_quadrature < 1L)
     stop("`n_quadrature` must be a single whole number of at least 1.",
          call. = FALSE)
   .lcga_check_outcome(prep$X, "binomial")
   design <- .lcga_design(time_scores, degree)
+  r_cols <- switch(random_effects, intercept = 1L,
+                   intercept_slope = seq_len(min(2L, ncol(design))),
+                   all = seq_len(ncol(design)), integer(0))
+  psi_fixed <- .gmm_psi_fixed(fix, colnames(design)[r_cols], n_classes)
 
   pool <- .bg_start_pool(prep$X, n_classes, design, ...)
 
-  fit <- fit_mixture(
-    indicators     = prep$X,
-    n_classes      = n_classes,
-    measurement    = "binary_growth",
-    predictors     = predictors,
-    design         = design,
-    random_effects = random_effects,
-    psi            = psi,
-    n_quadrature   = n_quadrature,
-    start_pool     = pool,
-    ...
-  )
+  # With growth covariates no two cases share their curve, so each case is
+  # integrated on nodes of its own whatever the rule; the rule then costs
+  # its node count once per case, and nodes centred on each case's own
+  # posterior (the adaptive rule, Pinheiro & Bates, 1995) reach the
+  # integral with far fewer of them where the random effects are moderate:
+  # a third of `n_quadrature` per random effect (10 at the default) put the
+  # log-likelihood of 20,000 cases with growth-factor variances near 1
+  # within 0.0004 of its limit, at a fifth of the shared principal-axis
+  # rule's cost (RECORDS.md, "0.8-9 row 11.4 graded"). Where a random effect
+  # is wide on the logit scale a case's posterior is far from normal (five
+  # answers of 0 say only that the intercept is low), and the adaptive rule
+  # needs as many nodes as the shared one: with an intercept variance of 10
+  # it was 0.23 off at 10 nodes and needed 30. So the search runs on the
+  # adaptive rule, and when its winner disagrees with the shared rule at
+  # `n_quadrature` (.bg_quadrature_check()) by more than the check's
+  # tolerance, the winner is continued on the shared rule, which then has
+  # the last word; the continuation starts next to its maximum.
+  adaptive <- !is.null(growth_covariates) && n_quadrature > 1L
+  run <- function(adaptive, refine = NULL) {
+    dots <- list(...)
+    if (!is.null(refine)) { dots$n_init <- NULL; dots$refine_from <- refine }
+    do.call(fit_mixture, c(list(
+      indicators     = prep$X,
+      n_classes      = n_classes,
+      measurement    = "binary_growth",
+      predictors     = predictors,
+      design         = design,
+      random_effects = random_effects,
+      psi            = psi,
+      n_quadrature   = if (adaptive) max(5L, as.integer(ceiling(n_quadrature / 3)))
+                       else n_quadrature,
+      adaptive       = adaptive,
+      start_pool     = if (is.null(refine)) pool,
+      growth_covariates       = growth_covariates,
+      growth_covariates_equal = growth_covariates_equal,
+      psi_fixed      = psi_fixed), dots))
+  }
+  fit <- run(adaptive)
+  if (adaptive) {
+    qa <- .bg_quadrature_check(fit, shared = n_quadrature)
+    if (!is.null(qa) && is.finite(qa$difference) &&
+        abs(qa$difference) > .bg_quadrature_tol) {
+      search <- fit
+      fit <- run(FALSE, refine = search)
+      # The search's record (its starts and how many reached the winner)
+      # stays with the fit: the continuation ran one start.
+      keep <- c("start_lls", "n_starts", "n_replicated", "n_requested",
+                "kdel_ll", "kdel_best", "kdel_disagrees")
+      for (nm in keep) {
+        if (!is.null(search[[nm]])) fit[[nm]] <- search[[nm]]
+        if (!is.null(search$metrics[[nm]])) fit$metrics[[nm]] <- search$metrics[[nm]]
+      }
+      fit$adaptive_search <- list(log_likelihood = as.numeric(search$metrics$ll),
+                                  rule_difference = qa$difference)
+    }
+  }
 
   mm <- fit$mm
+  gx <- mm$xmat
   fit$growth <- list(
     model          = "gmm",
     family         = "binomial",
@@ -953,7 +1382,12 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
     design         = design,
     factor_names   = colnames(design),
     means          = mm$parameters$coefs,
-    covariate_equal = FALSE,
+    coefficients   = if (is.null(gx)) NULL else
+      .gmm_name_coefficients(mm, colnames(growth_covariates)),
+    covariate_names = colnames(growth_covariates),
+    covariate_equal = !is.null(gx) && isTRUE(mm$gamma_equal),
+    covariate_means = if (is.null(gx)) NULL else colMeans(gx),
+    fix            = .gmm_fix_table(mm),
     fitted         = .bg_fitted(mm, marginal = TRUE),
     fitted_at_mean = .bg_fitted(mm),
     psi            = mm$parameters$psi[seq_len(if (mm$psi_equal) 1L else
@@ -970,12 +1404,13 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
       abs(qc$difference) > .bg_quadrature_tol)
     warning(sprintf(paste0(
       "The log-likelihood moves by %.3f when the random effects are ",
-      "integrated with n_quadrature = %d instead of %d, so at this solution the ",
-      "integral is not accurate enough to compare models on. A random ",
-      "effect with a variance of %.1f on the logit scale is wide for the ",
-      "rule. Refit with n_quadrature = %d or more."),
-      qc$difference, qc$nodes, mm$n_quadrature, qc$max_variance,
-      qc$nodes), call. = FALSE)
+      "integrated on a finer rule, so at this solution the integral is not ",
+      "accurate enough to compare models on (a random effect with a ",
+      "variance of %.1f on the logit scale is wide for the rule). Refit with ",
+      "n_quadrature = %d or more."),
+      qc$difference, qc$max_variance,
+      if (isTRUE(mm$adaptive)) n_quadrature + 15L else qc$nodes),
+      call. = FALSE)
   .check_replication(fit)
   class(fit) <- c("gmm", class(fit))
   fit
@@ -1006,13 +1441,21 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
 # this solution; NULL for one node, which is a different model rather than a
 # rough integral.
 .bg_quadrature_tol <- 0.01
-.bg_quadrature_check <- function(fit) {
+.bg_quadrature_check <- function(fit, shared = NULL) {
   mm <- fit$mm
   if (mm$n_quadrature <= 1L) return(NULL)
-  Q2 <- mm$n_quadrature + 10L
+  # An adaptive rule is rescored on the shared principal-axis rule (at
+  # `shared` nodes, or 40), which has nothing to adapt and so checks the
+  # centring as well.
+  ad <- isTRUE(mm$adaptive)
+  Q2 <- if (!is.null(shared)) as.integer(shared) else
+    if (ad) max(40L, mm$n_quadrature + 10L) else mm$n_quadrature + 10L
   fine <- binary_growth_model(mm$n_components, mm$design, mm$random_effects,
                               mm$psi_type, n_quadrature = Q2,
-                              principal = isTRUE(mm$principal))
+                              principal = ad || isTRUE(mm$principal),
+                              growth_covariates = mm$xmat,
+                              growth_covariates_equal = mm$gamma_equal,
+                              psi_fixed = mm$psi_fixed)
   fine$parameters <- mm$parameters
   ll <- function(m) {
     L <- sweep(log_likelihood(m, fit$data), 2L,

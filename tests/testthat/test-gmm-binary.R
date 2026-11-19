@@ -137,7 +137,8 @@ test_that("the binary arguments are checked", {
   expect_s3_class(a, "lcga")
   expect_identical(a$metrics$ll, b$metrics$ll)
   expect_error(fit_gmm(Y, times = 4, family = "binomial",
-                       growth_predictors = rnorm(60)), "not available yet")
+                       random_effects = "none", growth_predictors = rnorm(60)),
+               "need random effects")
   expect_error(fit_gmm(Y, times = 4, family = "binomial", n_quadrature = 0),
                "n_quadrature")
   expect_error(fit_gmm(Y + 1, times = 4, family = "binomial"), "\\{0, 1\\}")
