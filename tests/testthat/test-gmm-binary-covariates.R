@@ -216,3 +216,21 @@ test_that("growth predictors are integrated on nodes centred on each case", {
   expect_lt(abs(f$growth$quadrature_check$difference), 0.01)
   expect_equal(f$growth$quadrature_check$nodes, 40L)
 })
+
+test_that("growth factors at the edge of their range are noted, not warned", {
+  d  <- .bgc_sim(n = 60, seed = 5)
+  ms <- .bgc_state(d, eq = FALSE, psi = "free")
+  L  <- list(t(chol(matrix(c(1.2, -.1, -.1, .15), 2))),
+             matrix(c(1.5, -.2, 0, 0), 2))              # class 2: rank 1
+  ms <- .bg_set_psi(ms, .bg_psi_unmap(ms, L))
+  edge <- .bg_psi_edge(ms)
+  expect_length(edge, 1L)
+  expect_match(edge, "class 2's growth factors")
+  expect_match(edge, "correlation is -1.000", fixed = TRUE)
+  # A variance the user fixed at zero is a choice, not an edge.
+  fx <- list(matrix(NA_real_, 2, 2), matrix(c(NA, 0, 0, 0), 2))
+  mf <- .bgc_state(d, eq = FALSE, psi = "free", fixed = fx)
+  expect_length(.bg_psi_edge(mf), 0L)
+  out <- capture.output(.print_gmm_boundary_note(list(growth = list(psi_edge = edge))))
+  expect_true(any(grepl("NOTE - growth factors at the edge", out, fixed = TRUE)))
+})

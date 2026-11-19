@@ -60,6 +60,20 @@ can also mean the classes' covariances differ, which \code{psi = "free"}
 estimates.
 }
 
+\section{Binary growth factors at the edge of their range}{
+
+With \code{family = "binomial"} the growth-factor covariance is estimated in a
+form that cannot leave its range, but it can reach the edge: a variance at
+zero, or two growth factors correlated at exactly +1 or -1. A class there
+varies along fewer directions than the model gives it. Five or so answers
+of 0 and 1 say little about how much people differ in their slopes, so this
+is common and need not mean anything is wrong: it is a valid maximum, and
+the printout notes it rather than warning. It does mean the class's
+covariance is held at a boundary, so a smaller model (the variance dropped,
+\code{random_effects = "intercept"}, or held at zero in that class with \code{fix})
+may fit as well; compare the two on BIC.
+}
+
 \section{A residual covariance that is not positive definite}{
 
 Residual covariances requested through \code{residual_covariances} can together

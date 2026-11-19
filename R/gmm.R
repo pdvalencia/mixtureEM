@@ -1205,6 +1205,18 @@ fit_gmm <- function(indicator,
 #' can also mean the classes' covariances differ, which `psi = "free"`
 #' estimates.
 #'
+#' @section Binary growth factors at the edge of their range:
+#' With `family = "binomial"` the growth-factor covariance is estimated in a
+#' form that cannot leave its range, but it can reach the edge: a variance at
+#' zero, or two growth factors correlated at exactly +1 or -1. A class there
+#' varies along fewer directions than the model gives it. Five or so answers
+#' of 0 and 1 say little about how much people differ in their slopes, so this
+#' is common and need not mean anything is wrong: it is a valid maximum, and
+#' the printout notes it rather than warning. It does mean the class's
+#' covariance is held at a boundary, so a smaller model (the variance dropped,
+#' `random_effects = "intercept"`, or held at zero in that class with `fix`)
+#' may fit as well; compare the two on BIC.
+#'
 #' @section A residual covariance that is not positive definite:
 #' Residual covariances requested through `residual_covariances` can together
 #' leave the residual covariance outside the positive definite range while
@@ -1299,6 +1311,13 @@ NULL
     for (line in bad) cat("  ", line, "\n", sep = "")
     if (!length(x$growth$boundary))
       cat("  The fit is a valid likelihood maximum. See ?fit_gmm.\n")
+  }
+  edge <- x$growth$psi_edge
+  if (length(edge)) {
+    cat("\nNOTE - growth factors at the edge of their range:\n")
+    for (line in edge) cat("  ", line, "\n", sep = "")
+    cat("  The fit is a valid maximum; a model without that variation may fit\n")
+    cat("  as well (compare on BIC). See ?variance_warnings.\n")
   }
   lines <- x$growth$boundary
   if (!length(lines)) return(invisible(NULL))

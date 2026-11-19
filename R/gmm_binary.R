@@ -676,11 +676,31 @@ binary_growth_model <- function(n_components, design,
   sweep(B %*% t(Lr), 2L, as.vector(ms$design %*% ms$parameters$coefs[k, ]), "+")
 }
 
-# Node-wise log of weight times likelihood, P x Q.
-.bg_node_lp <- function(ms, E, pat, lw) {
-  P  <- nrow(pat$Y0); pr <- rep(seq_len(P), ncol(lw))
+# Node-wise log-likelihood, P x nq, of cells E ((P nq) x T, pattern fastest).
+.bg_node_lp <- function(E, pat, nq) {
+  P  <- nrow(pat$Y0); pr <- rep(seq_len(P), nq)
   matrix(rowSums(pat$Y0[pr, , drop = FALSE] * E -
-                   pat$O[pr, , drop = FALSE] * .bg_log1pexp(E)), P) + lw
+                   pat$O[pr, , drop = FALSE] * .bg_log1pexp(E)), P)
+}
+
+# Per-pattern nodes are held as (P Q) rows with the pattern varying fastest,
+# so a run of consecutive nodes is one contiguous block of rows holding every
+# pattern once per node. Every sum over cells is a sum over such blocks, and
+# taking them a block at a time keeps the (P Q) x T cell matrices (80 MB each
+# for 20,000 cases at 100 nodes and five occasions, and the E-step and the
+# M-step each needed several) down to about 2^21 cells.
+.bg_node_blocks <- function(P, Q, Tn,
+                            cells = getOption("mixtureEM.bg_block_cells", 2^21)) {
+  b <- max(1L, min(Q, as.integer(cells %/% max(1, P * Tn))))
+  split(seq_len(Q), ceiling(seq_len(Q) / b))
+}
+.bg_block_rows <- function(P, nb) as.vector(outer(seq_len(P), (nb - 1L) * P, "+"))
+
+# Class k's log-odds on one block of per-pattern nodes, offsets included.
+.bg_block_eta <- function(ms, k, Z, off, P, nb) {
+  E <- .bg_eta_at(ms, k, Z[.bg_block_rows(P, nb), , drop = FALSE])
+  if (!is.null(off)) E <- E + off[rep(seq_len(P), length(nb)), , drop = FALSE]
+  E
 }
 
 # Whether class k's nodes are the standard ones for every pattern, in which
@@ -692,7 +712,7 @@ binary_growth_model <- function(n_components, design,
 
 # Class k's nodes and node-wise log of weight times likelihood (P x Q), by
 # the shared-node route where the nodes are the standard ones: `Z` is then
-# Q x q and `E` Q x T, and otherwise (P Q) x q and (P Q) x T.
+# Q x q and `E` Q x T, and otherwise `Z` is (P Q) x q and `E` is not kept.
 .bg_class_lp <- function(ms, k, pat) {
   if (.bg_fixed_nodes(ms, pat)) {
     nd <- .bg_std_nodes(ms, k)
@@ -705,12 +725,15 @@ binary_growth_model <- function(n_components, design,
     return(list(Z = nd$Z, E = E, fixed = TRUE,
                 lp = sweep(lp, 2L, nd$lw, "+")))
   }
+  # Per-pattern nodes: the log-odds are rebuilt from Z block by block
+  # wherever they are needed, never held whole.
   nd <- .bg_nodes(ms, k, pat)
-  E  <- .bg_eta_at(ms, k, nd$Z)
   off <- .bg_offset(ms, k, pat)
-  if (!is.null(off)) E <- E + off[rep(seq_len(nrow(pat$Y0)), ncol(nd$lw)), , drop = FALSE]
-  list(Z = nd$Z, E = E, fixed = FALSE, off = off, lw = nd$lw,
-       lp = .bg_node_lp(ms, E, pat, nd$lw))
+  P  <- nrow(pat$Y0); lp <- nd$lw
+  for (nb in .bg_node_blocks(P, ncol(lp), nrow(ms$design)))
+    lp[, nb] <- lp[, nb] + .bg_node_lp(.bg_block_eta(ms, k, nd$Z, off, P, nb),
+                                       pat, length(nb))
+  list(Z = nd$Z, fixed = FALSE, off = off, lw = nd$lw, lp = lp)
 }
 
 # Every class's .bg_class_lp() with its row sums done once: `ll`, each
@@ -853,40 +876,61 @@ init_params.binary_growth <- function(model_state, X, resp, random_state = NULL,
 # design is Lambda_t (alpha) or Lambda_r,t[a] z[b] (element (a, b) of L), so
 # every sum it needs is a time-by-time sum of the residual or the curvature
 # times 1, z_b or z_b z_d, taken once over the cells.
+#
+# Per-pattern nodes (adaptive) come as `G`, each cell's posterior weight
+# ((P Q) cells, pattern fastest), instead of `Wy` and `Wo`: the cells are
+# then taken a block of nodes at a time (.bg_node_blocks()), their weights
+# and log-odds built for that block only.
 .bg_cell_derivs <- function(ms, k, Z, Wy, Wo, deriv = TRUE, pat = NULL,
-                            pr = NULL, v0 = NULL) {
-  E   <- .bg_eta_at(ms, k, Z)
-  # Cells of units with growth covariates (`pr`, each cell's unit) carry
-  # their unit's offset, and its covariates join [1, z] as the columns the
-  # regressions multiply.
-  xc  <- !is.null(pr) && !is.null(pat$Xu)
-  if (xc) E <- E + .bg_offset(ms, k, pat)[pr, , drop = FALSE]
+                            G = NULL, v0 = NULL) {
   # `v0`: the value at these parameters, kept from the E-step.
-  val <- v0 %||% sum(Wy * E - Wo * .bg_log1pexp(E))
-  if (!deriv) return(list(value = val))
+  if (!deriv && !is.null(v0)) return(list(value = v0))
   D  <- ms$design; Lr <- D[, ms$r_cols, drop = FALSE]
-  li <- ms$chol_index; p <- ncol(D); nl <- nrow(li)
-  mu <- stats::plogis(E)
-  R  <- Wy - Wo * mu
-  C  <- Wo * mu * (1 - mu)
+  li <- ms$chol_index; p <- ncol(D)
   # Column j: its time profile and which z it multiplies (0 for none).
   prof <- cbind(D, Lr[, li[, 1L], drop = FALSE])
   zix  <- c(rep(0L, p), li[, 2L])
-  # The time-by-time sums, all at once: Z1 = [1, z] against the residual, and
-  # every product of two of its columns against the curvature.
+  # Cells of units with growth covariates carry their unit's offset, and its
+  # covariates join [1, z] as the columns the regressions multiply.
   q  <- ncol(Z)
-  Z1 <- cbind(1, Z)
+  xc <- !is.null(G) && !is.null(pat$Xu)
   if (xc) {
     m    <- ncol(pat$Xu)
     prof <- cbind(prof, D[, rep(seq_len(p), m), drop = FALSE])
     zix  <- c(zix, q + rep(seq_len(m), each = p))
-    Z1   <- cbind(Z1, pat$Xu[pr, , drop = FALSE])
     q    <- q + m
   }
+  # The time-by-time sums: Z1 = [1, z] against the residual, and every
+  # product of two of its columns against the curvature, added up over the
+  # blocks.
+  pq  <- which(upper.tri(diag(q + 1L), diag = TRUE), arr.ind = TRUE)
+  val <- 0; M1 <- 0; M2 <- 0
+  pass <- function(E, Wy, Wo, Z1) {
+    if (is.null(v0)) val <<- val + sum(Wy * E - Wo * .bg_log1pexp(E))
+    if (!deriv) return(invisible())
+    mu <- stats::plogis(E)
+    M1 <<- M1 + crossprod(Z1, Wy - Wo * mu)                  # (q + 1) x T
+    M2 <<- M2 + crossprod(Z1[, pq[, 1L], drop = FALSE] * Z1[, pq[, 2L], drop = FALSE],
+                          Wo * mu * (1 - mu))
+  }
+  if (is.null(G)) {
+    pass(.bg_eta_at(ms, k, Z), Wy, Wo, cbind(1, Z))
+  } else {
+    P   <- nrow(pat$Y0)
+    off <- .bg_offset(ms, k, pat)
+    for (nb in .bg_node_blocks(P, length(G) %/% P, nrow(D))) {
+      rows <- .bg_block_rows(P, nb)
+      pr   <- rep(seq_len(P), length(nb))
+      g    <- G[rows]
+      Z1   <- cbind(1, Z[rows, , drop = FALSE])
+      if (xc) Z1 <- cbind(Z1, pat$Xu[pr, , drop = FALSE])
+      pass(.bg_block_eta(ms, k, Z, off, P, nb),
+           g * pat$Y0[pr, , drop = FALSE], g * pat$O[pr, , drop = FALSE], Z1)
+    }
+  }
+  if (!is.null(v0)) val <- v0
+  if (!deriv) return(list(value = val))
   nj <- ncol(prof)
-  pq <- which(upper.tri(diag(q + 1L), diag = TRUE), arr.ind = TRUE)
-  M1 <- crossprod(Z1, R)                                     # (q + 1) x T
-  M2 <- crossprod(Z1[, pq[, 1L], drop = FALSE] * Z1[, pq[, 2L], drop = FALSE], C)
   slot <- matrix(0L, q + 1L, q + 1L)
   slot[pq] <- seq_len(nrow(pq)); slot[pq[, 2:1, drop = FALSE]] <- seq_len(nrow(pq))
   zi <- zix + 1L
@@ -982,7 +1026,7 @@ init_params.binary_growth <- function(model_state, X, resp, random_state = NULL,
     # value kept with them holds.
     d  <- if (isTRUE(ck$unit)) .bg_unit_derivs(ms, k, ck$Z, ck$G, pat, deriv,
                                                if (at_cells) ck$v0)
-          else .bg_cell_derivs(ms, k, ck$Z, ck$Wy, ck$Wo, deriv, pat, ck$pr,
+          else .bg_cell_derivs(ms, k, ck$Z, ck$Wy, ck$Wo, deriv, pat, ck$G,
                                if (at_cells) ck$v0)
     vp <- .bg_var_prior(ms, ms$parameters$chol[[k]], deriv, k = k)
     val <- val + d$value + vp$value
@@ -1102,11 +1146,10 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
       G <- Hp * R[, k]
       list(Z = cl$Z, Wy = crossprod(G, pat$Y0), Wo = crossprod(G, pat$O))
     } else {
-      G   <- as.vector(Hp * R[, k])
-      pr_ <- rep(seq_len(P), ncol(Hp))
-      list(Z = cl$Z, Wy = G * pat$Y0[pr_, , drop = FALSE],
-           Wo = G * pat$O[pr_, , drop = FALSE], pr = pr_,
-           v0 = sum(G * as.vector(cl$lp - cl$lw)))
+      # Per-pattern nodes: each cell's weight, the answers joined a block
+      # at a time where the cells are summed (.bg_cell_derivs()).
+      G <- as.vector(Hp * R[, k])
+      list(Z = cl$Z, G = G, v0 = sum(G * as.vector(cl$lp - cl$lw)))
     }
     if (isTRUE(ms$adaptive)) {
       Zc <- if (cl$fixed) ms$nodes[rep(seq_len(nrow(ms$nodes)), each = P), , drop = FALSE]
@@ -1226,7 +1269,7 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
     cl <- cls[[k]]
     Hm <- cl$H                                            # P x Q
     unit <- !is.null(cl$off) && cl$fixed
-    mu <- if (!unit) stats::plogis(cl$E)
+    mu <- if (!unit && cl$fixed) stats::plogis(cl$E)
     Sp <- if (unit) {
       # Units with their own offsets: occasion by occasion, sum_q H_uq
       # [1, z_q] (y_ut - mu_uqt), then times the column's time profile and,
@@ -1254,15 +1297,21 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
                               Hm %*% (z * mu))) %*% prof[, j])
       }, numeric(P))
     } else {
-      pr <- rep(seq_len(P), ncol(Hm))
-      Rc <- as.vector(Hm) * pat$O[pr, , drop = FALSE] *
-        (pat$Y0[pr, , drop = FALSE] - mu)                 # (P Q) x T
+      # Per-pattern nodes, a block of nodes at a time (.bg_node_blocks()).
+      Sa <- matrix(0, P, p + nl)
+      for (nb in .bg_node_blocks(P, ncol(Hm), nrow(D))) {
+        rows <- .bg_block_rows(P, nb)
+        pr   <- rep(seq_len(P), length(nb))
+        mu   <- stats::plogis(.bg_block_eta(ms, k, cl$Z, cl$off, P, nb))
+        Rc   <- as.vector(Hm[, nb]) * pat$O[pr, , drop = FALSE] *
+          (pat$Y0[pr, , drop = FALSE] - mu)               # (P nb) x T
+        Sa <- Sa + matrix(vapply(seq_len(p + nl), function(j) {
+          z <- if (zix[j] == 0L) 1 else cl$Z[rows, zix[j]]
+          as.vector(rowsum((z * Rc) %*% prof[, j], pr, reorder = TRUE))
+        }, numeric(P)), P)
+      }
       # With growth covariates (adaptive nodes), each regression's column is
       # the intercept's or slope's times the unit's covariate.
-      Sa <- vapply(seq_len(p + nl), function(j) {
-        z <- if (zix[j] == 0L) 1 else cl$Z[, zix[j]]
-        as.vector(rowsum((z * Rc) %*% prof[, j], pr, reorder = TRUE))
-      }, numeric(P))
       if (ng) cbind(matrix(Sa, P), Sa[, rep(seq_len(p), m), drop = FALSE] *
                       pat$Xu[, rep(seq_len(m), each = p), drop = FALSE])
       else Sa
@@ -1398,6 +1447,7 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
     n_quadrature   = n_quadrature,
     wave_missing   = prep$wave_missing
   )
+  fit$growth$psi_edge <- .bg_psi_edge(mm)
   fit$growth$quadrature_check <- .bg_quadrature_check(fit)
   qc <- fit$growth$quadrature_check
   if (!is.null(qc) && is.finite(qc$difference) &&
@@ -1414,6 +1464,46 @@ m_step.binary_growth <- function(model_state, X, resp, weights = NULL, ...) {
   .check_replication(fit)
   class(fit) <- c("gmm", class(fit))
   fit
+}
+
+# Classes whose growth factors vary along fewer directions than there are
+# random effects: a variance at zero, or two factors correlated at +-1. Psi
+# is estimated through its Cholesky factor, so it cannot leave its range,
+# but it can reach the edge, and with answers of 0 and 1 it often does: a
+# slope's spread is weakly identified by five binary answers, and on a
+# simulated set whose true correlation was -0.24 the maximum sat at -1.000.
+# Such a point is a valid maximum, so it is a note in the printout
+# (.print_gmm_boundary_note()), not a warning; it tells a user comparing
+# models that a smaller one (the variance dropped or held at zero) may
+# describe the class as well. Factors fixed at a zero variance are not
+# judged.
+.bg_psi_edge <- function(mm, tol = 1e-6) {
+  q <- length(mm$r_cols)
+  if (!q) return(character(0))
+  nm   <- colnames(mm$design)[mm$r_cols] %||% paste0("factor ", seq_len(q))
+  rows <- if (isTRUE(mm$psi_equal)) 1L else length(mm$parameters$psi)
+  out  <- character(0)
+  for (k in seq_len(rows)) {
+    P   <- mm$parameters$psi[[k]]
+    F   <- if (is.null(mm$psi_fixed)) NULL else mm$psi_fixed[[k]]
+    act <- seq_len(q)
+    if (!is.null(F)) act <- act[!(is.finite(diag(F)) & diag(F) == 0)]
+    if (is.null(P) || !length(act)) next
+    P  <- P[act, act, drop = FALSE]; nk <- nm[act]
+    ev <- eigen(P, symmetric = TRUE, only.values = TRUE)$values
+    if (min(ev) > tol * max(1, max(ev))) next
+    where <- if (rows == 1L) "the growth factors" else
+      sprintf("class %d's growth factors", k)
+    d <- diag(P)
+    detail <- if (min(d) <= tol * max(1, max(d)))
+      sprintf("the %s variance is %.2g", nk[which.min(d)], min(d))
+    else if (length(act) == 2L)
+      sprintf("the %s-%s correlation is %.3f", nk[1L], nk[2L],
+              P[1L, 2L] / sqrt(P[1L, 1L] * P[2L, 2L]))
+    else sprintf("smallest eigenvalue %.2g", min(ev))
+    out <- c(out, sprintf("%s have no spread in one direction (%s)", where, detail))
+  }
+  out
 }
 
 # The latent class growth model at the same number of classes, whose

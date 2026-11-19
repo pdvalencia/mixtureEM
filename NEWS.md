@@ -23,6 +23,15 @@
 * Not available yet: growth predictors with `random_effects = "none"` (the
   binary latent class growth model) and other fixed values with a binary
   outcome; both are refused with a message.
+* The per-case nodes are now worked through a block of nodes at a time,
+  so a fit of 20,000 cases holds about 0.7 GB in each worker rather than
+  1.7 GB. The results are unchanged to rounding.
+* A binary growth mixture whose class has no spread in one direction (a
+  growth-factor variance at zero, or two growth factors correlated at +1 or
+  -1) is now noted in `print()` and `summary()`, and the lines are kept in
+  `fit$growth$psi_edge`. Such a point is a valid maximum and is common with
+  answers of 0 and 1, so it is a note, not a warning; `?variance_warnings`
+  says when a smaller model may fit as well.
 
 ## Growth mixture models of several outcomes: classes may differ in spread
 
