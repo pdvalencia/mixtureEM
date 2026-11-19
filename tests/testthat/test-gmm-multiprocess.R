@@ -107,11 +107,9 @@ test_that("predict() and blrt() carry the residual covariances", {
 test_that("unsupported combinations are refused with a reason", {
   Y <- .mp_data()
   expect_error(.mp_fit(Y, family = "binomial"), "one repeated outcome")
-  expect_error(.mp_fit(Y, psi = "free"), "held equal across classes")
+  expect_error(.mp_fit(Y, covariances_equal = FALSE), "needs `residual_covariances`")
   expect_error(.mp_fit(Y, residual_covariances = .mp_pairs,
-                       residual_equal = FALSE), "held equal across classes")
-  expect_error(.mp_fit(Y, growth_predictors = rnorm(nrow(Y))),
-               "not available yet")
+                       covariances_equal = NA), "TRUE, FALSE or NULL")
   expect_error(.mp_fit(Y, residual_covariances = "dep@T1 with nope@T1"),
                "two of the data's columns")
   expect_error(.mp_fit(Y[, c(1, 3, 5, 7)], residual_covariances = "occasion"),
@@ -120,4 +118,59 @@ test_that("unsupported combinations are refused with a reason", {
                        residual = "constant"), "residual variance per occasion")
   expect_error(.mp_fit(Y, random_effects = c("intercept_dep", "slope")),
                "not a growth factor")
+})
+
+test_that("Psi and the residuals can differ by class with several outcomes", {
+  Y <- .mp_data()
+  f0 <- .mp_fit(Y, residual_covariances = .mp_pairs)
+  # One more 4 x 4 Psi (10 elements).
+  f1 <- .mp_fit(Y, residual_covariances = .mp_pairs, psi = "free")
+  expect_equal(f1$metrics$n_params, f0$metrics$n_params + 10L)
+  expect_length(f1$growth$psi, 2L)
+  expect_gt(f1$metrics$ll, f0$metrics$ll - 1e-3)
+  # Residual variances by class; the covariances follow them by default
+  # (8 variances + 5 covariances more) or stay shared (8 more).
+  f2 <- .mp_fit(Y, residual_covariances = .mp_pairs, residual_equal = FALSE)
+  f3 <- .mp_fit(Y, residual_covariances = .mp_pairs, residual_equal = FALSE,
+                covariances_equal = TRUE)
+  expect_equal(f2$metrics$n_params, f0$metrics$n_params + 13L)
+  expect_equal(f3$metrics$n_params, f0$metrics$n_params + 8L)
+  rc2 <- f2$growth$residual_covariance; rc3 <- f3$growth$residual_covariance
+  expect_false(isTRUE(all.equal(rc2[1, ], rc2[2, ])))
+  expect_equal(rc3[1, ], rc3[2, ])
+  expect_false(.sn_cov_equal(f2$mm)); expect_true(.sn_cov_equal(f3$mm))
+  # The bootstrap rebuilds the covariances' own sharing, not the variances'.
+  expect_true(.blrt_growth_spec(f3)$args$theta_cov_equal)
+  expect_false(.blrt_growth_spec(f2)$args$theta_cov_equal)
+  # Saying the default out loud changes nothing.
+  f4 <- .mp_fit(Y, residual_covariances = .mp_pairs, covariances_equal = TRUE)
+  expect_equal(f4$metrics$ll, f0$metrics$ll)
+  ge <- growth_estimates(f2)
+  expect_setequal(unique(ge$class[ge$parameter == "residual_covariance"]), 1:2)
+  expect_true(all(is.finite(ge$se[ge$parameter != "fitted"])))
+})
+
+test_that("growth predictors and fixed values work with several outcomes", {
+  Y <- .mp_data()
+  set.seed(3); x <- rnorm(nrow(Y))
+  f0 <- .mp_fit(Y)
+  f1 <- .mp_fit(Y, growth_predictors = x)
+  # Each of the four growth factors on x, shared by the classes.
+  expect_equal(f1$metrics$n_params, f0$metrics$n_params + 4L)
+  co <- f1$growth$coefficients[[1]]
+  expect_equal(rownames(co), f1$growth$factor_names)
+  expect_equal(colnames(co), "x")
+  f2 <- .mp_fit(Y, growth_predictors = x, growth_predictors_equal = FALSE)
+  expect_equal(f2$metrics$n_params, f0$metrics$n_params + 8L)
+  # linear_dep does not vary in class 1: its variance and covariances at 0.
+  fx <- data.frame(parameter = c("growth_variance", rep("growth_covariance", 3)),
+                   item = c("linear_dep", "intercept_dep with linear_dep",
+                            "linear_dep with intercept_anx",
+                            "linear_dep with linear_anx"),
+                   class = 1, value = 0)
+  f3 <- .mp_fit(Y, fix = fx)
+  expect_equal(nrow(f3$growth$fix), 4L)
+  k <- unique(f3$growth$fix$class)
+  expect_equal(unname(f3$growth$psi[[k]][2, ]), c(0, 0, 0, 0))
+  expect_gt(f3$growth$psi[[3L - k]][2, 2], 0)
 })

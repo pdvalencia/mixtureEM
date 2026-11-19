@@ -1,5 +1,31 @@
 # mixtureEM (development version)
 
+## Growth mixture models of several outcomes: classes may differ in spread
+
+* `fit_gmm()` with several outcomes (or with `residual_covariances`) no
+  longer holds everything equal across classes. `psi = "variances"` or
+  `"free"` lets the growth-factor covariance differ by class,
+  `residual_equal = FALSE` the residual variances, and the new
+  `covariances_equal` the residual covariances (by default they follow
+  `residual_equal`; set it to share one and not the other).
+* `growth_predictors` regress every outcome's growth factors on
+  covariates, shared by the classes or by class
+  (`growth_predictors_equal = FALSE`), and `fix` holds named growth-factor
+  variances and covariances (`"linear_DEP"`,
+  `"intercept_DEP with intercept_ANX"`) at a value in one class, for
+  example a class with no variation around its own trajectories.
+* Missing answers are handled by maximum likelihood as before, with growth
+  predictors too: each M-step fills in a case's unobserved outcomes from its
+  observed ones and its own covariates, so its cost does not grow with the
+  number of missingness patterns.
+* The leading starts of these models are finished with Newton steps on the
+  exact curvature of the log-likelihood, now available with growth
+  covariates as well; standard errors from `growth_estimates()` use the same
+  closed form. On simulated three-outcome data (1,000 cases; one set of
+  30,000) a three-class model with everything class-specific takes 2-20
+  seconds on eight cores; a model with growth predictors and 10% of answers
+  missing at random, 90 seconds.
+
 ## Correlated residuals in latent profile transition and repeated-measures models
 
 * `fit_lta(residual_covariances = )` and `fit_rmlca(residual_covariances = )`

@@ -371,10 +371,28 @@ test_that("growth mixture curvature equals differenced scores", {
   expect_false(is.null(ci))
   Hd <- fd_hess(function(q) grad(pr, f2$data, q), pr$par)
   expect_lt(max(abs(ci$info + Hd)) / max(abs(Hd)), 1e-6)
-  x <- rnorm(n)
-  fg <- gm(Y, psi = "free", growth_predictors = cbind(x))
-  expect_null(.gmm_closed_information(.qn_mixture_problem(fg, fg$data, NULL),
-                                      fg$data, rep(1, n)))
+  # Growth covariates: each case's mean moves with its own covariates, one
+  # outcome or two with residual covariances, shared or by class.
+  x <- rnorm(n); x2 <- rbinom(n, 1, .4)
+  check(gm(Ym, psi = "free", growth_predictors = cbind(x), bayes_constants = off),
+        "growth curvature, covariate, psi free NA")
+  check(gm(Y2, residual_covariances = rc, growth_predictors = cbind(x, x2),
+           bayes_constants = off),
+        "growth curvature, two outcomes, covariates", tol = 1e-6, hf = 1e-6)
+  # (Its own covariate: with x above this fit sits where a small step leaves
+  # a class's Sigma singular, which no differenced Hessian can be held to.)
+  set.seed(99); xb <- rnorm(n)
+  check(gm(Y2, residual_covariances = rc, growth_predictors = cbind(xb),
+           growth_predictors_equal = FALSE, psi = "free", residual_equal = FALSE,
+           bayes_constants = off),
+        "growth curvature, two outcomes, everything by class", tol = 1e-6, hf = 1e-6)
+  fg <- gm(Y2, residual_covariances = rc, growth_predictors = cbind(x),
+           bayes_constants = off)
+  pr <- .qn_mixture_problem(fg, fg$data, NULL)
+  ci <- .gmm_closed_information(pr, fg$data, rep(1, n))
+  expect_false(is.null(ci))
+  Hd <- fd_hess(function(q) grad(pr, fg$data, q), pr$par, 1e-6)
+  expect_lt(max(abs(ci$info + Hd)) / max(abs(Hd)), 1e-6)
 
   # The hook, with the default class-size prior: the information it hands the
   # finish is minus the Hessian of the penalised objective.

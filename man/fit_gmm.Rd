@@ -14,6 +14,7 @@ fit_gmm(
   residual = c("occasion", "constant"),
   residual_equal = TRUE,
   residual_covariances = NULL,
+  covariances_equal = NULL,
   time_scores = NULL,
   layout = c("time_major", "item_major"),
   id = NULL,
@@ -114,8 +115,8 @@ default) or \code{"constant"} across occasions.}
 \item{residual_equal}{Logical. Hold the residual variances equal across
 classes (the conventional default).}
 
-\item{residual_covariances}{Residual covariances to estimate, held equal
-across classes: \code{NULL} (the default) for none; \code{"occasion"} for every
+\item{residual_covariances}{Residual covariances to estimate: \code{NULL} (the
+default) for none; \code{"occasion"} for every
 pair of outcomes measured at the same occasion; a pair of data columns,
 as \code{c("DEP@T3", "DEP@T4")} or \code{"DEP@T3 with DEP@T4"}, for one cell, such
 as an outcome's residuals at two adjacent occasions; or a list of these.
@@ -124,6 +125,12 @@ them. Needs \code{residual = "occasion"}. The likelihood depends on the
 residual covariance only through each class's covariance of the repeated
 measures, which the fit keeps positive definite; if the residual
 covariance itself is not, a warning says so.}
+
+\item{covariances_equal}{Logical or \code{NULL}. Hold the residual covariances
+named by \code{residual_covariances} equal across classes (\code{TRUE}) or let each
+class have its own (\code{FALSE}). \code{NULL}, the default, follows
+\code{residual_equal}, so the residual variances and covariances are shared or
+class-specific together; set it to share one and not the other.}
 
 \item{time_scores}{Numeric values of time used in the polynomial, one per
 occasion. Defaults to \verb{0, 1, ..., times - 1}, which makes the intercept
@@ -287,9 +294,13 @@ This is the multivariate, or parallel-process, growth mixture model
 \code{"<factor>_<outcome>"} (\code{"intercept_DEP"}, \code{"linear_DEP"}, ...), and the
 outcomes take their names from the columns. Residuals of two outcomes
 measured at the same occasion usually share occasion-specific influences,
-which \code{residual_covariances = "occasion"} lets them carry. With several
-outcomes, \eqn{\Psi} and the residuals are held equal across classes, and
-\code{growth_predictors} and \code{fix} are not available yet.
+which \code{residual_covariances = "occasion"} lets them carry. Everything else
+works as it does for one outcome: \code{psi} and \code{residual_equal} let the
+growth-factor covariance and the residual variances differ by class,
+\code{covariances_equal} does the same for the residual covariances,
+\code{growth_predictors} regress every outcome's growth factors on covariates,
+and \code{fix} holds named growth-factor (co)variances, such as \code{"linear_DEP"}
+or \code{"intercept_DEP with intercept_ANX"}, at a value in one class.
 
 \strong{A binary outcome.} With \code{family = "binomial"} the outcome is 0/1 and the
 trajectory is a curve in its log-odds,

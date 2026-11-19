@@ -175,6 +175,13 @@ structured_normal_model <- function(n_components, design,
            call. = FALSE)
     if (ncol(growth_covariates) == 0L) growth_covariates <- NULL
   }
+  # A growth model with free residual covariances whose EM nothing
+  # accelerates: something by class, a fixed cell or growth covariates
+  # (SQUAREM below covers only the model with everything shared).
+  pairs_slow <- !plain && length(r_cols) > 0L &&
+    !(identical(psi, "equal") && is.null(psi_fixed) && isTRUE(residual_equal) &&
+        (is.null(theta_cov_equal) || isTRUE(theta_cov_equal)) &&
+        is.null(growth_covariates))
 
   state <- list(
     n_components           = n_components,
@@ -310,6 +317,22 @@ structured_normal_model <- function(n_components, design,
              is.null(growth_covariates))
       list(analytic = TRUE, after = 1L, hessians = 500L, refresh = TRUE,
            radius = 4)
+    # And so does a growth model with free residual covariances (several
+    # outcomes), whatever is shared by the classes and with growth
+    # covariates: its generic finish differenced the scores, 2p passes over
+    # every pattern of missingness per Hessian, and was 98% of a start on a
+    # set with 280 patterns (RECORDS.md, "0.8-9 E2.2"). Where nothing
+    # accelerates its EM (anything by class, a fixed cell, growth covariates)
+    # a start still climbing after 50 iterations is handed to that finish
+    # as above: a losing start crawled 650 EM iterations, 25x a winning one.
+    else if (!plain && length(r_cols))
+      c(list(analytic = TRUE, after = 1L, hessians = 500L, refresh = TRUE,
+             radius = 4),
+        if (pairs_slow) list(em_finish_after = 50L, start_maxit = 25L)),
+    # Its M-step takes one Newton step on Q (a generalised EM step: Q still
+    # rises, by step halving) instead of solving it, a third faster a start
+    # for the same EM iterations and maxima (RECORDS.md, "0.8-9 E2.2").
+    cov_newton_maxit       = if (pairs_slow) 1L
   )
   # And it searches in two stages, every start for 20 iterations and the best
   # fifth to convergence: on the eight stress sets the same maximum and
@@ -970,14 +993,16 @@ structured_normal_model <- function(n_components, design,
     is.null(cg)
   LSi_at <- list()
 
-  if (impute && d == 1L) {
-    cm <- .sn_complete_moments(model_state, X, resp, pats, shared)
+  if (impute && (d == 1L || is.null(cg))) {
+    cm <- if (d == 1L) .sn_complete_moments(model_state, X, resp, pats, shared)
+          else .sn_complete_moments_x(model_state, resp, pats, shared, Z)
     if (!is.null(cm) && !is.null(cg))
       cm <- .sn_cons_alpha_step(model_state, cm, cg$alpha)
     if (is.null(cm)) return(NULL)
     den <- cm$n
     live <- which(den > 1e-8)
     model_state$parameters$alpha <- cm$alpha
+    if (d > 1L) model_state$parameters$gamma <- cm$gamma
     SS <- lapply(seq_len(K), function(k)
       if (k %in% live) list(list(cols = seq_len(Tn), n = cm$n[k], S = cm$S[[k]])))
   } else {
@@ -1191,6 +1216,8 @@ structured_normal_model <- function(n_components, design,
 # wherever it is positive definite, the expected information elsewhere, and
 # the step is halved until Q rises. Returns the point and -Q there, or NULL
 # (the caller then runs BFGS) when neither can be solved or no step rises.
+.sn_cov_newton_maxit <- 50L
+
 .sn_cov_newton <- function(v0, f0, negQ, build, SS, qk, ms, Lr, li, dg, Ul,
                             pid, npsi, tid, cid) {
   Tn <- nrow(Lr); nv <- length(v0)
@@ -1214,7 +1241,9 @@ structured_normal_model <- function(n_components, design,
     list(V = if (length(D)) matrix(unlist(D), Tn * Tn) else matrix(0, Tn * Tn, 0L),
          id = id)
   })
-  info <- function(v) {
+  # `expected = FALSE` leaves out the expected information, which is needed
+  # only where the exact curvature is not positive definite.
+  info <- function(v, expected = FALSE) {
     b <- build(v)
     g <- numeric(nv); I <- H <- matrix(0, nv, nv)
     for (k in qk) {
@@ -1225,8 +1254,12 @@ structured_normal_model <- function(n_components, design,
         if (isTRUE(ms$theta_nat)) 1 else b$theta[k, kt]
       V  <- cbind(fixed_dirs[[k]]$V, Vt)
       id <- c(fixed_dirs[[k]]$id, it[kt])
-      # Directions sharing a coordinate add up: A sums them.
-      A  <- matrix(0, length(id), nv); A[cbind(seq_along(id), id)] <- 1
+      # Directions sharing a coordinate add up: A sums them. Where no two
+      # share one, the blocks are added in place.
+      dup <- anyDuplicated(id) > 0L
+      A  <- if (dup) {
+        A <- matrix(0, length(id), nv); A[cbind(seq_along(id), id)] <- 1; A
+      }
       Sig <- Lr %*% b$psi[[k]] %*% t(Lr) +
         .sn_theta_matrix(ms, k, b$theta[k, ], b$theta_cov[k, ])
       for (s in SS[[k]]) {
@@ -1250,20 +1283,30 @@ structured_normal_model <- function(n_components, design,
         # A log variance's second derivative: Sigma moves by D_a again.
         lv <- seq_along(kt) + length(fixed_dirs[[k]]$id)
         if (!isTRUE(ms$theta_nat)) diag(Ha)[lv] <- diag(Ha)[lv] - ga[lv]
-        g  <- g + as.vector(crossprod(A, ga))
-        I  <- I + crossprod(A, Ia %*% A)
-        H  <- H + crossprod(A, Ha %*% A)
+        if (dup) {
+          g <- g + as.vector(crossprod(A, ga))
+          if (expected) I <- I + crossprod(A, Ia %*% A)
+          H <- H + crossprod(A, Ha %*% A)
+        } else {
+          g[id] <- g[id] + ga
+          if (expected) I[id, id] <- I[id, id] + Ia
+          H[id, id] <- H[id, id] + Ha
+        }
       }
     }
     list(g = g, I = I, H = H)
   }
   v <- v0; f <- f0
-  for (iter in seq_len(50L)) {
+  for (iter in seq_len(ms$cov_newton_maxit %||% .sn_cov_newton_maxit)) {
     e <- info(v)
     if (is.null(e)) return(NULL)
     # Newton on the exact curvature where it is positive definite; scoring
     # elsewhere.
     ch <- tryCatch(chol((e$H + t(e$H)) / 2), error = function(err) NULL)
+    if (is.null(ch)) {
+      e <- info(v, expected = TRUE)
+      if (is.null(e)) return(NULL)
+    }
     step <- if (!is.null(ch)) backsolve(ch, forwardsolve(t(ch), e$g)) else
       tryCatch(solve(e$I, e$g), error = function(err) NULL)
     if (is.null(step) || !all(is.finite(step))) return(NULL)
@@ -1372,6 +1415,90 @@ structured_normal_model <- function(n_components, design,
   # a constrained mean update (.sn_cons_alpha_step(), R/sn_constraints.R).
   list(n = n, alpha = alpha, S = Sm,
        yb = sweep(ysum, 2, pmax(n, 1e-300), "/"), M2 = M2)
+}
+
+# The same filled-in step with covariates on the growth factors, where each
+# case has its own mean, Lambda B_k z_i with z_i = (1, x_i). A filled-in case is
+# still linear in what is observed, y_m = C_m z_i + F y_o with
+# C_m = (Lambda_m - F Lambda_o) B_k, so the class's totals need each pattern's
+# data only through sum w z z', sum w y_o z' and sum w y_o y_o'. The
+# coefficients then take their generalised least-squares update at the current
+# Sigma, (sum w z z' (x) Lambda' P Lambda) vec(B) = vec(Lambda' P sum w y z'),
+# with the class-equality of Gamma imposed by .sn_solve_coef(), and the
+# residual cross-products follow at the new coefficients. With no covariates
+# it is .sn_complete_moments().
+.sn_complete_moments_x <- function(model_state, resp, pats, shared, Z) {
+  K  <- model_state$n_components
+  L  <- model_state$design
+  Tn <- nrow(L); p <- ncol(L); d <- ncol(Z)
+  n  <- numeric(K)
+  ZZ <- rep(list(matrix(0, d, d)), K)
+  Yz <- rep(list(matrix(0, Tn, d)), K)
+  M2 <- rep(list(matrix(0, Tn, Tn)), K)
+  Sig <- lapply(seq_len(K), function(k)
+    if (shared && k > 1L) NULL else .sn_sigma(model_state, k))
+  Bc <- lapply(seq_len(K), function(k)
+    cbind(model_state$parameters$alpha[k, ], model_state$parameters$gamma[[k]]))
+  for (pat in pats) {
+    cols <- pat$cols; rows <- pat$rows
+    if (!length(cols)) next
+    RS <- if (length(rows) == nrow(resp)) resp else resp[rows, , drop = FALSE]
+    Zp <- Z[rows, , drop = FALSE]; Y <- pat$Y
+    mis <- setdiff(seq_len(Tn), cols)
+    fill <- NULL
+    for (k in seq_len(K)) {
+      wk  <- RS[, k]
+      sw  <- sum(wk)
+      if (sw <= 0) next
+      wZ  <- wk * Zp
+      ZwZ <- crossprod(Zp, wZ)
+      Yzo <- crossprod(Y, wZ)                                 # |cols| x d
+      S2  <- crossprod(Y, wk * Y)
+      n[k] <- n[k] + sw
+      ZZ[[k]] <- ZZ[[k]] + ZwZ
+      Yz[[k]][cols, ] <- Yz[[k]][cols, ] + Yzo
+      M2[[k]][cols, cols] <- M2[[k]][cols, cols] + S2
+      if (length(mis)) {
+        if (is.null(fill) || !shared) {
+          S  <- Sig[[if (shared) 1L else k]]
+          ch <- .sn_chol(S[cols, cols, drop = FALSE])
+          if (is.null(ch)) return(NULL)
+          F  <- S[mis, cols, drop = FALSE] %*% chol2inv(ch)   # |mis| x |cols|
+          fill <- list(F = F, C = S[mis, mis, drop = FALSE] -
+                         F %*% S[cols, mis, drop = FALSE])
+        }
+        F  <- fill$F
+        Cm <- (L[mis, , drop = FALSE] - F %*% L[cols, , drop = FALSE]) %*% Bc[[k]]
+        FY <- F %*% Yzo                                       # |mis| x d
+        Yz[[k]][mis, ] <- Yz[[k]][mis, ] + Cm %*% ZwZ + FY
+        MO <- tcrossprod(Cm, Yzo) + F %*% S2                  # sum w y_m y_o'
+        M2[[k]][mis, cols] <- M2[[k]][mis, cols] + MO
+        M2[[k]][cols, mis] <- M2[[k]][cols, mis] + t(MO)
+        CY <- tcrossprod(Cm, FY)
+        M2[[k]][mis, mis] <- M2[[k]][mis, mis] + Cm %*% tcrossprod(ZwZ, Cm) +
+          CY + t(CY) + F %*% tcrossprod(S2, F) + sw * fill$C
+      }
+    }
+  }
+  A_k <- rhs_k <- vector("list", K)
+  for (k in seq_len(K)) {
+    A_k[[k]] <- matrix(0, p * d, p * d); rhs_k[[k]] <- numeric(p * d)
+    if (n[k] <= 1e-8) next
+    ch <- .sn_chol(Sig[[if (shared) 1L else k]])
+    if (is.null(ch)) return(NULL)
+    PL <- chol2inv(ch) %*% L
+    A_k[[k]]   <- kronecker(ZZ[[k]], crossprod(L, PL))
+    rhs_k[[k]] <- as.vector(crossprod(PL, Yz[[k]]))
+  }
+  co <- .sn_solve_coef(model_state, A_k, rhs_k, n)
+  Sm <- vector("list", K)
+  for (k in seq_len(K)) {
+    if (n[k] <= 1e-8) next
+    LB <- L %*% cbind(co$alpha[k, ], co$gamma[[k]])          # T x d
+    YB <- tcrossprod(Yz[[k]], LB)
+    Sm[[k]] <- M2[[k]] - YB - t(YB) + LB %*% tcrossprod(ZZ[[k]], LB)
+  }
+  list(n = n, alpha = co$alpha, gamma = co$gamma, S = Sm)
 }
 
 # Number of growth-factor covariates (zero for the unconditional model).

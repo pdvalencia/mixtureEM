@@ -327,8 +327,8 @@
 # class and pattern. A class's score rows touch only its own coordinates and the shared ones, so they are built
 # here on those alone, and the score matrix, sum_k r_ik g_ik, is the same
 # rows summed, so it is returned too (`S`, in .qn_mixture_score_matrix()'s
-# order) and the finish needs no second pass for it. Without growth
-# covariates only; NULL otherwise. `w` is the case weights.
+# order) and the finish needs no second pass for it. NULL for a factor
+# mixture. `w` is the case weights.
 #
 # With a class regression in place of the pooled class sizes (a one-step
 # model with class predictors), `sm_rows` holds each class's score rows on
@@ -338,13 +338,19 @@
 # the place of the class-size logits' constant rows and curvature above.
 .qn_sn_hessian_full <- function(ms, X, R, w, weights, sm_rows = NULL,
                            sm_curv = NULL) {
-  # Not with growth covariates, nor with a factor mixture's loadings: those
-  # fits difference the scores.
-  if (.sn_m(ms) > 0L || !is.null(ms$fmm)) return(NULL)
+  # Not with a factor mixture's loadings: those fits difference the scores.
+  if (!is.null(ms$fmm)) return(NULL)
   X  <- as.matrix(X)
   K  <- ms$n_components
   pr <- ms$theta_pairs
   L  <- ms$design; p <- ncol(L)
+  # Growth covariates: case i's mean moves with coefficient (c, f) by
+  # z_ic Lambda_f, so a mean coordinate's terms above take z_ic inside the
+  # sums -- sum r w z z' in place of N, sum r w a z' in place of abar, and
+  # the score row a' Lambda_O times z_ic -- block by block in .qn_pack_sn()'s
+  # order: the K x p means, then per covariate the p coefficients, shared by
+  # the classes or one block per class.
+  m  <- .sn_m(ms); d <- m + 1L; Z <- .sn_z(ms, nrow(X))
   q  <- length(ms$r_cols); Lr <- L[, ms$r_cols, drop = FALSE]
   lo <- .qn_sn_layout(ms)
   reg <- !is.null(sm_rows)
@@ -365,6 +371,10 @@
     d2 <- if (isTRUE(ms$theta_nat)) rep(0, length(th)) else 4 * th
     rk  <- R[, k] * w
     im  <- (seq_len(p) - 1L) * K + k
+    if (m > 0L) {
+      gb <- K * p + if (isTRUE(ms$gamma_equal)) 0L else (k - 1L) * p * m
+      im <- c(im, gb + seq_len(p * m))
+    }
     if (!reg) { ek <- -weights[-K]; if (k < K) ek[k] <- ek[k] + 1 }
     for (pat in pats) {
       cols <- pat$cols; rows <- pat$rows
@@ -415,15 +425,30 @@
       }
       nc  <- length(D)
       SD  <- lapply(D, function(Db) Si %*% Db)
-      Hcc <- matrix(0, nc, nc)
-      for (b in seq_len(nc)) for (c in b:nc) {
-        v <- N / 2 * sum(SD[[b]] * t(SD[[c]])) - sum((D[[b]] %*% SD[[c]]) * Q)
-        if (b == c) v <- v + (sum(D2[[b]] * Q) - N * sum(Si * D2[[b]])) / 2
-        Hcc[b, c] <- Hcc[c, b] <- v
+      # Every pair at once: tr(SD_b SD_c) = vec(SD_b)' vec(SD_c'), and
+      # sum((D_b SD_c) * Q) = tr(D_c Si D_b Q) = vec(D_b)' vec(SD_c Q).
+      VS  <- vapply(SD, as.vector, numeric(To * To))
+      VSt <- vapply(SD, function(M) as.vector(t(M)), numeric(To * To))
+      VD  <- vapply(D, as.vector, numeric(To * To))
+      VQ  <- vapply(SD, function(M) as.vector(M %*% Q), numeric(To * To))
+      dim(VS) <- dim(VSt) <- dim(VD) <- dim(VQ) <- c(To * To, nc)
+      Hcc <- N / 2 * crossprod(VS, VSt) - crossprod(VD, VQ)
+      Hcc <- (Hcc + t(Hcc)) / 2
+      d2v <- vapply(seq_len(nc), function(b)
+        (sum(D2[[b]] * Q) - N * sum(Si * D2[[b]])) / 2, numeric(1))
+      diag(Hcc) <- diag(Hcc) + d2v
+      if (m > 0L) {
+        Zp  <- Z[rows, , drop = FALSE]
+        Ab  <- crossprod(A, rw * Zp)                     # To x d
+        Hmc <- do.call(rbind, lapply(seq_len(d), function(c)
+          -crossprod(Lo, vapply(SD, function(M) as.vector(M %*% Ab[, c]),
+                                numeric(To)))))
+        Hmm <- -kronecker(crossprod(Zp, rw * Zp), crossprod(Lo, Si %*% Lo))
+      } else {
+        Hmc <- -crossprod(Lo, vapply(SD, function(M) as.vector(M %*% ab),
+                                     numeric(To)))
+        Hmm <- -N * crossprod(Lo, Si %*% Lo)
       }
-      Hmc <- -crossprod(Lo, vapply(SD, function(M) as.vector(M %*% ab),
-                                   numeric(To)))
-      Hmm <- -N * crossprod(Lo, Si %*% Lo)
       H[im, im] <- H[im, im] + Hmm
       H[im, id] <- H[im, id] + Hmc
       H[id, im] <- H[id, im] + t(Hmc)
@@ -439,7 +464,9 @@
       Dm <- matrix(vapply(D, function(Db) Db[ut] * (2 - (ut[, 1L] == ut[, 2L])),
                           numeric(nrow(ut))), nrow(ut))
       qf <- (A[, ut[, 1L], drop = FALSE] * A[, ut[, 2L], drop = FALSE]) %*% Dm
-      G  <- cbind(A %*% Lo, (qf - rep(vapply(D, function(Db) sum(Si * Db),
+      AL <- A %*% Lo
+      if (m > 0L) AL <- do.call(cbind, lapply(seq_len(d), function(c) AL * Zp[, c]))
+      G  <- cbind(AL, (qf - rep(vapply(D, function(Db) sum(Si * Db),
                                               numeric(1)), each = nrow(qf))) / 2)
       ix <- c(im, id)
       H[ix, ix] <- H[ix, ix] + crossprod(G, rw * G)

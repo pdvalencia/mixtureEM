@@ -292,6 +292,8 @@ generate_synthetic_data <- function(mm, classes, N) {
                                    else "occasion",
          residual_equal          = isTRUE(g$residual_equal),
          theta_pairs             = g$residual_pairs,
+         theta_cov_equal         = if (!is.null(g$residual_pairs))
+                                     .sn_cov_equal(fit$mm),
          growth_covariates       = fit$mm$xmat,
          growth_covariates_equal = isTRUE(g$covariate_equal))
 

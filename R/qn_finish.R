@@ -871,13 +871,12 @@
 # The growth mixture's closed-form curvature (.qn_sn_hessian(), R/qn_scores.R),
 # for an emission that asks for it (`qn_curvature$analytic`, R/structured_normal.R)
 # where it applies: nothing estimated alongside the growth model -- no
-# structural model, no block held fixed -- and no growth covariates. Returns
-# the emission's `qn_curvature`, or NULL.
+# structural model, no block held fixed. Returns the emission's
+# `qn_curvature`, or NULL.
 .qn_closed_curvature <- function(model_state, Y) {
   cv <- model_state$mm$qn_curvature
   if (!isTRUE(cv$analytic) || !inherits(model_state$mm, "structured_normal") ||
-      (!is.null(Y) && !is.null(model_state$sm)) || length(model_state$frozen) ||
-      .sn_m(model_state$mm) > 0L)
+      (!is.null(Y) && !is.null(model_state$sm)) || length(model_state$frozen))
     return(NULL)
   cv
 }

@@ -284,9 +284,13 @@
 #' `"<factor>_<outcome>"` (`"intercept_DEP"`, `"linear_DEP"`, ...), and the
 #' outcomes take their names from the columns. Residuals of two outcomes
 #' measured at the same occasion usually share occasion-specific influences,
-#' which `residual_covariances = "occasion"` lets them carry. With several
-#' outcomes, \eqn{\Psi} and the residuals are held equal across classes, and
-#' `growth_predictors` and `fix` are not available yet.
+#' which `residual_covariances = "occasion"` lets them carry. Everything else
+#' works as it does for one outcome: `psi` and `residual_equal` let the
+#' growth-factor covariance and the residual variances differ by class,
+#' `covariances_equal` does the same for the residual covariances,
+#' `growth_predictors` regress every outcome's growth factors on covariates,
+#' and `fix` holds named growth-factor (co)variances, such as `"linear_DEP"`
+#' or `"intercept_DEP with intercept_ANX"`, at a value in one class.
 #'
 #' **A binary outcome.** With `family = "binomial"` the outcome is 0/1 and the
 #' trajectory is a curve in its log-odds,
@@ -441,8 +445,8 @@
 #'   default) or `"constant"` across occasions.
 #' @param residual_equal Logical. Hold the residual variances equal across
 #'   classes (the conventional default).
-#' @param residual_covariances Residual covariances to estimate, held equal
-#'   across classes: `NULL` (the default) for none; `"occasion"` for every
+#' @param residual_covariances Residual covariances to estimate: `NULL` (the
+#'   default) for none; `"occasion"` for every
 #'   pair of outcomes measured at the same occasion; a pair of data columns,
 #'   as `c("DEP@T3", "DEP@T4")` or `"DEP@T3 with DEP@T4"`, for one cell, such
 #'   as an outcome's residuals at two adjacent occasions; or a list of these.
@@ -451,6 +455,11 @@
 #'   residual covariance only through each class's covariance of the repeated
 #'   measures, which the fit keeps positive definite; if the residual
 #'   covariance itself is not, a warning says so.
+#' @param covariances_equal Logical or `NULL`. Hold the residual covariances
+#'   named by `residual_covariances` equal across classes (`TRUE`) or let each
+#'   class have its own (`FALSE`). `NULL`, the default, follows
+#'   `residual_equal`, so the residual variances and covariances are shared or
+#'   class-specific together; set it to share one and not the other.
 #' @param time_scores Numeric values of time used in the polynomial, one per
 #'   occasion. Defaults to `0, 1, ..., times - 1`, which makes the intercept
 #'   growth factor the level at the first occasion. Supply the actual
@@ -639,6 +648,7 @@ fit_gmm <- function(indicator,
                     residual = c("occasion", "constant"),
                     residual_equal = TRUE,
                     residual_covariances = NULL,
+                    covariances_equal = NULL,
                     time_scores = NULL,
                     layout = c("time_major", "item_major"),
                     id = NULL, time = NULL, item = NULL,
@@ -655,7 +665,7 @@ fit_gmm <- function(indicator,
   growth_predictors_expr <- substitute(growth_predictors)
   .refuse_wrapper_dots("fit_gmm", names(match.call(expand.dots = FALSE)$...))
   residual_given <-!missing(residual) || !missing(residual_equal) ||
-    !is.null(residual_covariances)
+    !is.null(residual_covariances) || !is.null(covariances_equal)
   # As in fit_lcga(): the outcome's distribution is never assumed.
   if (missing(family))
     stop(paste0("`family` is required: \"gaussian\" (continuous outcome) or ",
@@ -692,7 +702,14 @@ fit_gmm <- function(indicator,
              "would reproduce the occasion means exactly."),
       degree, degree + 2L, Tn, degree + 1L), call. = FALSE)
 
+  if (!is.null(covariances_equal) &&
+      (!is.logical(covariances_equal) || length(covariances_equal) != 1L ||
+       is.na(covariances_equal)))
+    stop("`covariances_equal` must be TRUE, FALSE or NULL.", call. = FALSE)
   if (!is.null(second_order)) {
+    if (!is.null(covariances_equal))
+      stop("`covariances_equal` is not available with `second_order`.",
+           call. = FALSE)
     if (identical(family, "binomial"))
       stop(paste0("`second_order` is available for family = \"gaussian\" ",
                   "only."), call. = FALSE)
@@ -751,16 +768,9 @@ fit_gmm <- function(indicator,
   r_cols <- .gmm_random_cols(random_effects, random_named, poly, design, J)
   pairs  <- .gmm_residual_pairs(residual_covariances, colnames(prep$X),
                                 prep$item_names, prep$time_labels)
-  if (J > 1L || !is.null(pairs)) {
-    if (!is.null(growth_predictors) || !is.null(fix))
-      stop(paste0("`growth_predictors` and `fix` are not available yet with ",
-                  "several outcomes or residual covariances."), call. = FALSE)
-    if (!identical(psi, "equal") || !isTRUE(residual_equal))
-      stop(paste0("With several outcomes or residual covariances the growth-",
-                  "factor covariance and the residuals are held equal across ",
-                  "classes for now: use psi = \"equal\" and residual_equal = ",
-                  "TRUE."), call. = FALSE)
-  }
+  if (!is.null(covariances_equal) && is.null(pairs))
+    stop(paste0("`covariances_equal` says how the residual covariances are ",
+                "shared, so it needs `residual_covariances`."), call. = FALSE)
   if (!is.null(pairs) && identical(residual, "constant"))
     stop(paste0("Residual covariances need a residual variance per occasion: ",
                 "use residual = \"occasion\"."), call. = FALSE)
@@ -791,6 +801,7 @@ fit_gmm <- function(indicator,
     growth_covariates_equal = growth_predictors_equal,
     psi_fixed               = psi_fixed,
     theta_pairs             = pairs,
+    theta_cov_equal         = covariances_equal,
     ...
   )
 
