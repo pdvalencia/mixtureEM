@@ -369,7 +369,12 @@ the \emph{safe} choice but as the well-posed one: when the homoscedastic
 model is wrong, it fails visibly — a genuinely heteroscedastic class splits
 into two, and the comparison against the free model says so. When the free
 model is wrong it fails silently, as a boundary solution that gets written
-up as a finding.}
+up as a finding.
+
+In a mixed \code{measurement} (a named list) it applies to the continuous
+block, whose variances are otherwise class-varying (the default there is
+unchanged): \code{variances_equal = TRUE} gives one variance per
+continuous item, shared by the classes, beside the categorical items.}
 
 \item{constraints}{Optional data frame of fixed values and equalities on the
 item parameters, one row per constrained parameter, named the way

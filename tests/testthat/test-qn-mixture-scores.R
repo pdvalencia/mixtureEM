@@ -109,6 +109,24 @@ test_that("measurement-model scores equal central differences", {
                    measurement = list(binary = 1:3, continuous = 4:5,
                                       categorical = 6:7),
                    variances_equal = FALSE), label = "mixed")
+  # A mixed model's continuous block may hold its variances equal over the
+  # classes, and its scores follow the shared parameters.
+  fm <- .sc_fm(cbind(.sc_bin(J = 3), .sc_cont(J = 2, na = TRUE)),
+               measurement = list(binary = 1:3, continuous = 4:5),
+               variances_equal = TRUE)
+  cv <- fm$mm$models[[2]]$parameters$covariances
+  expect_true(isTRUE(fm$mm$models[[2]]$variances_equal))
+  expect_equal(cv[1, ], cv[2, ])
+  .sc_check(fm, label = "mixed equal variances")
+  # A refit hands the flag to the whole model; the continuous block takes it.
+  expect_true(.mm_variances_equal(fm$mm))
+  em <- build_emission(list(b = list(model = "binary", n_columns = 3),
+                            c = list(model = "continuous", n_columns = 2)),
+                       n_components = 2, variances_equal = TRUE)
+  expect_true(isTRUE(em$models$c$variances_equal))
+  expect_error(.sc_fm(cbind(.sc_bin(J = 3), .sc_cat(J = 2)),
+                      measurement = list(binary = 1:3, categorical = 4:5),
+                      variances_equal = TRUE), "no meaning")
   X <- .sc_bin(); d <- data.frame(z = rbinom(nrow(X), 1, .5), w = rnorm(nrow(X)) > 0)
   .sc_check(.sc_fm(X, measurement = "binary", predictors = ~ z, data = d,
                    predictors_items = list(u1 = ~ z, u3 = ~ z + w),

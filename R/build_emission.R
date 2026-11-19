@@ -27,6 +27,11 @@ build_emission <- function(descriptor, n_components = 2, ...) {
       columns_per_model = numeric()
     )
     class(state) <- c("nested", "emission")
+    # A `variances_equal` given for the whole model is its continuous
+    # blocks' constraint, unless a block states its own; without this a refit
+    # handed the flag (blrt(), compare_mixtures()) would fit those blocks
+    # class-varying while the fit in hand held them equal.
+    var_eq <- isTRUE(list(...)$variances_equal)
 
     for (name in names(descriptor)) {
       item       <- descriptor[[name]]
@@ -37,6 +42,10 @@ build_emission <- function(descriptor, n_components = 2, ...) {
       args$model      <- NULL
       args$n_columns  <- NULL
       args$n_components <- n_components
+      if (var_eq && is.null(args$variances_equal) &&
+          model_type %in% c("continuous", "continuous_nan", "gaussian_diag",
+                            "gaussian_diag_nan"))
+        args$variances_equal <- TRUE
 
       state$models[[name]] <- do.call(build_emission,
                                       c(list(descriptor = model_type), args))
@@ -200,4 +209,13 @@ build_emission <- function(descriptor, n_components = 2, ...) {
       stop(sprintf("Emission descriptor '%s' not recognized.", descriptor))
     }
   }
+}
+
+# Whether a fitted emission holds continuous variances equal across classes:
+# its own flag, or, for a mixed model, any continuous block's. What a refit
+# passes on as `variances_equal`.
+.mm_variances_equal <- function(mm) {
+  if (inherits(mm, "nested"))
+    return(any(vapply(mm$models, .mm_variances_equal, logical(1))))
+  isTRUE(mm$variances_equal)
 }

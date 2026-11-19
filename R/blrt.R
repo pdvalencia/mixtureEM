@@ -205,7 +205,7 @@ generate_synthetic_data <- function(mm, classes, N) {
   .blrt_ca_check(fit$mm, refuse)
   mm   <- fit$mm
   args <- c(.refit_cat_args(mm),
-            list(variances_equal = isTRUE(mm$variances_equal),
+            list(variances_equal = .mm_variances_equal(mm),
                  bayes_constants = fit$bayes_constants))
   # A repeated-measures model is fitted through the occasion layout, whose
   # shape is on its emission (R/rmlca.R).
@@ -642,7 +642,7 @@ blrt <- function(indicators, k_small, k_large, measurement,
   # and from the sweep's.
   if (is.null(extra$variances_equal) && is.null(from_fit))
     extra$variances_equal <- if (!is.null(fits))
-      isTRUE(fits[[2L]]$mm$variances_equal) else
+      .mm_variances_equal(fits[[2L]]$mm) else
       is.character(measurement) && length(measurement) == 1L &&
         measurement %in% c("continuous", "continuous_nan",
                            "gaussian_diag", "gaussian_diag_nan")

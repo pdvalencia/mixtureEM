@@ -1159,7 +1159,7 @@ classification_diagnostics.default <- function(object, n_boot = 0,
       measurement = object$measurement_descriptor, n_init = 0L,
       warm_start = warm, order_by_size = FALSE, refine = FALSE,
       bayes_constants = object$bayes_constants, se = "hessian",
-      variances_equal = isTRUE(object$mm$variances_equal),
+      variances_equal = .mm_variances_equal(object$mm),
       n_cores = 1L), .refit_cat_args(object$mm))), silent = TRUE)
     if (inherits(b, "try-error")) return(rep(NA_real_, K))
     perm <- align_classes(orig, get_mm_alignment_matrix(b$mm))
@@ -3710,6 +3710,11 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   into two, and the comparison against the free model says so. When the free
 #'   model is wrong it fails silently, as a boundary solution that gets written
 #'   up as a finding.
+#'
+#'   In a mixed \code{measurement} (a named list) it applies to the continuous
+#'   block, whose variances are otherwise class-varying (the default there is
+#'   unchanged): \code{variances_equal = TRUE} gives one variance per
+#'   continuous item, shared by the classes, beside the categorical items.
 #' @param residual_covariances Within-class residual covariances to estimate
 #'   between continuous indicators, the latent profile model's "correlated
 #'   residuals": \code{"all"} for every pair, one pair as two indicator names
@@ -4451,18 +4456,19 @@ fit_mixture <- function(indicators = NULL,
       measurement %in% c("continuous", "continuous_nan",
                          "gaussian_diag", "gaussian_diag_nan")
 
-  # A mixed model with residual covariances reads it for its continuous
-  # block (R/lpa_covariances.R).
-  if (isTRUE(variances_equal) &&
-      !(is.list(measurement) && !is.null(residual_covariances)) &&
+  # A mixed model reads it for its continuous block: through the residual
+  # covariances where it has them (R/lpa_covariances.R), and otherwise as
+  # that block's own constraint (below, after .normalize_measurement()).
+  cont_types <- c("continuous", "continuous_nan", "gaussian_diag",
+                  "gaussian_diag_nan")
+  mixed_cont <- is.list(measurement) && any(names(measurement) %in% cont_types)
+  if (isTRUE(variances_equal) && !mixed_cont &&
       !(is.character(measurement) && length(measurement) == 1L &&
-        measurement %in% c("continuous", "continuous_nan",
-                           "gaussian_diag", "gaussian_diag_nan")))
-    stop("`variances_equal` constrains the class variances of continuous ",
-         "indicators; it has no meaning for `measurement = ",
+        measurement %in% cont_types))
+    stop("`variances_equal` holds the variances of continuous indicators ",
+         "equal across classes; it has no meaning for `measurement = ",
          paste(deparse(measurement), collapse = " "),
-         "`. For a mixed measurement model, pass the ",
-         "constraint in the measurement descriptor itself.", call. = FALSE)
+         "`, which has none.", call. = FALSE)
 
   # A latent profile model with residual covariances is the structured-normal
   # emission with an identity design and no random effect (R/lpa_covariances.R).
@@ -4581,6 +4587,13 @@ fit_mixture <- function(indicators = NULL,
 
   # --- Measurement model (single-type or mixed) -------------------------------
   mm                 <- .normalize_measurement(measurement, indicators)
+  # `variances_equal` in a mixed model holds its continuous block's variances
+  # equal across classes, the block's own constraint (gaussian_model()); the
+  # packing, scores and SEs of a mixed model already read it block by block.
+  if (mixed_cont && isTRUE(variances_equal) && is.null(lpa_cov))
+    for (key in names(mm$descriptor))
+      if (mm$descriptor[[key]]$model %in% cont_types)
+        mm$descriptor[[key]]$variances_equal <- TRUE
   # Residual covariances in a mixed model: the continuous block becomes the
   # structured-normal sub-model, over its own columns (R/lpa_covariances.R).
   if (!is.null(lpa_cov$block))

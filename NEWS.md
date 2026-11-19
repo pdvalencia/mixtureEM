@@ -1,5 +1,16 @@
 # mixtureEM (development version)
 
+## Mixed measurement models can hold their continuous variances equal
+
+* `fit_mixture(measurement = list(binary = ..., continuous = ...),
+  variances_equal = TRUE)` now holds each continuous item's variance equal
+  across the classes, beside the categorical items. It used to stop with a
+  message pointing to a route that did not exist. The default for a mixed
+  model is unchanged (class-varying variances). `blrt()`, the bootstrap and
+  the absolute-fit refits carry the constraint into their replicates.
+* With no continuous items at all, `variances_equal = TRUE` is refused with a
+  message that says so.
+
 ## Binary growth mixtures: growth predictors and fixed variances
 
 * `fit_gmm(family = "binomial")` now takes `growth_predictors`: each

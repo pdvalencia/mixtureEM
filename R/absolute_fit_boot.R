@@ -102,7 +102,7 @@
   args <- list(n_components = object$n_components,
                order_by_size = FALSE, refine = refine,
                bayes_constants = object$bayes_constants,
-               variances_equal = isTRUE(mm$variances_equal),
+               variances_equal = .mm_variances_equal(mm),
                se = "hessian", n_cores = 1L)
   if (inherits(mm, c("time_blocks", "group_blocks"))) {
     sub <- mm$models[[1L]]
