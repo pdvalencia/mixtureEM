@@ -1,5 +1,29 @@
 # mixtureEM (development version)
 
+## A warning when the data cannot pin down a parameter
+
+* `fit_mixture()` and `fit_lta()` now check the categorical models they fit
+  for parameters the data cannot identify: directions in which other values
+  give every response pattern exactly the same probability. Three classes on
+  four binary items is the classic case (Goodman, 1974): it has a spare
+  degree of freedom and is still not identified, and under the default prior
+  it converges and prints estimates and standard errors as if nothing were
+  wrong, because the prior picks one of the equally good answers. One
+  warning names the items and classes (or statuses, or the transition
+  probabilities) involved; nothing is printed when the model is identified.
+  The result is stored as `$identification`, and `summary()` adds one line
+  when the check fired. See `?identification`.
+* A mixture over chains observed at too few occasions is caught too: two
+  classes over two statuses at three occasions have eight status paths, so
+  seven free path probabilities, to identify eleven class, initial and
+  transition parameters. Transition models
+  with covariates on the initial status, the transitions or the items, and
+  random-intercept models, are not checked.
+* The check reads the case scores at the solution, once per distinct
+  response pattern, so it costs a fraction of one EM iteration. Probabilities
+  at 0 or 1, copied classes and a negative df keep their own messages and do
+  not raise this one. No estimate changes.
+
 ## A later outcome on the type of change in a mixture transition model
 
 * `fit_lta(n_classes = 2, distal = y, distal_on = "chain")` relates a

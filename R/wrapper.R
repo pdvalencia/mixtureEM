@@ -1668,6 +1668,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
   # measurement model has a collapsed class is not worth interpreting, so the
   # note has to come before the coefficients rather than after them.
   .print_degenerate_note(object)
+  .print_identification_note(object)
 
   if (is.null(object$sm)) {
     # How many restarts found this solution: print() shows it under the
@@ -2976,6 +2977,11 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   if (n_steps %in% c(2L, 3L) && !is.null(Y))
     model_state <- .attach_step3_counts(model_state, structural, Y,
                                         missing_predictors)
+
+  # The pattern table the search ran on, kept for fit_mixture()'s
+  # identification check (R/identification.R), which drops it again.
+  if (!is.null(coll))
+    model_state[["pattern_table"]] <- list(X = coll$X, count = coll$count)
 
   # Collapsed-variance check, after sorting so the class numbers it reports are
   # the ones the user will see. See R/gaussian_boundary.R.
@@ -4527,7 +4533,7 @@ fit_mixture <- function(indicators = NULL,
     message("Note: `X`, `Y`, `n_components`, and `structural` are the legacy ",
             "interface. The current arguments are `indicators`, `n_classes`, ",
             "`predictors`, and `outcome` / `outcome_covariates`.")
-    return(fit_mixture_internal(
+    legacy_fit <- fit_mixture_internal(
       X = indicators, Y = Y, n_components = n_classes,
       measurement = measurement, structural = structural,
       n_steps = n_steps, correction = correction, assignment = assignment,
@@ -4539,7 +4545,9 @@ fit_mixture <- function(indicators = NULL,
       bayes_constants = bayes_constants, se = se, n_cores = n_cores,
       missing_predictors = missing_predictors,
       variances_equal = isTRUE(variances_equal),
-      constraints = constraints, ...))
+      constraints = constraints, ...)
+    legacy_fit[["pattern_table"]] <- NULL
+    return(legacy_fit)
   }
 
   if (is.null(indicators))
@@ -5115,7 +5123,12 @@ fit_mixture <- function(indicators = NULL,
   # A model with more parameters than response-pattern cells still returns a
   # determinate answer, because the priors decide what the data cannot, so
   # nothing downstream would reveal that it is not identified.
-  .warn_negative_df(fit)
+  negative_df <- .warn_negative_df(fit)
+  # The same question for a model whose count looks fine (R/identification.R),
+  # silent where the count or a copied class has already said it.
+  fit <- .attach_identification(fit, quiet = isTRUE(negative_df) ||
+    !is.null(tryCatch(.duplicate_classes(fit), error = function(e) NULL)))
+  fit[["pattern_table"]] <- NULL
 
   # A maximum found by one start out of many is the other outcome worth
   # interrupting for, and it too was reported only by print(). The growth models

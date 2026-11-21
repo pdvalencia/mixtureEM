@@ -2642,6 +2642,9 @@ fit_lta <- function(indicators,
   # never sees.
   if (isFALSE(best$converged)) .warn_non_convergence(max_iter)
   .check_replication(best)
+  # Whether the data identify every parameter (R/identification.R), silent
+  # where collapsed classes have already said why they do not.
+  best <- .attach_identification(best, quiet = !is.null(collapsed))
 
   # `frozen` is a working flag for the M-step, not part of the fit: cleared
   # here so nothing downstream -- a later refine_from, a bootstrap replicate --

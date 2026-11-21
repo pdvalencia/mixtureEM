@@ -153,7 +153,7 @@
 # decide between them.
 .warn_negative_df <- function(fit) {
   pd <- tryCatch(.pattern_df(fit), error = function(e) NULL)
-  if (is.null(pd) || pd$df >= 0) return(invisible(NULL))
+  if (is.null(pd) || pd$df >= 0) return(invisible(FALSE))
   warning(sprintf(paste(
     "This model has %d free parameters, but the table of response patterns",
     "has only %s free cells (df = %s), so the parameters cannot all be",
@@ -161,7 +161,7 @@
     "determined by the priors where the data are silent. Fit fewer classes,",
     "or restrict parameters to be equal."),
     as.integer(pd$n_params), format(pd$cells), format(pd$df)), call. = FALSE)
-  invisible(NULL)
+  invisible(TRUE)
 }
 
 # One entry per group: that group's own J-column slice of the padded data
