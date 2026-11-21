@@ -101,18 +101,17 @@ magnitude apart.
 
 \section{Multiple-group fits}{
 
-For a \code{group_effects = "measurement"} fit, the model is
+A one-step multiple-group fit (\code{group_effects = "measurement"},
+\code{"prevalence"} or \code{"both"}) is a model for
 \eqn{P(y \mid \mathrm{group})}, so the saturated comparison is one \eqn{W}
 -cell table \emph{per group}, not one \eqn{W}-cell table for the pooled
 data: \eqn{df = Q(W - 1) - P} for \eqn{Q} groups, and the statistics are
-the sum of each group's own. The per-group breakdown is returned in
-\verb{$by_group}. Treat its level as a within-package diagnostic: it is the sum
-of per-group tables, not a single pooled table, and is only comparable
-with figures built the same way.
-\code{group_effects = "both"} instead attaches a covariate structural
-model for the prevalence effect and is refused as any conditional model
-is; refit with \code{group_effects = "measurement"} to check the
-measurement side on its own.
+the sum of each group's own. Each group's table is built from its own
+class sizes when those differ by group. This is the test of Clogg and
+Goodman's (1985) simultaneous latent class models; the per-group
+breakdown is returned in \verb{$by_group}. A fit whose class sizes also depend
+on a predictor other than the group is refused, as any conditional model
+is. \code{group_effects = "none"} pools the groups into one table.
 }
 
 \section{Bootstrap p-values}{

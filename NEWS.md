@@ -1,5 +1,17 @@
 # mixtureEM (development version)
 
+## `absolute_fit()` on multiple-group fits whose class sizes differ by group
+
+* `absolute_fit()` used to refuse a one-step `group_effects = "both"` or
+  `"prevalence"` fit, treating the group like any covariate. When the group
+  is all the class sizes depend on, the model still implies one table per
+  group, so the statistics are now computed group by group with each group's
+  own class sizes, on Q(W - 1) - P df. This is the fit test of Clogg and
+  Goodman's (1985) simultaneous latent class models. On McCutcheon's (1987)
+  table it gives L² 45.21 on 24 df with the items shared across the
+  years, and 15.91 on 6 df with everything free. A fit with any other
+  predictor is still refused. `bivariate_residuals()` is unchanged.
+
 ## A warning when the data cannot pin down a parameter
 
 * `fit_mixture()` and `fit_lta()` now check the categorical models they fit

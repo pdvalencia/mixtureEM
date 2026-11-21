@@ -114,12 +114,34 @@
 # they were J*Q distinct items, so the "table" it builds has
 # `prod(levels)^Q` cells rather than the `Q * prod(levels)` the fitted model
 # (`Q` separate `P(y | group)` tables) actually implies, and the two disagree
-# by orders of magnitude once Q > 1. `"both"` additionally always attaches a
-# covariate structural model for the prevalence effect, so it is already
-# caught by the ordinary conditional-model refusal above and never reaches
-# this branch; only `"measurement"` (pooled prevalence, group-varying items)
-# does.
+# by orders of magnitude once Q > 1. `"both"` additionally attaches a
+# structural model for the prevalence effect; when the group is all it
+# carries, .group_only_gamma() hands this branch each group's class sizes.
 .is_group_blocks <- function(object) inherits(object$mm, "group_blocks")
+
+# A multiple-group fit whose class sizes depend on the group and on nothing
+# else (`group_effects = "both"` or `"prevalence"`, no other predictor) still
+# implies one table per group: P(y | group q) = sum_k gamma_qk P(y | k, q).
+# Returns that fit's G x K matrix of per-group class sizes, or NULL when the
+# structural model carries anything besides the group (the case-specific
+# refusal then stands).
+.group_only_gamma <- function(object) {
+  gi <- object$group_info
+  sm <- object$sm
+  if (is.null(gi) || is.null(sm) || !identical(as.integer(object$n_steps), 1L))
+    return(NULL)
+  G <- length(gi$levels)
+  if (inherits(sm, "group_prevalence")) {
+    gm <- sm$parameters$gamma
+  } else if (inherits(sm, "covariate") &&
+             identical(ncol(sm$parameters$beta), G)) {
+    gm <- .group_gamma_matrix(object)
+  } else {
+    return(NULL)
+  }
+  if (!is.matrix(gm) || nrow(gm) != G) return(NULL)
+  gm
+}
 
 # Goodman's count for the measurement model: the response-pattern table has
 # W - 1 free cells (Q(W - 1) for Q groups), and a latent class model with more
@@ -234,18 +256,17 @@
 #' magnitude apart.
 #'
 #' @section Multiple-group fits:
-#' For a \code{group_effects = "measurement"} fit, the model is
+#' A one-step multiple-group fit (\code{group_effects = "measurement"},
+#' \code{"prevalence"} or \code{"both"}) is a model for
 #' \eqn{P(y \mid \mathrm{group})}, so the saturated comparison is one \eqn{W}
 #' -cell table \emph{per group}, not one \eqn{W}-cell table for the pooled
 #' data: \eqn{df = Q(W - 1) - P} for \eqn{Q} groups, and the statistics are
-#' the sum of each group's own. The per-group breakdown is returned in
-#' `$by_group`. Treat its level as a within-package diagnostic: it is the sum
-#' of per-group tables, not a single pooled table, and is only comparable
-#' with figures built the same way.
-#' \code{group_effects = "both"} instead attaches a covariate structural
-#' model for the prevalence effect and is refused as any conditional model
-#' is; refit with \code{group_effects = "measurement"} to check the
-#' measurement side on its own.
+#' the sum of each group's own. Each group's table is built from its own
+#' class sizes when those differ by group. This is the test of Clogg and
+#' Goodman's (1985) simultaneous latent class models; the per-group
+#' breakdown is returned in `$by_group`. A fit whose class sizes also depend
+#' on a predictor other than the group is refused, as any conditional model
+#' is. \code{group_effects = "none"} pools the groups into one table.
 #'
 #' @section Bootstrap p-values:
 #' The chi-square p-values assume every cell of the table expects a fair
@@ -344,6 +365,9 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
     message("The fitted object does not retain its data.")
     return(NULL)
   }
+  group_gamma <- .group_only_gamma(object)
+  if (!is.null(group_gamma))
+    return(.absolute_fit_grouped(object, info, group_gamma))
   if (isTRUE(info$conditional)) {
     message("Absolute fit is not defined once covariates enter the model: a ",
             "case's implied probability depends on its covariates, so there ",
@@ -741,12 +765,30 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
 # to the empirical table and its contribution vanishes -- the same numbers a
 # dedicated complete-data path would give, without a second code path to keep
 # in sync.
-.absolute_fit_grouped <- function(object, info) {
+#
+# `group_gamma` (a G x K matrix, from .group_only_gamma()) carries each group's
+# own class sizes, for a fit whose prevalence varies by group and by nothing
+# else; group q's table is then scored at row q instead of the pooled sizes.
+# With `group_effects = "prevalence"` the items are pooled, so every group's
+# slice uses the one measurement model.
+.absolute_fit_grouped <- function(object, info, group_gamma = NULL) {
   mm <- object$mm
-  J  <- mm$n_items
-  Q  <- mm$n_blocks
-
-  slices <- .group_block_slices(object)
+  if (.is_group_blocks(object)) {
+    J      <- mm$n_items
+    Q      <- mm$n_blocks
+    slices <- .group_block_slices(object)
+  } else {
+    X   <- object$data
+    J   <- ncol(X)
+    g   <- as.integer(object$group_info$factor)
+    lvl <- levels(object$group_info$factor)
+    Q   <- length(lvl)
+    w   <- object$sample_weights %||% rep(1, nrow(X))
+    slices <- lapply(seq_len(Q), function(q) {
+      rows <- which(g == q)
+      list(X = X[rows, , drop = FALSE], w = w[rows], mm = mm, label = lvl[q])
+    })
+  }
   levels_per_col <- .longitudinal_col_levels(slices[[1L]]$mm, J)
   if (is.null(levels_per_col)) {
     message("Absolute fit requires categorical indicators throughout: there ",
@@ -792,7 +834,8 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
               "test instead.")
       return(NULL)
     }
-    st <- .mar_partition_stats(s$X, items, gamma, sat, s$w)
+    gamma_q <- if (is.null(group_gamma)) gamma else as.vector(group_gamma[q, ])
+    st <- .mar_partition_stats(s$X, items, gamma_q, sat, s$w)
 
     # st$n_patterns counts distinct MISSINGNESS patterns (the MCAR partition),
     # not distinct observed response patterns -- with no missing data that is

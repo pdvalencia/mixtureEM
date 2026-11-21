@@ -621,14 +621,57 @@ test_that("absolute_fit() on a group-varying fit still handles missing data unde
   expect_equal(nrow(af$by_group), 2L)
 })
 
-test_that("group_effects='both' is still refused as a conditional model, unchanged", {
-  sim <- .group_diag_sim(n_per_group = 100, seed = 3)
-  fit <- suppressWarnings(fit_mixture(
-    sim$X, n_classes = 2, measurement = "binary",
-    group = sim$group, group_effects = "both",
-    n_steps = 1, n_init = 2, random_state = 1))
-  expect_message(expect_null(absolute_fit(fit)), "covariates")
+# Same enumeration with each group's own class sizes (and, for a pooled-items
+# fit, the one item matrix), read from class_sizes() rather than from the
+# code under test.
+.group_brute_g2_own_sizes <- function(fit) {
+  J <- 3L
+  cells <- as.matrix(expand.grid(rep(list(0:1), J)))
+  key_cells <- apply(cells, 1, paste, collapse = "|")
+  bg <- attr(class_sizes(fit), "by_group")
+  g <- as.integer(fit$group_info$factor)
+  g2 <- 0
+  for (q in seq_along(levels(fit$group_info$factor))) {
+    gamma <- bg$proportion[bg$group == levels(fit$group_info$factor)[q]]
+    pis <- if (inherits(fit$mm, "group_blocks")) fit$mm$models[[q]]$parameters$pis
+           else fit$mm$parameters$pis
+    probs <- apply(cells, 1, function(cell) sum(vapply(seq_along(gamma), function(k)
+      gamma[k] * prod(ifelse(cell == 1, pis[k, ], 1 - pis[k, ])), numeric(1))))
+    rows <- which(g == q)
+    Xg <- if (inherits(fit$mm, "group_blocks"))
+      .strip_block_prefix(fit$data[rows, .time_block_cols(q, J), drop = FALSE])
+      else fit$data[rows, , drop = FALSE]
+    obs <- as.numeric(table(factor(apply(Xg, 1, paste, collapse = "|"),
+                                   levels = key_cells)))
+    g2 <- g2 + 2 * sum(ifelse(obs > 0, obs * log(obs / (length(rows) * probs)), 0))
+  }
+  g2
+}
+
+test_that("absolute_fit() scores 'both' and 'prevalence' fits with each group's own class sizes", {
+  sim <- .group_diag_sim(n_per_group = 300, seed = 3)
+  for (ge in c("both", "prevalence")) {
+    fit <- suppressWarnings(fit_mixture(
+      sim$X, n_classes = 2, measurement = "binary",
+      group = sim$group, group_effects = ge,
+      n_steps = 1, n_init = 3, random_state = 1, verbose = FALSE))
+    af <- absolute_fit(fit)
+    expect_equal(af$g2, .group_brute_g2_own_sizes(fit), tolerance = 1e-8)
+    expect_equal(af$df, 2L * (2^3 - 1L) - fit$metrics$n_params)
+    expect_equal(sum(af$by_group$g2), af$g2, tolerance = 1e-8)
+  }
+  # the pairwise residuals are still refused for a group-varying prevalence
   expect_message(expect_null(bivariate_residuals(fit)), "covariates")
+})
+
+test_that("a predictor besides the group still makes absolute_fit() refuse", {
+  sim <- .group_diag_sim(n_per_group = 100, seed = 3)
+  z <- data.frame(z = stats::rnorm(200))
+  fit <- suppressWarnings(fit_mixture(
+    sim$X, n_classes = 2, measurement = "binary", predictors = z,
+    group = sim$group, group_effects = "both",
+    n_steps = 1, n_init = 2, random_state = 1, verbose = FALSE))
+  expect_message(expect_null(absolute_fit(fit)), "covariates")
 })
 
 test_that("bivariate_residuals() on a group-varying fit is J x J, in item names, not J*Q x J*Q", {
