@@ -1323,6 +1323,7 @@ print.lta_model <- function(x, ...) {
     cw <- x$class_weights
     names(cw) <- .lta_class_labels(x)
     print(round(cw, 4))
+    .lta_print_chain_distal(x)
     cat("\nLatent status prevalences by occasion (whole sample):\n")
   } else {
     cat("Latent status prevalences by occasion:\n")
@@ -1857,4 +1858,30 @@ Cases whose modal status changed between the measurement model",
   if (!length(out) || any(vapply(out, is.null, logical(1)))) return(NULL)
   names(out) <- object$longitudinal$time_labels
   out
+}
+
+# The outcome on the type of change (fit_lta(distal_on = "chain")): one line
+# per outcome with its value in each class, then, for two classes and a
+# Gaussian outcome, the difference in a sentence. With `mover_stayer` the
+# last class is the stayers. "both" and the three-step's outcome print
+# nothing here; their tables are in `$distal`.
+.lta_print_chain_distal <- function(x) {
+  d <- x$mm$distal
+  if (!identical(d$on, "chain") || is.null(x$distal)) return(invisible())
+  lab <- .lta_class_labels(x)
+  cat("\nOutcome by type of change (see $distal):\n")
+  for (p in seq_along(d$type)) {
+    gauss <- d$type[p] == "gaussian"
+    v <- if (gauss) d$mean[, p] else d$prob[, p]
+    cat(sprintf("  %s %s: %s\n", d$names[p], if (gauss) "mean" else "P(1)",
+                paste(sprintf("%s %.3f", lab, v), collapse = ", ")))
+    if (length(v) != 2L || !gauss) next
+    cs <- tryCatch(outcome_contrasts(x, outcome = d$names[p], ref = 1L),
+                   error = function(e) NULL)
+    se <- if (!is.null(cs)) sprintf(" (SE %.3f)", cs$se[1]) else ""
+    who <- if (isTRUE(x$mover_stayer)) "Stayers vs movers" else
+      sprintf("%s vs %s", lab[2], lab[1])
+    cat(sprintf("  %s: difference in mean of %.3f%s.\n", who, v[2] - v[1], se))
+  }
+  invisible()
 }

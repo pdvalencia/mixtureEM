@@ -1,5 +1,28 @@
 # mixtureEM (development version)
 
+## A later outcome on the type of change in a mixture transition model
+
+* `fit_lta(n_classes = 2, distal = y, distal_on = "chain")` relates a
+  distal outcome to the latent class above the chain of statuses, the
+  person's type of change ("do people who keep moving do worse later than
+  people who stay put?"), and `mover_stayer = TRUE` with it compares movers
+  and stayers. `distal_on = "both"` lets the outcome depend on the type of
+  change and the state at the last wave together. Both are fitted in one
+  step, the outcome joining the likelihood: a Gaussian outcome gets a mean
+  and variance per class (or per class and last status), a binary one a
+  probability, and a missing value contributes nothing. `distal` carries
+  the estimates with standard errors and `outcome_contrasts()` the
+  class-versus-class differences. The default, `distal_on = "last"`, is
+  the three-step outcome on the last status and is unchanged.
+* The outcome's variances and probabilities carry the items' priors
+  (`bayes_constants$variances`, `$categorical`), centred on its own mean
+  and variance. Without them, an outcome with no real class difference can
+  make a class of a few percent of the cases whose outcome happens to
+  cluster; with them the classes stay those of the chain.
+* The reported log-likelihood equals a brute-force sum over every class
+  and status path, and the standard errors are the observed information of
+  the fitted objective (priors included).
+
 ## `prevalence_change()`: did the status shares change between occasions?
 
 * `prevalence_change(fit, from = 1, to = 3)` after `fit_lta()` gives the

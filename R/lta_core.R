@@ -37,7 +37,9 @@
     log_likelihood(mm$models[[t]], X[, .time_block_cols(t, J), drop = FALSE]))
   # A distal outcome on the three-step's last occasion (R/lta_distal.R) rides
   # in the trailing columns and adds its factor to that occasion's emission.
-  if (!is.null(mm$distal)) {
+  # An outcome on the chain class enters per class instead
+  # (.lta_distal_terms()), so it is left out here.
+  if (!is.null(mm$distal) && (mm$distal$on %||% "last") == "last") {
     Tn <- mm$n_times
     out[[Tn]] <- out[[Tn]] + .lta_distal_loglik(
       mm$distal, X[, .lta_distal_cols(mm), drop = FALSE])
@@ -443,10 +445,13 @@
     return(list(path = v$path, logp = v$logp, class = NULL))
   }
 
+  dt  <- .lta_distal_terms(state, state$data)
   per <- lapply(seq_len(C), function(c) {
     st <- .lta_class_state(state, c)
-    v  <- .lta_viterbi_one(logB, .lta_log_delta(st), .lta_log_tau(st))
+    v  <- .lta_viterbi_one(.lta_distal_logB(logB, dt, c, state$n_statuses),
+                           .lta_log_delta(st), .lta_log_tau(st))
     v$logp <- v$logp + log(pmax(state$class_weights[c], 1e-300))
+    if (!is.null(dt) && dt$on == "chain") v$logp <- v$logp + dt$L[, c]
     v
   })
   L   <- do.call(cbind, lapply(per, `[[`, "logp"))
@@ -486,15 +491,18 @@
   e_step <- function(state, keep = keep_pair) {
     if (!is.null(state$ri)) return(.lta_ri_e_step(state, X, w))
     logB <- .lta_emission_loglik(state$mm, X)
+    dt   <- .lta_distal_terms(state, X)
     es <- lapply(seq_len(C), function(c) {
       sub <- .lta_class_state(state, c)
-      .lta_forward_backward(logB, .lta_log_delta(sub, FALSE),
+      .lta_forward_backward(.lta_distal_logB(logB, dt, c, K),
+                            .lta_log_delta(sub, FALSE),
                             .lta_log_tau(sub, FALSE), w, keep_pairwise = keep)
     })
     if (C == 1L)
       return(list(es = es, post = matrix(1, n, 1L), ll = es[[1]]$ll))
 
     lp <- vapply(seq_len(C), function(c) es[[c]]$ll, numeric(n))
+    lp <- .lta_distal_lp(lp, dt)
     lp <- sweep(lp, 2, log(pmax(state$class_weights, 1e-300)), "+")
     ll <- logsumexp(lp, MARGIN = 1)
     list(es = es, post = exp(lp - ll), ll = ll)
@@ -670,11 +678,12 @@
                          weights = if (all(w == 1)) NULL else w)
     }
     # The distal outcome is never frozen: it is what step 3 estimates beside
-    # the structural block, on the last occasion's posteriors.
+    # the structural block, on the last occasion's posteriors -- or, hung on
+    # the chain class, on the class (or class x last status) posteriors.
     if (!is.null(state$mm$distal))
       state$mm$distal <- .lta_distal_mstep(
         state$mm$distal, X[, .lta_distal_cols(state$mm), drop = FALSE],
-        .lta_mixed_gamma(E, Tn, C)[[Tn]], w)
+        .lta_distal_weights(state, E), w, .lta_distal_prior(state))
   }
 
   # A random intercept is identified only up to a reflection/relabelling; fix
@@ -766,13 +775,16 @@
   C    <- state$n_classes %||% 1L
   w    <- rep(1, nrow(X))
   logB <- .lta_emission_loglik(state$mm, X)
+  dt   <- .lta_distal_terms(state, X)
   es   <- lapply(seq_len(C), function(c) {
     sub <- .lta_class_state(state, c)
-    .lta_forward_backward(logB, .lta_log_delta(sub), .lta_log_tau(sub), w)
+    .lta_forward_backward(.lta_distal_logB(logB, dt, c, state$n_statuses),
+                          .lta_log_delta(sub), .lta_log_tau(sub), w)
   })
   E <- list(es = es)
   if (C > 1L) {
     lp <- matrix(vapply(es, function(e) e$ll, numeric(nrow(X))), nrow(X))
+    lp <- .lta_distal_lp(lp, dt)
     lp <- sweep(lp, 2, log(pmax(state$class_weights, 1e-300)), "+")
     E$post <- exp(lp - logsumexp(lp, MARGIN = 1))
   }
@@ -842,6 +854,13 @@
 # needs no branch on C at all: at C == 1 there is one class and `b$c` is
 # always 1.
 .lta_par_layout <- function(state) {
+  # An outcome on the chain class is estimated beside a free measurement
+  # model: its blocks go after everything else.
+  if (.lta_distal_chain(state)) {
+    d <- state$mm$distal
+    state$mm$distal <- NULL
+    return(c(.lta_par_layout(state), .lta_distal_layout(d)))
+  }
   K  <- state$n_statuses
   Tn <- state$n_times
   C  <- state$n_classes %||% 1L
@@ -1326,12 +1345,15 @@
 
   # A mixture's per-case log-likelihood is log Σ_c π_c P(y_i | class c); each
   # class runs its own chain over the shared emissions.
+  dt <- .lta_distal_terms(st, X)
   lls <- vapply(seq_len(C), function(c) {
     sub <- .lta_class_state(st, c)
-    .lta_forward_backward(logB, log(pmax(sub$delta, 1e-300)),
+    .lta_forward_backward(.lta_distal_logB(logB, dt, c, st$n_statuses),
+                          log(pmax(sub$delta, 1e-300)),
                           lapply(sub$tau, function(m) log(pmax(m, 1e-300))),
                           st$weights_vec)$ll
   }, numeric(nrow(X)))
+  lls <- .lta_distal_lp(matrix(lls, nrow(X)), dt)
   logsumexp(sweep(lls, 2, log(pmax(st$class_weights, 1e-300)), "+"),
             MARGIN = 1)
 }
@@ -1530,6 +1552,14 @@
 .lta_prior_mass <- function(state, g, a) a * sum(1 / state$prior_statuses[g])
 
 .lta_log_prior <- function(state, X, alpha, marginals = NULL) {
+  # An outcome on the chain class carries its own prior (R/lta_distal.R),
+  # added to whatever the rest of the model prices.
+  if (.lta_distal_chain(state)) {
+    rest <- state
+    rest$mm$distal <- NULL
+    v <- .lta_log_prior(rest, X, alpha, marginals)
+    return(if (is.na(v)) v else v + .lta_distal_log_prior(state, X))
+  }
   if (!is.null(state$ri))
     return(.lta_ri_log_prior(state, X, alpha, marginals))
   # A fixed emission (the three-step's step 3) has no free measurement
@@ -2175,6 +2205,10 @@
   }
 
   state$mm <- init_params(state$mm, X, NULL)
+  # Drawn only for an outcome on the chain class, so no other fit's random
+  # stream moves.
+  if (.lta_distal_chain(state))
+    state$mm$distal <- .lta_distal_jitter(state$mm$distal, X, state$mm)
 
   if (!is.null(state$ri)) {
     J <- state$n_items

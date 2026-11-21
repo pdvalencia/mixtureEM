@@ -310,7 +310,7 @@ outcome_contrasts <- function(fit, ref = NULL,
            "fit_lta() distal outcome has none.", call. = FALSE)
     built <- .lta_distal_contrast_parts(fit, outcome)
     attr(fit, "distal_label") <- built$label
-    K <- fit$n_statuses
+    K <- built$n %||% fit$n_statuses
   } else {
     fit <- .select_distal(fit, outcome)
     K <- fit$n_components

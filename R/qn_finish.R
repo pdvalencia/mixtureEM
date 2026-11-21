@@ -995,6 +995,8 @@
 }
 
 .qn_lta_supported <- function(state) {
+  # Not taught an outcome on the chain class: EM alone climbs that model.
+  if (.lta_distal_chain(state)) return(FALSE)
   if (!is.null(state$ri) && .lta_ri_loading_free(state))
     return(.qn_lta_ri_finished(state))
   if (.qn_lta_analytic(state)) return(TRUE)

@@ -472,10 +472,11 @@
 #'   case over the statuses in proportion to its posterior; `"modal"` assigns
 #'   each case to its most likely status. The same argument, with the same
 #'   default and for the same reason, as in [`add_covariates()`].
-#' @param distal Three-step only, with `assignment = "modal"`. A distal
-#'   outcome measured after the last occasion: a vector or a data frame with
-#'   one row per case, in the rows of `indicators`. Each column is modelled by
-#'   the status at the last occasion -- a 0/1, logical or two-level factor
+#' @param distal A distal outcome measured after the last occasion: a vector
+#'   or a data frame with one row per case, in the rows of `indicators`. What
+#'   it depends on is set by `distal_on`. With the default, `distal_on =
+#'   "last"`, it is three-step only, with `assignment = "modal"`, and each
+#'   column is modelled by the status at the last occasion -- a 0/1, logical or two-level factor
 #'   column as binary with a status-specific probability, any other numeric
 #'   column as Gaussian with a status-specific mean and variance -- and is
 #'   estimated jointly with the structural model in step 3, so the outcome
@@ -484,6 +485,29 @@
 #'   The estimates, with standard errors that carry step 1's uncertainty, are
 #'   returned as `distal`; [outcome_contrasts()] gives the pairwise status
 #'   differences. `NULL` (the default) fits no outcome.
+#' @param distal_on What a `distal` outcome depends on. `"last"` (the
+#'   default) is the state at the last wave, fitted by the three-step as
+#'   described under `distal`. `"chain"` is the type of change: the latent
+#'   class above the chain of statuses in a mixture model (`n_classes >= 2`,
+#'   or `mover_stayer = TRUE`, where the classes are movers and stayers), so
+#'   the outcome answers "do people who change in this way do better or worse
+#'   later?". `"both"` lets it depend on the type of change and the state at
+#'   the last wave together, one mean (or probability) per pair. Both are
+#'   fitted in one step (`n_steps = 1`): the outcome joins the likelihood,
+#'   each column Gaussian with a mean and variance per class (per pair), or
+#'   binary with a probability per class (per pair), a missing value
+#'   contributing nothing. Its variances and probabilities carry the same
+#'   priors as the items (`bayes_constants$variances` and
+#'   `$categorical`), centred on the outcome's own mean and variance; set
+#'   both to 0 for plain maximum likelihood. Because the outcome helps define
+#'   the classes, a strong outcome can pull them towards itself; compare the
+#'   classes with and without it. The estimates are returned as `distal`,
+#'   with a `class` column (and `status` for `"both"`), and
+#'   [outcome_contrasts()] gives the class-versus-class differences (with
+#'   `mover_stayer = TRUE`, stayers versus movers). Not yet available with
+#'   covariates, groups, a random intercept, `strata`/`cluster`,
+#'   `refine_from` or `standard_errors = "robust"`; the standard errors are
+#'   the observed information of the fitted objective.
 #' @param missing_predictors What to do with a case missing a value of
 #'   `predictors_initial`, `predictors_transition`, `predictors_items` or
 #'   `predictors_random_intercept`. `"listwise"` (the default) fits the
@@ -814,6 +838,7 @@ fit_lta <- function(indicators,
                     correction = c("ML", "BCH", "none"),
                     assignment = c("proportional", "modal"),
                     distal = NULL,
+                    distal_on = c("last", "chain", "both"),
                     missing_predictors = c("listwise", "mean"),
                     residual_associations = NULL,
                     associations_equal = TRUE,
@@ -987,15 +1012,42 @@ fit_lta <- function(indicators,
          "weights are the row of the inverted classification-error table for ",
          "the status it was assigned.", call. = FALSE)
   assignment <- if (correction == "BCH") "modal" else match.arg(assignment)
-  if (!is.null(distal) && n_steps != 3L)
+  distal_on <- match.arg(distal_on)
+  if (distal_on != "last") {
+    if (is.null(distal))
+      stop("`distal_on` says what a `distal` outcome depends on; give the ",
+           "outcome in `distal`.", call. = FALSE)
+    if (n_steps != 1L)
+      stop(sprintf(paste0("`distal_on = \"%s\"` is fitted in one step ",
+                          "(`n_steps = 1`): the outcome joins the model's ",
+                          "likelihood."), distal_on), call. = FALSE)
+    if (n_classes < 2 && !isTRUE(mover_stayer))
+      stop(sprintf(paste0("`distal_on = \"%s\"` relates the outcome to the ",
+                          "type of change, which needs `n_classes >= 2` or ",
+                          "`mover_stayer = TRUE`."), distal_on), call. = FALSE)
+    bad <- c("random_intercept"      = random_intercept != "none",
+             "predictors_initial"    = !is.null(predictors_initial),
+             "predictors_transition" = !is.null(predictors_transition),
+             "predictors_items"      = !is.null(predictors_items),
+             "group"                 = !is.null(group),
+             "strata or cluster"     = !is.null(strata) || !is.null(cluster),
+             "refine_from"           = !is.null(refine_from),
+             "standard_errors = \"robust\"" = identical(standard_errors, "robust"))
+    if (any(bad))
+      stop(sprintf("`distal_on = \"%s\"` is not yet available with %s.",
+                   distal_on, paste(names(bad)[bad], collapse = ", ")),
+           call. = FALSE)
+  }
+  if (!is.null(distal) && n_steps != 3L && distal_on == "last")
     stop("`distal` applies only with `n_steps = 3`: the outcome is attached ",
          "to step 3's model of the assigned statuses.", call. = FALSE)
-  if (!is.null(distal) && assignment != "modal")
+  if (!is.null(distal) && distal_on == "last" && assignment != "modal")
     stop("`distal` needs `assignment = \"modal\"`. Proportional assignment ",
          "spreads each case over every status combination, so step 3's rows ",
          "are not cases and a case's outcome has no row to attach to.",
          call. = FALSE)
-  if (!is.null(distal) && (!is.null(strata) || !is.null(cluster)))
+  if (!is.null(distal) && distal_on == "last" &&
+      (!is.null(strata) || !is.null(cluster)))
     stop("`distal` is not yet available with `strata` or `cluster`.",
          call. = FALSE)
 
@@ -1129,6 +1181,7 @@ fit_lta <- function(indicators,
     predictors_items      <- .subset_cases(predictors_items, keep)
     predictors_random_intercept <- .subset_cases(predictors_random_intercept, keep)
     group                 <- .subset_cases(group, keep)
+    if (distal_on != "last") distal <- .subset_cases(distal, keep)
 
     warning(sprintf(
       paste0("%d case%s had no observed value on any indicator at any ",
@@ -1841,6 +1894,16 @@ fit_lta <- function(indicators,
     }
   }
 
+  # An outcome on the chain class (`distal_on`, R/lta_distal.R): trailing
+  # columns of the data, as the three-step's outcome, with one row of
+  # parameters per class or per (class, last status).
+  if (distal_on != "last") {
+    dd <- .lta_distal_prepare(distal, nrow(X))
+    X  <- cbind(X, dd$Y)
+    state$mm$distal <- .lta_distal_init_chain(
+      dd, w, if (distal_on == "chain") C else C * K, distal_on)
+  }
+
   if (!is.null(refine_from)) {
     if (!inherits(refine_from, "lta_model"))
       stop("`refine_from` must be a model fitted by fit_lta().", call. = FALSE)
@@ -2495,6 +2558,8 @@ fit_lta <- function(indicators,
     }
   }
 
+  if (.lta_distal_chain(best)) best$distal <- .lta_distal_table(best)
+
   # Recorded on the object as well as warned about: a warning is transient, and
   # someone reading a saved fit months later should still be able to see it.
   collapsed <- .lta_collapsed_classes(best)
@@ -2828,6 +2893,9 @@ fit_lta <- function(indicators,
   # A distal outcome beside a fixed emission is estimated, and counts.
   n_mm <- if (isTRUE(state$mm_fixed))
     .lta_distal_n_params(state$mm$distal) else n_parameters(state$mm)
+  # An outcome on the chain class is estimated beside the items.
+  if (.lta_distal_chain(state))
+    n_mm <- n_mm + .lta_distal_n_params(state$mm$distal)
 
   # A different number of statuses at each occasion: the padded statuses' item
   # parameters touch no data (R/lta_unequal.R).
@@ -3119,6 +3187,16 @@ fit_lta <- function(indicators,
   state$tau_allowed_c <- lapply(state$tau_allowed_c, perm_mats)
   state$gamma <- lapply(state$gamma, function(g) g[, ord, drop = FALSE])
   state$xi    <- perm_mats(state$xi)
+  # An outcome on (class, last status) has a row per pair, status fastest
+  # (R/lta_distal.R): its rows follow the statuses within each class. Left
+  # unpermuted, the outcome's numbers sat on the other status and the fit no
+  # longer reproduced its own log-likelihood.
+  if (identical(state$mm$distal$on, "both")) {
+    rows <- as.vector(outer(ord, (seq_len(C) - 1L) * K, "+"))
+    for (nm in c("mean", "var", "prob"))
+      if (!is.null(state$mm$distal[[nm]]))
+        state$mm$distal[[nm]] <- state$mm$distal[[nm]][rows, , drop = FALSE]
+  }
   # A random intercept's own measurement parameters ARE the measurement model;
   # the `pis` permuted below is only their integral over the nodes. Permuting
   # `pis` and leaving them where they were leaves the fit carrying two
@@ -3179,7 +3257,10 @@ fit_lta <- function(indicators,
 # `alpha` is the fit's `smoothing`, which the curvature of the objective needs.
 .lta_standard_errors <- function(state, X, robust = FALSE, step1 = NULL,
                                  alpha = 0, n_cores = 1L, opg = FALSE) {
-  sc <- .lta_score_matrix(state, X)
+  # An outcome on the chain class: the score blocks are the rest of the
+  # model's, the outcome's appended below with the whole vector's curvature.
+  sc <- .lta_score_matrix(if (.lta_distal_chain(state)) {
+    st <- state; st$mm$distal <- NULL; st } else state, X)
   if (is.null(sc)) return(NULL)
   S <- sc$S; blocks <- sc$blocks; conditional <- sc$conditional
   w <- state$weights_vec
@@ -3194,8 +3275,21 @@ fit_lta <- function(indicators,
     par    <- .lta_par_pack(state, layout)
     n_d    <- .lta_distal_n_params(state$mm$distal)
     if (length(par) != ncol(S) + n_d) return(NULL)
+    # An outcome on the chain class is part of a one-step fit whose objective
+    # carries the priors, so its curvature is that objective's, Hd + Hp, the
+    # package's default for every other one-step LTA (below); the prior off,
+    # it is the plain observed information. Step 3's outcome has no prior.
+    chain_d <- .lta_distal_chain(state)
+    marg <- if (chain_d) tryCatch(.lta_prior_marginals(state, X),
+                                  error = function(e) NULL)
+    prior_at <- function(v) {
+      if (!chain_d) return(0)
+      lp <- .lta_log_prior(.lta_par_unpack(v, state, layout), X, alpha, marg)
+      if (is.na(lp)) 0 else lp
+    }
     H <- .step1_fd_hessian(
-      function(v) sum(w * .lta_ll_case(state, X, v, layout)), par)
+      function(v) sum(w * .lta_ll_case(state, X, v, layout)) + prior_at(v),
+      par)
     V <- .psd_pinv(-H)
     V <- (V + t(V)) / 2
     pos <- ncol(S)
@@ -3767,7 +3861,11 @@ fit_lta <- function(indicators,
 # has to decide deliberately whether it supports the polish, not just the
 # packing.
 .lta_scores_full <- function(state) {
-  .lta_scores_supported(state) && .lta_families_packable(state)
+  # The score blocks know nothing of an outcome on the chain class, so a fit
+  # with one is left where EM put it rather than polished on a gradient that
+  # omits a term (R/lta_distal.R).
+  .lta_scores_supported(state) && .lta_families_packable(state) &&
+    !.lta_distal_chain(state)
 }
 
 # Every item family is one the packing knows. A nominal emission held fixed

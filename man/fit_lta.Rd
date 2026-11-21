@@ -56,6 +56,7 @@ fit_lta(
   correction = c("ML", "BCH", "none"),
   assignment = c("proportional", "modal"),
   distal = NULL,
+  distal_on = c("last", "chain", "both"),
   missing_predictors = c("listwise", "mean"),
   residual_associations = NULL,
   associations_equal = TRUE,
@@ -544,10 +545,10 @@ case over the statuses in proportion to its posterior; \code{"modal"} assigns
 each case to its most likely status. The same argument, with the same
 default and for the same reason, as in \code{\link[=add_covariates]{add_covariates()}}.}
 
-\item{distal}{Three-step only, with \code{assignment = "modal"}. A distal
-outcome measured after the last occasion: a vector or a data frame with
-one row per case, in the rows of \code{indicators}. Each column is modelled by
-the status at the last occasion -- a 0/1, logical or two-level factor
+\item{distal}{A distal outcome measured after the last occasion: a vector
+or a data frame with one row per case, in the rows of \code{indicators}. What
+it depends on is set by \code{distal_on}. With the default, \code{distal_on = "last"}, it is three-step only, with \code{assignment = "modal"}, and each
+column is modelled by the status at the last occasion -- a 0/1, logical or two-level factor
 column as binary with a status-specific probability, any other numeric
 column as Gaussian with a status-specific mean and variance -- and is
 estimated jointly with the structural model in step 3, so the outcome
@@ -556,6 +557,30 @@ informs the last occasion's posteriors and the transitions (Vermunt,
 The estimates, with standard errors that carry step 1's uncertainty, are
 returned as \code{distal}; \code{\link[=outcome_contrasts]{outcome_contrasts()}} gives the pairwise status
 differences. \code{NULL} (the default) fits no outcome.}
+
+\item{distal_on}{What a \code{distal} outcome depends on. \code{"last"} (the
+default) is the state at the last wave, fitted by the three-step as
+described under \code{distal}. \code{"chain"} is the type of change: the latent
+class above the chain of statuses in a mixture model (\code{n_classes >= 2},
+or \code{mover_stayer = TRUE}, where the classes are movers and stayers), so
+the outcome answers "do people who change in this way do better or worse
+later?". \code{"both"} lets it depend on the type of change and the state at
+the last wave together, one mean (or probability) per pair. Both are
+fitted in one step (\code{n_steps = 1}): the outcome joins the likelihood,
+each column Gaussian with a mean and variance per class (per pair), or
+binary with a probability per class (per pair), a missing value
+contributing nothing. Its variances and probabilities carry the same
+priors as the items (\code{bayes_constants$variances} and
+\verb{$categorical}), centred on the outcome's own mean and variance; set
+both to 0 for plain maximum likelihood. Because the outcome helps define
+the classes, a strong outcome can pull them towards itself; compare the
+classes with and without it. The estimates are returned as \code{distal},
+with a \code{class} column (and \code{status} for \code{"both"}), and
+\code{\link[=outcome_contrasts]{outcome_contrasts()}} gives the class-versus-class differences (with
+\code{mover_stayer = TRUE}, stayers versus movers). Not yet available with
+covariates, groups, a random intercept, \code{strata}/\code{cluster},
+\code{refine_from} or \code{standard_errors = "robust"}; the standard errors are
+the observed information of the fitted objective.}
 
 \item{missing_predictors}{What to do with a case missing a value of
 \code{predictors_initial}, \code{predictors_transition}, \code{predictors_items} or
