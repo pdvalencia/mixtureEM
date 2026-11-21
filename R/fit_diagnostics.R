@@ -903,9 +903,8 @@ print.absolute_fit <- function(x, ...) {
   cat("=========================================================\n")
   if (!is.null(x$n_groups))
     cat(sprintf(paste0(
-      "Multiple-group fit: %d groups, %d cells each -- see `$by_group` for ",
-      "the per-group breakdown. This is a within-package diagnostic, the ",
-      "sum of per-group tables rather than a single pooled table.\n"),
+      "Multiple-group fit: %d groups of %d cells, one table per group,\n",
+      "summed (per group in `$by_group`).\n"),
       x$n_groups, x$n_cells / x$n_groups))
   if (isTRUE(x$mar))
     cat("Missing data: statistics computed under MAR, by comparing\n",

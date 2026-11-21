@@ -272,3 +272,176 @@
 #' # Mastery rises from occasion to occasion, and in the order of the skills
 #' round(colMeans(ecls_reading[, -1]), 2)
 "ecls_reading"
+
+#' Coleman's "leading crowd" panel: high-school boys asked twice
+#'
+#' The answers of 3,398 high-school boys to the same two questions in
+#' October 1957 and again in May 1958 (Coleman, 1964). One question asks
+#' whether the boy is a member of the "leading crowd" at his school; the
+#' other asks whether he agrees that joining it means going against one's
+#' principles. Goodman (1974) used the table to show latent class models
+#' with one and with two latent variables, and Hagenaars (1988) to show
+#' direct effects between indicators. With four yes/no items it is the
+#' smallest real table on which a one-class-variable model fails clearly and
+#' a model with two class variables, membership and attitude, fits.
+#'
+#' @format A data frame with 3,398 rows (boys) and 4 columns, each coded 1 =
+#'   yes, 0 = no:
+#' \describe{
+#'   \item{member_1957}{Is a member of the leading crowd (October 1957).}
+#'   \item{principles_1957}{Agrees that "if a fellow wants to be a part of
+#'     the leading crowd around here, he sometimes has to go against his
+#'     principles" (October 1957).}
+#'   \item{member_1958}{As `member_1957`, May 1958.}
+#'   \item{principles_1958}{As `principles_1957`, May 1958.}
+#' }
+#' There are no missing values. The published table codes the principles
+#' item 1 = no, 2 = yes; it is recoded here so that every column counts a
+#' "yes".
+#'
+#' @section Published fits:
+#' Rebuilt from the published counts, the table reproduces them: one latent
+#' variable with two classes gives \eqn{L^2} = 249.50 and \eqn{X^2} = 251.17
+#' on 6 df; two two-class latent variables, membership measured by the two
+#' `member_*` items and attitude by the two `principles_*` items, give
+#' \eqn{L^2} = 1.27 on 4 df (Hagenaars, 1988, Tables 1 and 3), both with
+#' the priors switched off.
+#'
+#' @source Coleman, J. S. (1964). \emph{Introduction to Mathematical
+#'   Sociology}. Free Press. Table 5.12, boys only, as printed in Hagenaars
+#'   (1988), Table 1. See `data-raw/leading_crowd.R`.
+#'
+#' @references Goodman, L. A. (1974). The analysis of systems of qualitative
+#'   variables when some of the variables are unobservable. Part I: A
+#'   modified latent structure approach. \emph{American Journal of
+#'   Sociology}, \emph{79}(5), 1179-1259. \doi{10.1086/225676}
+#'
+#'   Hagenaars, J. A. (1988). Latent structure models with direct effects
+#'   between indicators: Local dependence models. \emph{Sociological Methods
+#'   & Research}, \emph{16}(3), 379-405. \doi{10.1177/0049124188016003002}
+#'
+#' @examples
+#' data(leading_crowd)
+#' \donttest{
+#' # One class variable does not account for the four answers ...
+#' one <- fit_mixture(leading_crowd, n_classes = 2, measurement = "binary",
+#'                    random_state = 1, n_cores = 1)
+#' absolute_fit(one)
+#' # ... two (membership and attitude) do
+#' two <- fit_joint_classes(leading_crowd[c("member_1957", "member_1958")],
+#'                          leading_crowd[c("principles_1957", "principles_1958")],
+#'                          random_state = 1, n_cores = 1)
+#' }
+"leading_crowd"
+
+#' House building as a political problem: a two-wave Dutch panel
+#'
+#' The answers of 1,185 Dutch respondents, in November and again in December
+#' 1970, to two questions about house building (Hagenaars, 1988). The first
+#' was open: which problems should a new government attend to first? It is
+#' scored 1 when the respondent named house building. The second came soon
+#' after in the same interview. The respondent was given seven coins to
+#' divide among ten listed problems as if minister of finance, and it is
+#' scored 1 when house building got at least two. The open question and the
+#' coin task measure two related latent variables. Answering the open
+#' question first can push the coin answer the same way within an
+#' interview, which is a classic case of a residual association between two
+#' items.
+#'
+#' @format A data frame with 1,185 rows (respondents) and 4 columns, each
+#'   coded 1 = yes, 0 = no:
+#' \describe{
+#'   \item{open_nov70}{Named house building as an important problem, open
+#'     question (November 1970).}
+#'   \item{coins_nov70}{Gave house building at least two of seven coins
+#'     (November 1970).}
+#'   \item{open_dec70}{As `open_nov70`, December 1970.}
+#'   \item{coins_dec70}{As `coins_nov70`, December 1970.}
+#' }
+#' There are no missing values.
+#'
+#' @section Published fits:
+#' Two two-class latent variables, the open question's (`open_*`) and the
+#' coin task's (`coins_*`), associated with each other, give \eqn{L^2} =
+#' 45.37 on 4 df (Hagenaars, 1988, Table 4). Rebuilt from the published
+#' counts, the table reproduces it, with the priors switched off. Hagenaars
+#' traces the misfit to the November pair: a direct effect between
+#' `open_nov70` and `coins_nov70` brings \eqn{L^2} to 1.67 on 3 df.
+#'
+#' @source Hagenaars (1988), Table 4, from a seven-wave Dutch panel study.
+#'   See `data-raw/house_building.R`.
+#'
+#' @references Hagenaars, J. A. (1988). Latent structure models with direct
+#'   effects between indicators: Local dependence models. \emph{Sociological
+#'   Methods & Research}, \emph{16}(3), 379-405.
+#'   \doi{10.1177/0049124188016003002}
+#'
+#' @examples
+#' data(house_building)
+#' \donttest{
+#' fit <- fit_joint_classes(house_building[c("open_nov70", "open_dec70")],
+#'                          house_building[c("coins_nov70", "coins_dec70")],
+#'                          random_state = 1, n_cores = 1)
+#' }
+"house_building"
+
+#' Abortion, euthanasia and premarital sex: General Social Survey 1978 and 1983
+#'
+#' Three attitude items from the 1978 and 1983 General Social Surveys, as
+#' analysed by McCutcheon (1987) to ask whether opposition to abortion
+#' reflects a conservative sexual morality, "pro-life" values, or both, and
+#' whether the answer changed between the two years. Two of the items have
+#' more than two categories, and the survey year makes it a two-group table,
+#' so it is a compact case for a multiple-group latent class analysis with
+#' polytomous items.
+#'
+#' @format A data frame with 2,762 rows (respondents; 1,373 in 1978 and
+#'   1,389 in 1983) and 4 columns:
+#' \describe{
+#'   \item{year}{Factor, survey year: `"1978"`, `"1983"`.}
+#'   \item{abortion}{Whether a woman should be able to obtain a legal
+#'     abortion. 1 = not even after rape, 2 = after rape but not for any
+#'     reason, 3 = for any reason.}
+#'   \item{euthanasia}{"When a person has a disease that cannot be cured, do
+#'     you think doctors should be allowed by law to end the patient's life
+#'     by some painless means if the patient and his family request it?"
+#'     1 = yes, 2 = no.}
+#'   \item{premarital}{"If a man and woman have sex relations before
+#'     marriage, do you think it is ..." 1 = always wrong, 2 = almost always
+#'     wrong, 3 = wrong only sometimes, 4 = not wrong at all.}
+#' }
+#' `abortion` combines the survey's items on abortion after rape (ABRAPE)
+#' and for any reason (ABANY). Following McCutcheon, the ten respondents
+#' (five each year) who approved of abortion for any reason but not after
+#' rape are dropped, as is anyone missing an item. There are no missing
+#' values.
+#'
+#' @section Published fits:
+#' The table built from the survey files equals McCutcheon's Table 1 in
+#' every cell. With the classes free to differ between the years, two
+#' classes give \eqn{L^2} = 83.17 on 20 df, as printed; three classes give
+#' 15.91 on 6 df (printed: 15.96 on 9 df, counting three probabilities
+#' estimated at zero as extra degrees of freedom); three classes with the
+#' abortion item held equal across the years give 19.90 on 12 df (printed:
+#' 19.91 on 15). All are fitted with the priors switched off.
+#'
+#' @source NORC at the University of Chicago. General Social Survey, 1978
+#'   and 1983, \url{https://gss.norc.org/}. Rebuilt from the single-year
+#'   public files by `data-raw/abortion_attitudes.R`.
+#'
+#' @references McCutcheon, A. L. (1987). Sexual morality, pro-life values,
+#'   and attitudes toward abortion: A simultaneous latent structure analysis
+#'   for 1978-1983. \emph{Sociological Methods & Research}, \emph{16}(2),
+#'   256-275. \doi{10.1177/0049124187016002003}
+#'
+#' @examples
+#' data(abortion_attitudes)
+#' with(abortion_attitudes, table(abortion, year))
+#' \donttest{
+#' fit <- fit_mixture(abortion_attitudes[c("abortion", "euthanasia",
+#'                                         "premarital")],
+#'                    n_classes = 3, measurement = "categorical",
+#'                    group = abortion_attitudes$year, n_steps = 1,
+#'                    random_state = 1, n_cores = 1)
+#' }
+"abortion_attitudes"

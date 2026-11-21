@@ -85,6 +85,7 @@ m_free
 #> Classes Estimated  : 5
 #> Estimation Method  : 1-step
 #> Converged          : TRUE (in 73 iterations)
+#> Observations       : 13840 (3802 incomplete, FIML)
 #> Missing Data       : 7186 / 166080 cells (4.3%) in 12 items — FIML (MAR assumption)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -48032.86
@@ -351,6 +352,173 @@ almost nothing to freeze. The all-classes restriction from the previous section
 (dG2 = 624.8, df = 12, against the book's 625.5) is the sum of a similar idea
 applied to every class's share at once, not to each one separately.
 
+## A second example: items with more than two answers
+
+The same ladder works when the items have more than two categories, and a
+small table shows every rung clearly. McCutcheon (1987) asked whether
+Americans who oppose abortion do so out of a conservative sexual morality,
+out of "pro-life" values, or both, and whether the answer changed between the
+1978 and 1983 General Social Surveys. `abortion_attitudes` rebuilds his
+table from the survey files: `abortion` has three categories (not even after
+rape, after rape only, for any reason), `euthanasia` two and `premarital`
+four.
+
+
+``` r
+data(abortion_attitudes)
+att  <- abortion_attitudes[c("abortion", "euthanasia", "premarital")]
+year <- abortion_attitudes$year
+table(year)
+#> year
+#> 1978 1983 
+#> 1373 1389
+```
+
+The fits below switch the priors off (`bayes_constants`), so that their
+\(L^2\) values can be compared with the ones McCutcheon printed. Start with
+classes that are free to differ between the years in every respect, Clogg
+and Goodman's heterogeneous model, with two and then three classes:
+
+
+``` r
+no_prior <- list(categorical = 0, latent = 0)
+het <- lapply(2:3, function(k)
+  fit_mixture(att, n_classes = k, measurement = "categorical",
+              group = year, group_effects = "both", n_steps = 1,
+              bayes_constants = no_prior, n_init = 50, random_state = 1))
+absolute_fit(het[[1]])
+#> =========================================================
+#>                   ABSOLUTE FIT                           
+#> =========================================================
+#> Multiple-group fit: 2 groups of 24 cells, one table per group,
+#> summed (per group in `$by_group`).
+#> Table: 48 cells, 48 observed response patterns
+#> Free parameters: 26   df: 20
+#> 
+#> Statistic               Value    p-value
+#> ---------------------------------------- 
+#> L-squared             83.1651     0.0000
+#> X-squared             80.4072     0.0000
+#> Cressie-Read          81.0574     0.0000
+#> Dissimilarity          0.0710           
+#> =========================================================
+absolute_fit(het[[2]])
+#> =========================================================
+#>                   ABSOLUTE FIT                           
+#> =========================================================
+#> Multiple-group fit: 2 groups of 24 cells, one table per group,
+#> summed (per group in `$by_group`).
+#> Table: 48 cells, 48 observed response patterns
+#> Free parameters: 40   df: 6
+#> 
+#> Statistic               Value    p-value
+#> ---------------------------------------- 
+#> L-squared             15.9120     0.0142
+#> X-squared             15.4172     0.0172
+#> Cressie-Read          15.5268     0.0165
+#> Dissimilarity          0.0228           
+#> =========================================================
+```
+
+`absolute_fit()` compares each year's observed table with the one the model
+implies for that year, so a two-group model has two tables of 24 cells. Two
+classes per year leave a large misfit, \(L^2\) = 83.17 on 20 df, which is
+McCutcheon's figure. Three classes fit: \(L^2\) = 15.91 on 6 df. McCutcheon
+printed 15.96 on 9 df. The 0.05 difference in \(L^2\) is small, and it is not
+a missed peak: most starts reach the solution above. The df gap is a
+convention. Three of the three-class model's probabilities are
+estimated at exactly zero, and the convention of the time added one degree of
+freedom back for each. `absolute_fit()` counts the parameters the model has,
+so it reports 6.
+
+The next question is McCutcheon's: are the three classes the same kinds of
+people in both years, at least as far as abortion goes?
+`group_invariant_items` holds the abortion item's probabilities equal across
+the years and leaves everything else free:
+
+
+``` r
+abortion_same <- fit_mixture(att, n_classes = 3, measurement = "categorical",
+                             group = year, group_effects = "both",
+                             group_invariant_items = "abortion", n_steps = 1,
+                             bayes_constants = no_prior, n_init = 50,
+                             random_state = 1)
+lr_test(abortion_same, het[[2]])
+#> 
+#> Likelihood-ratio test for nested models
+#> ---------------------------------------------------------
+#>   Restricted : LL =   -7784.3677   parameters = 34
+#>   Full       : LL =   -7782.3760   parameters = 40
+#>   -2 x diff  : 3.9833   df = 6   p = 0.6789
+#>   The restriction is not rejected; prefer the more parsimonious model.
+```
+
+The restriction costs almost nothing (\(L^2\) rises from 15.91 to 19.90 on 6
+more df; McCutcheon has 19.91). The three classes mean the same thing about
+abortion in 1978 and in 1983:
+
+
+``` r
+measurement_summary(abortion_same)
+#> =========================================================
+#>              MEASUREMENT MODEL PARAMETERS                
+#> =========================================================
+#> 
+#> Categorical Probabilities: G1
+#> Indicator            | Class 1 | Class 2 | Class 3
+#> -------------------------------------------------- 
+#> abortion (Cat 1)     |   0.044 |   0.038 |   0.588
+#> abortion (Cat 2)     |   0.376 |   0.688 |   0.412
+#> abortion (Cat 3)     |   0.580 |   0.274 |   0.000
+#> euthanasia (Cat 1)   |   0.826 |   0.611 |   0.205
+#> euthanasia (Cat 2)   |   0.174 |   0.389 |   0.795
+#> premarital (Cat 1)   |   0.000 |   0.428 |   0.619
+#> premarital (Cat 2)   |   0.021 |   0.222 |   0.121
+#> premarital (Cat 3)   |   0.174 |   0.324 |   0.084
+#> premarital (Cat 4)   |   0.804 |   0.026 |   0.176
+#> 
+#> Categorical Probabilities: G2
+#> Indicator            | Class 1 | Class 2 | Class 3
+#> -------------------------------------------------- 
+#> abortion (Cat 1)     |   0.044 |   0.038 |   0.588
+#> abortion (Cat 2)     |   0.376 |   0.688 |   0.412
+#> abortion (Cat 3)     |   0.580 |   0.274 |   0.000
+#> euthanasia (Cat 1)   |   0.853 |   0.700 |   0.290
+#> euthanasia (Cat 2)   |   0.147 |   0.300 |   0.710
+#> premarital (Cat 1)   |   0.000 |   0.391 |   0.612
+#> premarital (Cat 2)   |   0.026 |   0.208 |   0.072
+#> premarital (Cat 3)   |   0.302 |   0.229 |   0.150
+#> premarital (Cat 4)   |   0.672 |   0.172 |   0.167
+#> 
+#> The Overall column, holding the observed marginal for each item, is omitted above: this fit either does not store its raw indicators - in which case refitting with the current version enables it - or holds item parameters that cannot be matched to them by name, as a multiple-group measurement model does.
+#> 
+#> At the boundary: abortion in class 3 (G1); premarital in class 1 (G1); abortion in class 3 (G2); premarital in class 1 (G2). These probabilities have run to 0 or 1, so the class is defined partly by an item every case in it gives the same answer to, and their standard errors are not interpretable. There are two ways on: read it substantively, since an item every member of a class answers identically is often the finding rather than a fault; or, if that parameter needs a standard error, refit with a stronger prior than the default of 1 - `bayes_constants = list(categorical = 2)` - which holds the estimate off the edge at the cost of shrinking it slightly toward the item's marginal.
+#> =========================================================
+attr(class_sizes(abortion_same), "by_group")
+#>   group class proportion n_expected n_modal
+#> 1  1978     1  0.4257904   584.6102     591
+#> 2  1983     1  0.4649199   645.7738     794
+#> 3  1978     2  0.3397970   466.5413     462
+#> 4  1983     2  0.2992262   415.6252     298
+#> 5  1978     3  0.2344126   321.8485     320
+#> 6  1983     3  0.2358539   327.6011     297
+```
+
+The classes are McCutcheon's three. The largest is pro-choice: almost
+nobody in it opposes abortion after rape, most approve it for any reason, and
+most say premarital sex is not wrong at all. The smallest opposes abortion
+for any reason and most of its members oppose it even after rape. It also
+says premarital sex is always wrong and is the least willing to allow
+euthanasia. In between is a class that accepts abortion after rape but not
+for any reason. This is McCutcheon's point: neither a simple pro-life versus
+pro-choice split nor sexual morality alone describes the public. The summary
+also flags probabilities at the boundary. Those are findings here, not faults:
+no one in the pro-choice class says premarital sex is always wrong.
+
+McCutcheon went on to hold more of the items, and one class's size, equal
+across the years. The test is the same `lr_test()` against the model one rung
+up.
+
 ## References
 
 Clogg, C. C., & Goodman, L. A. (1985). Simultaneous latent structure analysis in
@@ -368,3 +536,7 @@ Kankaraš, M., Moors, G., & Vermunt, J. K. (2011). Testing for measurement
 invariance with latent class analysis. In E. Davidov, P. Schmidt, & J. Billiet
 (Eds.), *Cross-cultural analysis: Methods and applications* (pp. 359-384).
 Routledge.
+
+McCutcheon, A. L. (1987). Sexual morality, pro-life values, and attitudes
+toward abortion: A simultaneous latent structure analysis for 1978-1983.
+*Sociological Methods & Research*, *16*(2), 256-275.

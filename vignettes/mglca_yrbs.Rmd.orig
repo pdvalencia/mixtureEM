@@ -272,6 +272,88 @@ almost nothing to freeze. The all-classes restriction from the previous section
 (dG2 = 624.8, df = 12, against the book's 625.5) is the sum of a similar idea
 applied to every class's share at once, not to each one separately.
 
+## A second example: items with more than two answers
+
+The same ladder works when the items have more than two categories, and a
+small table shows every rung clearly. McCutcheon (1987) asked whether
+Americans who oppose abortion do so out of a conservative sexual morality,
+out of "pro-life" values, or both, and whether the answer changed between the
+1978 and 1983 General Social Surveys. `abortion_attitudes` rebuilds his
+table from the survey files: `abortion` has three categories (not even after
+rape, after rape only, for any reason), `euthanasia` two and `premarital`
+four.
+
+```{r gss-data}
+data(abortion_attitudes)
+att  <- abortion_attitudes[c("abortion", "euthanasia", "premarital")]
+year <- abortion_attitudes$year
+table(year)
+```
+
+The fits below switch the priors off (`bayes_constants`), so that their
+\(L^2\) values can be compared with the ones McCutcheon printed. Start with
+classes that are free to differ between the years in every respect, Clogg
+and Goodman's heterogeneous model, with two and then three classes:
+
+```{r gss-heterogeneous, cache = TRUE}
+no_prior <- list(categorical = 0, latent = 0)
+het <- lapply(2:3, function(k)
+  fit_mixture(att, n_classes = k, measurement = "categorical",
+              group = year, group_effects = "both", n_steps = 1,
+              bayes_constants = no_prior, n_init = 50, random_state = 1))
+absolute_fit(het[[1]])
+absolute_fit(het[[2]])
+```
+
+`absolute_fit()` compares each year's observed table with the one the model
+implies for that year, so a two-group model has two tables of 24 cells. Two
+classes per year leave a large misfit, \(L^2\) = 83.17 on 20 df, which is
+McCutcheon's figure. Three classes fit: \(L^2\) = 15.91 on 6 df. McCutcheon
+printed 15.96 on 9 df. The 0.05 difference in \(L^2\) is small, and it is not
+a missed peak: most starts reach the solution above. The df gap is a
+convention. Three of the three-class model's probabilities are
+estimated at exactly zero, and the convention of the time added one degree of
+freedom back for each. `absolute_fit()` counts the parameters the model has,
+so it reports 6.
+
+The next question is McCutcheon's: are the three classes the same kinds of
+people in both years, at least as far as abortion goes?
+`group_invariant_items` holds the abortion item's probabilities equal across
+the years and leaves everything else free:
+
+```{r gss-partial, cache = TRUE}
+abortion_same <- fit_mixture(att, n_classes = 3, measurement = "categorical",
+                             group = year, group_effects = "both",
+                             group_invariant_items = "abortion", n_steps = 1,
+                             bayes_constants = no_prior, n_init = 50,
+                             random_state = 1)
+lr_test(abortion_same, het[[2]])
+```
+
+The restriction costs almost nothing (\(L^2\) rises from 15.91 to 19.90 on 6
+more df; McCutcheon has 19.91). The three classes mean the same thing about
+abortion in 1978 and in 1983:
+
+```{r gss-classes}
+measurement_summary(abortion_same)
+attr(class_sizes(abortion_same), "by_group")
+```
+
+The classes are McCutcheon's three. The largest is pro-choice: almost
+nobody in it opposes abortion after rape, most approve it for any reason, and
+most say premarital sex is not wrong at all. The smallest opposes abortion
+for any reason and most of its members oppose it even after rape. It also
+says premarital sex is always wrong and is the least willing to allow
+euthanasia. In between is a class that accepts abortion after rape but not
+for any reason. This is McCutcheon's point: neither a simple pro-life versus
+pro-choice split nor sexual morality alone describes the public. The summary
+also flags probabilities at the boundary. Those are findings here, not faults:
+no one in the pro-choice class says premarital sex is always wrong.
+
+McCutcheon went on to hold more of the items, and one class's size, equal
+across the years. The test is the same `lr_test()` against the model one rung
+up.
+
 ## References
 
 Clogg, C. C., & Goodman, L. A. (1985). Simultaneous latent structure analysis in
@@ -289,3 +371,7 @@ Kankaraš, M., Moors, G., & Vermunt, J. K. (2011). Testing for measurement
 invariance with latent class analysis. In E. Davidov, P. Schmidt, & J. Billiet
 (Eds.), *Cross-cultural analysis: Methods and applications* (pp. 359-384).
 Routledge.
+
+McCutcheon, A. L. (1987). Sexual morality, pro-life values, and attitudes
+toward abortion: A simultaneous latent structure analysis for 1978-1983.
+*Sociological Methods & Research*, *16*(2), 256-275.

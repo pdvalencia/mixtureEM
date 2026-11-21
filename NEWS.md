@@ -1,5 +1,23 @@
 # mixtureEM (development version)
 
+## Three classic tables as datasets
+
+* `leading_crowd` is Coleman's (1964) two-wave panel of 3,398 high-school
+  boys, the table Goodman (1974) used for latent class models with one and
+  with two latent variables. `house_building` is Hagenaars's (1988) two-wave
+  Dutch panel of 1,185 respondents, the standard example of a residual
+  association between two items (an open question and a coin task answered
+  in the same interview). `abortion_attitudes` is McCutcheon's (1987)
+  sample of 2,762 respondents to the 1978 and 1983 General Social Surveys
+  (abortion, euthanasia and premarital sex, with survey year as the group),
+  rebuilt from the survey files. It equals the printed table in every cell.
+* Each help page lists the published fits the data reproduce with the priors
+  switched off: L² 249.50 and 1.27 for Coleman's one and two latent
+  variables, 45.37 for house building's two, and 83.17 and 15.91 for
+  McCutcheon's two and three classes per year.
+  `vignette("mglca_yrbs")` gains a section on the McCutcheon table: items
+  with more than two categories, and an item held equal across the years.
+
 ## `absolute_fit()` on multiple-group fits whose class sizes differ by group
 
 * `absolute_fit()` used to refuse a one-step `group_effects = "both"` or
