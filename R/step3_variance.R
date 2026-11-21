@@ -655,6 +655,9 @@ NULL
 # Full step-one parameter vector: the measurement model followed by the K-1
 # free class weights on the log-ratio scale.
 .step1_pack <- function(model_state) {
+  # A mixture LTA's chain classes (R/lta_stepwise.R): its whole packed vector,
+  # class weights included.
+  if (inherits(model_state$mm, "lta_frozen")) return(model_state$mm$par)
   pm <- .step1_pack_mm(model_state$mm)
   if (is.null(pm)) return(NULL)
   wts <- pmax(model_state$weights, 1e-12)
@@ -662,6 +665,8 @@ NULL
 }
 
 .step1_unpack <- function(model_state, par) {
+  if (inherits(model_state$mm, "lta_frozen"))
+    return(.lta_frozen_unpack(model_state, par))
   K  <- model_state$n_components
   nm <- length(par) - (K - 1L)
   model_state$mm <- .step1_unpack_mm(model_state$mm, par[seq_len(nm)])

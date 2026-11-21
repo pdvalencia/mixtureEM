@@ -507,7 +507,23 @@
 #'   `mover_stayer = TRUE`, stayers versus movers). Not yet available with
 #'   covariates, groups, a random intercept, `strata`/`cluster`,
 #'   `refine_from` or `standard_errors = "robust"`; the standard errors are
-#'   the observed information of the fitted objective.
+#'   the observed information of the fitted objective. To keep the classes
+#'   where the model without the outcome puts them, fit it without `distal`
+#'   and call [add_outcome()] on it, with the same `distal_on`;
+#'   `n_steps = 3` (BCH or ML) or `2` (the two-step) here does exactly that.
+#'   **Which to use.** In simulation (two statuses, three occasions) the
+#'   one-step estimated the difference between types of change best: the
+#'   items alone often place the line between movers and non-movers
+#'   wrongly, the stepwise estimates were pulled towards zero, and no
+#'   correction for misclassification restores a class step 1 did not find.
+#'   But when the outcome did not differ at all, the one-step called a
+#'   difference significant 22% of the time at the 5% level, against 1-4%
+#'   for the stepwise routes, because it can split people by outcome noise.
+#'   So estimate with the one-step and confirm with the stepwise route: if
+#'   the one-step's class sizes have moved away from those of the model
+#'   without the outcome, or the stepwise difference is near zero, treat
+#'   the difference as unconfirmed. With `mover_stayer = TRUE` the classes
+#'   are fixed by the model and both routes were accurate.
 #' @param missing_predictors What to do with a case missing a value of
 #'   `predictors_initial`, `predictors_transition`, `predictors_items` or
 #'   `predictors_random_intercept`. `"listwise"` (the default) fits the
@@ -1002,12 +1018,17 @@ fit_lta <- function(indicators,
   if (n_steps != 3L && (!missing(correction) || !missing(assignment)))
     stop("`correction` and `assignment` apply only with `n_steps = 3`.",
          call. = FALSE)
+  # Read before match.arg() below assigns them: an outcome on the chain class
+  # under `n_steps = 3` hands them to add_outcome() only when they were given.
+  corr_given <- !missing(correction)
+  asg_given  <- !missing(assignment)
   correction <- match.arg(correction)
   # BCH picks a row of the inverted error table by each case's assigned
   # status, so it is defined for modal assignment only; that is its default,
   # and asking for the other is refused rather than overridden.
   if (correction == "BCH" && !missing(assignment) &&
-      match.arg(assignment) == "proportional")
+      match.arg(assignment) == "proportional" &&
+      match.arg(distal_on) == "last")
     stop("`correction = \"BCH\"` needs `assignment = \"modal\"`: each case's ",
          "weights are the row of the inverted classification-error table for ",
          "the status it was assigned.", call. = FALSE)
@@ -1017,10 +1038,6 @@ fit_lta <- function(indicators,
     if (is.null(distal))
       stop("`distal_on` says what a `distal` outcome depends on; give the ",
            "outcome in `distal`.", call. = FALSE)
-    if (n_steps != 1L)
-      stop(sprintf(paste0("`distal_on = \"%s\"` is fitted in one step ",
-                          "(`n_steps = 1`): the outcome joins the model's ",
-                          "likelihood."), distal_on), call. = FALSE)
     if (n_classes < 2 && !isTRUE(mover_stayer))
       stop(sprintf(paste0("`distal_on = \"%s\"` relates the outcome to the ",
                           "type of change, which needs `n_classes >= 2` or ",
@@ -1037,6 +1054,31 @@ fit_lta <- function(indicators,
       stop(sprintf("`distal_on = \"%s\"` is not yet available with %s.",
                    distal_on, paste(names(bad)[bad], collapse = ", ")),
            call. = FALSE)
+    # Two or three steps: the model without the outcome, then add_outcome()
+    # on it (R/lta_stepwise.R), so the classes are not moved by the outcome.
+    # `indicators` is pinned to the value in hand, as for the three-step's
+    # step 1 below.
+    if (n_steps != 1L) {
+      if (NCOL(distal) > 1L)
+        stop(sprintf(paste0("`distal_on = \"%s\"` with `n_steps = %d` takes ",
+                            "one outcome at a time."), distal_on, n_steps),
+             call. = FALSE)
+      cl  <- match.call()
+      env <- new.env(parent = parent.frame())
+      assign(".lta_step1_indicators", indicators, envir = env)
+      cl$indicators <- quote(.lta_step1_indicators)
+      cl$n_steps <- 1L
+      cl$distal <- NULL; cl$distal_on <- NULL
+      cl$correction <- NULL; cl$assignment <- NULL
+      fit0 <- eval(cl, env)
+      y <- if (is.data.frame(distal)) distal[[1L]] else distal
+      args <- list(fit0, y, distal_on = distal_on, steps = n_steps)
+      if (corr_given) args$correction <- match.arg(correction)
+      if (asg_given)  args$assignment <- match.arg(assignment)
+      out <- do.call(add_outcome, args)
+      out$step3_call <- match.call()
+      return(out)
+    }
   }
   if (!is.null(distal) && n_steps != 3L && distal_on == "last")
     stop("`distal` applies only with `n_steps = 3`: the outcome is attached ",

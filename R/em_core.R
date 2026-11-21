@@ -928,6 +928,9 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 # `class(mm)[1]` against the literal strings "blocks"/"nested" -- see the same
 # trap flagged in R/bootstrap.R.
 .em_family_log_prior <- function(mm, X, K, marginals, wt) {
+  # A mixture LTA standing in for a measurement model (R/lta_stepwise.R)
+  # carries its own log-prior, class weights included.
+  if (inherits(mm, "lta_frozen")) return(mm$prior)
   if (inherits(mm, "nested")) return(.em_nested_family_log_prior(mm, X, K, wt))
   if (inherits(mm, "blocks")) return(.em_blocks_family_log_prior(mm, X, K, wt))
 

@@ -582,6 +582,9 @@
 # ------------------------------------------------------------------------------
 
 .qn_pack_mm <- function(mm) {
+  # A mixture LTA standing in for a measurement model (R/lta_stepwise.R) has
+  # no coordinates of its own here: the finish only ever holds it fixed.
+  if (inherits(mm, "lta_frozen")) return(.qn_part(numeric(0), "free"))
   if (inherits(mm, "bernoulli_dif")) {
     v <- .dif_pack(mm)
     return(if (is.null(v)) NULL else .qn_part(v, "logit"))
@@ -593,6 +596,7 @@
 }
 
 .qn_unpack_mm <- function(mm, par) {
+  if (inherits(mm, "lta_frozen")) return(mm)
   if (inherits(mm, "bernoulli_dif")) return(.dif_unpack(mm, par))
   if (inherits(mm, "ordinal_dif")) return(.ordinal_dif_unpack(mm, par))
   if (inherits(mm, "blocks")) return(.qn_unpack_blocks(mm, par))

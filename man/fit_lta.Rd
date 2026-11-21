@@ -580,7 +580,23 @@ with a \code{class} column (and \code{status} for \code{"both"}), and
 \code{mover_stayer = TRUE}, stayers versus movers). Not yet available with
 covariates, groups, a random intercept, \code{strata}/\code{cluster},
 \code{refine_from} or \code{standard_errors = "robust"}; the standard errors are
-the observed information of the fitted objective.}
+the observed information of the fitted objective. To keep the classes
+where the model without the outcome puts them, fit it without \code{distal}
+and call \code{\link[=add_outcome]{add_outcome()}} on it, with the same \code{distal_on};
+\code{n_steps = 3} (BCH or ML) or \code{2} (the two-step) here does exactly that.
+\strong{Which to use.} In simulation (two statuses, three occasions) the
+one-step estimated the difference between types of change best: the
+items alone often place the line between movers and non-movers
+wrongly, the stepwise estimates were pulled towards zero, and no
+correction for misclassification restores a class step 1 did not find.
+But when the outcome did not differ at all, the one-step called a
+difference significant 22\% of the time at the 5\% level, against 1-4\%
+for the stepwise routes, because it can split people by outcome noise.
+So estimate with the one-step and confirm with the stepwise route: if
+the one-step's class sizes have moved away from those of the model
+without the outcome, or the stepwise difference is near zero, treat
+the difference as unconfirmed. With \code{mover_stayer = TRUE} the classes
+are fixed by the model and both routes were accurate.}
 
 \item{missing_predictors}{What to do with a case missing a value of
 \code{predictors_initial}, \code{predictors_transition}, \code{predictors_items} or

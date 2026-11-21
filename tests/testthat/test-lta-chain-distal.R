@@ -104,9 +104,6 @@ test_that("distal_on is refused where it does not apply", {
   expect_error(fit_lta(sim$X, n_statuses = 2, times = 3, distal = sim$y,
                        distal_on = "chain"), "n_classes >= 2")
   expect_error(fit_lta(sim$X, n_statuses = 2, times = 3, n_classes = 2,
-                       distal = sim$y, distal_on = "chain", n_steps = 3),
-               "n_steps = 1")
-  expect_error(fit_lta(sim$X, n_statuses = 2, times = 3, n_classes = 2,
                        distal = sim$y, distal_on = "chain",
                        random_intercept = "binary"), "random_intercept")
 })

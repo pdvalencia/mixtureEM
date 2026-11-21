@@ -19,12 +19,14 @@ add_outcome(
   max_iter = 1000,
   data = NULL,
   missing_predictors = c("listwise", "mean"),
+  distal_on = NULL,
   ...
 )
 }
 \arguments{
 \item{fit}{A fitted unconditional model from \code{\link[=fit_mixture]{fit_mixture()}} (or
-\code{\link[=fit_rmlca]{fit_rmlca()}}, \code{\link[=fit_lcga]{fit_lcga()}}, \code{\link[=fit_gmm]{fit_gmm()}}).}
+\code{\link[=fit_rmlca]{fit_rmlca()}}, \code{\link[=fit_lcga]{fit_lcga()}}, \code{\link[=fit_gmm]{fit_gmm()}}), or a mixture latent
+transition model from \code{\link[=fit_lta]{fit_lta()}} (\code{n_classes >= 2} or \code{mover_stayer = TRUE}, fitted without \code{distal}); see \code{distal_on}.}
 
 \item{outcome}{The distal outcome: a numeric vector (continuous) or a
 factor/character/integer vector (categorical). Must have one value per
@@ -139,6 +141,28 @@ Gaussian marginal of the covariates, which for a single covariate is its
 mean. A missing \emph{outcome} is never deleted for this reason: that case
 simply contributes no outcome information. See "Missing covariates"
 below.}
+
+\item{distal_on}{For a latent transition model only: what the outcome is
+related to. \code{"chain"} (the default) is the type of change, the latent
+class above the chain of statuses (with \code{mover_stayer = TRUE}, movers and
+stayers), so the outcome answers "do people who change in this way do
+better or worse later?". \code{"both"} is the type of change together with the
+state at the last wave, one mean (or probability) per pair. The classes
+are those of \code{fit}, never moved by the outcome; each case's chance of
+belonging to each class (or pair) is what the correction works from, so
+everything above applies unchanged, \code{steps = 2} included, and
+\code{se = "corrected"} carries the uncertainty of every parameter of the
+transition model. A pair that few cases are likely to occupy has a very
+uncertain mean. For the state at the last wave alone, use
+\code{fit_lta(distal = )}. When the items separate the types of change
+poorly, the classes held here can differ from the true ones and the
+difference is then pulled towards zero; fitting the outcome in one step
+(\code{fit_lta(distal_on = )}) estimates it better but can find a difference
+that is not there. "Which to use" under \code{distal_on} in \code{\link[=fit_lta]{fit_lta()}} has
+the simulation and the recommended check. Under ML a lone continuous
+outcome's standard errors treat these classes as known (see \code{se}),
+which on a transition model makes them much too narrow; prefer BCH or
+\code{steps = 2}.}
 
 \item{...}{Currently unused.}
 }

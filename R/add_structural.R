@@ -488,7 +488,9 @@ add_covariates <- function(fit, predictors,
 #' risk of landing on a different solution.
 #'
 #' @param fit A fitted unconditional model from [fit_mixture()] (or
-#'   [fit_rmlca()], [fit_lcga()], [fit_gmm()]).
+#'   [fit_rmlca()], [fit_lcga()], [fit_gmm()]), or a mixture latent
+#'   transition model from [fit_lta()] (`n_classes >= 2` or `mover_stayer =
+#'   TRUE`, fitted without `distal`); see `distal_on`.
 #' @param outcome The distal outcome: a numeric vector (continuous) or a
 #'   factor/character/integer vector (categorical). Must have one value per
 #'   case of the data the model was fit to.
@@ -592,6 +594,27 @@ add_covariates <- function(fit, predictors,
 #'   mean. A missing *outcome* is never deleted for this reason: that case
 #'   simply contributes no outcome information. See "Missing covariates"
 #'   below.
+#' @param distal_on For a latent transition model only: what the outcome is
+#'   related to. `"chain"` (the default) is the type of change, the latent
+#'   class above the chain of statuses (with `mover_stayer = TRUE`, movers and
+#'   stayers), so the outcome answers "do people who change in this way do
+#'   better or worse later?". `"both"` is the type of change together with the
+#'   state at the last wave, one mean (or probability) per pair. The classes
+#'   are those of `fit`, never moved by the outcome; each case's chance of
+#'   belonging to each class (or pair) is what the correction works from, so
+#'   everything above applies unchanged, `steps = 2` included, and
+#'   `se = "corrected"` carries the uncertainty of every parameter of the
+#'   transition model. A pair that few cases are likely to occupy has a very
+#'   uncertain mean. For the state at the last wave alone, use
+#'   `fit_lta(distal = )`. When the items separate the types of change
+#'   poorly, the classes held here can differ from the true ones and the
+#'   difference is then pulled towards zero; fitting the outcome in one step
+#'   (`fit_lta(distal_on = )`) estimates it better but can find a difference
+#'   that is not there. "Which to use" under `distal_on` in [fit_lta()] has
+#'   the simulation and the recommended check. Under ML a lone continuous
+#'   outcome's standard errors treat these classes as known (see `se`),
+#'   which on a transition model makes them much too narrow; prefer BCH or
+#'   `steps = 2`.
 #' @param ... Currently unused.
 #'
 #' @section Missing covariates:
@@ -693,7 +716,8 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                         se = c("corrected", "robust", "hessian"),
                         assignment = c("proportional", "modal"),
                         max_iter = 1000, data = NULL,
-                        missing_predictors = c("listwise", "mean"), ...) {
+                        missing_predictors = c("listwise", "mean"),
+                        distal_on = NULL, ...) {
   outcome_type <- match.arg(outcome_type)
   missing_predictors <- match.arg(missing_predictors)
   corr_set     <- !missing(correction)
@@ -713,6 +737,16 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   .check_data_form(outcome, data, "outcome")
   .check_data_form(covariates, data, "covariates")
 
+  if (inherits(fit, "lta_model")) {
+    if (!is.null(predictors))
+      stop("`predictors` with an outcome is not yet available on a latent ",
+           "transition model.", call. = FALSE)
+    # The chain classes stand in for a cross-sectional model's classes
+    # (R/lta_stepwise.R); from here the call runs as on any fit.
+    fit <- .lta_stepwise_proxy(fit, distal_on)
+  } else if (!is.null(distal_on)) {
+    stop("`distal_on` applies to a latent transition model only.", call. = FALSE)
+  }
   fit <- .check_stepwise_fit(fit, "add_outcome")
 
   # A character `outcome` is a categorical outcome, not a column name — hence

@@ -22,6 +22,26 @@
 * The reported log-likelihood equals a brute-force sum over every class
   and status path, and the standard errors are the observed information of
   the fitted objective (priors included).
+* `add_outcome()` now takes a mixture transition model fitted without an
+  outcome, and relates the outcome to its type of change with the classes
+  held where the model put them: `add_outcome(fit, y)` for the chain class,
+  `distal_on = "both"` for the class together with the last status. BCH,
+  ML and the two-step (`steps = 2`) all apply, with proportional or modal
+  assignment, and `se = "corrected"` carries the uncertainty of every
+  parameter of the transition model. The estimates equal those of the
+  bias-adjusted three-step computed directly from the model's posteriors.
+  `print()` names the classes movers and stayers on a mover-stayer model.
+  `fit_lta(distal_on = "chain"/"both", n_steps = 2 or 3)` now runs this
+  route instead of refusing.
+* Which to use: in simulation the one-step estimated the difference
+  between types of change best, while the stepwise estimates were pulled
+  towards zero whenever the items left the types of change poorly
+  separated; but with no real difference the one-step called one
+  significant 22% of the time at the 5% level, the stepwise routes 1-4%.
+  `?fit_lta` ("Which to use", under `distal_on`) gives the numbers and the
+  check: estimate in one step, confirm against `add_outcome()` on the
+  model without the outcome. Nothing changes numerically for existing
+  calls.
 
 ## `prevalence_change()`: did the status shares change between occasions?
 
