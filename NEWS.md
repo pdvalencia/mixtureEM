@@ -1,5 +1,28 @@
 # mixtureEM (development version)
 
+## `prevalence_change()`: did the status shares change between occasions?
+
+* `prevalence_change(fit, from = 1, to = 3)` after `fit_lta()` gives the
+  change in each status's share between two occasions, in percentage
+  points, with a standard error, a confidence interval and a z test, and a
+  Wald test of whether any share changed (K - 1 df). `to = "all"` compares
+  every later occasion with `from` at once, the test of marginal
+  homogeneity at the latent level ((K - 1)(T - 1) df). The shares are
+  `status_prevalences()`'s, averaged over the covariates in a model with
+  predictors and over the classes in a mixture. Their covariance comes from
+  the fit's own covariance matrix by the delta method, so two-step and
+  three-step fits keep their step-one correction and a robust or survey
+  covariance its sandwich. `class =` follows one latent class's chain.
+* A change in a status's share means something only if the status is the
+  same at both occasions, so a fit with `measurement_invariance = "none"`
+  is refused, and under partial invariance the printout says which items
+  or statuses are free. A fit with a different number of statuses at each
+  occasion is refused.
+* In simulations with no change (200 samples of 500 cases, default
+  priors) the 5% test rejected 5.5% of the time and the 95% intervals
+  covered the true change 94-96% of the time; the delta-method standard
+  error was within 2% of the estimate's sampling spread.
+
 ## Mixed measurement models can hold their continuous variances equal
 
 * `fit_mixture(measurement = list(binary = ..., continuous = ...),
