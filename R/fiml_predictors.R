@@ -793,6 +793,15 @@
     ms <- set_o(v)
     Reduce(`+`, lapply(seq_along(ms), function(j) log_likelihood(ms[[j]], Yo[[j]])))
   }
+  # A categorical outcome's prior (bayes_constants$categorical, the
+  # pseudo-observations its M-step adds; .qn_sm_prior()), so the climb
+  # maximises the objective the joint EM does.
+  pri  <- lapply(seq_along(mods), function(j) .qn_sm_prior(mods[[j]], Yo[[j]], w))
+  prior_o <- function(v) {
+    ms <- set_o(v)
+    sum(vapply(seq_along(ms), function(j) pri[[j]](ms[[j]]), numeric(1)))
+  }
+  prior_on <- prior_o(v0) != 0
   with_fo <- function(cx, lf) {
     sh <- lf[, 1L]
     for (k in seq_len(ncol(lf))[-1L]) sh <- pmax(sh, lf[, k])
@@ -814,16 +823,22 @@
     cx <- with_fo(ctx, logf(v))
     if (!is.null(A)) { cx$A1 <- A; cx$Cn <- Cv }
     s  <- th[-seq_len(no)]
-    if (!full) return(.fiml_eval(s, cx, "value"))
+    po <- if (prior_on) prior_o(v) else 0
+    if (!full) return(.fiml_eval(s, cx, "value") + po)
     r  <- .fiml_eval(s, cx, "all")
     h  <- 1e-5 * pmax(1, abs(v))
+    gp <- if (!prior_on) numeric(no) else vapply(seq_len(no), function(j) {
+      a <- v; a[j] <- a[j] + h[j]
+      b <- v; b[j] <- b[j] - h[j]
+      (prior_o(a) - prior_o(b)) / (2 * h[j])
+    }, numeric(1))
     So <- vapply(seq_len(no), function(j) {
       a <- v; a[j] <- a[j] + h[j]
       b <- v; b[j] <- b[j] - h[j]
       rowSums(r$post * (logf(a) - logf(b))) / (2 * h[j])
     }, numeric(n))
     dim(So) <- c(n, no)
-    list(value = r$value, gradient = c(colSums(w * So), r$gradient),
+    list(value = r$value + po, gradient = c(colSums(w * So) + gp, r$gradient),
          scores = cbind(So, r$scores), post = r$post, ll_case = r$ll_case)
   }
   value <- function(th) {
@@ -898,6 +913,10 @@
   Hp <- matrix(0, length(th), length(th))
   if (alpha > 0 && nrow(ctx$U))
     Hp[ib, ib] <- .covariate_prior_derivs(q$beta, ctx$U, alpha, NULL)$hessian
+  if (prior_on) {
+    Ho <- .step1_fd_hessian(prior_o, v, step = 1e-4)
+    Hp[io, io] <- (Ho + t(Ho)) / 2
+  }
   wtype  <- model_state$weight_type %||% "sampling"
   survey <- isTRUE(model_state$has_survey_design) &&
     length(model_state$strata) == n && length(model_state$cluster) == n
