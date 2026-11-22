@@ -273,6 +273,24 @@
   sm
 }
 
+# Display names on a continuous outcome's beta_pooled, from its block's column
+# names (the outcome first, then its covariates): class intercepts, pooled
+# slopes, then a class-specific ("moderated") covariate's K columns, named
+# "term:Class{k}" -- the names summary() prints and outcome_contrasts(term =)
+# locates the block by.
+.name_pooled_distal <- function(sm, y_names) {
+  if (is.null(sm$parameters$beta_pooled)) return(sm)
+  K   <- sm$n_components
+  cov <- if (length(y_names) > 1L) y_names[-1L] else character(0L)
+  mod <- sm$moderated %||% integer(0)
+  pooled <- if (length(mod) > 0L) cov[-mod] else cov
+  mods <- unlist(lapply(cov[mod], function(term) paste0(term, ":Class", seq_len(K))))
+  nms <- c(paste0("Class_", seq_len(K)), pooled, mods)
+  if (length(nms) == ncol(sm$parameters$beta_pooled))
+    colnames(sm$parameters$beta_pooled) <- nms
+  sm
+}
+
 # Post-fit finishing shared by every estimation path: optional class sorting,
 # display names on the fitted parameter blocks, and the combined-model metrics.
 .finalize_model_state <- function(model_state, X, Y, order_by_size) {
@@ -303,23 +321,9 @@
   # class-specific ("moderated") covariate gets one column per class, named
   # "term:Class{k}", following its block in the beta_pooled layout.
   if (!is.null(Y) && !is.null(model_state$sm) &&
-      inherits(model_state$sm, "distal_continuous_pooled") &&
-      !is.null(model_state$sm$parameters$beta_pooled)) {
-    K_bp    <- model_state$n_components
-    y_names <- if (!is.null(colnames(Y))) colnames(Y) else
-      paste0("V", seq_len(ncol(Y)))
-    # First column of Y is the outcome; remaining are covariates
-    cov_names_bp <- if (ncol(Y) > 1L) y_names[-1L] else character(0L)
-    mod_bp       <- model_state$sm$moderated %||% integer(0)
-    pooled_names_bp <- if (length(mod_bp) > 0L) cov_names_bp[-mod_bp]
-                       else cov_names_bp
-    mod_names_bp <- character(0L)
-    for (term in cov_names_bp[mod_bp])
-      mod_names_bp <- c(mod_names_bp, paste0(term, ":Class", seq_len(K_bp)))
-    bp_names <- c(paste0("Class_", seq_len(K_bp)), pooled_names_bp, mod_names_bp)
-    if (length(bp_names) == ncol(model_state$sm$parameters$beta_pooled))
-      colnames(model_state$sm$parameters$beta_pooled) <- bp_names
-  }
+      inherits(model_state$sm, "distal_continuous_pooled"))
+    model_state$sm <- .name_pooled_distal(
+      model_state$sm, colnames(Y) %||% paste0("V", seq_len(ncol(Y))))
 
   # Attach covariate names to beta only when the SM has been initialised.
   # Guards against NULL beta on paths where the SM was not fit. A class
@@ -335,10 +339,13 @@
       for (b in names(model_state$sm$models)) {
         idx <- start + seq_len(model_state$sm$columns_per_model[[b]])
         start <- start + length(idx)
-        if (inherits(model_state$sm$models[[b]], "covariate") &&
-            max(idx) <= ncol(Y))
+        if (max(idx) > ncol(Y)) next
+        if (inherits(model_state$sm$models[[b]], "covariate"))
           model_state$sm$models[[b]] <- .name_covariate_beta(
             model_state$sm$models[[b]], y_col_names[idx], y_terms[idx])
+        else if (inherits(model_state$sm$models[[b]], "distal_continuous_pooled"))
+          model_state$sm$models[[b]] <- .name_pooled_distal(
+            model_state$sm$models[[b]], y_col_names[idx])
       }
     }
   }

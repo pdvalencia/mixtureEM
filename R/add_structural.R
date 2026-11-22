@@ -558,6 +558,9 @@ add_covariates <- function(fit, predictors,
 #'   continuous outcome, `"class_specific"` is the same model as naming every
 #'   covariate, and is fitted as one: its standard errors are the sandwich
 #'   clustered on the case, and [outcome_contrasts()] can compare its slopes.
+#'   For a categorical outcome, [summary()] tests, for each covariate, whether
+#'   its slopes are equal in every class (a Wald test over all of the
+#'   outcome's categories at once).
 #' @param predictors Optional covariates that predict class membership, in any
 #'   form [add_covariates()] accepts. When supplied, the class-membership
 #'   regression and the outcome are estimated together in one step-3 model:
@@ -572,7 +575,8 @@ add_covariates <- function(fit, predictors,
 #'   the paths from the predictors to the classes, from the classes to each
 #'   outcome, and from the covariates to each outcome are adjusted for one
 #'   another. Available with `correction = "ML"` (the default here) or
-#'   `"BCH"`, and pooled slopes. Under ML the standard errors are those of the
+#'   `"BCH"`, and any `slopes`. The same variable may be named both here and
+#'   in `covariates`; see "The class as a mediator" below. Under ML the standard errors are those of the
 #'   joint step-3 log-likelihood (`se = "hessian"` for the inverse observed
 #'   information, otherwise the sandwich); under BCH the model is fitted to
 #'   the BCH-weighted log-likelihood and its standard errors are always the
@@ -682,6 +686,28 @@ add_covariates <- function(fit, predictors,
 #' it with the mean does not; when missingness is unrelated to anything the two
 #' agree (Little, 1992). For class predictors see "Missing predictors" in
 #' [add_covariates()].
+#'
+#' @section The class as a mediator:
+#' Naming one variable, say a treatment `x`, both in `predictors` and in
+#' `covariates`, with `slopes = "class_specific"` (or `slopes = "x"`), fits
+#' x → class → outcome together with a direct effect of x on the outcome
+#' that differs by class: `x` moves people between classes (the class
+#' regression), and within each class it has its own effect on the outcome
+#' (the class-specific slopes). Every path is estimated in one step-3 model,
+#' so each is adjusted for the others, under ML or BCH (Bolck, Croon &
+#' Hagenaars, 2004; Vermunt, 2010), for a continuous or categorical outcome.
+#' [summary()] reports, for the outcome, whether the effect of `x` differs by
+#' class; [outcome_contrasts()] with `term = "x"` compares the classes'
+#' slopes pair by pair for a continuous outcome.
+#'
+#' A common use is a randomised treatment and classes measured *before*
+#' treatment: the class-specific slope is then the treatment's effect within
+#' each class, answering "who benefits?", and the class regression on the
+#' treatment should be near zero, which is a check on the randomisation. If
+#' the classes are measured after treatment, the treatment can change who is
+#' in which class, and the class becomes a mediator; the class-specific slopes
+#' are then direct effects, and the class regression is the treatment's
+#' effect on the mediator.
 #'
 #' @section The outcome as a covariate of class membership:
 #' Lanza, Tan and Bray (2013) relate classes to a distal outcome differently:
@@ -921,12 +947,14 @@ add_outcome <- function(fit, outcome, covariates = NULL,
       names(o) <- names(outs)[j]
     }
     s <- .build_outcome_spec(o, covariates, outcome_type, slopes, cov_expr)
+    # A categorical outcome with class-specific slopes (every covariate's) is
+    # the class-as-mediator model when the treatment is also a predictor:
+    # X -> class -> outcome, with X's direct effect differing by class.
     if (!s$engine %in% c("continuous_outcome", "continuous_outcome_adjusted",
-                         "categorical_outcome", "categorical_outcome_adjusted"))
-      stop("With `predictors`, a categorical outcome's covariate slopes must ",
-           'be pooled (`slopes = "pooled"`); `slopes = "class_specific"` is ',
-           "available in a joint model for a continuous outcome only.",
-           call. = FALSE)
+                         "categorical_outcome", "categorical_outcome_adjusted",
+                         "categorical_outcome_moderated"))
+      stop("This outcome specification is not available alongside ",
+           "`predictors`.", call. = FALSE)
     # A categorical outcome has no residual variance, so `variances` speaks
     # only to the continuous outcomes among several.
     if (startsWith(s$engine, "categorical") && length(outs) > 1L) {

@@ -45,7 +45,10 @@ stay pooled. The last form -- letting the class moderate some covariates
 while adjusting for others -- is continuous-outcome only. For a
 continuous outcome, \code{"class_specific"} is the same model as naming every
 covariate, and is fitted as one: its standard errors are the sandwich
-clustered on the case, and \code{\link[=outcome_contrasts]{outcome_contrasts()}} can compare its slopes.}
+clustered on the case, and \code{\link[=outcome_contrasts]{outcome_contrasts()}} can compare its slopes.
+For a categorical outcome, \code{\link[=summary]{summary()}} tests, for each covariate, whether
+its slopes are equal in every class (a Wald test over all of the
+outcome's categories at once).}
 
 \item{predictors}{Optional covariates that predict class membership, in any
 form \code{\link[=add_covariates]{add_covariates()}} accepts. When supplied, the class-membership
@@ -61,7 +64,8 @@ different question from different class probabilities; estimated jointly,
 the paths from the predictors to the classes, from the classes to each
 outcome, and from the covariates to each outcome are adjusted for one
 another. Available with \code{correction = "ML"} (the default here) or
-\code{"BCH"}, and pooled slopes. Under ML the standard errors are those of the
+\code{"BCH"}, and any \code{slopes}. The same variable may be named both here and
+in \code{covariates}; see "The class as a mediator" below. Under ML the standard errors are those of the
 joint step-3 log-likelihood (\code{se = "hessian"} for the inverse observed
 information, otherwise the sandwich); under BCH the model is fitted to
 the BCH-weighted log-likelihood and its standard errors are always the
@@ -193,6 +197,30 @@ is missing depends on the covariate itself or on the class, and completing
 it with the mean does not; when missingness is unrelated to anything the two
 agree (Little, 1992). For class predictors see "Missing predictors" in
 \code{\link[=add_covariates]{add_covariates()}}.
+}
+
+\section{The class as a mediator}{
+
+Naming one variable, say a treatment \code{x}, both in \code{predictors} and in
+\code{covariates}, with \code{slopes = "class_specific"} (or \code{slopes = "x"}), fits
+x → class → outcome together with a direct effect of x on the outcome
+that differs by class: \code{x} moves people between classes (the class
+regression), and within each class it has its own effect on the outcome
+(the class-specific slopes). Every path is estimated in one step-3 model,
+so each is adjusted for the others, under ML or BCH (Bolck, Croon &
+Hagenaars, 2004; Vermunt, 2010), for a continuous or categorical outcome.
+\code{\link[=summary]{summary()}} reports, for the outcome, whether the effect of \code{x} differs by
+class; \code{\link[=outcome_contrasts]{outcome_contrasts()}} with \code{term = "x"} compares the classes'
+slopes pair by pair for a continuous outcome.
+
+A common use is a randomised treatment and classes measured \emph{before}
+treatment: the class-specific slope is then the treatment's effect within
+each class, answering "who benefits?", and the class regression on the
+treatment should be near zero, which is a check on the randomisation. If
+the classes are measured after treatment, the treatment can change who is
+in which class, and the class becomes a mediator; the class-specific slopes
+are then direct effects, and the class regression is the treatment's
+effect on the mediator.
 }
 
 \section{The outcome as a covariate of class membership}{

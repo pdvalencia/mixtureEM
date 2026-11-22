@@ -503,11 +503,11 @@ outcome_contrasts <- function(fit, ref = NULL,
          "the same estimates and keeps that covariance; then use `term` ",
          "to contrast a slope.", call. = FALSE)
   if (!is.null(.distal_submodel(fit$sm, "distal_regression")))
-    stop("This outcome model estimates a separate parameter block per class ",
-         "and stores no covariance between the blocks, so class-vs-class ",
-         "contrasts cannot be formed from it. Fit the outcome with ",
-         "`slopes = \"pooled\"`, or use bootstrap_covariates() with ",
-         "wald_omnibus_test().", call. = FALSE)
+    stop("Pairwise class contrasts are not yet available for a categorical ",
+         "outcome with class-specific slopes. summary() tests, for each ",
+         "covariate, whether its slopes differ across classes; for contrasts ",
+         "of the class intercepts, fit the outcome with `slopes = \"pooled\"`.",
+         call. = FALSE)
 
   stop("No distal outcome found on this fit. Attach one with add_outcome() ",
        "first.", call. = FALSE)

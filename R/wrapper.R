@@ -2095,10 +2095,42 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
           }
         }
       }
+      # Does a covariate's effect differ by class? A Wald test that its slopes
+      # are equal in every class, jointly over the outcome's categories, from
+      # the covariance over all classes (`V_outcome`, reader order: class,
+      # then category, then term).
+      slope_tests <- NULL
+      Vo <- distal_sub$parameters$V_outcome
+      if (!is.null(Vo) && K_distal > 1L && D_distal > 1L) {
+        b_vec <- unlist(lapply(seq_len(K_distal), function(k)
+          as.vector(t(matrix(distal_betas[k, , ], M_minus_1, D_distal)))))
+        pos <- function(k, m, v) (k - 1L) * M_minus_1 * D_distal +
+          (m - 1L) * D_distal + v
+        cat("\nDoes the effect differ by class? (Wald test, slopes equal in every class)\n")
+        for (v in 2:D_distal) {
+          R <- matrix(0, (K_distal - 1L) * M_minus_1, length(b_vec))
+          r <- 0L
+          for (k in 2:K_distal) for (m in seq_len(M_minus_1)) {
+            r <- r + 1L
+            R[r, pos(k, m, v)] <- 1
+            R[r, pos(1L, m, v)] <- -1
+          }
+          d  <- R %*% b_vec
+          W  <- as.numeric(t(d) %*% pinv(R %*% Vo %*% t(R)) %*% d)
+          df <- nrow(R)
+          p  <- stats::pchisq(W, df, lower.tail = FALSE)
+          cat(sprintf("  %-13s chi^2(%d) = %.2f, p%s\n", var_names[v], df, W,
+                      .fmt_pval(p)))
+          slope_tests <- rbind(slope_tests, data.frame(
+            term = var_names[v], chi2 = W, df = df, p = p,
+            stringsAsFactors = FALSE))
+        }
+      }
       out$outcome <- list(
         type = "categorical",
         predicted_probabilities = pp,
-        estimates = .rbind_tidy(est_rows))
+        estimates = .rbind_tidy(est_rows),
+        slope_tests = slope_tests)
     }
   }
 

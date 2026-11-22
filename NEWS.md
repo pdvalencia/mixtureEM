@@ -1,5 +1,36 @@
 # mixtureEM (development version)
 
+## The class as a mediator: class-specific effects beside class predictors
+
+* `add_outcome(predictors = , covariates = , slopes = "class_specific")`
+  now accepts a categorical outcome, so a variable named in both
+  `predictors` and `covariates` fits x → class → outcome with a direct
+  effect of x that differs by class, for a continuous or a categorical
+  outcome, under ML or BCH. With a randomised treatment and classes measured
+  before it, the class-specific slopes are the treatment's effect within each
+  class. A new section of `?add_outcome`, "The class as a mediator", reads
+  the model both ways.
+* `summary()` on a categorical outcome with class-specific slopes tests, for
+  each covariate, whether its slopes are equal in every class (a Wald test
+  over the outcome's categories), from the joint covariance of the classes'
+  coefficients; the covariance is kept as `V_outcome`.
+* In the joint model, a continuous outcome's class-specific slopes now carry
+  their covariate's name (`x:Class1`, ...) as they do without `predictors`,
+  so `summary()` prints `x` rather than `Mod1` and
+  `outcome_contrasts(term = "x")` finds them.
+* On eight simulated sets (a randomised binary treatment, three classes with
+  unequal variances and a second, pooled covariate, binary and
+  three-category outcomes, a small class, 14% of outcomes and 5% of
+  treatments missing, weak separation, 50,000 cases) the log-likelihood,
+  estimates and standard errors (inverse information, sandwich, BCH sandwich)
+  agree with a direct evaluation of the same likelihood to 1e-6. No existing
+  estimate changes.
+* The standard errors of every joint `add_outcome(predictors = )` model, and
+  of a BCH outcome, are computed block by block: each part of the model is
+  differentiated on its own and the parts are combined exactly. They agree
+  with the previous values to 3e-7 (relative), and a joint fit of 50,000
+  cases with two outcomes now takes about 2 s rather than 17 s.
+
 ## Missing class predictors by full-information maximum likelihood
 
 * `add_covariates(missing_predictors = "fiml")` keeps a case missing a

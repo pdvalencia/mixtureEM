@@ -206,11 +206,6 @@ test_that("unsupported combinations are refused", {
                            correction = "none"), "not yet available")
   expect_error(add_outcome(fit, s$d$y1, predictors = s$d$z, steps = 2),
                "three-step")
-  expect_error(suppressMessages(
-    add_outcome(fit, factor(s$d$y2), covariates = s$d["z"],
-                predictors = s$d$z, slopes = "class_specific",
-                correction = "ML")),
-    "pooled")
   # A categorical outcome has no variance to split.
   expect_error(suppressMessages(
     add_outcome(fit, factor(s$d$y2), variances = "class_specific")),
@@ -229,6 +224,64 @@ test_that("a continuous class_specific outcome joins the joint model as its name
   expect_equal(a$sm$models$distal$parameters$beta_pooled,
                b$sm$models$distal$parameters$beta_pooled)
   expect_equal(a$sm$parameters$vcov_joint, b$sm$parameters$vcov_joint)
+})
+
+test_that("a categorical outcome with class-specific slopes joins the joint model", {
+  # x -> class -> y2 with a class-specific direct effect of z: the
+  # class-as-mediator model. Priors off, so the step-3 objective is the plain
+  # log-likelihood written out below.
+  s   <- .joint_sim()
+  fit <- fit_mixture(s$X, n_classes = 2, measurement = "binary", n_init = 5,
+                     random_state = 1, n_cores = 1,
+                     bayes_constants = list(categorical = 0, latent = 0))
+  j <- suppressMessages(add_outcome(fit, factor(s$d$y2), covariates = s$d["z"],
+                                    predictors = s$d["z"],
+                                    slopes = "class_specific", correction = "ML",
+                                    assignment = "modal", se = "hessian"))
+  m <- j$sm$models
+  expect_s3_class(m$distal, "distal_regression")
+
+  r <- exp(fit$log_resp)
+  a <- max.col(r, ties.method = "first")
+  C <- t(r) %*% diag(2)[a, ]
+  C <- C / rowSums(C)
+  anchor <- which(rowSums(abs(m$predictor$parameters$beta)) == 0)
+  ll_at <- function(th) {
+    B <- matrix(0, 2, 2); B[-anchor, ] <- th[1:2]
+    eta <- cbind(1, s$d$z) %*% t(B)
+    pk  <- exp(eta) / rowSums(exp(eta))
+    f   <- sapply(1:2, function(k) {
+      p <- plogis(th[2 + 2 * k - 1] + th[2 + 2 * k] * s$d$z)
+      ifelse(s$d$y2 == 1, p, 1 - p)
+    })
+    sum(log(rowSums(pk * f * t(C[, a]))))
+  }
+  th <- unlist(lapply(m, mixtureEM:::.nested_block_pack), use.names = FALSE)
+  expect_length(th, 6L)
+  expect_equal(j$metrics$ll, ll_at(th), tolerance = 1e-8)
+  # The joint variance is the inverse curvature of that log-likelihood, in the
+  # packed order: class regression, then class 1's (intercept, slope), class 2's.
+  V <- solve(-stats::optimHess(th, ll_at))
+  expect_equal(unname(j$sm$parameters$vcov_joint), V, tolerance = 1e-4)
+
+  # summary() tests the slopes equal across classes from the joint covariance.
+  capture.output(sm <- summary(j))
+  tst <- sm$outcome$slope_tests
+  d   <- th[6] - th[4]
+  W   <- d^2 / (V[6, 6] + V[4, 4] - 2 * V[4, 6])
+  expect_equal(tst$term, "z")
+  expect_equal(tst$df, 1L)
+  expect_equal(tst$chi2, W, tolerance = 1e-4)
+
+  # A continuous outcome's class-specific slopes carry the covariate's name,
+  # so outcome_contrasts() finds them by `term`.
+  jc <- suppressMessages(add_outcome(fit, s$d$y1, covariates = s$d["z"],
+                                     predictors = s$d["z"],
+                                     slopes = "class_specific"))
+  expect_true(all(c("z:Class1", "z:Class2") %in%
+                    colnames(jc$sm$models$distal$parameters$beta_pooled)))
+  oc <- outcome_contrasts(jc, term = "z")
+  expect_equal(nrow(oc), 1L)
 })
 
 test_that("variances = \"equal\" is the one-variance model", {

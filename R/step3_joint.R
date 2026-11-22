@@ -40,7 +40,7 @@
 # slot for the result to be written back to.
 .nested_packable <- function(m) {
   inherits(m, c("covariate", "distal_continuous", "distal_continuous_pooled",
-                "distal_pooled"))
+                "distal_pooled", "distal_regression"))
 }
 
 # The anchor row of a covariate block's coefficient matrix: the one held at
@@ -83,6 +83,11 @@
          else as.vector(p$covariances)
     return(c(as.vector(p$means), v))
   }
+  # distal_regression (class-specific slopes): class by class, and within a
+  # class category by category, each category's intercept then its slopes --
+  # .distal_reader_order(), the layout its per-class `hessians` are read in.
+  if (inherits(m, "distal_regression"))
+    return(as.vector(p$betas)[.distal_reader_order(m)])
   # distal_pooled and distal_categorical: row-major, the order the Hessian and
   # .outcome_contrast_parts() index it in.
   as.vector(t(p$beta_pooled))
@@ -104,6 +109,10 @@
     K <- length(p$means)
     p$means[]       <- par[seq_len(K)]
     p$covariances[] <- par[-seq_len(K)]
+  } else if (inherits(m, "distal_regression")) {
+    v <- as.vector(p$betas)
+    v[.distal_reader_order(m)] <- par
+    p$betas[] <- v
   } else {
     p$beta_pooled[] <- matrix(par, nrow(p$beta_pooled), ncol(p$beta_pooled),
                               byrow = TRUE)
@@ -124,6 +133,100 @@
   lsh    <- .row_max(log_sm)
   Z      <- exp(log_sm - lsh) %*% Cn
   rowSums(A1 * log(pmax(Z, 1e-300))) + lsh
+}
+
+# Derivatives of the per-case step-3 log-likelihood at `theta` (packed,
+# `lens` long per block), taken through its structure. The blocks add on the
+# log scale, L_ik = sum_b l_b(y_i | k; theta_b), and
+#
+#   ML:  ll_i = sum_a A_ia log sum_k exp(L_ik) C_ka,   BCH: ll_i = sum_k A_ik L_ik.
+#
+# Each block's l_b is differentiated by central differences in its own
+# parameters only, since no other parameter enters it: first derivatives
+# g_ik and, for the Hessian, second derivatives within the block, contracted
+# at once with the case-class weights they multiply. The mixture over classes
+# and the classification table are then exact:
+#
+#   score_i = sum_a A_ia s_ia,  s_ia = sum_k P_iak g_ik,  P_iak = exp(L_ik) C_ka / Z_ia,
+#   H = sum_i w_i sum_a A_ia [sum_k P_iak (h_ik + g_ik g_ik') - s_ia s_ia'],
+#
+# where under BCH P_iak = 1[k = a] and the outer products cancel. The steps
+# `h` are those of a difference over the whole model; the gain is that an
+# evaluation costs one block rather than every block and the mixture, so a
+# model of p parameters takes O(sum_b p_b^2) block evaluations instead of
+# O(p^2) evaluations of the whole model. Returns `score(A, Cv)` (n x p) and
+# `hessian(A, Cv, w)` (p x p, the weighted total).
+.nested_derivs <- function(sm, Y, theta, lens, h, lone = FALSE) {
+  nb     <- length(sm$models)
+  ends   <- cumsum(lens)
+  starts <- ends - lens + 1L
+  cols <- if (lone) list(seq_len(ncol(Y))) else {
+    nco  <- vapply(names(sm$models), function(nm)
+      as.integer(sm$columns_per_model[[nm]]), 1L)
+    last <- cumsum(nco)
+    lapply(seq_len(nb), function(j) (last[j] - nco[j] + 1L):last[j])
+  }
+  Yb <- lapply(cols, function(cc) Y[, cc, drop = FALSE])
+  blk_ll <- function(j, par)
+    log_likelihood(.nested_block_unpack(sm$models[[j]], par), Yb[[j]])
+  th_b <- lapply(seq_len(nb), function(j) theta[starts[j]:ends[j]])
+
+  L <- 0
+  for (j in seq_len(nb)) L <- L + blk_ll(j, th_b[[j]])
+  n <- nrow(L); K <- ncol(L); p <- length(theta)
+  G <- array(0, c(n, K, p))
+  for (j in seq_len(nb)) for (q in seq_len(lens[j])) {
+    i <- starts[j] + q - 1L
+    e <- replace(numeric(lens[j]), q, h[i])
+    G[, , i] <- (blk_ll(j, th_b[[j]] + e) - blk_ll(j, th_b[[j]] - e)) / (2 * h[i])
+  }
+  Gk  <- lapply(seq_len(K), function(k) matrix(G[, k, ], n, p))
+  lsh <- .row_max(L)
+  E   <- exp(L - lsh)
+  # P_a for every column a of the table, n x K each.
+  post <- function(Cv) {
+    Z <- pmax(E %*% Cv, 1e-300)
+    lapply(seq_len(ncol(Cv)), function(a)
+      E * matrix(Cv[, a], n, K, byrow = TRUE) / Z[, a])
+  }
+  comb <- function(W) {            # sum_k W[, k] * g_ik, n x p
+    s <- 0
+    for (k in seq_len(K)) s <- s + W[, k] * Gk[[k]]
+    s
+  }
+  score <- function(A, Cv) {
+    if (is.null(Cv)) return(comb(A))
+    P <- post(Cv)
+    s <- 0
+    for (a in seq_along(P)) s <- s + A[, a] * comb(P[[a]])
+    s
+  }
+  hessian <- function(A, Cv, w) {
+    P <- if (!is.null(Cv)) post(Cv)
+    U <- if (is.null(Cv)) A else Reduce(`+`, lapply(seq_along(P), function(a)
+      A[, a] * P[[a]]))
+    WU <- w * U
+    H  <- matrix(0, p, p)
+    for (j in seq_len(nb)) for (q in seq_len(lens[j])) for (r in q:lens[j]) {
+      iq <- starts[j] + q - 1L; ir <- starts[j] + r - 1L
+      eq <- replace(numeric(lens[j]), q, h[iq])
+      er <- replace(numeric(lens[j]), r, h[ir])
+      t0 <- th_b[[j]]
+      f  <- (blk_ll(j, t0 + eq + er) - blk_ll(j, t0 + eq - er) -
+               blk_ll(j, t0 - eq + er) + blk_ll(j, t0 - eq - er)) /
+        (4 * h[iq] * h[ir])
+      H[iq, ir] <- H[ir, iq] <- sum(WU * f)
+    }
+    if (!is.null(Cv)) {
+      for (k in seq_len(K)) H <- H + crossprod(Gk[[k]], Gk[[k]] * WU[, k])
+      for (a in seq_along(P)) {
+        s <- comb(P[[a]])
+        H <- H - crossprod(s, s * (w * A[, a]))
+      }
+    }
+    (H + t(H)) / 2
+  }
+  list(score = score, hessian = hessian)
 }
 
 # Compute the joint covariance and write each block's share back where that
@@ -160,26 +263,13 @@
   n_par  <- length(theta)
   h      <- 1e-4 * pmax(1, abs(theta))
 
-  # Scores by central differences, then the Hessian by central differences of
-  # the summed score -- n_par * 4 evaluations for the scores and the same again
-  # for the Hessian, rather than the 2 * n_par^2 of a second difference.
-  score_at <- function(par, A = A1, Cv = Cn) {
-    S <- matrix(0, nrow(Y), n_par)
-    for (j in seq_len(n_par)) {
-      e <- replace(numeric(n_par), j, h[j])
-      S[, j] <- (.nested_ll_case(sm, Y, A, Cv, par + e, lens) -
-                   .nested_ll_case(sm, Y, A, Cv, par - e, lens)) / (2 * h[j])
-    }
-    S
-  }
-  S <- score_at(theta)
-  H <- matrix(0, n_par, n_par)
-  for (j in seq_len(n_par)) {
-    e <- replace(numeric(n_par), j, h[j])
-    H[, j] <- (colSums(w * score_at(theta + e)) -
-                 colSums(w * score_at(theta - e))) / (2 * h[j])
-  }
-  H <- (H + t(H)) / 2
+  # Scores and Hessian through the blocks (.nested_derivs()): each block's
+  # class-specific log-density is differentiated on its own, the mixture over
+  # classes and the classification table by the chain rule.
+  dv <- .nested_derivs(sm, Y, theta, lens, h, lone)
+  score_at <- function(A = A1, Cv = Cn) dv$score(A, Cv)
+  S <- score_at()
+  H <- dv$hessian(A1, Cn, w)
 
   # A covariate block is fitted with the latent prior, so the joint estimate
   # maximises the step-3 log-likelihood plus that prior: its curvature joins the
@@ -239,7 +329,7 @@
     if (identical(se, "corrected") && !is.null(X) &&
         (!is.null(Cn) || !is.null(bch_assign))) {
       corr <- .nested_step1_term(model_state, X, A1, w1, assignment, B_inv,
-                                 function(A, Cv) colSums(w * score_at(theta, A, Cv)),
+                                 function(A, Cv) colSums(w * score_at(A, Cv)),
                                  bch_assign = bch_assign)
       if (is.null(corr)) {
         .warn_step1_unavailable(model_state$mm)
@@ -304,6 +394,17 @@
       # The variances are taken with the signed weights, where the weighted
       # log-likelihood peaks, so their rows of V are their variance too.
       m$parameters$var_ses <- rep_len(sqrt(pmax(diag(Vj)[-seq_len(K)], 0)), K)
+    } else if (inherits(m, "distal_regression")) {
+      # Each class's block, as a lone outcome stores it, and the whole block
+      # with the covariance between classes (`V_outcome`, read by the test that
+      # a covariate's slopes are equal across classes).
+      m$parameters$V_outcome <- Vj
+      b  <- dim(m$parameters$betas)
+      nk <- b[2L] * b[3L]
+      for (k in seq_len(b[1L])) {
+        ik <- (k - 1L) * nk + seq_len(nk)
+        m$parameters$hessians[[k]] <- -pinv(Vj[ik, ik, drop = FALSE])
+      }
     } else {
       m$parameters$hessian <- -pinv(Vj)
     }

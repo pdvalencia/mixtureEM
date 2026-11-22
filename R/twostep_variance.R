@@ -252,6 +252,7 @@
   o  <- .distal_reader_order(sm)
   Vr <- V[o, o, drop = FALSE]
   if (inherits(sm, "distal_regression")) {
+    sm$parameters$V_outcome <- Vr
     b  <- dim(sm$parameters$betas)
     nk <- b[2L] * b[3L]
     for (k in seq_len(b[1L])) {
