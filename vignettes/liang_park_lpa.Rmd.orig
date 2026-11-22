@@ -1,0 +1,279 @@
+---
+title: "Latent Profile Analysis: Bystander Responses to Sexual Harassment"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Latent Profile Analysis: Bystander Responses to Sexual Harassment}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 5
+)
+```
+
+This vignette is a complete latent profile analysis (LPA) of real survey
+data: choosing the number of profiles, choosing how the profiles' spreads
+are modelled, reading the profiles, asking who ends up in each one, and
+asking what follows from being in it. It reproduces Study 2 of Liang and
+Park (2025).
+
+```{r setup}
+library(mixtureEM)
+```
+
+## The data
+
+Liang and Park surveyed 312 US employees who had witnessed or heard about
+sexual harassment at work, in three waves a week apart. The data are public
+on the Open Science Framework but carry no licence, so the package does not
+ship them. The code below downloads the authors' file and checks that it is,
+byte for byte, the file this vignette was written for.
+
+```{r data}
+path <- tempfile(fileext = ".csv")
+utils::download.file("https://osf.io/download/sqxcm/", path, mode = "wb",
+                     quiet = TRUE)
+if (unname(tools::md5sum(path)) != "ec6e0b4191175c2077965618f49cc16b")
+  stop("The file at osf.io/sqxcm is not the one this vignette was written ",
+       "for (its checksum differs); the numbers below may not reproduce.")
+
+# The file has no header row: its 81 columns are named by position.
+cols <- c("T1age", "T1sex", paste0("T1OITSH_", 1:3), paste0("T1Masculine_", 1:2),
+          paste0("T1SHexp_", 1:28), paste0("T2anger_", 1:3), paste0("T2emp_", 1:3),
+          paste0("T2expect_", 1:4), paste0("T3conf_", 1:3), paste0("T3disc_", 1:4),
+          paste0("T3emo_", 1:4), paste0("T3rep_", 1:3), paste0("T3spe_", 1:4),
+          paste0("T3POR_", 1:4), "T1OITSH", "T1masculine", "T1SHexp", "T2anger",
+          "T2emp", "T2expect", "T3confn", "T3disc", "T3emo", "T3repn", "T3spe",
+          "T3NHR_1", "T3PTR_3", "T3por")
+raw <- read.csv(path, header = FALSE, col.names = cols, na.strings = "-999")
+
+bystander <- data.frame(
+  # Wave 3: how often the person did each of five things (1 = almost never,
+  # 5 = always). These are the profile indicators.
+  confront = raw$T3confn, distract = raw$T3disc, support = raw$T3emo,
+  report = raw$T3repn, discuss = raw$T3spe,
+  # Waves 1 and 2: who the person is and how they felt.
+  age = raw$T1age, male = raw$T1sex, sh_experience = raw$T1SHexp,
+  org_intolerance = raw$T1OITSH, masc_context = raw$T1masculine,
+  anger = raw$T2anger, empathy = raw$T2emp, expectancy = raw$T2expect,
+  # Wave 3: what happened afterwards.
+  harasser_aggression = raw$T3NHR_1, target_gratitude = raw$T3PTR_3,
+  third_party_elevation = raw$T3por)
+ind <- c("confront", "distract", "support", "report", "discuss")
+summary(bystander[, ind])
+```
+
+The five indicators are scale means: `confront` (confronting the harasser),
+`distract` (interrupting or distracting), `support` (comforting the target),
+`report` (reporting to someone with authority) and `discuss` (talking it
+over with the target afterwards). Look at the first quartiles: a quarter or
+more of the sample answered exactly 1, "almost never", on `confront` and on
+`report`. That floor comes back below.
+
+The authors fitted their models by plain maximum likelihood. The package's
+default adds a weak prior (see `?fit_mixture`, "bayes_constants"); turning
+it off makes every number below comparable with the paper's tables.
+
+```{r ml}
+ml <- list(categorical = 0, latent = 0, variances = 0)
+```
+
+## How many profiles?
+
+```{r enumerate}
+enum <- compare_mixtures(bystander[, ind], k_range = 1:6,
+                         measurement = "continuous", variances_equal = TRUE,
+                         bayes_constants = ml, n_init = 40, random_state = 1)
+```
+
+Up to five profiles these are the log-likelihoods of the paper's Table 5.
+At six the paper reports -2080.17, a maximum that forty starts do not
+reach here; that model is not a candidate either way. BIC keeps falling
+all the way to six profiles. That is common on real data, and it does not
+mean six profiles: each extra profile buys a smaller drop, and somewhere the
+new profile stops describing a different kind of person and starts
+describing a wrinkle in this sample. Liang and Park took three profiles,
+where the drop flattens (the "elbow") and every profile still has a clear
+meaning. Entropy and the other columns are discussed in
+`vignette("class_enumeration")`.
+
+## How should the profiles' spreads be modelled?
+
+The table above made one assumption silently: inside every profile, each
+behaviour has the same spread (variance) in every profile, and the five
+behaviours are unrelated once you know someone's profile. Masyn (2013)
+names four ways of writing the inside of a profile, and recommends trying
+all four:
+
+* **Type 1**: spreads equal across profiles, behaviours unrelated within a
+  profile (what the paper fitted);
+* **Type 2**: each profile has its own spreads, behaviours unrelated;
+* **Type 3**: spreads and the links between behaviours (covariances) equal
+  across profiles;
+* **Type 4**: each profile has its own spreads and its own links.
+
+`covariance_types` fits all four over the same range of K. Two choices
+here differ from the rest of the vignette, for reasons the output makes
+plain. The prior is left on, because without it Types 2 and 4 have no
+answer at all on these data: a profile can shrink onto the cases that
+answered exactly 1, its spread on that item goes to zero, and the
+likelihood goes to infinity. And the search uses 40 starts, because with
+the default 10 the best Type 3 solution at four profiles is missed.
+
+```{r types, warning = FALSE}
+types <- compare_mixtures(bystander[, ind], k_range = 1:4,
+                          measurement = "continuous", covariance_types = 1:4,
+                          n_init = 40, random_state = 7)
+```
+
+Read the `^` marks first. In Types 2 and 4 most fits *collapsed*: a profile
+sits on one value of an item, and the fit's warning (hidden above) names
+it. For example, the three-profile Type 2 fit:
+
+```{r collapsed}
+types$types[["Type 2"]]$models$K3$degenerate[, c("class", "item", "value", "share")]
+```
+
+Nearly all of one profile answered exactly 1 on `report` and `confront`, so
+that profile's spread there is close to zero. Its log-likelihood is high
+because the model has found a spike, not because it describes the data
+better, so its BIC cannot be compared with the others and the sweep never
+picks it. The one Type 4 fit left standing, two profiles, was reached by
+one start out of forty (the `*`), and is not a solution to report without a
+much larger search.
+
+That leaves Types 1 and 3, and here BIC prefers Type 3 at every K: once
+you know someone's profile, the five behaviours still go together (within
+a profile, the correlations run from about .2 to .45; someone who
+confronts the harasser more also tends to distract more).
+Reporting Type 3 is a defensible choice. This vignette carries the paper's
+Type 1, three-profile model forward, because the aim is to reproduce the
+paper's analysis, and its three profiles are clear and well separated; a
+reader who prefers Type 3 runs the rest unchanged with
+`residual_covariances = "all"`.
+
+## The three-profile solution
+
+```{r fit}
+fit <- fit_mixture(bystander[, ind], n_classes = 3, measurement = "continuous",
+                   variances_equal = TRUE, bayes_constants = ml,
+                   n_init = 40, random_state = 7)
+fit
+measurement_summary(fit)
+```
+
+The profiles are numbered by size. The means are the paper's Table 6:
+profile 1 (44%) supports the target a lot and does little else; profile 2
+(30%) is high on everything; profile 3 (26%) is low on everything. The
+paper names them after how much personal risk each involves:
+
+```{r plot, fig.height = 5.5}
+labels <- c("Low-risk intervention", "Active intervention",
+            "No/limited intervention")
+plot(fit, type = "bar", class_labels = labels,
+     main = "Bystander response profiles")
+```
+
+How cleanly are people sorted into them?
+
+```{r diagnostics}
+classification_diagnostics(fit)
+```
+
+## Who ends up in which profile?
+
+```{r covariates}
+covs <- add_covariates(
+  fit,
+  ~ age + male + sh_experience + org_intolerance + masc_context +
+    anger + empathy + expectancy,
+  data = bystander
+)
+summary(covs)
+```
+
+This is the three-step approach: the profiles above are held fixed while
+the covariates are related to them, and the uncertainty in who belongs
+where is carried into the estimates. Four people have a missing covariate,
+so 308 are used. The reference profile is profile 1, *low-risk
+intervention*. Each odds ratio (OR) says how the odds of being in profile 2
+or 3 rather than profile 1 change per unit of the covariate: above 1 the
+odds go up, below 1 they go down (`male` is 1 for men, 0 for women).
+
+Compared with the low-risk profile, people who see their organisation as
+intolerant of harassment (`org_intolerance`), who felt angry about the
+incident, who expect harassment can be stopped (`expectancy`) and who have
+been harassed more themselves (`sh_experience`) are more likely to be
+active interveners. Empathy and expectancy make the no/limited profile
+less likely. Men are more likely than women to be in either of the other
+two profiles: the low-risk, support-only pattern is more common among
+women. Age and the masculine job context make no clear difference.
+
+The paper's Table 7 assigned every person to their single most likely
+profile before correcting; the package's default spreads each person over
+the profiles by their probabilities, which Bakk, Tekle and Vermunt (2013)
+found to work at least as well. The paper's version is one argument away:
+
+```{r covariates-modal}
+covs_modal <- add_covariates(
+  fit,
+  ~ age + male + sh_experience + org_intolerance + masc_context +
+    anger + empathy + expectancy,
+  data = bystander, assignment = "modal"
+)
+# Active versus low-risk intervention, as odds ratios
+round(coef(covs_modal)[2, -1], 2)
+```
+
+These are the paper's "active versus low-risk" column of Table 7 (1.01,
+4.02, 5.08, 2.47, 0.46, 4.18, 1.08, 1.96). The default's odds ratios above are
+smaller for gender and anger: that is how much the choice of assignment
+rule can move a result, and why a methods section should name it.
+
+## What follows from the profile?
+
+The third wave also asked what happened after the person acted: how
+aggressive the harasser was towards them, how grateful the target was, and
+how much other onlookers were morally uplifted ("elevation").
+
+```{r outcomes}
+summary(add_outcome(fit, bystander$harasser_aggression,
+                    outcome_type = "continuous"))
+summary(add_outcome(fit, bystander$target_gratitude,
+                    outcome_type = "continuous"))
+summary(add_outcome(fit, bystander$third_party_elevation,
+                    outcome_type = "continuous"))
+```
+
+These are BCH-corrected means (Bolck, Croon and Hagenaars, 2004): each
+person's answer counts towards each profile with a weight that undoes the
+classification error, so the means are not diluted by people sorted into
+the wrong profile. On all three outcomes the active interveners score
+highest and the no/limited group lowest: acting draws more aggression from
+the harasser, and also more gratitude and more elevation from everyone
+else.
+
+## References
+
+Bakk, Z., Tekle, F. B., & Vermunt, J. K. (2013). Estimating the
+association between latent class membership and external variables using
+bias-adjusted three-step approaches. *Sociological Methodology*, *43*(1),
+272-311. <https://doi.org/10.1177/0081175012470644>
+
+Bolck, A., Croon, M., & Hagenaars, J. (2004). Estimating latent structure
+models with categorical variables: One-step versus three-step estimators.
+*Political Analysis*, *12*(1), 3-27. <https://doi.org/10.1093/pan/mph001>
+
+Liang, Y., & Park, Y. (2025). A spectrum of bystander actions: Latent
+profile analysis of sexual harassment intervention behavior at work.
+*Journal of Applied Psychology*. Advance online publication.
+<https://dx.doi.org/10.1037/apl0001280>. Data: <https://osf.io/z7d6t/>.
+
+Masyn, K. E. (2013). Latent class analysis and finite mixture modeling. In
+T. D. Little (Ed.), *The Oxford Handbook of Quantitative Methods* (Vol. 2,
+pp. 551-611). Oxford University Press.

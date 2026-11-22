@@ -147,7 +147,7 @@ elements, which can be indexed exactly as a plain list.
 \itemize{
 \item \code{fit_table} Data frame with one row per K and columns \code{Classes}, \code{LL},
 \code{Params}, \code{AIC}, \code{BIC}, \code{CAIC}, \code{AWE}, \code{AIC3}, \code{ICL}, \code{SABIC},
-\code{Entropy}, \code{Unreplicated}, \code{NoGain}, \code{BF} and \code{cmP}. \code{CAIC} and \code{AIC3} apply a
+\code{Entropy}, \code{Unreplicated}, \code{NoGain}, \code{Collapsed}, \code{BF} and \code{cmP}. \code{CAIC} and \code{AIC3} apply a
 heavier parameter penalty than \code{BIC}; \code{ICL} is \code{BIC} penalised further by
 classification entropy (Baudry). \code{AWE}, the approximate weight of
 evidence, is \eqn{-2\ell + 2p(\log n + 1.5)} (Banfield & Raftery, 1993,
@@ -176,7 +176,9 @@ before it in the table against its own, so the first row is \code{NA}. With
 \code{blrt = TRUE} it carries \code{BLRT_p} on the same rule.
 \item \code{models} Named list of fitted \code{mixture_model} objects, one per K
 (names are \code{"K1"}, \code{"K2"}, etc.).
-\item \code{best_k} Integer. The value of K with the lowest BIC.
+\item \code{best_k} Integer. The value of K with the lowest BIC among the rows
+that are neither \code{Collapsed} nor \code{NoGain} (among all rows when every
+row is one or the other).
 \item \code{vlmr} Present only when \code{vlmr} is set: one entry per row of the table,
 named by the row's K (\verb{$vlmr$K3} is the test of 2 against 3 classes;
 the first is \code{NULL}),
@@ -230,6 +232,13 @@ log-likelihood) means the K-class fit is no better than the one with a
 class fewer: it holds a copied or an empty class, or its log-likelihood is
 less than 0.01 above the row before. It is not a K-class solution; refit
 that K with more starts. See \code{\link{duplicate_classes}}.
+
+\strong{Reading the \code{Collapsed} column.} \code{TRUE} (printed as \code{^} after the
+log-likelihood) means a class of that fit collapsed: more than 90\% of it
+sits on one value of an item whose variance it owns, or on a flat slice of
+the data, and its own warning says which. Such a log-likelihood sits on a
+spike, not on a maximum, so its BIC cannot be compared with a clean row's,
+and the row is never named the best K. Its warning lists the remedies.
 
 \strong{Reading the \code{VLMR} columns.} They appear only when \code{vlmr} is set, and are
 off by default for two reasons. One is cost: the test needs a numerical

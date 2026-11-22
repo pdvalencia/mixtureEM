@@ -93,14 +93,15 @@ criteria, since step 3's log-likelihood is of the assigned statuses.}
 \value{
 An object of class \code{mixture_comparison}, a list with \code{fit_table}
 (columns \code{Classes}, \code{LL}, \code{Params}, \code{AIC}, \code{BIC}, \code{CAIC}, \code{AWE}, \code{AIC3},
-\code{ICL}, \code{SABIC}, \code{Entropy}, \code{Unreplicated}, \code{NoGain}, \code{BF} and \code{cmP},
-defined as in
+\code{ICL}, \code{SABIC}, \code{Entropy}, \code{Unreplicated}, \code{NoGain}, \code{Collapsed}, \code{BF}
+and \code{cmP}, defined as in
 \code{\link[=compare_mixtures]{compare_mixtures()}}; for an LTA whose indicators are all continuous,
 also \code{Separation}, the smallest distance between two statuses' means at
 any occasion, as \code{\link[=classification_diagnostics]{classification_diagnostics()}} reports it by
 occasion), the fitted \code{models} (named
 \code{"K2"}, \code{"K3"}, ...) and
-\code{best_k}, the class count with the lowest BIC. It indexes exactly as a
+\code{best_k}, the class count with the lowest BIC among the rows that are
+neither \code{Collapsed} nor \code{NoGain}. It indexes exactly as a
 plain list; \code{\link[=print.mixture_comparison]{print.mixture_comparison()}} shows the table (a short view by
 default, \code{columns = "all"} for every column), and
 \code{\link[=plot.mixture_comparison]{plot()}} draws the criteria against K. Under
@@ -151,7 +152,9 @@ applies none.
 was found by exactly one random start; refit those with more starts
 (\code{n_init = 100} is the usual next step) before reporting. \code{NoGain} marks a
 fit no better than the one with a status (class) fewer, a copied or empty
-one; see \code{\link{duplicate_classes}}. The per-model
+one; see \code{\link{duplicate_classes}}. \code{Collapsed} (printed \code{^}) marks a fit with
+a collapsed class variance, whose BIC is not comparable; neither kind of row
+is named the best K. The per-model
 warning is suppressed inside this loop, since
 it would otherwise fire once per K. Any other warning a fit raises is
 given after the table, starting with the model it came from ("3-class

@@ -1,5 +1,27 @@
 # mixtureEM (development version)
 
+## The latent profile vignette runs on the real data; collapsed fits are not "best"
+
+* `vignette("liang_park_lpa")` now analyses Liang and Park's (2025) Study 2
+  itself: the code downloads the authors' public file and checks its
+  checksum before fitting. It reproduces the paper's profile log-likelihoods
+  (two to five profiles), its profile means and entropy (.905), and its
+  covariate odds ratios to two decimals with `assignment = "modal"`. A new
+  section compares Masyn's four within-profile covariance types on these
+  data, where the class-varying types collapse onto the scale's floor.
+* **`liang_park_sim` is removed.** It was simulated from the paper's
+  published estimates; the real data replace it. Code that loaded it needs
+  the vignette's download chunk instead.
+* `compare_mixtures()` and `compare_longitudinal()` mark a fit with a
+  collapsed class (the one whose warning says its BIC "cannot be compared
+  with a clean fit's") in a new `Collapsed` column, printed as `^` after the
+  log-likelihood with a one-line note, and **no longer name it the best K**:
+  `best_k` and the "Best model" line take the lowest BIC among the other
+  rows (among all rows when every one collapsed). The type sweep's summary
+  follows its types. `report_methods()` says which K were set aside. No
+  log-likelihood, BIC or estimate changes; `best_k` changes only where a
+  collapsed row had the lowest BIC.
+
 ## Three classic tables as datasets
 
 * `leading_crowd` is Coleman's (1964) two-wave panel of 3,398 high-school

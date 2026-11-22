@@ -170,6 +170,34 @@
   invisible(NULL)
 }
 
+# A fit whose variances collapsed (fit$degenerate) or whose growth factors sit
+# on a boundary (fit$growth$boundary). A three-step fit is judged by its step 1,
+# the measurement model the sweeps choose K on.
+.fit_collapsed <- function(fit) {
+  if (is.null(fit)) return(FALSE)
+  one <- function(f) !is.null(f$degenerate) || length(f$growth$boundary) > 0L
+  one(fit) || (!is.null(fit$step1) && one(fit$step1))
+}
+
+# The sweeps' column. Such a row's log-likelihood sits on a spike rather than
+# on a maximum, so its BIC is not comparable with a clean row's (the fit's own
+# warning says so) and it is not a candidate for the best K.
+.sweep_flag_collapsed <- function(tab, models) {
+  tab$Collapsed <- vapply(tab$Classes, function(k)
+    .fit_collapsed(models[[paste0("K", paste(k, collapse = "-"))]]), NA)
+  tab
+}
+
+# The lowest BIC among the rows that are a K-class solution at all: not
+# collapsed, not a copied or empty class. When every row is one or the other
+# the lowest BIC is still named, so the line is never empty.
+.sweep_best_row <- function(tab) {
+  flag <- function(v) if (is.null(v)) rep(FALSE, nrow(tab)) else v %in% TRUE
+  ok <- which(!flag(tab$Collapsed) & !flag(tab$NoGain) & is.finite(tab$BIC))
+  if (!length(ok)) ok <- seq_len(nrow(tab))
+  ok[which.min(tab$BIC[ok])]
+}
+
 # The number of classes the fit estimated, used to state the prior remedy in the
 # user's own K rather than as a bare constant. `n_components` on a
 # mixture_model, `n_statuses` on an lta_model.

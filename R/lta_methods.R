@@ -696,7 +696,9 @@ lta_g2 <- function(object) {
 #' was found by exactly one random start; refit those with more starts
 #' (`n_init = 100` is the usual next step) before reporting. `NoGain` marks a
 #' fit no better than the one with a status (class) fewer, a copied or empty
-#' one; see [`duplicate_classes`]. The per-model
+#' one; see [`duplicate_classes`]. `Collapsed` (printed `^`) marks a fit with
+#' a collapsed class variance, whose BIC is not comparable; neither kind of row
+#' is named the best K. The per-model
 #' warning is suppressed inside this loop, since
 #' it would otherwise fire once per K. Any other warning a fit raises is
 #' given after the table, starting with the model it came from ("3-class
@@ -766,14 +768,15 @@ lta_g2 <- function(object) {
 #'
 #' @return An object of class `mixture_comparison`, a list with `fit_table`
 #'   (columns `Classes`, `LL`, `Params`, `AIC`, `BIC`, `CAIC`, `AWE`, `AIC3`,
-#'   `ICL`, `SABIC`, `Entropy`, `Unreplicated`, `NoGain`, `BF` and `cmP`,
-#'   defined as in
+#'   `ICL`, `SABIC`, `Entropy`, `Unreplicated`, `NoGain`, `Collapsed`, `BF`
+#'   and `cmP`, defined as in
 #'   [`compare_mixtures()`]; for an LTA whose indicators are all continuous,
 #'   also `Separation`, the smallest distance between two statuses' means at
 #'   any occasion, as [`classification_diagnostics()`] reports it by
 #'   occasion), the fitted `models` (named
 #'   `"K2"`, `"K3"`, ...) and
-#'   `best_k`, the class count with the lowest BIC. It indexes exactly as a
+#'   `best_k`, the class count with the lowest BIC among the rows that are
+#'   neither `Collapsed` nor `NoGain`. It indexes exactly as a
 #'   plain list; [print.mixture_comparison()] shows the table (a short view by
 #'   default, `columns = "all"` for every column), and
 #'   [`plot()`][plot.mixture_comparison] draws the criteria against K. Under
@@ -923,12 +926,13 @@ compare_longitudinal <- function(indicators, k_range = NULL,
   rownames(tab) <- NULL
   tab <- .bf_cmp(tab)
   tab <- .sweep_flag_duplicates(tab, models, held)
+  tab <- .sweep_flag_collapsed(tab, models)
   # `lta` is the one model here that does not ride the mixture engine, so
   # .vlmr_pair() declines it by class rather than by a special case.
   if (vlmr != "none")
     tab <- .vlmr_augment(tab, models, vlmr,
                          if (model == "lta") "statuses" else "classes")
-  best <- tab$Classes[which.min(tab$BIC)]
+  best <- tab$Classes[.sweep_best_row(tab)]
   # Same class as compare_mixtures() returns, so one plot method serves both.
   out <- list(fit_table = tab, models = models, best_k = best)
   if (vlmr != "none") {

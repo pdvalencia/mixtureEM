@@ -593,7 +593,10 @@
               else "; the comparison did not include a one-class model. ")
   s <- paste0(s, "The comparison reported the log-likelihood, AIC, BIC, ",
               "sample-size-adjusted BIC, CAIC, AIC3, AWE and relative entropy for each. ")
-  s <- paste0(s, sprintf("BIC was lowest for K = %s", cmp$best_k))
+  coll <- ks[which(tab$Collapsed %in% TRUE)]
+  s <- paste0(s, sprintf("%s was lowest for K = %s",
+                         if (length(coll)) "Among the fits that did not collapse, BIC"
+                         else "BIC", cmp$best_k))
   s <- paste0(s, if (identical(as.character(k_reported), as.character(cmp$best_k)))
     ", the model reported here. "
   else sprintf("; the model reported here has K = %s. ", k_reported))
@@ -608,6 +611,11 @@
       "copied or empty %s) and was not a candidate. "),
       paste(nogain, collapse = ", "), sub("es$", "", unit),
       sub("es$", "", unit)))
+  if (length(coll))
+    s <- paste0(s, sprintf(paste0(
+      "The K = %s fit had a %s collapsed onto one value of an item, so its ",
+      "BIC was not comparable and it was not a candidate. "),
+      paste(coll, collapse = ", "), sub("es$", "", unit)))
   s <- paste0(s, "Entropy is a classification diagnostic, not a criterion for ",
               "the number of ", unit, " (Masyn, 2013; Sorgente et al., 2025).")
   list(text = s, refs = c("masyn2013", "sorgente2025"))

@@ -5329,6 +5329,13 @@ print.mixture_model <- function(x, ...) {
 #' less than 0.01 above the row before. It is not a K-class solution; refit
 #' that K with more starts. See [`duplicate_classes`].
 #'
+#' **Reading the `Collapsed` column.** `TRUE` (printed as `^` after the
+#' log-likelihood) means a class of that fit collapsed: more than 90% of it
+#' sits on one value of an item whose variance it owns, or on a flat slice of
+#' the data, and its own warning says which. Such a log-likelihood sits on a
+#' spike, not on a maximum, so its BIC cannot be compared with a clean row's,
+#' and the row is never named the best K. Its warning lists the remedies.
+#'
 #' **Reading the `VLMR` columns.** They appear only when `vlmr` is set, and are
 #' off by default for two reasons. One is cost: the test needs a numerical
 #' Hessian for each model, which is quadratic in the number of parameters, and a
@@ -5488,7 +5495,7 @@ print.mixture_model <- function(x, ...) {
 #'   elements, which can be indexed exactly as a plain list.
 #'   * `fit_table` Data frame with one row per K and columns `Classes`, `LL`,
 #'     `Params`, `AIC`, `BIC`, `CAIC`, `AWE`, `AIC3`, `ICL`, `SABIC`,
-#'     `Entropy`, `Unreplicated`, `NoGain`, `BF` and `cmP`. `CAIC` and `AIC3` apply a
+#'     `Entropy`, `Unreplicated`, `NoGain`, `Collapsed`, `BF` and `cmP`. `CAIC` and `AIC3` apply a
 #'     heavier parameter penalty than `BIC`; `ICL` is `BIC` penalised further by
 #'     classification entropy (Baudry). `AWE`, the approximate weight of
 #'     evidence, is \eqn{-2\ell + 2p(\log n + 1.5)} (Banfield & Raftery, 1993,
@@ -5517,7 +5524,9 @@ print.mixture_model <- function(x, ...) {
 #'     `blrt = TRUE` it carries `BLRT_p` on the same rule.
 #'   * `models` Named list of fitted `mixture_model` objects, one per K
 #'     (names are `"K1"`, `"K2"`, etc.).
-#'   * `best_k` Integer. The value of K with the lowest BIC.
+#'   * `best_k` Integer. The value of K with the lowest BIC among the rows
+#'     that are neither `Collapsed` nor `NoGain` (among all rows when every
+#'     row is one or the other).
 #'   * `vlmr` Present only when `vlmr` is set: one entry per row of the table,
 #'     named by the row's K (`$vlmr$K3` is the test of 2 against 3 classes;
 #'     the first is `NULL`),
@@ -5718,6 +5727,7 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
                Classes = row$Classes, LL = row$LL, Params = row$Params,
                BIC = row$BIC, SABIC = row$SABIC, AIC3 = row$AIC3,
                Entropy = row$Entropy, Unreplicated = row$Unreplicated,
+               Collapsed = row$Collapsed %in% TRUE,
                check.names = FALSE, stringsAsFactors = FALSE)
   summ <- do.call(rbind, lapply(names(types), function(nm) {
     s  <- types[[nm]]
@@ -5734,12 +5744,14 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
                     "factor model, no classes"),
           if (any(ft$Classes > 1L)) {
             f2 <- ft[ft$Classes > 1L, , drop = FALSE]
-            one_row(s, f2[which.min(f2$BIC), , drop = FALSE],
+            one_row(s, f2[.sweep_best_row(f2), , drop = FALSE],
                     "factor mixture, classes on the factors")
           })
   }))
   rownames(summ) <- NULL
-  b <- which.min(summ$BIC)
+  # A structure whose every K collapsed keeps its row, marked, but is not
+  # named best unless all of them did (.sweep_best_row()).
+  b <- .sweep_best_row(summ)
   out <- list(types = types, summary = summ,
               best = list(type = summ$Type[b], k = summ$Classes[b],
                           structure = summ$Structure[b]),
@@ -5901,11 +5913,12 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
   # A row no better than the one above it: a copied or empty class
   # (R/duplicate_class.R). Its warning is held with the others.
   fit_table   <- .sweep_flag_duplicates(fit_table, models, held)
+  fit_table   <- .sweep_flag_collapsed(fit_table, models)
   if (vlmr != "none") {
     cat("Computing the VLMR test...\n")
     fit_table <- .vlmr_augment(fit_table, models, vlmr)
   }
-  best_bic_k  <- fit_table$Classes[which.min(fit_table$BIC)]
+  best_bic_k  <- fit_table$Classes[.sweep_best_row(fit_table)]
   # Classed so that print() and plot() have something to dispatch on. The list
   # is otherwise plain, and `result$fit_table` keeps every column at full
   # precision whatever the printed view shows.
@@ -5988,7 +6001,8 @@ print.mixture_type_comparison <- function(x, columns = c("default", "all"), ...)
   out <- data.frame(Type = ifelse(is.na(sm$Type), "-", sm$Type),
                     Structure = sm$Structure,
                     Classes = sm$Classes,
-                    LL = paste0(num(sm$LL), ifelse(sm$Unreplicated %in% TRUE, "*", " ")),
+                    LL = paste0(num(sm$LL), ifelse(sm$Collapsed %in% TRUE, "^",
+                                ifelse(sm$Unreplicated %in% TRUE, "*", " "))),
                     Params = sm$Params, BIC = num(sm$BIC), SABIC = num(sm$SABIC),
                     AIC3 = num(sm$AIC3), Entropy = num(sm$Entropy),
                     check.names = FALSE, stringsAsFactors = FALSE)
@@ -6160,13 +6174,19 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
   # A row no better than the one above it (R/duplicate_class.R) carries that
   # diagnosis alone: whether its maximum replicated says nothing about a fit
   # that is not a K-class solution in the first place.
-  nogain <- !is.null(tab$NoGain) & tab$NoGain %in% TRUE
+  # A collapsed fit (R/gaussian_boundary.R) is the most urgent diagnosis of
+  # the three, as in .check_replication(): more starts can make it worse.
+  # A table saved before a column existed lacks it.
+  has <- function(v) if (is.null(v)) rep(FALSE, nrow(tab)) else v %in% TRUE
+  collapsed <- has(tab$Collapsed)
+  nogain <- has(tab$NoGain) & !collapsed
   unrep <- if (is.null(tab$Unreplicated)) rep(FALSE, nrow(tab))
-           else tab$Unreplicated %in% TRUE & !nogain
+           else tab$Unreplicated %in% TRUE & !nogain & !collapsed
 
   out <- data.frame(Classes = tab$Classes,
                     LL = paste0(num(tab$LL),
-                                ifelse(nogain, "!", ifelse(unrep, "*", " "))),
+                                ifelse(collapsed, "^", ifelse(nogain, "!",
+                                       ifelse(unrep, "*", " ")))),
                     Params = tab$Params, check.names = FALSE)
   shown <- if (columns == "all")
     c("AIC", "BIC", "CAIC", "AWE", "AIC3", "ICL", "SABIC", "Entropy", "Separation")
@@ -6217,6 +6237,13 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
       "solution to choose. Refit with a larger n_init; see ",
       "?duplicate_classes.\n"),
       paste(tab$Classes[nogain], collapse = ", "),
+      if (unit == "statuses") "status" else "class"))
+  if (any(collapsed))
+    cat(sprintf(paste0(
+      "\n^ Collapsed at K = %s: a %s sits on one value or a flat slice of the ",
+      "data, so its BIC is not comparable and the row is not a candidate. ",
+      "See its warning.\n"),
+      paste(tab$Classes[collapsed], collapse = ", "),
       if (unit == "statuses") "status" else "class"))
   if (identical(as.character(x$best_k), "1")) unit <- sub("es$", "", unit)
   cat(sprintf("\n-> Best model according to BIC%s: %s %s\n",
