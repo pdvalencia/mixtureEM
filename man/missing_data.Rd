@@ -39,8 +39,8 @@ estimates when the chance of a value being missing depends only on
 things that were observed (missing at random, MAR). For a growth or
 transition model a missed occasion counts here, and so does a case
 missing a class predictor under \code{missing_predictors = "fiml"} in
-\code{\link[=add_covariates]{add_covariates()}} (see its "Missing predictors" section) or
-\code{\link[=fit_mixture]{fit_mixture()}}.}
+\code{\link[=add_covariates]{add_covariates()}} (see its "Missing predictors" section),
+\code{\link[=add_outcome]{add_outcome()}} with \code{predictors}, or \code{\link[=fit_mixture]{fit_mixture()}}.}
 \item{listwise}{The case is missing a class predictor or a covariate of
 an outcome, and is left out of the model that reads that variable
 (\code{missing_predictors = "listwise"}, the default). In a stepwise fit it

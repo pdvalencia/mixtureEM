@@ -18,7 +18,7 @@ add_outcome(
   assignment = c("proportional", "modal"),
   max_iter = 1000,
   data = NULL,
-  missing_predictors = c("listwise", "mean"),
+  missing_predictors = c("listwise", "mean", "fiml"),
   distal_on = NULL,
   ...
 )
@@ -138,9 +138,13 @@ whose classes were assigned that way.}
 the step-3 model (\code{print()} says how many, see \link{missing_data}); \code{"mean"}
 keeps it and completes the missing value under the class-invariant
 Gaussian marginal of the covariates, which for a single covariate is its
-mean. A missing \emph{outcome} is never deleted for this reason: that case
-simply contributes no outcome information. See "Missing covariates"
-below.}
+mean. \code{"fiml"} applies to \code{predictors} (with \code{correction = "ML"}): the
+case is kept and its contribution averaged over the values the missing
+predictor could take, each class weighted by the case's outcome
+density, as in "Missing predictors" in \code{\link[=add_covariates]{add_covariates()}}; a covariate
+of the outcome must then be complete. A missing \emph{outcome} is never
+deleted for this reason: that case simply contributes no outcome
+information. See "Missing covariates" below.}
 
 \item{distal_on}{For a latent transition model only: what the outcome is
 related to. \code{"chain"} (the default) is the type of change, the latent

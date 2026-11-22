@@ -257,6 +257,16 @@
     }
   }
 
+  .nested_write_vcov(model_state, sm, V, lens, Y, w, method, lone)
+}
+
+# Write a joint step 3's covariance `V` (over the blocks' packed vectors in
+# model order, `lens` long each) back where each block's readers look for it,
+# with `method` its label. `rows` (optional) replaces the class regression's
+# design for the effect-size inputs (.nested_effect_size_inputs()).
+.nested_write_vcov <- function(model_state, sm, V, lens, Y, w, method,
+                               lone = FALSE, rows = NULL) {
+  names(lens) <- names(sm$models)
   lab <- unlist(lapply(names(sm$models), function(nm)
     paste0(nm, "[", seq_len(lens[[nm]]), "]")), use.names = FALSE)
   dimnames(V) <- list(lab, lab)
@@ -299,7 +309,7 @@
     }
     sm$models[[j]] <- m
   }
-  if (!lone) sm <- .nested_effect_size_inputs(sm, Y, V, lens, w)
+  if (!lone) sm <- .nested_effect_size_inputs(sm, Y, V, lens, w, rows)
 
   if (lone) {
     sm <- sm$models[[1L]]
@@ -376,7 +386,7 @@
 # step 3 fills. Needs exactly one class regression; an outcome regressed on
 # covariates of its own (`distal_continuous_pooled`) has no single class mean
 # and gets nothing.
-.nested_effect_size_inputs <- function(sm, Y, V, lens, w) {
+.nested_effect_size_inputs <- function(sm, Y, V, lens, w, rows = NULL) {
   cov_j <- which(vapply(sm$models, inherits, logical(1), "covariate"))
   if (length(cov_j) != 1L) return(sm)
   ends  <- cumsum(lens)
@@ -386,11 +396,19 @@
   m  <- sm$models[[cov_j]]
   B  <- m$parameters$beta
   K  <- nrow(B); D <- ncol(B)
-  Z  <- .covariate_design(m, Y[, first[cov_j]:(first[cov_j + 1L] - 1L),
-                               drop = FALSE])
+  sw <- sum(w)
+  # With missing predictors integrated out (.fiml_nested_step3()), P(k | z_i)
+  # is averaged over the case's expanded rows (its missing values' nodes and
+  # cells), each row weighted by its posterior share of the case: `rows`
+  # carries the rows' design, and their weights times the case weight.
+  if (is.null(rows)) {
+    Z  <- .covariate_design(m, Y[, first[cov_j]:(first[cov_j + 1L] - 1L),
+                                 drop = FALSE])
+  } else {
+    Z <- rows$Dm; w <- rows$w
+  }
   eta <- Z %*% t(B)
   P  <- exp(eta - .row_max(eta)); P <- P / rowSums(P)
-  sw <- sum(w)
   pk <- colSums(w * P) / sw
   free <- setdiff(seq_len(K), .covariate_anchor(B))
   # Columns in .nested_block_pack()'s order: row-major over the free rows.

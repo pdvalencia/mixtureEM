@@ -31,8 +31,7 @@
   listwise deletion biased the class-size intercepts (by up to 1.3 at 55%
   missing) and FIML did not. Where it depends on the missing value itself,
   listwise is the unbiased rule and FIML is not; the help page says so.
-  `"listwise"` stays the default. Not covered yet: a joint
-  `add_outcome(predictors = )`, which refuses `"fiml"`.
+  `"listwise"` stays the default.
 * The two-step agrees with a direct evaluation of its likelihood to 1e-6 on
   the same eight sets, and its standard errors, the step-1 term included,
   are the existing two-step formulas applied to the integrated likelihood.
@@ -51,6 +50,19 @@
   led to a lower maximum (by 2.5 log-likelihood units) than one of the
   complete-case starts. A fit of 50,000 cases takes about 40 s.
   `vlmr_test()` and the scaled `lr_test()` do not cover these fits yet.
+* `add_outcome(predictors = , missing_predictors = "fiml")` does the same
+  in the joint step 3, where the class regression and the distal outcomes
+  are estimated together: each class is weighted by the case's outcome
+  density inside the average over the missing predictors. Continuous
+  outcomes (equal or class-specific variances, pooled covariate slopes) and
+  categorical ones, one or several, under `correction = "ML"`; every `se`
+  choice. A covariate of the outcome must be complete (the call says how
+  many cases miss one). On eight simulated sets (a missing binary,
+  three-level or numeric predictor, three weakly separated classes, an
+  outcome itself partly missing, 50,000 cases) the log-likelihood,
+  estimates and standard errors agree with a direct evaluation of the same
+  likelihood to 1e-6; 50,000 cases take about 10 s. With no predictor
+  missing the fit is the listwise one exactly.
 
 ## Growth mixtures with class-specific variances fit 20-70x faster
 

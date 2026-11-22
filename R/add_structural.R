@@ -642,9 +642,13 @@ add_covariates <- function(fit, predictors,
 #'   the step-3 model (`print()` says how many, see [missing_data]); `"mean"`
 #'   keeps it and completes the missing value under the class-invariant
 #'   Gaussian marginal of the covariates, which for a single covariate is its
-#'   mean. A missing *outcome* is never deleted for this reason: that case
-#'   simply contributes no outcome information. See "Missing covariates"
-#'   below.
+#'   mean. `"fiml"` applies to `predictors` (with `correction = "ML"`): the
+#'   case is kept and its contribution averaged over the values the missing
+#'   predictor could take, each class weighted by the case's outcome
+#'   density, as in "Missing predictors" in [add_covariates()]; a covariate
+#'   of the outcome must then be complete. A missing *outcome* is never
+#'   deleted for this reason: that case simply contributes no outcome
+#'   information. See "Missing covariates" below.
 #' @param distal_on For a latent transition model only: what the outcome is
 #'   related to. `"chain"` (the default) is the type of change, the latent
 #'   class above the chain of statuses (with `mover_stayer = TRUE`, movers and
@@ -767,7 +771,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                         se = c("corrected", "robust", "hessian"),
                         assignment = c("proportional", "modal"),
                         max_iter = 1000, data = NULL,
-                        missing_predictors = c("listwise", "mean"),
+                        missing_predictors = c("listwise", "mean", "fiml"),
                         distal_on = NULL, ...) {
   outcome_type <- match.arg(outcome_type)
   missing_predictors <- match.arg(missing_predictors)
@@ -784,6 +788,10 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   if (missing(outcome) || is.null(outcome))
     stop("`outcome` is required: the distal outcome to relate to the classes.",
          call. = FALSE)
+  if (identical(missing_predictors, "fiml") && is.null(predictors))
+    stop(paste0("`missing_predictors = \"fiml\"` integrates over missing class ",
+                "predictors, so it needs `predictors`. For an outcome's own ",
+                "covariates use \"listwise\" or \"mean\"."), call. = FALSE)
 
   .check_data_form(outcome, data, "outcome")
   .check_data_form(covariates, data, "covariates")
@@ -937,6 +945,26 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                             variances = specs[[j]]$variances)
   Y_use <- do.call(.cbind_covariates, c(list(Z), lapply(specs, `[[`, "Y")))
   Y_use <- .align_structural_rows(Y_use, fit, "outcome")
+  if (identical(missing_predictors, "fiml")) {
+    iz <- seq_len(ncol(Z))
+    Zc <- Y_use[, iz, drop = FALSE]
+    attr(Zc, "covariate_terms")  <- .covariate_terms(Y_use)[iz]
+    attr(Zc, "covariate_levels") <- attr(Y_use, "covariate_levels")
+    .fiml_check_predictors(Zc, correction, steps, NULL)
+    # FIML here integrates over the class predictors only; an outcome's own
+    # covariate missing would need a model of its own.
+    oc <- setdiff(.structural_covariate_cols(blocks, Y_use) %||% integer(0),
+                  seq_len(ncol(Z)))
+    n_oc <- if (length(oc)) sum(!stats::complete.cases(Y_use[, oc, drop = FALSE]))
+            else 0L
+    if (n_oc > 0L)
+      stop(sprintf(paste0(
+        "`missing_predictors = \"fiml\"` integrates over the class predictors ",
+        "only, and %d case%s miss%s a covariate of the outcome. Drop %s first, ",
+        "or use \"listwise\"."), n_oc, if (n_oc == 1L) "" else "s",
+        if (n_oc == 1L) "es" else "", if (n_oc == 1L) "it" else "them"),
+        call. = FALSE)
+  }
 
   .add_structural(fit, Y_use, blocks, correction, se, max_iter,
                   assignment = assignment, steps = steps,

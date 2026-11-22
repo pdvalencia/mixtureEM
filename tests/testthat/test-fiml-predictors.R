@@ -125,7 +125,7 @@ test_that("fiml runs on every step-3 route it supports and refuses the rest", {
   X   <- t(sapply(cls, function(k) rbinom(5, 1, p[k, ])))
   miss <- runif(n) < plogis(-1.2 + 1.5 * X[, 1])
   list(X = X, Z = data.frame(x1 = x1, x3 = ifelse(miss, NA, x3)), x3 = x3,
-       miss = miss)
+       miss = miss, cls = cls)
 }
 
 test_that("a missing binary predictor is summed over its two values", {
@@ -295,4 +295,102 @@ test_that("fit_mixture() routes fiml to the stepwise fits and refuses the rest",
     measurement = "binary", outcome = d$Zfull$x1,
     outcome_covariates = d$Z["x2"], n_steps = 1, n_init = 2,
     missing_predictors = "fiml")), "class-membership regression")
+})
+
+test_that("a joint outcome model with every predictor observed is the listwise fit", {
+  d   <- .fiml_data()
+  fit <- fit_mixture(d$X, n_classes = 2, measurement = "binary",
+                     n_init = 5, random_state = 1)
+  set.seed(4)
+  y <- rnorm(nrow(d$X))
+  a <- suppressMessages(add_outcome(fit, y, predictors = d$Zfull,
+                                    correction = "ML", se = "robust"))
+  b <- suppressMessages(add_outcome(fit, y, predictors = d$Zfull,
+                                    correction = "ML", se = "robust",
+                                    missing_predictors = "fiml"))
+  expect_identical(a$sm$parameters$vcov_joint, b$sm$parameters$vcov_joint)
+  expect_identical(a$sm$models$distal$parameters$means,
+                   b$sm$models$distal$parameters$means)
+})
+
+test_that("a joint outcome model sums a missing binary predictor", {
+  d   <- .fiml_bin_data(seed = 3)
+  set.seed(8)
+  n   <- length(d$cls)
+  y   <- c(0, 1.2)[d$cls] + rnorm(n)
+  y[sample(n, 30)] <- NA
+  fit <- fit_mixture(d$X, n_classes = 2, measurement = "binary", n_init = 5,
+                     random_state = 1,
+                     bayes_constants = list(categorical = 0, latent = 0))
+  f <- suppressMessages(add_outcome(fit, y, predictors = d$Z,
+                                    correction = "ML", assignment = "modal",
+                                    se = "hessian",
+                                    missing_predictors = "fiml"))
+  expect_match(f$sm$parameters$V_method, "FIML")
+  expect_true(any(grepl(sprintf("%d incomplete, FIML", sum(d$miss)),
+                        capture.output(print(f)))))
+
+  # The exact sum over x3's two values, with the outcome's normal density
+  # inside the class sum (a missing y contributes 1), written out here.
+  r  <- exp(fit$log_resp)
+  w  <- max.col(r, ties.method = "first")
+  Cn <- sweep(t(r) %*% diag(2)[w, ], 1, colSums(r), "/")
+  x1 <- d$Z$x1; x3 <- d$Z$x3; m <- is.na(x3); oy <- !is.na(y)
+  nll <- function(t) {
+    fy <- matrix(1, n, 2)
+    for (k in 1:2) fy[oy, k] <- stats::dnorm(y[oy], t[5 + k], exp(t[8] / 2))
+    term <- function(v) {
+      e  <- t[1] + t[2] * x1 + t[3] * v
+      pk <- cbind(plogis(e), 1 - plogis(e)) * fy
+      px <- plogis(t[4] + t[5] * x1)
+      (if (v == 1) px else 1 - px) * rowSums(pk * t(Cn[, w]))
+    }
+    -sum(log(ifelse(m, term(0) + term(1), ifelse(x3 %in% 1, term(1), term(0)))))
+  }
+  mu0 <- unname(tapply(y, w, mean, na.rm = TRUE))
+  o <- stats::optim(c(0, 0, 0, 0, 0, mu0, log(stats::var(y, na.rm = TRUE))),
+                    nll, method = "BFGS",
+                    control = list(reltol = 1e-14, maxit = 5000))
+  expect_equal(unname(f$sm$models$predictor$parameters$beta[1, ]), o$par[1:3],
+               tolerance = 1e-5)
+  expect_equal(unname(f$sm$models$distal$parameters$means[, 1]), o$par[6:7],
+               tolerance = 1e-5)
+  expect_equal(f$sm$models$distal$parameters$covariances[1, 1], exp(o$par[8]),
+               tolerance = 1e-5)
+  se <- sqrt(diag(solve(stats::optimHess(o$par, nll))))
+  V  <- f$sm$parameters$vcov_joint
+  expect_equal(unname(sqrt(diag(V))[1:5]), se[c(1:3, 6:7)], tolerance = 1e-4)
+  lx <- sum(stats::dnorm(x1, mean(x1), sqrt(stats::var(x1) * (n - 1) / n),
+                         log = TRUE))
+  expect_equal(sum(f$lower_bound), -o$value + lx, tolerance = 1e-8)
+
+  # The other estimators run and say what they are.
+  for (s in c("robust", "corrected")) {
+    g <- suppressMessages(add_outcome(fit, y, predictors = d$Z,
+                                      correction = "ML", se = s,
+                                      missing_predictors = "fiml"))
+    expect_true(all(is.finite(sqrt(diag(g$sm$parameters$vcov_joint)))))
+    expect_match(g$sm$parameters$V_method,
+                 if (s == "robust") "sandwich.*FIML" else "corrected.*FIML")
+  }
+})
+
+test_that("a joint outcome model refuses what fiml cannot integrate", {
+  d   <- .fiml_bin_data(seed = 3)
+  n   <- length(d$cls)
+  y   <- c(0, 1)[d$cls] + rnorm(n)
+  fit <- fit_mixture(d$X, n_classes = 2, measurement = "binary", n_init = 3,
+                     random_state = 1)
+  expect_error(add_outcome(fit, y, missing_predictors = "fiml"),
+               "needs `predictors`")
+  expect_error(suppressMessages(add_outcome(fit, y, predictors = d$Z,
+                                            correction = "BCH",
+                                            missing_predictors = "fiml")),
+               "BCH weights")
+  cv <- data.frame(age = rnorm(n)); cv$age[1:3] <- NA
+  expect_error(suppressMessages(add_outcome(fit, y, predictors = d$Z,
+                                            covariates = cv,
+                                            correction = "ML",
+                                            missing_predictors = "fiml")),
+               "3 cases miss a covariate")
 })

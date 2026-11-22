@@ -355,7 +355,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   # their completed values are then never used.
   # `missing_predictors = "fiml"` integrates over the missing predictors
   # instead (R/fiml_predictors.R); the completed values only start it.
-  fiml    <- .fiml_active(model_state, Y)
+  fiml    <- .fiml_active(model_state, Y, nested_ok = TRUE)
   Y_raw   <- Y
   Y       <- complete_structural_covariates(model_state$sm, Y)
   keep    <- rep(TRUE, nrow(Y))
@@ -426,7 +426,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   model_state$sm <- init_params(model_state$sm, Y_clean, A1)
   model_state$sm <- m_step(model_state$sm, Y_clean, A1, weights = w_s)
 
-  if (fiml)
+  if (fiml && !inherits(model_state$sm, "nested"))
     return(.fiml_step3(model_state, X_clean, Y_raw, A1, C_row_norm, w_s, se,
                        assignment, w_clean, resp_step1))
 
@@ -719,6 +719,12 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   # apply; the variance is taken over the joint parameter vector instead
   # (R/step3_joint.R). A block that file cannot pack keeps the naive Hessian,
   # labelled as such rather than reported as though it were corrected.
+  # With a class predictor missing, the mean-fill estimate the EM above has
+  # reached starts the joint FIML maximisation, which also takes the variance
+  # (.fiml_nested_step3(), R/fiml_predictors.R).
+  if (fiml && inherits(model_state$sm, "nested"))
+    return(.fiml_nested_step3(model_state, X_clean, Y_raw, A1, C_row_norm, w_s,
+                              se, assignment, w_clean))
   if (inherits(model_state$sm, "nested")) {
     model_state <- .attach_nested_step3_vcov(
       model_state, Y_clean, A1, C_row_norm, w_s, se,
