@@ -1,0 +1,178 @@
+---
+title: "When Two Items Agree Too Much: Residual Associations"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{When Two Items Agree Too Much: Residual Associations}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r setup}
+library(mixtureEM)
+```
+
+A latent class model explains why answers go together by one thing only:
+people in different classes answer differently. Inside a class the items
+are supposed to be unrelated. That assumption is called *local
+independence*, and it is the part of the model most often wrong in real
+data. The usual culprit is two items that share something the classes do
+not: the same question asked twice, two items with the same wording, a
+respondent who remembers last time's answer. When that happens the model
+either fits badly or invents an extra class to soak up the pair.
+
+The remedy is to keep the classes as they are and let that one pair be
+related inside the classes as well: a *residual association* (Hagenaars,
+1988), sometimes called a direct effect between indicators. This vignette
+walks through the whole cycle on a classic panel: a model that fails, the
+diagnostic that says why, the pair that is freed, and the test that picks
+between two ways of freeing it.
+
+How to fit a latent class model and choose its number of classes is in
+`vignette("class_enumeration")`; here the number of classes is fixed at
+two throughout.
+
+## The data
+
+`leading_crowd` is Coleman's (1964) panel of 3,398 high-school boys, asked
+the same two questions in October 1957 and again in May 1958: are you a
+member of the leading crowd at school, and do you agree that to be part of
+it a fellow sometimes has to go against his principles?
+
+```{r data}
+data(leading_crowd)
+head(leading_crowd, 3)
+```
+
+Hagenaars (1988) fits one latent variable with two classes to the four
+answers, reading it as a single disposition towards the leading crowd.
+Every fit below switches the priors off (`bayes_constants`) so that each
+number is the plain maximum likelihood one and can be checked against the
+published tables, and uses 20 random starts.
+
+```{r specs}
+plain <- list(categorical = 0, latent = 0)
+lca <- function(...)
+  fit_mixture(leading_crowd, n_classes = 2, measurement = "binary",
+              bayes_constants = plain, n_init = 20, random_state = 1,
+              n_cores = 1, verbose = FALSE, ...)
+```
+
+## One class variable fails
+
+```{r one}
+one <- lca()
+absolute_fit(one)
+```
+
+With four yes/no items there are 16 possible answer patterns, and
+`absolute_fit()` compares how many people gave each pattern with how many
+the model expects. The likelihood-ratio statistic \(L^2\) = 249.50 on 6
+degrees of freedom is far beyond chance: the model does not reproduce the
+table (Hagenaars, 1988, Table 1).
+
+## Which pair is the problem?
+
+A bad overall fit says *that* the model is wrong, not *where*. The
+bivariate residuals do the second job: for each pair of items they compare
+the two-way table the data show with the one the model implies, as a
+Pearson \(\chi^2\) divided by its degrees of freedom (Oberski, van
+Kollenburg & Vermunt, 2013).
+
+```{r bvr}
+bivariate_residuals(one)
+```
+
+One number stands out by two orders of magnitude: the two answers to the
+principles question, a year apart (228.68; the next is 1.01). Asked the
+same question twice, the boys agree with themselves far more than their
+class alone explains. That is exactly the situation a residual association
+is for, and the printout already names the argument that frees it.
+
+The bivariate residual ranks pairs; it is not a calibrated test, and a low
+value is not proof that a pair is fine (`?bivariate_residuals`). Its job is
+to point; the refit below is what decides.
+
+## Freeing the pair
+
+`residual_associations` names the pair. Inside each class the two
+principles answers then get their own log odds ratio, on top of what the
+class already explains. The association can be allowed to differ between
+the classes (`associations_equal = FALSE`) or held equal in both.
+
+```{r free}
+bd <- c("principles_1957", "principles_1958")
+by_class <- lca(residual_associations = bd, associations_equal = FALSE)
+equal    <- lca(residual_associations = bd)
+absolute_fit(by_class)
+absolute_fit(equal)
+```
+
+Both fit: \(L^2\) = 1.27 on 4 df with an association per class, and 1.43
+on 5 df with one shared association (Hagenaars, 1988, Table 3 and p. 393).
+The two extra parameters took the misfit from 249.50 to almost nothing.
+
+Which of the two? They are nested (the equal model is the by-class model
+with one constraint), so a likelihood-ratio test compares them directly:
+
+```{r lrt}
+lr_test(equal, by_class)
+```
+
+The difference is 0.16 on 1 df: the data have no use for a second
+association, so the simpler model stands.
+
+```{r equal}
+equal
+```
+
+Within a class, a boy who agreed in October has odds of agreeing in May
+about three times (\(e^{1.14}\)) those of a boy in the same class who
+disagreed. The class sizes barely moved (60% and 40% before and after),
+because the pair was a local problem: freeing it repaired the fit without
+redrawing the classes.
+
+```{r bvr-after}
+bivariate_residuals(equal)
+```
+
+Every remaining pair now sits near zero; the modelled pair is listed at
+the foot and left out of the ranking.
+
+## Reading the result
+
+Two cautions apply whenever an association is freed this way.
+
+- **Free what the design explains, not whatever is largest.** Here the
+  pair is the same question asked twice, which is a reason the answers
+  should share more than the class. A pair with no such reason is better
+  read as a sign that the model is missing something else, such as a
+  class or a second latent variable.
+- **One freed pair at a time.** Freeing a pair changes every other pair's
+  residual, so refit and look again before freeing a second.
+
+A second latent variable is the other way to read this table: membership
+measured by the two `member_*` items and the attitude by the two
+`principles_*` items, two latent variables associated with each other.
+That model is fitted with `fit_joint_classes()` and is the subject of
+`vignette("joint_classes")`.
+
+## References
+
+Coleman, J. S. (1964). *Introduction to Mathematical Sociology*. Free
+Press.
+
+Hagenaars, J. A. (1988). Latent structure models with direct effects
+between indicators: Local dependence models. *Sociological Methods &
+Research*, *16*(3), 379-405. <https://doi.org/10.1177/0049124188016003002>
+
+Oberski, D. L., van Kollenburg, G. H., & Vermunt, J. K. (2013). A Monte
+Carlo evaluation of three methods to detect local dependence in binary data
+latent class models. *Advances in Data Analysis and Classification*,
+*7*(3), 267-279. <https://doi.org/10.1007/s11634-013-0146-2>

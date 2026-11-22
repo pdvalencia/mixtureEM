@@ -17,6 +17,11 @@
   McCutcheon's two and three classes per year.
   `vignette("mglca_yrbs")` gains a section on the McCutcheon table: items
   with more than two categories, and an item held equal across the years.
+* New `vignette("residual_associations")`: on Coleman's panel, a two-class
+  model that fails (L² 249.50 on 6 df), the bivariate residual that points
+  at the principles question asked twice, and the refit that frees that
+  pair (1.43 on 5 df with one association shared by the classes, 1.27 on 4
+  df with one per class; the likelihood-ratio test keeps the shared one).
 
 ## `absolute_fit()` on multiple-group fits whose class sizes differ by group
 
