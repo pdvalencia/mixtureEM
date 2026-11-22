@@ -285,8 +285,14 @@ test_that("mixed measurement: a linked categorical block beside continuous items
   f <- fit_mixture(Y, n_classes = 2, measurement = meas,
                    residual_associations = c("u1", "u2"), n_init = 3,
                    n_cores = 1, random_state = 1, bayes_constants = plain)
-  # 1 class logit, 12 + 1 categorical, 2 x 2 means and 2 x 2 variances.
-  expect_equal(f$metrics$n_params, 1 + 13 + 8)
+  # 1 class logit, 12 + 1 categorical, 2 x 2 means and 2 variances shared
+  # by the classes (the default); freed by class, 2 x 2 variances.
+  expect_equal(f$metrics$n_params, 1 + 13 + 6)
+  free <- fit_mixture(Y, n_classes = 2, measurement = meas,
+                      residual_associations = c("u1", "u2"),
+                      variances_equal = FALSE, n_init = 3, n_cores = 1,
+                      random_state = 1, bayes_constants = plain)
+  expect_equal(free$metrics$n_params, 1 + 13 + 8)
   expect_equal(nrow(f$residual_associations$table), 2)
   # The categorical block's likelihood is the emission's own.
   cat_mm <- Filter(mixtureEM:::.is_cat_assoc, f$mm$models)[[1]]

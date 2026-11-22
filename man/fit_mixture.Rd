@@ -372,9 +372,9 @@ model is wrong it fails silently, as a boundary solution that gets written
 up as a finding.
 
 In a mixed \code{measurement} (a named list) it applies to the continuous
-block, whose variances are otherwise class-varying (the default there is
-unchanged): \code{variances_equal = TRUE} gives one variance per
-continuous item, shared by the classes, beside the categorical items.}
+block and is the default there too: one variance per continuous item,
+shared by the classes, beside the categorical items.
+\code{variances_equal = FALSE} frees them by class.}
 
 \item{constraints}{Optional data frame of fixed values and equalities on the
 item parameters, one row per constrained parameter, named the way
@@ -800,8 +800,8 @@ column and \code{measurement_summary} prints each group's tables.
 
 In a mixed \code{measurement} (a named list), the covariances are freed
 inside its one continuous block; \code{variances_equal} then applies to
-that block (by default its variances are class-varying, as in any mixed
-model). Not available yet with \code{group} together with a mixed
+that block (by default its variances are shared by the classes, as in
+any model with continuous items). Not available yet with \code{group} together with a mixed
 \code{measurement}, \code{group_prevalence_equal}, \code{constraints}
 together with \code{group} or a mixed \code{measurement},
 \code{predictors_items}, \code{start_from} or \code{refine_from}, nor

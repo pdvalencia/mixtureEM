@@ -3718,9 +3718,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   up as a finding.
 #'
 #'   In a mixed \code{measurement} (a named list) it applies to the continuous
-#'   block, whose variances are otherwise class-varying (the default there is
-#'   unchanged): \code{variances_equal = TRUE} gives one variance per
-#'   continuous item, shared by the classes, beside the categorical items.
+#'   block and is the default there too: one variance per continuous item,
+#'   shared by the classes, beside the categorical items.
+#'   \code{variances_equal = FALSE} frees them by class.
 #' @param residual_covariances Within-class residual covariances to estimate
 #'   between continuous indicators, the latent profile model's "correlated
 #'   residuals": \code{"all"} for every pair, one pair as two indicator names
@@ -3775,8 +3775,8 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'
 #'   In a mixed \code{measurement} (a named list), the covariances are freed
 #'   inside its one continuous block; \code{variances_equal} then applies to
-#'   that block (by default its variances are class-varying, as in any mixed
-#'   model). Not available yet with \code{group} together with a mixed
+#'   that block (by default its variances are shared by the classes, as in
+#'   any model with continuous items). Not available yet with \code{group} together with a mixed
 #'   \code{measurement}, \code{group_prevalence_equal}, \code{constraints}
 #'   together with \code{group} or a mixed \code{measurement},
 #'   \code{predictors_items}, \code{start_from} or \code{refine_from}, nor
@@ -4457,17 +4457,19 @@ fit_mixture <- function(indicators = NULL,
   # used to reach the engine with no value at all: the same model spelled with
   # `n_components` and with `n_classes` then disagreed on whether the class
   # variances were held equal.
-  if (is.null(variances_equal))
-    variances_equal <- is.character(measurement) && length(measurement) == 1L &&
-      measurement %in% c("continuous", "continuous_nan",
-                         "gaussian_diag", "gaussian_diag_nan")
-
+  #
   # A mixed model reads it for its continuous block: through the residual
   # covariances where it has them (R/lpa_covariances.R), and otherwise as
-  # that block's own constraint (below, after .normalize_measurement()).
+  # that block's own constraint (below, after .normalize_measurement()). Its
+  # default is the same homoscedastic one, for the same reason: the
+  # categorical items beside the block do not bound the normal likelihood.
   cont_types <- c("continuous", "continuous_nan", "gaussian_diag",
                   "gaussian_diag_nan")
   mixed_cont <- is.list(measurement) && any(names(measurement) %in% cont_types)
+  if (is.null(variances_equal))
+    variances_equal <- mixed_cont ||
+      (is.character(measurement) && length(measurement) == 1L &&
+         measurement %in% cont_types)
   if (isTRUE(variances_equal) && !mixed_cont &&
       !(is.character(measurement) && length(measurement) == 1L &&
         measurement %in% cont_types))
@@ -5810,11 +5812,14 @@ compare_mixtures <- function(X, k_range = 1:5, measurement,
   # model family than the one a subsequent fit_mixture() call would estimate.
   dots <- c(.categorical_engine_args(mm, dots), dots)
   .warn_empty_categories(mm$empty, colnames(X))
-  if (!"variances_equal" %in% names(dots))
-    dots$variances_equal <- is.character(measurement) &&
-      length(measurement) == 1L &&
-      measurement %in% c("continuous", "continuous_nan",
-                         "gaussian_diag", "gaussian_diag_nan")
+  if (!"variances_equal" %in% names(dots)) {
+    cont_types <- c("continuous", "continuous_nan", "gaussian_diag",
+                    "gaussian_diag_nan")
+    dots$variances_equal <-
+      (is.list(measurement) && any(names(measurement) %in% cont_types)) ||
+      (is.character(measurement) && length(measurement) == 1L &&
+         measurement %in% cont_types)
+  }
   # Residual covariances are resolved here as fit_mixture() resolves them;
   # the engine itself would ignore them.
   # A factor mixture likewise (R/factor_mixture.R).

@@ -23,6 +23,17 @@
   pair (1.43 on 5 df with one association shared by the classes, 1.27 on 4
   df with one per class; the likelihood-ratio test keeps the shared one).
 
+## Mixed models hold continuous variances equal across classes by default
+
+* A `fit_mixture()` whose `measurement` mixes continuous items with others
+  now holds each continuous item's variance equal across the classes unless
+  `variances_equal = FALSE`, the same default a model with only continuous
+  items has had (Day, 1969; Hathaway, 1985: with variances free by class the
+  normal likelihood has no maximum). **Mixed fits that relied on the old
+  default change**: they now estimate fewer parameters and their
+  log-likelihood, criteria and estimates move. Pass `variances_equal =
+  FALSE` to reproduce them. `compare_mixtures()` follows the same default.
+
 ## `absolute_fit()` on multiple-group fits whose class sizes differ by group
 
 * `absolute_fit()` used to refuse a one-step `group_effects = "both"` or
