@@ -134,6 +134,33 @@ covariate acting on \code{y} by \code{x} class against in common is the next tes
 in the same sequence. Without covariates the model is the two separate
 latent class analyses.
 }
+\section{Residual associations}{
+
+Two items can share more than their classes explain: the same question
+asked of the two variables, or two tasks answered in one interview.
+\code{residual_associations} (passed in \code{...}) names such pairs by item, and
+each pair gets one coefficient, its log odds ratio given the classes, the
+same in every pair of classes (a product of the codes for ordinal items).
+A pair may sit within one variable or across the two, and comes in two
+forms (Hagenaars, 1988):
+\itemize{
+\item \code{"a with b"} (or \code{c("a", "b")}): symmetric, one loglinear table for the
+pair. Across the variables, the reported probabilities of \code{a} then
+depend a little on the \code{y} class too.
+\item \code{"a -> b"}: directed, an \code{x} item and a \code{y} item (either way round).
+\code{a} depends on its own class only and \code{b}'s logit takes \code{a} as a
+predictor. Within one variable the two forms are the same model.
+}
+
+Give several pairs as a list; an item in a directed pair cannot be in
+another pair. The cells of the two class variables are summed over
+exactly, and missing items under MAR are summed out. Available for binary
+and ordinal items with \code{n_x = n_y}, one-step, without covariates. The fit
+is a \code{joint_assoc} object (\link{lta_assoc-methods}) with \code{joint},
+\code{conditional}, \code{associations} and \code{item_probs}; \code{\link[=absolute_fit]{absolute_fit()}}
+(complete data), \code{\link[=lr_test]{lr_test()}} and the information criteria apply.
+}
+
 \examples{
 \donttest{
 set.seed(1)
@@ -148,6 +175,10 @@ fit
 }
 }
 \references{
+Hagenaars, J. A. (1988). Latent structure models with direct effects
+between indicators: Local dependence models. \emph{Sociological Methods &
+Research}, 16(3), 379-405. \doi{10.1177/0049124188016003002}
+
 Bakk, Z., & Kuha, J. (2018). Two-step estimation of models between latent
 classes and external variables. \emph{Psychometrika}, 83(4), 871-892.
 \doi{10.1007/s11336-017-9592-7}

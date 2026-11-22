@@ -41,6 +41,29 @@
 #' in the same sequence. Without covariates the model is the two separate
 #' latent class analyses.
 #'
+#' @section Residual associations:
+#' Two items can share more than their classes explain: the same question
+#' asked of the two variables, or two tasks answered in one interview.
+#' `residual_associations` (passed in `...`) names such pairs by item, and
+#' each pair gets one coefficient, its log odds ratio given the classes, the
+#' same in every pair of classes (a product of the codes for ordinal items).
+#' A pair may sit within one variable or across the two, and comes in two
+#' forms (Hagenaars, 1988):
+#' * `"a with b"` (or `c("a", "b")`): symmetric, one loglinear table for the
+#'   pair. Across the variables, the reported probabilities of `a` then
+#'   depend a little on the `y` class too.
+#' * `"a -> b"`: directed, an `x` item and a `y` item (either way round).
+#'   `a` depends on its own class only and `b`'s logit takes `a` as a
+#'   predictor. Within one variable the two forms are the same model.
+#'
+#' Give several pairs as a list; an item in a directed pair cannot be in
+#' another pair. The cells of the two class variables are summed over
+#' exactly, and missing items under MAR are summed out. Available for binary
+#' and ordinal items with `n_x = n_y`, one-step, without covariates. The fit
+#' is a `joint_assoc` object ([lta_assoc-methods]) with `joint`,
+#' `conditional`, `associations` and `item_probs`; [`absolute_fit()`]
+#' (complete data), [`lr_test()`] and the information criteria apply.
+#'
 #' @param x_items,y_items The items measuring each latent variable, one row
 #'   per case, the same cases in the same order. Missing values are allowed.
 #' @param n_x,n_y Integer. Number of classes of each variable.
@@ -111,6 +134,10 @@
 #'   one).
 #'
 #' @references
+#' Hagenaars, J. A. (1988). Latent structure models with direct effects
+#' between indicators: Local dependence models. *Sociological Methods &
+#' Research*, 16(3), 379-405. \doi{10.1177/0049124188016003002}
+#'
 #' Bakk, Z., & Kuha, J. (2018). Two-step estimation of models between latent
 #' classes and external variables. *Psychometrika*, 83(4), 871-892.
 #' \doi{10.1007/s11336-017-9592-7}
@@ -200,6 +227,28 @@ fit_joint_classes <- function(x_items, y_items,
   side <- function(M, ms) if (ms == "ordinal") up(M)
                           else if (ms == "binary" && mixed) down(M) else M
   A <- side(A, meas_xy[1]); S <- side(S, meas_xy[2])
+
+  # Residual associations (R/lta_associations.R): the K_x x K_y cells summed
+  # over exactly, each linked set one table given the cell.
+  dots <- list(...)
+  if (!is.null(dots$residual_associations)) {
+    bad <- c("different n_x and n_y" = n_x != n_y,
+             "predictors_x or predictors_y" = !is.null(predictors_x) ||
+               !is.null(predictors_y),
+             "predictors_items" = dif,
+             "n_steps = 2" = n_steps == 2L,
+             "association = \"none\"" = association == "none",
+             "continuous items" = any(cont))
+    if (any(bad))
+      stop("`residual_associations` is not available yet together with ",
+           paste(names(bad)[bad], collapse = ", "), ". It fits two latent ",
+           "variables with the same number of classes on binary or ordinal ",
+           "items.", call. = FALSE)
+    dots$residual_associations <- NULL
+    return(.joint_ca_fit(A, S, n_x, meas, list(...)$residual_associations,
+                         smoothing, bayes_constants, n_init, random_state,
+                         n_cores, standard_errors, dots))
+  }
   # A mixed pair's measurement, as fit_lta() takes a mixed block: the `x`
   # items' sub-model first, then the `y` items'.
   # An ordinal side carries its category counts.

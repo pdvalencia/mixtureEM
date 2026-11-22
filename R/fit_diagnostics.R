@@ -352,6 +352,10 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
   }
   res <- .absolute_fit_stats(object)
   if (is.null(res) || !isTRUE(bootstrap)) return(res)
+  if (inherits(object, "lta_assoc"))
+    stop("The bootstrap p-value is not available yet for a model with ",
+         "residual associations fitted by fit_lta(), fit_rmlca() or ",
+         "fit_joint_classes(); use the asymptotic one.", call. = FALSE)
   .af_bootstrap(object, res, reps, bootstrap_control, env = parent.frame(),
                 reuse = reuse)
 }
@@ -378,7 +382,8 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
 
   if (.is_group_blocks(object)) return(.absolute_fit_grouped(object, info))
 
-  levels_per_col <- .longitudinal_col_levels(info$mm, ncol(X))
+  levels_per_col <- info$col_levels %||%
+    .longitudinal_col_levels(info$mm, ncol(X))
   if (is.null(levels_per_col)) {
     message("Absolute fit requires categorical indicators throughout: there ",
             "is no response-pattern contingency table to compare against ",
@@ -677,6 +682,12 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
 # bivariate_residuals() uses, and via `.lta_flat_mixture()` for an
 # `lta_model`, whose weights are one per status *path* rather than per class.
 .absolute_fit_mar <- function(object, info, X, levels_per_col) {
+  if (inherits(object, "lta_assoc")) {
+    message("Absolute fit with missing data is not available yet for a ",
+            "model with residual associations; compare models with a ",
+            "likelihood-ratio test or BIC instead.")
+    return(NULL)
+  }
   if (!inherits(object, c("mixture_model", "lta_model"))) {
     message("Absolute fit with missing data is available for a plain ",
             "fit_mixture() or fit_lta() model only.")

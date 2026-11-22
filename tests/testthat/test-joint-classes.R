@@ -704,3 +704,58 @@ test_that("binary/ordinal beside continuous: summary, coding, step 1", {
                                  n_steps = 2, step1 = list(x = lb, y = lb)),
                "(continuous), as this fit is", fixed = TRUE)
 })
+
+test_that("residual associations: Hagenaars's house building, symmetric and directed", {
+  # Y = the open question (A, C), Z = the coin task (B, D); A and B are
+  # answered in the same interview. Hagenaars (1988, pp. 398-399) prints
+  # L2 1.94 on 3 df for a symmetric A-B link and 1.67 for A -> B, and 45.37
+  # on 4 df without it. The estimates are the maximum-likelihood values.
+  x <- house_building[c("open_nov70", "open_dec70")]
+  y <- house_building[c("coins_nov70", "coins_dec70")]
+  plain <- list(categorical = 0)
+  s <- fit_joint_classes(x, y, residual_associations = c("open_nov70", "coins_nov70"),
+                         smoothing = 0, bayes_constants = plain, n_init = 5,
+                         random_state = 1, n_cores = 1)
+  d <- fit_joint_classes(x, y, residual_associations = "open_nov70 -> coins_nov70",
+                         smoothing = 0, bayes_constants = plain, n_init = 5,
+                         random_state = 1, n_cores = 1)
+  expect_s3_class(d, "joint_assoc")
+  # Within half a unit of the fourth decimal the values are printed to.
+  near4 <- function(x, y) expect_lt(max(abs(x - y)), 5.1e-5)
+  near4(s$log_likelihood, -2905.5096)
+  near4(d$log_likelihood, -2905.3799)
+  expect_equal(c(s$n_params, d$n_params), c(12L, 12L))
+  near4(s$associations$estimate, 1.0096)
+  near4(s$associations$se, 0.1425)
+  near4(d$associations$estimate, 1.0266)
+  near4(d$associations$se, 0.1447)
+  as <- absolute_fit(s); ad <- absolute_fit(d)
+  near4(c(as$g2, ad$g2), c(1.9310, 1.6717))
+  expect_equal(c(as$df, ad$df), c(3, 3))
+  expect_equal(sum(d$joint), 1, tolerance = 1e-10)
+  expect_equal(unname(rowSums(d$conditional)), c(1, 1))
+  out <- capture.output(print(d))
+  expect_true(any(grepl("open_nov70 -> coins_nov70", out, fixed = TRUE)))
+  expect_false(any(grepl("missing items", out)))
+  # Against the model without the link: one parameter, and the statistic is
+  # the drop in L2.
+  none <- fit_joint_classes(x, y, smoothing = 0, bayes_constants = plain,
+                            n_init = 5, random_state = 1, n_cores = 1)
+  lr <- suppressMessages(lr_test(none, d))
+  expect_equal(lr$statistic, 45.3722 - 1.6717, tolerance = 1e-3, scale = 1)
+})
+
+test_that("residual associations: what fit_joint_classes() refuses", {
+  x <- house_building[c("open_nov70", "open_dec70")]
+  y <- house_building[c("coins_nov70", "coins_dec70")]
+  expect_error(fit_joint_classes(x, y, residual_associations = "open_nov70 -> open_dec70"),
+               "same latent variable", fixed = TRUE)
+  expect_error(fit_joint_classes(x, y, residual_associations = c("open_nov70", "nope")),
+               "'nope'", fixed = TRUE)
+  expect_error(fit_joint_classes(x, y, n_y = 3,
+                                 residual_associations = c("open_nov70", "coins_nov70")),
+               "different n_x and n_y", fixed = TRUE)
+  expect_error(fit_joint_classes(x, y, residual_associations = list(
+                 "open_nov70 -> coins_nov70", c("open_nov70", "coins_dec70"))),
+               "cannot be in another link", fixed = TRUE)
+})

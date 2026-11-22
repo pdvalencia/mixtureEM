@@ -22,6 +22,25 @@
   at the principles question asked twice, and the refit that frees that
   pair (1.43 on 5 df with one association shared by the classes, 1.27 on 4
   df with one per class; the likelihood-ratio test keeps the shared one).
+  Then Hagenaars's house building, where the pair links items of two latent
+  variables: 45.37 on 4 df without it, 1.93 with a symmetric link and 1.67
+  with a directed one.
+
+## Residual associations in `fit_joint_classes()`
+
+* `fit_joint_classes(residual_associations = )` frees links between items
+  that share more than their classes explain, within one latent variable
+  or across the two. A link is symmetric (`"a with b"`, one loglinear
+  association) or, across the variables, directed (`"a -> b"`: `a` depends
+  on its own class only and `b`'s logit takes `a` as a predictor;
+  Hagenaars, 1988). The cells of the two class variables are summed over
+  exactly and missing items are summed out. Binary and ordinal items, the
+  same number of classes on both sides, one-step, no covariates. The fit
+  prints as two class variables (joint class probabilities and the links),
+  and `absolute_fit()` (complete data), `lr_test()` and the information
+  criteria apply.
+* `absolute_fit()` now also scores `fit_lta()` and `fit_rmlca()` fits with
+  residual associations, on complete data.
 
 ## Mixed models hold continuous variances equal across classes by default
 

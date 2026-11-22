@@ -501,6 +501,16 @@ lta_g2 <- function(object) {
                 has_survey_design = isTRUE(object$has_survey_design),
                 fit = object,
                 label = if (inherits(object, "rmlca")) "RMLCA" else "Mixture"))
+  # A transition or joint-classes model with residual associations
+  # (R/lta_associations.R) keeps its cases and each one's log-likelihood.
+  if (inherits(object, "lta_assoc"))
+    return(list(ll = object$log_likelihood, n_params = object$n_params,
+                data = object$data, col_levels = object$col_levels,
+                weights = rep(1, nrow(object$data)),
+                ll_case = object$ll_case, conditional = FALSE,
+                weight_type = "frequency", has_survey_design = FALSE,
+                fit = object,
+                label = if (inherits(object, "joint_assoc")) "Joint" else "LTA"))
   if (inherits(object, "linked_model"))
     return(list(ll = object$loglik, n_params = object$n_parameters,
                 weights = object$weights %||% rep(1, object$n_cases),

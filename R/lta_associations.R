@@ -169,6 +169,10 @@
     comp[comp == cb] <- ca
   }
   pm <- cbind(pairs$a, pairs$b)
+  # A directed link (fit_joint_classes()): `b` given `a`, its set the pair
+  # alone (checked by the caller).
+  dirv <- if (is.null(pairs$dir)) rep(FALSE, nrow(pairs)) else
+    as.logical(pairs$dir)
   wide_names <- colnames(X) %||% paste0("V", seq_len(I))
   off <- if (scale == "binary") 1L else 0L
   comps <- lapply(unique(comp), function(g) {
@@ -207,6 +211,16 @@
       B[ii] <- B[ii] + cm$D[cell_of, k]
     }
     cm$B <- B; cm$cols <- cols
+    dr <- which(dirv & pairs$a %in% its)
+    if (length(dr)) {
+      mp <- match(pairs$a[dr], its); mc <- match(pairs$b[dr], its)
+      ip <- its[mp]
+      l1 <- which(cols %in% as.vector(i_main[[blk[jt$j[ip], jt$t[ip]]]]))
+      cm$factors <- list(
+        list(loc = l1, grp = rep(1L, cm$ncell), const = log(cm$levels[mc])),
+        list(loc = setdiff(seq_along(cols), l1), grp = cm$grid[, mp],
+             const = 0))
+    }
     # Response patterns on the set and the cells each is consistent with.
     A  <- Xu[, its, drop = FALSE] + off
     if (any(A < 1 | A > rep(cm$levels, each = nrow(A)), na.rm = TRUE))
@@ -244,8 +258,14 @@
       cen <- cen * mg[cm$grid[, m]]
     }
     cm$centre <- cen
+    cm$blank <- all(is.na(Xu[, its]))
     cm
   })
+  # A set no case answered is dropped: it adds nothing to the likelihood or
+  # its gradient, and its parameters are shared with the column the item is
+  # observed in (the blank half of fit_joint_classes()'s stacked layout),
+  # where the prior already prices them; kept, it would price them twice.
+  comps <- Filter(function(cm) !cm$blank, comps)
 
   list(X = Xu, w = w, case_pat = case_pat, first_case = which(uk), J = J, Tn = Tn, K = K, M = M,
        paths = paths, scale = scale, levels = levels, inv = inv,
@@ -265,9 +285,99 @@
 
 # A linked set's cell log-probabilities, paths by cells.
 .lta_ca_logp <- function(cm, th, M) {
+  if (!is.null(cm$factors)) return(.lta_ca_logp_factored(cm, th, M))
   E  <- matrix(cm$B %*% th[cm$cols], M)
   mx <- E[cbind(seq_len(M), max.col(E, "first"))]
   E - (mx + log(rowSums(exp(E - mx))))
+}
+
+# A directed link (fit_joint_classes(): b's logit takes a as a predictor)
+# makes its set a product of conditional tables, P(a | path) P(b | a, path),
+# rather than one loglinear table. Each factor is a block of the set's
+# design columns normalised within groups of cells: the parent's main
+# effects over every cell (its terms do not vary with b, so the total is
+# L_b times the sum over a, which `const` = log L_b takes back out), the
+# child's main effects and the association within each value of a.
+.lta_ca_factor_E <- function(cm, f, th, M)
+  matrix(cm$B[, f$loc, drop = FALSE] %*% th[cm$cols[f$loc]], M)
+
+# Row-wise log-sum-exp within the cell groups `grp`, spread back to the cells.
+.lta_ca_glse <- function(E, grp) {
+  out <- E
+  for (g in unique(grp)) {
+    s  <- grp == g
+    Eg <- E[, s, drop = FALSE]
+    mx <- Eg[cbind(seq_len(nrow(Eg)), max.col(Eg, "first"))]
+    out[, s] <- mx + log(rowSums(exp(Eg - mx)))
+  }
+  out
+}
+
+# Row-wise sums within the cell groups, spread back to the cells.
+.lta_ca_gsum <- function(N, grp) {
+  out <- N
+  for (g in unique(grp)) {
+    s <- grp == g
+    out[, s] <- rowSums(N[, s, drop = FALSE])
+  }
+  out
+}
+
+.lta_ca_logp_factored <- function(cm, th, M) {
+  lp <- 0
+  for (f in cm$factors) {
+    E  <- .lta_ca_factor_E(cm, f, th, M)
+    lp <- lp + E - .lta_ca_glse(E, f$grp) +
+      matrix(f$const, M, cm$ncell, byrow = TRUE)
+  }
+  lp
+}
+
+# The gradient of sum(N * logp) over the set's columns (cm$cols), N a paths
+# by cells table of counts: each factor's design against the counts less
+# their group totals spread by the factor's within-group probabilities. A
+# single-factor set (every set without a directed link) is N - n P.
+.lta_ca_comp_grad <- function(cm, th, M, N, P = NULL) {
+  if (is.null(cm$factors)) {
+    P <- P %||% exp(.lta_ca_logp(cm, th, M))
+    return(drop(crossprod(cm$B, as.vector(N - rowSums(N) * P))))
+  }
+  g <- numeric(length(cm$cols))
+  for (f in cm$factors) {
+    E <- .lta_ca_factor_E(cm, f, th, M)
+    S <- exp(E - .lta_ca_glse(E, f$grp))
+    G <- N - .lta_ca_gsum(N, f$grp) * S
+    g[f$loc] <- g[f$loc] + drop(crossprod(cm$B[, f$loc, drop = FALSE],
+                                          as.vector(G)))
+  }
+  g
+}
+
+# Minus the curvature of sum(N * logp) over the set's columns, at fixed N
+# (the expected complete-data information): for each factor and cell group,
+# the multinomial's B' diag(n S) B - n (B'S)(B'S)', path by path.
+.lta_ca_comp_info <- function(cm, th, M, N) {
+  q <- length(cm$cols)
+  H <- matrix(0, q, q)
+  fs <- cm$factors %||% list(list(loc = seq_len(q), grp = rep(1L, cm$ncell),
+                                  const = 0))
+  for (f in fs) {
+    B  <- cm$B[, f$loc, drop = FALSE]
+    E  <- .lta_ca_factor_E(cm, f, th, M)
+    S  <- exp(E - .lta_ca_glse(E, f$grp))
+    Ng <- .lta_ca_gsum(N, f$grp)
+    Hf <- crossprod(B, as.vector(Ng * S) * B)
+    for (g in unique(f$grp)) {
+      s   <- f$grp == g
+      rws <- as.vector(matrix(seq_len(M * cm$ncell), M)[, s])
+      Bb  <- rowsum(B[rws, , drop = FALSE] * as.vector(S[, s, drop = FALSE]),
+                    cm$m_of[rws], reorder = TRUE)
+      ng  <- Ng[, which(s)[1L]]
+      Hf  <- Hf - crossprod(sqrt(ng) * Bb)
+    }
+    H[f$loc, f$loc] <- H[f$loc, f$loc] + Hf
+  }
+  H
 }
 
 # Initial and transition log-probabilities and each path's log-probability.
@@ -335,8 +445,8 @@
   }
   for (gg in seq_along(ctx$comps)) {
     cm <- ctx$comps[[gg]]
-    G  <- e$N[[gg]] - e$nk[[gg]] * e$P[[gg]]
-    g[cm$cols] <- g[cm$cols] + drop(crossprod(cm$B, as.vector(G)))
+    g[cm$cols] <- g[cm$cols] +
+      .lta_ca_comp_grad(cm, th, ctx$M, e$N[[gg]], e$P[[gg]])
   }
   g
 }
@@ -372,10 +482,10 @@
     for (cm in ctx$comps) {
       lp <- .lta_ca_logp(cm, th, M)
       val <- val + c0 * sum(lp %*% cm$centre)
-      if (grad) {
-        G <- c0 * (matrix(cm$centre, M, cm$ncell, byrow = TRUE) - exp(lp))
-        g[cm$cols] <- g[cm$cols] + drop(crossprod(cm$B, as.vector(G)))
-      }
+      if (grad)
+        g[cm$cols] <- g[cm$cols] + .lta_ca_comp_grad(
+          cm, th, M, c0 * matrix(cm$centre, M, cm$ncell, byrow = TRUE),
+          exp(lp))
     }
   }
   list(val = val, grad = g)
@@ -427,15 +537,9 @@
   H  <- matrix(0, ctx$p, ctx$p)
   for (g in seq_along(ctx$comps)) {
     cm <- ctx$comps[[g]]
-    B  <- cm$B
-    Pg <- exp(.lta_ca_logp(cm, th, M))
-    nt <- rowSums(Ntot[[g]])
-    # Per path, the expected design row under the model (paths x columns).
-    Bb <- rowsum(B * as.vector(Pg), cm$m_of, reorder = TRUE)
     cl <- cm$cols
-    G[cl] <- G[cl] + drop(crossprod(B, as.vector(Ntot[[g]])) - crossprod(Bb, nt))
-    H[cl, cl] <- H[cl, cl] + crossprod(B, as.vector(nt * Pg) * B) -
-      crossprod(sqrt(nt) * Bb)
+    G[cl] <- G[cl] + .lta_ca_comp_grad(cm, th, M, Ntot[[g]])
+    H[cl, cl] <- H[cl, cl] + .lta_ca_comp_info(cm, th, M, Ntot[[g]])
   }
   Hm <- H[im, im, drop = FALSE]
   step <- tryCatch(solve(Hm + diag(1e-8, length(im)), G[im]),
@@ -642,8 +746,12 @@
       "%d statuses over %d occasions is %s paths, above the %d it holds. ",
       "Use fewer statuses or occasions."), K, Tn,
       format(M, big.mark = ","), .lta_ca_max_paths), call. = FALSE)
-  parsed <- .lta_ca_parse(residual_associations, prep$item_names)
-  pairs  <- .lta_ca_pairs(parsed, J, Tn, inv, prep$item_names, prep$time_labels)
+  # fit_joint_classes() hands over its pairs already laid out on the wide
+  # columns (.joint_ca_pairs()).
+  pairs <- if (inherits(residual_associations, "lta_ca_pairs"))
+    as.data.frame(unclass(residual_associations), stringsAsFactors = FALSE)
+  else .lta_ca_pairs(.lta_ca_parse(residual_associations, prep$item_names),
+                     J, Tn, inv, prep$item_names, prep$time_labels)
   if (!nrow(pairs))
     stop("`residual_associations` names no pair.", call. = FALSE)
   a_cat <- bayes_constants[["categorical"]] %||% 1
@@ -832,6 +940,11 @@
     item_probs = item_probs, associations = assoc, posterior = post,
     coefficients = stats::setNames(th, .lta_ca_par_names(ctx)), vcov = V,
     log_likelihood = ll, n_params = p, metrics = metrics,
+    # What absolute_fit() scores: the cases, each one's log-likelihood and
+    # every column's number of categories.
+    data = ctx$X[ctx$case_pat, , drop = FALSE],
+    ll_case = e$lse[ctx$case_pat],
+    col_levels = rep(as.integer(ctx$levels), Tn),
     converged = converged, n_iter = n_iter, smoothing = ctx$alpha,
     bayes_categorical = ctx$a_cat,
     missing_data = list(n_empty_rows = length(empty_rows),
@@ -882,6 +995,12 @@
 #' and `BIC()`), `vcov()`, `coef()` and `predict()`, which returns each
 #' case's status posterior probabilities by occasion (`type = "posterior"`)
 #' or the most probable status at each occasion (`type = "status"`).
+#'
+#' [`fit_joint_classes()`] with `residual_associations` returns a
+#' `"joint_assoc"` object, which inherits these and reads as two class
+#' variables: `print()` shows the joint class probabilities and the links,
+#' `summary()` adds P(y | x) and each variable's item probabilities, and
+#' `predict()` returns the `x` and `y` posteriors.
 #'
 #' @param object,x A model fitted by [`fit_lta()`] with
 #'   `residual_associations`.
@@ -950,9 +1069,10 @@ print.lta_assoc <- function(x, digits = 3, ...) {
   invisible(x)
 }
 
-.lta_ca_print_assoc <- function(a, digits = 3) {
+.lta_ca_print_assoc <- function(a, digits = 3,
+                               across = "equal across latent groups") {
   lab <- ifelse(is.na(a$cell), a$pair, paste0(a$pair, " [", a$cell, "]"))
-  cat("\nResidual associations (log odds ratio, equal across latent groups):\n")
+  cat(sprintf("\nResidual associations (log odds ratio, %s):\n", across))
   w <- max(nchar(lab))
   for (i in seq_len(nrow(a)))
     cat(sprintf("  %-*s %8.*f  (s.e. %s, OR %.2f)\n", w, lab[i], digits,

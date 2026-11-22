@@ -32,7 +32,9 @@ related inside the classes as well: a *residual association* (Hagenaars,
 1988), sometimes called a direct effect between indicators. This vignette
 walks through the whole cycle on a classic panel: a model that fails, the
 diagnostic that says why, the pair that is freed, and the test that picks
-between two ways of freeing it.
+between two ways of freeing it. A second panel then does the same for a
+pair whose two items measure two different latent variables, where the
+link can also be given a direction.
 
 How to fit a latent class model and choose its number of classes is in
 `vignette("class_enumeration")`; here the number of classes is fixed at
@@ -157,11 +159,70 @@ Two cautions apply whenever an association is freed this way.
 - **One freed pair at a time.** Freeing a pair changes every other pair's
   residual, so refit and look again before freeing a second.
 
-A second latent variable is the other way to read this table: membership
-measured by the two `member_*` items and the attitude by the two
-`principles_*` items, two latent variables associated with each other.
-That model is fitted with `fit_joint_classes()` and is the subject of
-`vignette("joint_classes")`.
+## Two latent variables: a pair across them
+
+The same repair works when the model has two latent class variables. In
+`house_building` (Hagenaars, 1988), 1,185 Dutch respondents were asked
+twice, a month apart, whether house building was an important problem: once
+as an open question (A in November, C in December) and once as a task
+dividing seven coins between problems (B and D). Hagenaars reads two
+latent variables, Y behind the open question and Z behind the coin task,
+associated with each other. `fit_joint_classes()` fits that model
+(`vignette("joint_classes")` covers it in full).
+
+```{r house}
+data(house_building)
+open  <- house_building[c("open_nov70", "open_dec70")]
+coins <- house_building[c("coins_nov70", "coins_dec70")]
+joint <- function(...)
+  fit_joint_classes(open, coins, smoothing = 0,
+                    bayes_constants = list(categorical = 0), n_init = 20,
+                    random_state = 1, n_cores = 1, ...)
+no_link <- joint()
+absolute_fit(no_link)
+```
+
+\(L^2\) = 45.37 on 4 df: the two latent variables do not account for the
+table (Hagenaars, 1988, p. 398). The suspect is plain from the design: A
+and B are answered in the same interview, so whatever a respondent had in
+mind that day pushes both, beyond what Y and Z explain. That is a pair
+*across* the two latent variables, and `residual_associations` takes it the
+same way.
+
+```{r house-links}
+symmetric <- joint(residual_associations = "open_nov70 with coins_nov70")
+directed  <- joint(residual_associations = "open_nov70 -> coins_nov70")
+absolute_fit(symmetric)
+absolute_fit(directed)
+```
+
+Either link repairs the fit, with one extra parameter: 1.93 and 1.67 on 3
+df (Hagenaars prints 1.94 and 1.67). They are two different models of the
+same link:
+
+- **`"a with b"`** is symmetric: one log odds ratio between the two
+  answers, with neither one first.
+- **`"a -> b"`** is directed: the open question is answered as Y alone
+  says, and the answer to the coin task leans on it. The odds ratio is the same kind of number, but how often A
+  is answered yes now depends on Y only.
+
+The difference matters for reading the classes. Under the symmetric link,
+how likely a respondent is to name house building in the open question
+depends on the coin-task variable Z too (in the first Y class, 0.68 in one
+Z class and 0.61 in the other), because the link ties the pair together in
+both directions; under the directed link it does not, so the open-question
+class keeps a clean description. That is why Hagenaars
+adopts the directed form. The two models have the same number of
+parameters and are not nested, so the likelihood (or BIC) chooses between
+them, and here the directed one is a little closer to the data.
+
+```{r house-directed}
+directed
+```
+
+Within one latent variable the direction makes no difference (both forms
+are the same model), so `fit_joint_classes()` takes a direction only for a
+pair across the two.
 
 ## References
 
