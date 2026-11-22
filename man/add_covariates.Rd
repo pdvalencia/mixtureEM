@@ -73,9 +73,8 @@ keeps it and completes the missing value under the class-invariant
 Gaussian marginal of the predictors (Sterba, 2014), which for a single
 predictor is its mean; \code{"fiml"} keeps it and averages over the values
 the missing predictor could take (full-information maximum likelihood).
-\code{"fiml"} needs the three-step with \code{correction = "ML"} or \code{"none"}, and
-continuous predictors wherever values are missing. See "Missing
-predictors" below.}
+\code{"fiml"} needs the three-step with \code{correction = "ML"} or \code{"none"}.
+See "Missing predictors" below.}
 
 \item{target_class}{One class number of \code{fit}. The \code{predictors} then move
 the odds of membership in that class against all the other classes taken
@@ -122,16 +121,23 @@ neither rule is unbiased. Little (1992) sets out why deleting incomplete
 cases is unbiased in a regression whose missingness depends only on the
 predictors.
 
-\code{"fiml"} keeps every case and gives the predictors a model of their own:
-one multivariate normal distribution, the same in every class. A case
-missing a predictor contributes the average of its class term over the
-values that predictor could take given the predictors the case does have,
-and the class regression is estimated together with the predictors' means
-and covariances (Little, 1992; Ibrahim, 1990). The average is a
-Gauss-Hermite quadrature: 20 nodes for one missing predictor, 10 per
-predictor for two, 7 for three; a case missing more than three is
-refused. With no predictor missing, the predictors' model drops out and
-the estimates are the listwise ones exactly.
+\code{"fiml"} keeps every case and gives the predictors a model of their own,
+the same in every class. A case missing a predictor contributes the
+average of its class term over the values that predictor could take given
+the predictors the case does have, and the class regression is estimated
+together with the predictors' model (Little, 1992; Ibrahim, 1990). That
+model has two parts. A factor or 0/1 predictor with missing values is
+categorical: each combination of the levels of all such predictors gets a
+probability, a multinomial logit on the other predictors, and a case
+missing one of them is summed over the levels it could have. Every other
+predictor is numeric: one multivariate normal distribution, and a case
+missing one is averaged by Gauss-Hermite quadrature (20 nodes for one
+missing predictor, 10 per predictor for two, 7 for three; more than three
+in one case is refused). A factor observed in every case stays with the
+numeric block, where it is only conditioned on. At most 24 combinations
+of the categorical predictors are modelled, and each must occur among the
+cases that observe them all. With no predictor missing, the predictors'
+model drops out and the estimates are the listwise ones exactly.
 
 Use it when whether a predictor is missing depends on something the model
 sees: an indicator, or the class itself. There, listwise deletion biases
@@ -143,9 +149,11 @@ intervals near their nominal coverage, while listwise's intercept was off
 by up to 1.3 at 55\% missing. Do not use it when missingness depends on the
 missing predictor's own value (income left blank by high earners): that is
 the case listwise handles correctly and FIML does not. The normal model is
-an assumption too; a strongly skewed predictor is fitted as though it were
-normal. The predictors' estimated means and covariance are in
-\code{fit$sm$parameters$predictor_model}. The step-3 log-likelihood then
+an assumption too; a strongly skewed predictor that is itself missing is
+fitted as though it were normal (one always observed is only conditioned
+on). The predictors' estimated means and covariance are in
+\code{fit$sm$parameters$predictor_model}, the categorical block's logits in its
+\code{categorical} element. The step-3 log-likelihood then
 includes the predictors' own density, so it is not comparable with a
 listwise fit's.
 

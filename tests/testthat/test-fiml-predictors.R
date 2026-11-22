@@ -100,8 +100,98 @@ test_that("fiml runs on every step-3 route it supports and refuses the rest", {
   expect_error(suppressMessages(add_covariates(fit, d$Z, steps = 2,
                                                missing_predictors = "fiml")),
                "three-step")
-  Zb <- d$Z; Zb$x3 <- rbinom(nrow(Zb), 1, .5); Zb$x3[1:5] <- NA
-  expect_error(suppressMessages(add_covariates(fit, Zb,
+  # Categorical predictors whose combinations are too many, or never seen.
+  set.seed(3)
+  Zc <- data.frame(x1 = d$Z$x1,
+                   a = factor(sample(letters[1:5], nrow(d$Z), TRUE)),
+                   b = factor(sample(LETTERS[1:5], nrow(d$Z), TRUE)))
+  Zc$a[1:5] <- NA; Zc$b[6:10] <- NA
+  expect_error(suppressMessages(add_covariates(fit, Zc,
                                                missing_predictors = "fiml")),
-               "binary")
+               "25 combinations")
+  Zn <- data.frame(x1 = d$Z$x1, s = rbinom(nrow(d$Z), 1, .5))
+  Zn$t <- Zn$s                        # t = s always: (0, 1) and (1, 0) unseen
+  Zn$s[1:5] <- NA; Zn$t[6:10] <- NA
+  expect_error(suppressMessages(add_covariates(fit, Zn,
+                                               missing_predictors = "fiml")),
+               "never occur")
+})
+
+# A binary predictor missing through an indicator: the sum over its two
+# values, written out here independently of R/fiml_predictors.R.
+.fiml_bin_data <- function(n = 400, seed = 7) {
+  set.seed(seed)
+  x1  <- rnorm(n)
+  x3  <- rbinom(n, 1, plogis(-0.2 + 0.8 * x1))
+  cls <- 1L + (runif(n) < plogis(-0.5 + 1.0 * x1 - 0.9 * x3))
+  p   <- rbind(c(.85, .8, .8, .2, .2), c(.15, .2, .25, .8, .85))
+  X   <- t(sapply(cls, function(k) rbinom(5, 1, p[k, ])))
+  miss <- runif(n) < plogis(-1.2 + 1.5 * X[, 1])
+  list(X = X, Z = data.frame(x1 = x1, x3 = ifelse(miss, NA, x3)), x3 = x3,
+       miss = miss)
+}
+
+test_that("a missing binary predictor is summed over its two values", {
+  d   <- .fiml_bin_data()
+  fit <- fit_mixture(d$X, n_classes = 2, measurement = "binary", n_init = 5,
+                     random_state = 1,
+                     bayes_constants = list(categorical = 0, latent = 0))
+  f <- suppressMessages(add_covariates(fit, d$Z, correction = "ML",
+                                       assignment = "modal", se = "hessian",
+                                       missing_predictors = "fiml"))
+  expect_equal(f$step3_counts$fiml, sum(d$miss))
+  cm <- f$sm$parameters$predictor_model$categorical
+  expect_identical(dim(cm$coefficients), c(1L, 2L))
+  expect_identical(cm$reference, "x3=0")
+
+  r  <- exp(fit$log_resp)
+  w  <- max.col(r, ties.method = "first")
+  Cn <- sweep(t(r) %*% diag(2)[w, ], 1, colSums(r), "/")
+  x1 <- d$Z$x1; x3 <- d$Z$x3; m <- is.na(x3)
+  nll <- function(t) {
+    term <- function(v) {
+      e  <- t[1] + t[2] * x1 + t[3] * v
+      pk <- cbind(plogis(e), 1 - plogis(e))
+      px <- plogis(t[4] + t[5] * x1)
+      (if (v == 1) px else 1 - px) * rowSums(pk * t(Cn[, w]))
+    }
+    -sum(log(ifelse(m, term(0) + term(1), ifelse(x3 %in% 1, term(1), term(0)))))
+  }
+  o <- stats::optim(rep(0, 5), nll, method = "BFGS",
+                    control = list(reltol = 1e-14, maxit = 2000))
+  B <- f$sm$parameters$beta
+  expect_equal(unname(B[1, ]), o$par[1:3], tolerance = 1e-5)
+  expect_equal(unname(cm$coefficients[1, ]), o$par[4:5], tolerance = 1e-5)
+  se <- sqrt(diag(solve(stats::optimHess(o$par, nll))))
+  expect_equal(sqrt(diag(f$sm$parameters$V_robust))[1:3], se[1:3],
+               tolerance = 1e-4)
+  # The log-likelihood is the exact sum plus the normal block's own term for
+  # the complete x1, at its sample moments.
+  n  <- length(x1)
+  lx <- sum(stats::dnorm(x1, mean(x1), sqrt(stats::var(x1) * (n - 1) / n),
+                         log = TRUE))
+  expect_equal(sum(f$lower_bound), -o$value + lx, tolerance = 1e-8)
+})
+
+test_that("a missing factor gets a cell model and finite errors", {
+  d   <- .fiml_bin_data(seed = 9)
+  set.seed(2)
+  g   <- factor(sample(c("lo", "mid", "hi"), length(d$miss), TRUE),
+                levels = c("lo", "mid", "hi"))
+  g[d$miss] <- NA
+  fit <- fit_mixture(d$X, n_classes = 2, measurement = "binary", n_init = 5,
+                     random_state = 1)
+  f <- suppressMessages(add_covariates(fit, data.frame(x1 = d$Z$x1, g = g),
+                                       missing_predictors = "fiml"))
+  cm <- f$sm$parameters$predictor_model$categorical
+  expect_identical(rownames(cm$coefficients), c("g=mid", "g=hi"))
+  expect_true(all(is.finite(sqrt(diag(f$sm$parameters$V_robust)))))
+  expect_true(all(is.finite(sqrt(diag(cm$vcov)))))
+  # Completed, the factor's dummies are complete and the fit is the listwise.
+  g2 <- g; g2[is.na(g2)] <- "lo"
+  a <- suppressMessages(add_covariates(fit, data.frame(x1 = d$Z$x1, g = g2),
+                                       se = "robust"))
+  b <- suppressMessages(add_covariates(fit, data.frame(x1 = d$Z$x1, g = g2),
+                                       se = "robust", missing_predictors = "fiml"))
+  expect_identical(a$sm$parameters$beta, b$sm$parameters$beta)
 })

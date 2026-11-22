@@ -7,10 +7,20 @@
   take, under a multivariate normal model for the predictors that is the
   same in every class, estimated with the class regression. Three-step only,
   with `correction = "ML"` or `"none"`, and every `se` choice (the corrected
-  standard errors carry step 1's uncertainty as before). Predictors with
-  missing values must be continuous; a case may miss up to three. The
-  printout reads `Step 3 n : 1000 (353 incomplete, FIML)`; the predictors'
-  means and covariance are in `fit$sm$parameters$predictor_model`.
+  standard errors carry step 1's uncertainty as before). A case may miss up
+  to three numeric predictors. The printout reads `Step 3 n : 1000 (353
+  incomplete, FIML)`; the predictors' means and covariance are in
+  `fit$sm$parameters$predictor_model`.
+* A factor or 0/1 predictor with missing values is modelled as categorical:
+  each combination of the levels of such predictors (up to 24) gets a
+  probability, a multinomial logit on the numeric predictors, and a case
+  missing one is summed over the levels it could have. Its logits are in
+  `predictor_model$categorical`. On eight simulated sets (a binary or
+  three-level predictor missing through an indicator, the class or another
+  predictor, two binaries missing together, a rare level, a skewed numeric
+  predictor, 50,000 cases) the log-likelihood, estimates and standard errors
+  agree with a direct evaluation of the same likelihood to 1e-6; 50,000
+  cases take about 7 s.
 * With no predictor missing, the estimates and standard errors are the
   listwise ones exactly. With one predictor 15-55% missing, the estimates
   and standard errors agree with a direct numerical integration of the same
@@ -19,8 +29,7 @@
   listwise deletion biased the class-size intercepts (by up to 1.3 at 55%
   missing) and FIML did not. Where it depends on the missing value itself,
   listwise is the unbiased rule and FIML is not; the help page says so.
-  `"listwise"` stays the default. Not covered yet: binary or factor
-  predictors with missing values, `fit_mixture()`, a joint
+  `"listwise"` stays the default. Not covered yet: `fit_mixture()`, a joint
   `add_outcome(predictors = )` and the two-step, which refuse `"fiml"`.
 
 ## Growth mixtures with class-specific variances fit 20-70x faster
