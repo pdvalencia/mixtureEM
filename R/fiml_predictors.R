@@ -47,6 +47,16 @@
 # three in one case is refused (.fiml_check_predictors()).
 .fiml_nodes_per_dim <- c(20L, 10L, 7L)
 
+# How many of a one-step FIML fit's starts, ranked after the structural block
+# is maximised at each, are taken on to the joint maximum (.fiml_onestep()):
+# all of them. That first pass ranks badly: on C5 (RECORDS "0.8-A20 slice
+# 2(2) graded") the start that reaches the best maximum was ranked second.
+.fiml_n_finish <- Inf
+
+# Distinct maxima taken from each of the two searches that start it
+# (.fiml_onestep_starts()).
+.fiml_starts_per_source <- 3L
+
 # Largest cross-classification of incomplete categorical predictors modelled.
 .fiml_max_cells <- 24L
 
@@ -281,7 +291,8 @@
 # Objective (penalised by the latent prior on beta, as every step 3 is), its
 # gradient and the per-case scores at `th`. `ctx` carries the data.
 .fiml_eval <- function(th, ctx, what = c("value", "gradient", "scores",
-                                         "posterior", "class_scores")) {
+                                         "posterior", "class_scores",
+                                         "all")) {
   what <- match.arg(what)
   K <- ctx$K; p <- ctx$p; D <- p + 1L; n <- nrow(ctx$Z)
   pn <- ctx$pn; nbc <- ctx$lay$nb
@@ -376,6 +387,12 @@
     pr <- .covariate_prior_derivs(q$beta, ctx$U, ctx$alpha, NULL)
     g[seq_len((K - 1L) * D)] <- g[seq_len((K - 1L) * D)] + pr$gradient
   }
+  # "all": one pass for the one-step (.fiml_onestep()), which needs the
+  # gradient, the case scores, the class posteriors and the value together.
+  if (what == "all")
+    return(list(gradient = g, scores = S_case, ll_case = ll_case,
+                value = sum(ctx$w * ll_case) + prior,
+                post = rowsum(qjk, ex$case, reorder = TRUE)))
   g
 }
 
@@ -450,18 +467,28 @@
   gr <- function(t) -.fiml_eval(t, ctx, "gradient") / nw
   o <- stats::optim(th, fn, gr, method = "BFGS",
                     control = list(maxit = 1000L, reltol = 1e-14))
-  th  <- o$par
-  cur <- .fiml_eval(th, ctx, "value")
+  fin <- .fiml_newton(o$par,
+                      function(t) .fiml_eval(t, ctx, "value"),
+                      function(t) .fiml_eval(t, ctx, "gradient"),
+                      function(t) .fiml_hessian(t, ctx))
+  fin$converged <- isTRUE(o$convergence == 0)
+  fin
+}
+
+# Newton steps on the numerical Hessian `hess` of the objective `value`, with
+# step halving, until the step is negligible; at most `maxit`. Returns the
+# point, its value and the Hessian there.
+.fiml_newton <- function(th, value, grad, hess, maxit = 10L) {
+  cur <- value(th)
   H   <- NULL
-  for (it in seq_len(10L)) {
-    g <- .fiml_eval(th, ctx, "gradient")
-    H <- .fiml_hessian(th, ctx)
+  for (it in seq_len(maxit)) {
+    g <- grad(th)
+    H <- hess(th)
     step <- tryCatch(solve(-H, g), error = function(e) NULL)
     if (is.null(step) || !all(is.finite(step))) break
     t <- 1
     repeat {
-      new <- tryCatch(.fiml_eval(th + t * step, ctx, "value"),
-                      error = function(e) -Inf)
+      new <- tryCatch(value(th + t * step), error = function(e) -Inf)
       if (is.finite(new) && new >= cur - 1e-10) break
       t <- t / 2
       if (t < 1e-4) { t <- 0; break }
@@ -469,10 +496,9 @@
     if (t == 0) break
     th  <- th + t * step
     cur <- new
-    if (max(abs(t * step)) < 1e-9) { H <- .fiml_hessian(th, ctx); break }
+    if (max(abs(t * step)) < 1e-9) { H <- hess(th); break }
   }
-  list(theta = th, value = cur, H = H %||% .fiml_hessian(th, ctx),
-       converged = isTRUE(o$convergence == 0))
+  list(theta = th, value = cur, H = H %||% hess(th))
 }
 
 # The FIML step 3 on a covariate sub-model: estimates, written-back
@@ -598,8 +624,18 @@
     sm$parameters$V_method <- method
   }
 
-  # The predictor model, on its natural scale, with the delta-method
-  # covariance of (means, variances/covariances) from the log-Cholesky one.
+  sm$parameters$predictor_model <- .fiml_predictor_block(th, ctx, V, Z, nb,
+                                                         fit$converged)
+  model_state$sm <- sm
+  model_state
+}
+
+# The predictor model, on its natural scale, with the delta-method
+# covariance of (means, variances/covariances) from the log-Cholesky one. `th`
+# is the FIML vector, `V` its covariance (NULL without standard errors), `nb`
+# the length of beta's block at its head.
+.fiml_predictor_block <- function(th, ctx, V, Z, nb, converged) {
+  q  <- .fiml_unpack(th, ctx)
   pn <- ctx$pn
   nmz <- colnames(Z) %||% paste0("x", seq_len(ctx$p))
   nm  <- nmz[ctx$lay$nb]
@@ -629,7 +665,10 @@
                               sprintf("cov(%s, %s)", nm[li[, 2L]], nm[li[, 1L]]))),
     n_incomplete = sum(!stats::complete.cases(Z)),
     nodes = .fiml_nodes_per_dim,
-    converged = fit$converged)
+    converged = converged,
+    # Free parameters of the predictor model, which a one-step fit's
+    # information criteria count: its log-likelihood includes f(x).
+    n_parameters = pn + nl + (ctx$nc - 1L) * (pn + 1L))
   if (ctx$nc > 1L) {
     # The cell model: a multinomial logit of each combination of the
     # categorical predictors against the first, on the normal block.
@@ -645,9 +684,7 @@
       vcov = if (!is.null(V)) V[gi, gi, drop = FALSE],
       variables = vapply(lay$terms, `[[`, "", "name"))
   }
-  sm$parameters$predictor_model <- pm
-  model_state$sm <- sm
-  model_state
+  pm
 }
 
 # Whether a step 3 runs the FIML branch: the fit asked for it, the structural
@@ -656,4 +693,365 @@
 .fiml_active <- function(model_state, Y) {
   identical(model_state$missing_predictors, "fiml") &&
     inherits(model_state$sm, "covariate") && !is.null(Y) && anyNA(Y)
+}
+
+# ------------------------------------------------------------------------------
+# The one-step estimator
+# ------------------------------------------------------------------------------
+#
+# `fit_mixture(predictors =, missing_predictors = "fiml")` with n_steps = 1:
+# the measurement model, the class regression and the predictor model
+# maximised together on
+#
+#   sum_i log [ f(x_io) Int sum_k P(k | x; beta) f(y_i | k; theta) dF(x_im | x_io) ]
+#
+# plus the priors, which is the two-step objective above with the measurement
+# model free. `model_state` is the finished one-step fit under the mean fill,
+# which supplies the start (its search, its labels): the structural block is
+# first maximised with the measurement model held there (the two-step's FIML
+# step, .fiml_maximise()), then everything moves together, BFGS on the
+# per-case mean and then Newton on the numerical Hessian of the joint
+# gradient. By Fisher's identity the measurement block's gradient is each
+# case's posterior-weighted derivative of its class log-densities; the
+# derivative is a central difference of the measurement density alone, on
+# the distinct response patterns. The measurement block is packed as the
+# finish packs it (.qn_mixture_problem(), R/qn_finish.R), so its prior and
+# the sandwich's prior correction are the ones every one-step variance uses
+# (.reported_vcov(), R/gmm_se.R).
+# The one-step FIML objective at `model_state`'s measurement packing, with
+# its gradient, case scores and Hessian (.fiml_onestep(); the measurement
+# standard errors of a fitted model, .fiml_onestep_problem()). Returns the
+# closures and the pieces they share.
+.fiml_joint <- function(model_state, X, Y) {
+  sm <- model_state$sm
+  K  <- model_state$n_components
+  n  <- nrow(X)
+  w  <- model_state$sample_weights
+  if (length(w) != n) w <- rep(1, n)
+  st <- model_state
+  st$frozen <- NULL
+  pr <- .qn_mixture_problem(st, X, complete_covariates(as.matrix(Y)))
+  im <- if (!is.null(pr)) pr$lay$idx$mm
+  if (is.null(pr) || !length(im) || length(pr$lay$idx$weights))
+    stop("`missing_predictors = \"fiml\"` in a one-step model is not ",
+         "available for this measurement model yet. Use \"listwise\", or ",
+         "`n_steps = 2`.", call. = FALSE)
+  na   <- length(im)
+  par0 <- pr$par
+  kind <- pr$kind[im]
+
+  # The measurement density on the distinct response patterns.
+  key   <- do.call(paste, c(as.data.frame(X), sep = "\r"))
+  first <- !duplicated(key)
+  Xu    <- X[first, , drop = FALSE]
+  iu    <- match(key, key[first])
+  mm_at <- function(a) { p <- par0; p[im] <- a; pr$unpack(p)$mm }
+  llu   <- function(a) log_likelihood(mm_at(a), Xu)
+  prior_on <- is.finite(pr$prior_em(par0))
+  pri_at <- if (prior_on) function(a) { p <- par0; p[im] <- a; pr$prior_em(p) }
+            else function(a) 0
+  with_lik <- function(cx, ll) {
+    sh <- ll[, 1L]
+    for (k in seq_len(K)[-1L]) sh <- pmax(sh, ll[, k])
+    cx$Lik <- exp(ll - sh); cx$shift <- sh
+    cx
+  }
+
+  alpha <- .bayes_alpha(sm, "latent")
+  a0  <- par0[im]
+  ctx <- .fiml_context(Y, NULL, NULL, w, alpha,
+                       loglik = llu(a0)[iu, , drop = FALSE])
+  hs  <- function(a) 1e-5 * pmax(1, abs(a))
+
+  # The measurement block's case scores under the FIML posteriors, and its
+  # prior's gradient, in closed form where the finish has them
+  # (.qn_mm_scores(), .qn_mm_prior_builder(), R/qn_scores.R); otherwise
+  # central differences, of the measurement density alone and of the prior.
+  an_scores <- tryCatch(ncol(.qn_mm_scores(model_state$mm, X,
+                                           exp(model_state$log_resp))) == na,
+                        error = function(e) FALSE)
+  an_scores <- isTRUE(an_scores)
+  mmf <- if (prior_on) tryCatch(.qn_mm_prior_builder(
+    st$mm, X, w, tryCatch(.em_prior_marginals(st, X), error = function(e) NULL)),
+    error = function(e) NULL)
+  if (!is.null(mmf) && !isTRUE(tryCatch(length(mmf(model_state$mm)$g) == na,
+                                        error = function(e) FALSE)))
+    mmf <- NULL
+
+  # Value alone, or with the gradient, the case scores (measurement block
+  # first) and what the fit writes back.
+  evaluate <- function(th, full = TRUE) {
+    a  <- th[seq_len(na)]
+    s  <- th[-seq_len(na)]
+    mm <- mm_at(a)
+    cx <- with_lik(ctx, log_likelihood(mm, Xu)[iu, , drop = FALSE])
+    if (!full) return(.fiml_eval(s, cx, "value") + pri_at(a))
+    r  <- .fiml_eval(s, cx, "all")
+    h  <- hs(a)
+    Sm <- if (an_scores) .qn_mm_scores(mm, X, r$post) else {
+      S <- vapply(seq_len(na), function(j) {
+        ap <- a; ap[j] <- ap[j] + h[j]
+        am <- a; am[j] <- am[j] - h[j]
+        d  <- (llu(ap) - llu(am)) / (2 * h[j])
+        rowSums(r$post * d[iu, , drop = FALSE])
+      }, numeric(n))
+      dim(S) <- c(n, na)
+      S
+    }
+    gp <- if (!prior_on) numeric(na) else if (!is.null(mmf)) mmf(mm)$g else
+      vapply(seq_len(na), function(j) {
+        ap <- a; ap[j] <- ap[j] + h[j]
+        am <- a; am[j] <- am[j] - h[j]
+        (pri_at(ap) - pri_at(am)) / (2 * h[j])
+      }, numeric(1))
+    list(value = r$value + pri_at(a),
+         gradient = c(colSums(w * Sm) + gp, r$gradient),
+         scores = cbind(Sm, r$scores), gp = gp, post = r$post,
+         ll_case = r$ll_case)
+  }
+
+  nw <- sum(w)
+  fn <- function(t) {
+    v <- tryCatch(evaluate(t, FALSE), error = function(e) -Inf)
+    if (is.finite(v)) -v / nw else Inf
+  }
+  gr <- function(t) -evaluate(t)$gradient / nw
+  grad <- function(t) evaluate(t)$gradient
+  hess <- function(t) {
+    h <- 1e-4 * pmax(1, abs(t))
+    H <- vapply(seq_along(t), function(j) {
+      a <- t; a[j] <- a[j] + h[j]
+      b <- t; b[j] <- b[j] - h[j]
+      (grad(a) - grad(b)) / (2 * h[j])
+    }, numeric(length(t)))
+    (H + t(H)) / 2
+  }
+
+  list(sm = sm, K = K, n = n, w = w, st = st, pr = pr, im = im, na = na,
+       par0 = par0, kind = kind, Xu = Xu, iu = iu, mm_at = mm_at, llu = llu,
+       prior_on = prior_on, pri_at = pri_at, with_lik = with_lik,
+       alpha = alpha, ctx = ctx, evaluate = evaluate, nw = nw, fn = fn,
+       gr = gr, grad = grad, hess = hess)
+}
+
+.fiml_onestep <- function(model_state, X, Y, se, starts = NULL,
+                          n_finish = .fiml_n_finish) {
+  # The objective and its derivatives (.fiml_joint()), unpacked into this
+  # frame: the search below reads a dozen of them.
+  list2env(.fiml_joint(model_state, X, Y), envir = environment())
+
+  # Each start: its measurement model packed, and the structural block
+  # maximised with it held there (the two-step FIML estimate at that
+  # measurement model). The starts are ranked on that value and the leading
+  # `n_finish` are taken to the joint maximum; the best of those is the fit.
+  if (is.null(starts)) starts <- list(list(mm = model_state$mm, sm = sm))
+  Yc <- complete_covariates(as.matrix(Y))
+  first_pass <- lapply(starts, function(cd) tryCatch({
+    sc <- st; sc$mm <- cd$mm; sc$sm <- cd$sm
+    lay <- .qn_mixture_layout(sc, Yc)
+    a   <- lay$par[lay$idx$mm]
+    if (length(a) != na) stop("packing")
+    b0  <- cd$sm$parameters$beta
+    b0  <- sweep(b0, 2, b0[K, ], "-")
+    f0  <- .fiml_maximise(with_lik(ctx, llu(a)[iu, , drop = FALSE]), b0)
+    list(th = c(a, f0$theta), value = f0$value + pri_at(a))
+  }, error = function(e) NULL))
+  first_pass <- Filter(Negate(is.null), first_pass)
+  if (!length(first_pass))
+    stop("`missing_predictors = \"fiml\"`: no start could be evaluated. ",
+         "Use \"listwise\".", call. = FALSE)
+  v1  <- vapply(first_pass, `[[`, numeric(1), "value")
+  top <- order(-v1)[seq_len(min(n_finish, length(v1)))]
+  # BFGS takes every start to its maximum; only the best is then polished
+  # by Newton steps, which need the Hessian (2p gradients). Near the maximum
+  # the Hessian barely moves, so one is reused for the steps and it is taken
+  # again only at the end, for the variance, if the point moved.
+  climbed <- lapply(first_pass[top], function(fp) {
+    o <- stats::optim(fp$th, fn, gr, method = "BFGS",
+                      control = list(maxit = 1000L, reltol = 1e-12))
+    list(theta = o$par, value = -o$value * nw,
+         bfgs_ok = isTRUE(o$convergence == 0))
+  })
+  vf  <- vapply(climbed, `[[`, numeric(1), "value")
+  fin <- climbed[[which.max(vf)]]
+  o   <- list(convergence = if (fin$bfgs_ok) 0L else 1L)
+  th  <- fin$theta
+  cur <- evaluate(th, FALSE)
+  H   <- hess(th)
+  moved <- FALSE
+  for (it in seq_len(20L)) {
+    step <- tryCatch(solve(-H, grad(th)), error = function(e) NULL)
+    if (is.null(step) || !all(is.finite(step))) break
+    t <- 1
+    repeat {
+      new <- tryCatch(evaluate(th + t * step, FALSE), error = function(e) -Inf)
+      if (is.finite(new) && new >= cur - 1e-10) break
+      t <- t / 2
+      if (t < 1e-4) { t <- 0; break }
+    }
+    if (t == 0) break
+    th <- th + t * step; cur <- new; moved <- TRUE
+    if (max(abs(t * step)) < 1e-9) break
+  }
+  if (moved) H <- hess(th)
+  fin <- list(theta = th, value = cur, H = H)
+  vf[which.max(vf)] <- cur
+  th  <- fin$theta
+  r   <- evaluate(th)
+  a   <- th[seq_len(na)]
+  s   <- th[-seq_len(na)]
+  q   <- .fiml_unpack(s, ctx)
+  D   <- ctx$p + 1L
+  nb  <- (K - 1L) * D
+  ib  <- na + seq_len(nb)
+  converged <- isTRUE(o$convergence == 0) &&
+    max(abs(r$gradient)) < 1e-4 * max(1, nw / 1000)
+
+  # Variance: the inverse observed information of the whole penalised
+  # objective; the sandwich under `se = "robust"` or a survey design, its
+  # meat carrying the priors' curvature on the natural scale as
+  # .reported_vcov() does.
+  V <- NULL; method <- NULL
+  if (!identical(se, "none")) {
+    Hinv   <- pinv(-fin$H)
+    robust <- identical(se, "robust") || .fit_has_design(model_state)
+    if (!robust) {
+      V <- Hinv
+      method <- "Observed information (one step; FIML over missing predictors)"
+    } else {
+      S <- r$scores
+      meat <- if (isTRUE(model_state$has_survey_design) &&
+                  length(model_state$cluster) == n &&
+                  length(model_state$strata) == n)
+        compute_survey_B(w * S, model_state$strata, model_state$cluster)
+      else crossprod(w * S)
+      Ip <- matrix(0, length(th), length(th))
+      if (prior_on) {
+        Hm <- .step1_fd_hessian(pri_at, a, step = 1e-4)
+        Im <- -(Hm + t(Hm)) / 2
+        for (j in which(kind == "scale")) Im[j, j] <- Im[j, j] - 2 * r$gp[j]
+        Ip[seq_len(na), seq_len(na)] <- Im
+      }
+      if (alpha > 0 && nrow(ctx$U))
+        Ip[ib, ib] <- -.covariate_prior_derivs(q$beta, ctx$U, alpha,
+                                               NULL)$hessian
+      V <- Hinv %*% (meat + Ip) %*% Hinv
+      method <- if (isTRUE(model_state$has_survey_design))
+        "Sandwich (one step, survey-linearized; FIML over missing predictors)"
+      else "Sandwich (one step; FIML over missing predictors)"
+    }
+    V <- (V + t(V)) / 2
+    Vb <- matrix(0, K * D, K * D)
+    Vb[seq_len(nb), seq_len(nb)] <- V[ib, ib, drop = FALSE]
+    sm$parameters$V_robust <- Vb
+    sm$parameters$V_method <- method
+  }
+
+  sm$parameters$beta <- q$beta
+  sm$parameters$predictor_model <- .fiml_predictor_block(
+    s, ctx, if (!is.null(V)) V[-seq_len(na), -seq_len(na), drop = FALSE],
+    Y, nb, converged)
+  model_state$mm  <- mm_at(a)
+  model_state$sm  <- sm
+  post <- r$post / rowSums(r$post)
+  model_state$log_resp    <- log(pmax(post, 1e-300))
+  model_state$lower_bound <- r$ll_case
+  model_state$weights     <- colSums(w * post) / sum(w)
+  model_state$converged   <- isTRUE(model_state$converged) && converged
+  model_state$missing_predictors <- "fiml"
+  # How the search went: the starts' values after the first pass and the
+  # finished ones' (the fit is the best of the latter).
+  model_state$fiml_search <- list(first_pass = v1, finished = vf,
+                                  n_best = sum(vf > max(vf) - 1e-3))
+  model_state
+}
+
+# The starts of a one-step FIML fit: the mean-fill search's winner `fit` and
+# the other distinct maxima its restarts reached, and the same from a search
+# on the cases that observe every predictor (from `ms0`, the unfitted state).
+# The two disagree where it matters: the mean fill pulls every restart into
+# one basin, and on a weakly separated set (RECORDS "0.8-A20 slice 2(2)
+# graded", C5) that basin is not the integrated likelihood's best, while one
+# of the complete cases' maxima is. At most `m` from each source.
+.fiml_onestep_starts <- function(fit, ms0, X, Y, cols, n_init, max_iter,
+                                 random_state, refine, n_cores,
+                                 m = .fiml_starts_per_source) {
+  distinct <- function(best, ends) {
+    out <- list(list(mm = best$mm, sm = best$sm))
+    if (!length(ends)) return(out)
+    sc <- vapply(ends, `[[`, numeric(1), "score")
+    seen <- max(sc)                       # the winner's own basin
+    for (i in order(-sc)) {
+      if (length(out) >= m) break
+      if (any(abs(sc[i] - seen) < 1e-2)) next
+      out  <- c(out, list(ends[[i]][c("mm", "sm")]))
+      seen <- c(seen, sc[i])
+    }
+    out
+  }
+  starts <- distinct(fit, fit$end_states)
+  cc <- stats::complete.cases(Y[, cols, drop = FALSE])
+  if (sum(cc) > 10L * fit$n_components) {
+    ms <- ms0
+    ms$data <- X[cc, , drop = FALSE]
+    ms$Y    <- Y[cc, , drop = FALSE]
+    ms$sample_weights <- ms0$sample_weights[cc]
+    ms$strata  <- ms0$strata[cc]
+    ms$cluster <- ms0$cluster[cc]
+    ms$keep_end_states <- TRUE
+    ms <- .mirror_design_onto_sm(ms)
+    lw <- tryCatch(suppressWarnings(suppressMessages(
+      fit_em(ms, ms$data, ms$Y, n_init, max_iter, random_state,
+             refine = refine, n_cores = n_cores))),
+      error = function(e) NULL)
+    if (!is.null(lw)) starts <- c(starts, distinct(lw, lw$end_states))
+  }
+  starts
+}
+
+# Whether `fit` is a one-step fit whose missing predictors were integrated
+# out: its likelihood is then .fiml_joint()'s, not the one its stored data
+# would give the ordinary one-step code (which completes them).
+.fiml_onestep_fit <- function(fit) {
+  identical(fit$missing_predictors, "fiml") &&
+    identical(as.integer(fit$n_steps), 1L) && inherits(fit$sm, "covariate") &&
+    !is.null(fit$Y) && anyNA(fit$Y) &&
+    !is.null(fit$sm$parameters$predictor_model)
+}
+
+# A fitted one-step FIML model's objective in the shape .reported_vcov()
+# (R/gmm_se.R) differentiates: the packed vector (measurement block, then
+# beta, the predictor model), its unpacking into a state, the case scores
+# and the prior. The measurement standard errors then come from the
+# information of the model actually fitted.
+.fiml_onestep_problem <- function(fit) {
+  X  <- fit$data
+  jp <- .fiml_joint(fit, X, fit$Y)
+  K  <- jp$K
+  na <- jp$na
+  beta <- fit$sm$parameters$beta
+  beta <- sweep(beta, 2, beta[K, ], "-")
+  D  <- ncol(beta)
+  pm <- fit$sm$parameters$predictor_model
+  gam <- if (!is.null(pm$categorical))
+    rbind(0, unname(pm$categorical$coefficients))
+  s  <- .fiml_pack(unname(beta), unname(pm$mean), unname(pm$covariance), gam)
+  U  <- jp$ctx$U
+  beta_prior <- function(b) if (jp$alpha > 0 && nrow(U))
+    (jp$alpha / (K * nrow(U))) * sum(log(softmax_rows(U %*% t(b)))) else 0
+  unpack <- function(x) {
+    st <- fit
+    st$mm <- jp$mm_at(x[seq_len(na)])
+    st$sm$parameters$beta <- .fiml_unpack(x[-seq_len(na)], jp$ctx)$beta
+    st
+  }
+  list(fiml = TRUE, par = c(jp$par0[jp$im], s),
+       kind = c(jp$kind, rep("free", length(s))), w = jp$w,
+       lay = list(idx = list(mm = seq_len(na), sm = na + seq_len((K - 1L) * D)),
+                  has_sm = TRUE),
+       unpack = unpack,
+       scores = function(x) jp$evaluate(x)$scores,
+       prior = function(x) jp$pri_at(x[seq_len(na)]) +
+         beta_prior(.fiml_unpack(x[-seq_len(na)], jp$ctx)$beta),
+       prior_sm = NULL)
 }

@@ -27,7 +27,7 @@ fit_mixture_internal(
   dif = NULL,
   se = c("corrected", "robust", "hessian"),
   n_cores = .default_n_cores(),
-  missing_predictors = c("listwise", "mean"),
+  missing_predictors = c("listwise", "mean", "fiml"),
   constraints = NULL,
   prior_centre = NULL,
   ...
@@ -161,7 +161,7 @@ starts over. Default \code{1} (sequential), or the value of
 given here overrides the option.}
 
 \item{missing_predictors}{What to do with a case missing a covariate:
-\code{"listwise"} (the default) or \code{"mean"}, as in
+\code{"listwise"} (the default), \code{"mean"} or \code{"fiml"}, as in
 \code{\link{fit_mixture}}.}
 
 \item{constraints}{Optional data frame of fixed values and equalities on the

@@ -42,7 +42,7 @@ fit_mixture(
   bayes_constants = NULL,
   se = c("corrected", "robust", "hessian"),
   n_cores = .default_n_cores(),
-  missing_predictors = c("listwise", "mean"),
+  missing_predictors = c("listwise", "mean", "fiml"),
   X = NULL,
   Y = NULL,
   n_components = NULL,
@@ -735,9 +735,16 @@ leaves it out of the class-membership or outcome regression only, with a
 message either way saying how many cases that was (\code{print()} repeats
 it; see \code{\link{missing_data}}). \code{"mean"} keeps
 every case and completes the missing values under the class-invariant
-Gaussian marginal of the covariates (Sterba, 2014). A missing
+Gaussian marginal of the covariates (Sterba, 2014). \code{"fiml"}
+keeps every case and averages its likelihood over the values a missing
+predictor could take, under a model for the predictors estimated with
+the rest (full-information maximum likelihood; class predictors only,
+with any \code{n_steps}). It is unbiased when missingness depends on the
+indicators, the class or the other predictors, and not when it depends
+on the missing value itself, where listwise is. A missing
 \code{outcome} is not a reason to delete a case. Why listwise is the
-default is in \code{\link{add_covariates}}, "Missing predictors", and
+default, and how FIML models the predictors, is in
+\code{\link{add_covariates}}, "Missing predictors", and
 \code{\link{add_outcome}}, "Missing covariates".}
 
 \item{X, Y, n_components, structural}{Deprecated legacy arguments retained for

@@ -1963,6 +1963,13 @@ fit_em <- function(model_state, X, Y, ...) {
       best$lower_bound, best$sample_weights, origin = best$qn_origin) %||%
       sum(abs(lls - max(lls)) <= 1e-2)
     best$qn_origin    <- NULL
+    # Every restart's end point, measurement and structural blocks with its
+    # score, for a caller that starts a second search from them (the one-step
+    # FIML fit, .fiml_onestep_starts()). Asked for by flag; nothing else
+    # carries them.
+    if (isTRUE(model_state$keep_end_states))
+      best$end_states <- lapply(Filter(Negate(is.null), states), function(s)
+        list(mm = s$mm, sm = s$sm, score = ll_of(s)))
     # What was asked for, carried alongside what converged. On the staged path
     # only the survivors reach record(), so `n_starts` there is three however
     # many restarts were requested, and a report built on it alone would say a

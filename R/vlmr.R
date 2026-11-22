@@ -133,6 +133,9 @@
 .vlmr_pieces <- function(fit, finish_packing = FALSE) {
   X <- fit$data
   if (is.null(X)) return(NULL)
+  # Missing predictors integrated out (R/fiml_predictors.R): the joint
+  # packing below would complete them and score a different model.
+  if (.fiml_onestep_fit(fit)) return(NULL)
   par     <- .joint_pack(fit)
   case_ll <- function(v) .joint_ll_case(fit, X, v)
   if ((is.null(par) || !length(par)) && finish_packing && is.null(fit$sm)) {
@@ -392,6 +395,9 @@
       !isTRUE(all.equal(fit0$data, fit1$data, check.attributes = FALSE)))
     return(na("the two models were not fit on the same data"))
 
+  if (!any(lta) && (.fiml_onestep_fit(fit0) || .fiml_onestep_fit(fit1)))
+    return(na(paste("a one-step fit with missing predictors integrated out",
+                    "(`missing_predictors = \"fiml\"`) is not covered yet")))
   pieces <- if (all(lta)) function(f) .vlmr_lta_pieces(f)
             else function(f) .vlmr_pieces(f, finish_packing = TRUE)
   a0 <- pieces(fit0)

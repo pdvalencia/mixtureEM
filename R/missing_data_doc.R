@@ -37,7 +37,8 @@
 #'     things that were observed (missing at random, MAR). For a growth or
 #'     transition model a missed occasion counts here, and so does a case
 #'     missing a class predictor under `missing_predictors = "fiml"` in
-#'     [`add_covariates()`] (see its "Missing predictors" section).}
+#'     [`add_covariates()`] (see its "Missing predictors" section) or
+#'     [`fit_mixture()`].}
 #'   \item{listwise}{The case is missing a class predictor or a covariate of
 #'     an outcome, and is left out of the model that reads that variable
 #'     (`missing_predictors = "listwise"`, the default). In a stepwise fit it

@@ -2542,7 +2542,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 #'   \code{options(mixtureEM.n_cores = )} where that has been set; an argument
 #'   given here overrides the option.
 #' @param missing_predictors What to do with a case missing a covariate:
-#'   \code{"listwise"} (the default) or \code{"mean"}, as in
+#'   \code{"listwise"} (the default), \code{"mean"} or \code{"fiml"}, as in
 #'   \code{\link{fit_mixture}}.
 #' @param constraints Optional data frame of fixed values and equalities on the
 #'   item parameters, as in \code{\link{fit_mixture}}.
@@ -2604,7 +2604,7 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
                                  dif = NULL,
                                  se = c("corrected", "robust", "hessian"),
                                  n_cores = .default_n_cores(),
-                                 missing_predictors = c("listwise", "mean"),
+                                 missing_predictors = c("listwise", "mean", "fiml"),
                                  constraints = NULL,
                                  prior_centre = NULL,
                                  ...) {
@@ -2655,7 +2655,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 
     keep <- setdiff(seq_len(n_input_rows), empty_rows)
     X    <- X[keep, , drop = FALSE]
-    if (!is.null(Y))       Y       <- Y[keep, , drop = FALSE]
+    # The predictors' term attributes (prepare_covariates()) survive the
+    # subset: FIML reads which dummies form one factor from them.
+    if (!is.null(Y))       Y       <- .keep_covariate_attrs(Y[keep, , drop = FALSE], Y)
     if (!is.null(dif))     dif$Z   <- dif$Z[keep, , drop = FALSE]
     if (!is.null(weights)) weights <- weights[keep]
     if (!is.null(strata))  strata  <- strata[keep]
@@ -2684,6 +2686,26 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
       list(Y, missing_predictors, whole_case = n_steps == 1, cols = cov_cols),
       .structural_keep_words(structural)))
   listwise_cov <- !is.null(struct_keep)
+  # `missing_predictors = "fiml"` (R/fiml_predictors.R) keeps every case. It
+  # covers a lone class regression; with a predictor actually missing, the
+  # one-step model starts from the mean-fill fit and is then maximised on the
+  # integrated likelihood (.fiml_onestep()), and a stepwise one integrates in
+  # its structural step (.fiml_active()).
+  fiml_y <- identical(missing_predictors, "fiml") && length(cov_cols) > 0L &&
+    anyNA(Y[, cov_cols, drop = FALSE])
+  if (fiml_y) {
+    if (!class_reg)
+      stop("`missing_predictors = \"fiml\"` covers the class-membership ",
+           "regression (`predictors`) only so far. Use \"listwise\" or ",
+           "\"mean\" for an outcome's covariates.", call. = FALSE)
+    if (!is.null(dif))
+      stop("`missing_predictors = \"fiml\"` is not available with ",
+           "`predictors_items` yet. Use \"listwise\".", call. = FALSE)
+    .fiml_check_predictors(Y, correction, as.integer(n_steps),
+                           list(...)$covariate_target)
+  }
+  n_fiml_1 <- if (fiml_y && n_steps == 1)
+    sum(!stats::complete.cases(Y[, cov_cols, drop = FALSE])) else 0L
   # For the printed Observations line (R/case_counts.R): a one-step model's
   # sample is the cases left after its listwise deletion, and a predictor
   # completed under the mean rule is counted, never silent.
@@ -2754,7 +2776,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   } else if (listwise_cov) {
     "listwise deletion from the class regression"
   } else if (y_any_missing) {
-    if (class_reg)
+    if (class_reg && identical(missing_predictors, "fiml"))
+      "FIML over the missing predictors"
+    else if (class_reg)
       "endogenous-constrained-x (Sterba, 2014)"
     else
       "endogenous-constrained-x covariates; FIML outcome"
@@ -2781,7 +2805,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
     # printed Observations line (R/case_counts.R).
     n_incomplete     = sum(!stats::complete.cases(X) |
       (if (n_steps == 1 && !is.null(Y))
-         .rows_missing_outcome(structural, Y) else FALSE)),
+         .rows_missing_outcome(structural, Y) else FALSE) |
+      (if (n_fiml_1 > 0L)
+         !stats::complete.cases(Y[, cov_cols, drop = FALSE]) else FALSE)),
     n_listwise       = n_listwise_1,
     n_mean_filled    = n_filled_1
   )
@@ -2905,6 +2931,8 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
     bayes_constants        = bayes_constants
   )
   class(model_state) <- "mixture_model"
+  # Read by the stepwise structural steps (.fiml_active()).
+  if (fiml_y) model_state$missing_predictors <- "fiml"
 
   # Push the constants down onto the emissions, recursively, so that every
   # M-step and refine_lbfgs() read one object rather than each holding its own
@@ -2932,12 +2960,18 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   # .mirror_design_onto_sm in R/stepwise.R).
   model_state <- .mirror_design_onto_sm(model_state)
 
-  coll <- .collapse_patterns(model_state, X, if (n_steps == 1) Y else NULL)
+  # A one-step FIML fit searches on the predictors completed once
+  # (complete_covariates(), which reads no parameter): the mean-fill fit that
+  # only starts it, without completing them again at every iteration.
+  Y_one <- if (n_fiml_1 > 0L)
+    .keep_covariate_attrs(complete_covariates(Y), Y) else Y
+  ms_pre <- model_state
+  coll <- .collapse_patterns(model_state, X, if (n_steps == 1) Y_one else NULL)
   X_em <- if (is.null(coll)) X else coll$X
   # A one-step fit with a class-membership regression now collapses too, and
   # its covariates have to travel to the same pattern table the responses did.
   # `coll$Y` is NULL on every other path, so this is `Y` unchanged there.
-  Y_em <- if (is.null(coll) || is.null(coll$Y)) Y else coll$Y
+  Y_em <- if (is.null(coll) || is.null(coll$Y)) Y_one else coll$Y
   if (!is.null(coll)) model_state$sample_weights <- coll$w
   if (!is.null(coll$dif)) model_state$mm$dif <- coll$dif
   # The growth models' starts fit the pooled trajectory to the cases
@@ -2947,11 +2981,20 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
     model_state$mm$row_counts <- coll$count
 
   if (n_steps == 1) {
+    if (n_fiml_1 > 0L) model_state$keep_end_states <- TRUE
     model_state <- fit_em(model_state, X_em, Y_em, n_init, max_iter, random_state,
                           refine = refine, warm_start = warm_start,
                           n_cores = n_cores)
-    model_state <- .expand_patterns(model_state, coll, X, Y)
-    model_state <- .attach_onestep_covariate_vcov(model_state, X, Y, se)
+    model_state <- .expand_patterns(model_state, coll, X, Y_one)
+    if (n_fiml_1 > 0L) {
+      starts <- .fiml_onestep_starts(model_state, ms_pre, X, Y, cov_cols,
+                                     n_init, max_iter, random_state, refine,
+                                     n_cores)
+      model_state$end_states <- model_state$keep_end_states <- NULL
+      model_state <- .fiml_onestep(model_state, X, Y, se, starts)
+    } else {
+      model_state <- .attach_onestep_covariate_vcov(model_state, X, Y, se)
+    }
     model_state <- .attach_onestep_distal_vcov(model_state, X, Y, se)
 
   } else {
@@ -4248,9 +4291,16 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   message either way saying how many cases that was (\code{print()} repeats
 #'   it; see \code{\link{missing_data}}). \code{"mean"} keeps
 #'   every case and completes the missing values under the class-invariant
-#'   Gaussian marginal of the covariates (Sterba, 2014). A missing
+#'   Gaussian marginal of the covariates (Sterba, 2014). \code{"fiml"}
+#'   keeps every case and averages its likelihood over the values a missing
+#'   predictor could take, under a model for the predictors estimated with
+#'   the rest (full-information maximum likelihood; class predictors only,
+#'   with any \code{n_steps}). It is unbiased when missingness depends on the
+#'   indicators, the class or the other predictors, and not when it depends
+#'   on the missing value itself, where listwise is. A missing
 #'   \code{outcome} is not a reason to delete a case. Why listwise is the
-#'   default is in \code{\link{add_covariates}}, "Missing predictors", and
+#'   default, and how FIML models the predictors, is in
+#'   \code{\link{add_covariates}}, "Missing predictors", and
 #'   \code{\link{add_outcome}}, "Missing covariates".
 #' @param X,Y,n_components,structural Deprecated legacy arguments retained for
 #'   backward compatibility; prefer \code{indicators}, \code{n_classes},
@@ -4393,7 +4443,7 @@ fit_mixture <- function(indicators = NULL,
                         bayes_constants = NULL,
                         se = c("corrected", "robust", "hessian"),
                         n_cores = .default_n_cores(),
-                        missing_predictors = c("listwise", "mean"),
+                        missing_predictors = c("listwise", "mean", "fiml"),
                         X = NULL, Y = NULL, n_components = NULL, structural = NULL,
                         ...,
                         # After `...`, so they match by full name only: the

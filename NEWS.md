@@ -31,11 +31,26 @@
   listwise deletion biased the class-size intercepts (by up to 1.3 at 55%
   missing) and FIML did not. Where it depends on the missing value itself,
   listwise is the unbiased rule and FIML is not; the help page says so.
-  `"listwise"` stays the default. Not covered yet: `fit_mixture()` and a
-  joint `add_outcome(predictors = )`, which refuse `"fiml"`.
+  `"listwise"` stays the default. Not covered yet: a joint
+  `add_outcome(predictors = )`, which refuses `"fiml"`.
 * The two-step agrees with a direct evaluation of its likelihood to 1e-6 on
   the same eight sets, and its standard errors, the step-1 term included,
   are the existing two-step formulas applied to the integrated likelihood.
+* `fit_mixture(predictors = , missing_predictors = "fiml")` does the same in
+  the one-step model, where the item parameters, the class regression and
+  the predictors' model are estimated together on the integrated
+  likelihood; `n_steps = 2` and `3` route to the stepwise versions above.
+  The standard errors are the whole model's observed information, or its
+  sandwich under `se = "robust"`, and `measurement_estimates()` reads the
+  item parameters' from the same information. With no predictor missing the
+  fit is the listwise one exactly. The predictors' model is counted in the
+  number of parameters, as its density is in the log-likelihood.
+* The one-step search starts from the mean-fill fit and also from the
+  maxima of a fit to the complete cases, and takes every distinct start to
+  its maximum. On a weakly separated three-class set every mean-fill start
+  led to a lower maximum (by 2.5 log-likelihood units) than one of the
+  complete-case starts. A fit of 50,000 cases takes about 40 s.
+  `vlmr_test()` and the scaled `lr_test()` do not cover these fits yet.
 
 ## Growth mixtures with class-specific variances fit 20-70x faster
 

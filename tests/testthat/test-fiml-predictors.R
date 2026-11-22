@@ -224,3 +224,75 @@ test_that("the two-step sums a missing predictor against the item likelihood", {
   expect_match(g$sm$parameters$V_method, "pseudo-ML")
   expect_true(all(sqrt(diag(g$sm$parameters$V_robust))[1:3] >= se[1:3] - 1e-8))
 })
+
+test_that("the one-step maximises the joint likelihood with the items free", {
+  d <- .fiml_bin_data(seed = 5)
+  f <- suppressMessages(fit_mixture(d$X, n_classes = 2, measurement = "binary",
+         predictors = d$Z, n_steps = 1, n_init = 5, random_state = 1,
+         se = "hessian", missing_predictors = "fiml",
+         bayes_constants = list(categorical = 0, latent = 0)))
+  expect_match(f$sm$parameters$V_method, "one step; FIML")
+  out <- capture.output(print(f))
+  expect_true(any(grepl(sprintf("%d incomplete, FIML", sum(d$miss)), out)))
+  # The same likelihood written out: items free, x3 summed over its values,
+  # conditional on the complete x1; started at the fit, it cannot climb.
+  pis <- f$mm$parameters$pis
+  b   <- f$sm$parameters$beta
+  b   <- b[1, ] - b[2, ]
+  g   <- f$sm$parameters$predictor_model$categorical$coefficients
+  x1 <- d$Z$x1; x3 <- d$Z$x3; m <- is.na(x3)
+  nll <- function(t) {
+    P  <- plogis(matrix(t[1:10], 2))
+    Lk <- exp(d$X %*% t(log(P)) + (1 - d$X) %*% t(log(1 - P)))
+    term <- function(v) {
+      e  <- t[11] + t[12] * x1 + t[13] * v
+      px <- plogis(t[14] + t[15] * x1)
+      (if (v == 1) px else 1 - px) * rowSums(cbind(plogis(e), 1 - plogis(e)) * Lk)
+    }
+    -sum(log(ifelse(m, term(0) + term(1), ifelse(x3 %in% 1, term(1), term(0)))))
+  }
+  t0 <- c(qlogis(pis), b, g)
+  o  <- stats::optim(t0, nll, method = "BFGS",
+                     control = list(reltol = 1e-14, maxit = 2000))
+  expect_lt(nll(t0) - o$value, 1e-6)
+  expect_equal(unname(o$par[11:13]), unname(b), tolerance = 1e-4)
+  lx <- sum(dnorm(x1, mean(x1), sqrt(mean((x1 - mean(x1))^2)), log = TRUE))
+  expect_equal(sum(f$lower_bound) - lx, -nll(t0), tolerance = 1e-8)
+  se <- sqrt(diag(solve(stats::optimHess(t0, nll))))
+  expect_equal(sqrt(diag(f$sm$parameters$V_robust))[1:3], unname(se[11:13]),
+               tolerance = 1e-3)
+  # The item probabilities' standard errors come from the same information
+  # (measurement_estimates() differentiates the FIML objective, not the
+  # completed predictors'): the oracle's, carried to the probability scale.
+  me <- measurement_estimates(f, se = "hessian")
+  pp <- plogis(t0[1:10])
+  expect_equal(me$se[me$parameter == "probability"],
+               unname(pp * (1 - pp) * se[1:10]), tolerance = 1e-3)
+  # The predictor model counts in the information criteria: x1's mean and
+  # variance, and the binary x3's two logits.
+  expect_equal(f$metrics$n_params, 10 + 3 + 4)
+})
+
+test_that("the one-step with every predictor observed is the listwise fit", {
+  d  <- .fiml_data()
+  fl <- fit_mixture(d$X, n_classes = 2, measurement = "binary",
+                    predictors = d$Zfull, n_steps = 1, n_init = 3,
+                    random_state = 1)
+  ff <- fit_mixture(d$X, n_classes = 2, measurement = "binary",
+                    predictors = d$Zfull, n_steps = 1, n_init = 3,
+                    random_state = 1, missing_predictors = "fiml")
+  expect_identical(fl$sm$parameters$beta, ff$sm$parameters$beta)
+  expect_identical(fl$sm$parameters$V_robust, ff$sm$parameters$V_robust)
+})
+
+test_that("fit_mixture() routes fiml to the stepwise fits and refuses the rest", {
+  d <- .fiml_data()
+  f <- suppressMessages(fit_mixture(d$X, n_classes = 2, measurement = "binary",
+         predictors = d$Z, n_steps = 3, correction = "ML", n_init = 3,
+         random_state = 1, missing_predictors = "fiml"))
+  expect_match(f$sm$parameters$V_method, "FIML")
+  expect_error(suppressMessages(fit_mixture(d$X, n_classes = 2,
+    measurement = "binary", outcome = d$Zfull$x1,
+    outcome_covariates = d$Z["x2"], n_steps = 1, n_init = 2,
+    missing_predictors = "fiml")), "class-membership regression")
+})

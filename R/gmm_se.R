@@ -262,7 +262,11 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   st$frozen <- NULL
   if (!one_step) st$sm <- NULL
   Y  <- if (one_step) fit$Y else NULL
-  pr <- .qn_mixture_problem(st, fit$data, Y)
+  # A one-step fit with missing predictors integrated out has its own
+  # objective (R/fiml_predictors.R); the ordinary packing would complete them.
+  fiml <- one_step && .fiml_onestep_fit(fit)
+  pr <- if (fiml) .fiml_onestep_problem(fit) else
+    .qn_mixture_problem(st, fit$data, Y)
   if (is.null(pr))
     stop("This ", what, " has no parameter packing to differentiate.",
          call. = FALSE)
@@ -277,7 +281,7 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # observed information in closed form (.qn_sn_hessian(), R/qn_scores.R), one
   # pass over the data; differencing the differenced scores below costs 4p^2
   # passes, minutes on a model of several outcomes.
-  cf <- .gmm_closed_information(pr, fit$data, w)
+  cf <- if (fiml) NULL else .gmm_closed_information(pr, fit$data, w)
   if (!is.null(cf)) {
     S <- cf$S
     info <- cf$info
@@ -286,7 +290,8 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     # E-step a point, so the observed information is 2p passes rather than
     # the 4p^2 of differencing differenced scores; central differences of the
     # case log-likelihood for the rest.
-    an <- function(x) .qn_mixture_scores(pr$unpack(x), pr$lay, fit$data, pr$Yp)
+    an <- if (fiml) function(x) list(S = pr$scores(x)) else
+      function(x) .qn_mixture_scores(pr$unpack(x), pr$lay, fit$data, pr$Yp)
     a0 <- an(par)
     if (!is.null(a0)) {
       S <- a0$S
@@ -332,7 +337,7 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     # differenced over those, the rest of the prior over everything (p^2
     # evaluations of a cheap term instead of an expensive one; the sum is the
     # same matrix).
-    ph <- .reported_prior_hessian(st, pr, fit$data, par)
+    ph <- if (fiml) NULL else .reported_prior_hessian(st, pr, fit$data, par)
     is <- pr$lay$idx$sm
     Ipo <- if (!is.null(ph)) -ph$H
     else if (!is.null(pr$prior_sm) && length(is)) {

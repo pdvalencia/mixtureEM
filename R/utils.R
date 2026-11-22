@@ -715,6 +715,16 @@ prepare_covariates <- function(Y, min_level_n = 5L) {
 # `.cbind_covariates()` is cbind() that carries the grouping across, since
 # cbind() drops attributes; the covariate matrix is assembled in pieces when an
 # outcome column or a grouping variable's design is bound alongside it.
+# `.keep_covariate_attrs()` is the same for a row subset.
+
+# `M` with `from`'s "covariate_terms" / "covariate_levels" attributes, which
+# `[` drops: a row subset of a prepared predictor matrix keeps them.
+.keep_covariate_attrs <- function(M, from) {
+  for (a in c("covariate_terms", "covariate_levels"))
+    if (!is.null(attr(from, a))) attr(M, a) <- attr(from, a)
+  M
+}
+
 .covariate_terms <- function(M) {
   if (is.null(M)) return(NULL)
   tm <- attr(M, "covariate_terms")
