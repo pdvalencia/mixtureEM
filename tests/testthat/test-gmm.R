@@ -319,6 +319,44 @@ test_that("psi = \"variances\" shares the covariance and climbs its own Q", {
             1e-4)
 })
 
+test_that("the psi = \"variances\" update reaches its maximum with three growth factors and an empty class", {
+  # Newton's method on Q, tried before the general search: at its answer every
+  # live class's variance score and the summed covariance scores are zero to
+  # rounding, an empty class keeps its variances and takes the shared
+  # covariances, and Q has not fallen.
+  set.seed(3)
+  S <- lapply(1:3, function(k) {
+    Z <- matrix(rnorm(120), 40) %*% diag(c(1, 0.5, 0.3)); crossprod(Z) / 40 })
+  n <- c(250, 120, 0)
+  num <- Map(`*`, S, n)
+  start <- rep(list(diag(c(0.8, 0.3, 0.1))), 3)
+  P <- .sn_psi_variances(num, n, start)
+  lt <- lower.tri(diag(3))
+  expect_equal(P[[1]][lt], P[[2]][lt])
+  expect_equal(P[[3]][lt], P[[1]][lt])
+  expect_equal(diag(P[[3]]), diag(start[[3]]))
+  G <- lapply(1:2, function(k) {
+    Pi <- solve(P[[k]]); 0.5 * n[k] * (Pi %*% S[[k]] %*% Pi - Pi)
+  })
+  expect_lt(max(abs(c(diag(G[[1]]), diag(G[[2]]), (G[[1]] + G[[2]])[lt]))), 1e-5)
+  Q <- function(P) -0.5 * sum(vapply(1:2, function(k)
+    n[k] * (as.numeric(determinant(P[[k]])$modulus) +
+              sum(diag(solve(P[[k]], S[[k]])))), numeric(1)))
+  expect_gt(Q(P), Q(start))
+})
+
+test_that("psi = \"variances\" hands its starts to the Newton finish, as psi = \"free\" does", {
+  L <- .lcga_design(0:4, 1)
+  sched <- function(...) {
+    mm <- structured_normal_model(3, L, ...)
+    c(mm$em_finish_after %||% NA, mm$qn_curvature$em_finish_after %||% NA)
+  }
+  expect_identical(sched(psi = "variances"), sched(psi = "free"))
+  expect_identical(sched(psi = "variances"), c(300L, 50L))
+  # Class-varying residuals keep the plain EM schedule.
+  expect_identical(sched(psi = "variances", residual_equal = FALSE), c(NA, NA))
+})
+
 test_that("a Psi outside the cone with a positive definite Sigma is a valid fit, and says so", {
   # The likelihood sees Psi only through Sigma = Lambda Psi Lambda' + Theta.
   # A slightly negative slope variance with a healthy Theta leaves Sigma

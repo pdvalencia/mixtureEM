@@ -1,5 +1,23 @@
 # mixtureEM (development version)
 
+## Growth mixtures with class-specific variances fit 20-70x faster
+
+* `fit_gmm(psi = "variances")` (growth-factor variances by class, their
+  covariance shared) now hands each start to the closed-form Newton finish
+  after 50 EM iterations, as `psi = "free"` already did, and updates the
+  variances and the shared covariance inside EM by Newton's method rather
+  than a general optimiser. A three-class fit of 1,500 cases takes about
+  2 s instead of about 100 s; one of 30,000 cases 12.5 s instead of 234 s;
+  one of 436 cases over five unequally spaced occasions, at 100 starts,
+  12.5 s instead of about 15 minutes.
+* On eight simulated sets the reported maximum and estimates are unchanged.
+  On a weakly separated set of 450 cases the search now finds a higher
+  maximum than before, where a 4.5% class's slope variance is below zero;
+  the fit warns about it, as it does for any such variance.
+  `n_replicated` is lower than before for these fits: a start is cut off
+  after 12 Newton iterations, and one cut off while still climbing to the
+  reported maximum does not count as replicating it.
+
 ## The latent profile vignette runs on the real data; collapsed fits are not "best"
 
 * `vignette("liang_park_lpa")` now analyses Liang and Park's (2025) Study 2

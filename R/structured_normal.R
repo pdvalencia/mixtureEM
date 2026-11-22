@@ -295,8 +295,9 @@ structured_normal_model <- function(n_components, design,
     # the eight; on the n = 400 set the search reports a higher maximum than
     # the one plain EM stopped near; 214 replicated starts over the eight sets
     # against 192, and the 30,000-case fit 7x faster. Handed over at 100 or
-    # 50 instead, one set moved to a different maximum.
-    em_finish_after        = if (plain && identical(psi, "free") &&
+    # 50 instead, one set moved to a different maximum. Psi with only its
+    # variances by class takes the same hand-over (below).
+    em_finish_after        = if (plain && psi %in% c("free", "variances") &&
                                  is.null(psi_fixed) &&
                                  isTRUE(residual_equal) &&
                                  is.null(growth_covariates)) 300L,
@@ -318,11 +319,28 @@ structured_normal_model <- function(n_components, design,
     # so fewer starts reach the reported one: 183 replicated over the eight
     # sets against 214 (40 iterations: 191, 60: 194, each slower)
     # (RECORDS.md, "Part 74 row 14: the closed-form Newton finish").
-    qn_curvature           = if (plain && identical(psi, "free") &&
+    #
+    # Psi with its variances by class and its covariances shared ("variances")
+    # crawls the same way, and takes the same schedule with the finish cut off
+    # after 12 iterations. On eight simulated stress sets (weak separation, a
+    # 5% class, a slope variance near zero, dropout and missing occasions,
+    # unequal spacing, n = 400 and n = 30,000) every search reports the
+    # maximum plain EM reports, 18-50x faster; on the n = 400 set plain EM
+    # and this schedule stop at the same point, a proper solution; the
+    # likelihood rises above it only as a class of six cases closes onto a
+    # singular implied covariance, a spike rather than a maximum. On two more
+    # sets of 450 cases one search moves to a higher maximum, its 4.5% class's
+    # slope variance below zero, warned. 94 replicated starts over the eight
+    # sets against 152: a start cut off sooner counts as unreplicated though
+    # it was climbing the same hill, and the leading starts are finished
+    # again in full. The 30,000-case fit 234 s -> 12.5 s, with 25 iterations
+    # 16.8 s (RECORDS.md, "0.8-A36 graded").
+    qn_curvature           = if (plain && psi %in% c("free", "variances") &&
                                  is.null(psi_fixed) &&
                                  isTRUE(residual_equal) &&
                                  is.null(growth_covariates))
-      list(analytic = TRUE, em_finish_after = 50L, start_maxit = 25L,
+      list(analytic = TRUE, em_finish_after = 50L,
+           start_maxit = if (identical(psi, "variances")) 12L else 25L,
            after = 1L, hessians = 500L, refresh = TRUE, radius = 4)
     # A latent profile model with residual covariances (fit_mixture()'s
     # `residual_covariances`) finishes its leading starts the same way, with
@@ -745,6 +763,10 @@ structured_normal_model <- function(n_components, design,
           Reduce(`+`, lapply(seq_len(K), function(k)
             psi_den[k] * P0[[k]][lt])) / sum(psi_den))
   f0 <- negQ(v0)
+  if (f0 < 1e100) {
+    nw <- .sn_psi_variances_newton(S, psi_den, live, build(v0), lt)
+    if (!is.null(nw)) return(nw)
+  }
   res <- tryCatch(stats::optim(v0, negQ, grad, method = "BFGS",
                                control = list(maxit = 100L, reltol = 1e-12)),
                   error = function(e) NULL)
@@ -755,6 +777,88 @@ structured_normal_model <- function(n_components, design,
     return(if (is.finite(f0) && f0 < 1e100) build(v0) else psi_old)
   }
   build(res$par)
+}
+
+# The same maximum by Newton's method, which is what .sn_psi_variances() tries
+# first. Q is a sum over classes of -n_k/2 (log|Psi_k| + tr(Psi_k^-1 S_k)), and
+# moving Psi_k along a symmetric direction E changes it at rate tr(G_k E) with
+# G_k = n_k/2 (Psi_k^-1 S_k Psi_k^-1 - Psi_k^-1), at curvature
+#
+#   n_k/2 [tr(Psi^-1 E Psi^-1 E') - 2 tr(Psi^-1 E Psi^-1 S Psi^-1 E')]
+#
+# along E and E'. The coordinates are each class's variances and the shared
+# covariances, on their own scale (a variance's direction is a unit on its
+# diagonal cell, a covariance's a unit on both off-diagonal cells). EM hands
+# over a point next to the maximum after its first few iterations, so one to
+# three steps reach it, against the dozens of function calls a general
+# optimiser spends. Each step is halved until Q rises and every Psi_k stays
+# positive definite, so the update keeps EM monotone and inside the cone, as the
+# general search does. NULL where the curvature is not negative definite or no
+# step rises within `maxit`; the caller then runs the general search.
+.sn_psi_variances_newton <- function(S, psi_den, live, P_start, lt, maxit = 30L) {
+  K <- length(S); q <- nrow(S[[1L]]); nc <- nrow(lt); nd <- K * q
+  # Basis directions of one class's Psi, vectorised as the columns of Dm: q
+  # variances, then nc covariances. With them the gradient is Dm' vec(G) and
+  # the curvature n/2 Dm' (Pi x Pi - A x Pi - Pi x A) Dm, x the Kronecker
+  # product, since tr(X E Y E') = vec(E)' (Y' x X) vec(E').
+  Dm <- matrix(0, q * q, q + nc)
+  Dm[cbind((seq_len(q) - 1L) * q + seq_len(q), seq_len(q))] <- 1
+  Dm[cbind((lt[, 2L] - 1L) * q + lt[, 1L], q + seq_len(nc))] <- 1
+  Dm[cbind((lt[, 1L] - 1L) * q + lt[, 2L], q + seq_len(nc))] <- 1
+  idx <- function(k) c((seq_len(q) - 1L) * K + k, nd + seq_len(nc))
+  build <- function(th) lapply(seq_len(K), function(k) {
+    P <- diag(th[(seq_len(q) - 1L) * K + k], q)
+    P[lt] <- th[nd + seq_len(nc)]; P[lt[, 2:1, drop = FALSE]] <- th[nd + seq_len(nc)]
+    P
+  })
+  # Q, its gradient and curvature at th; NULL outside the cone.
+  eval_at <- function(th, deriv) {
+    P <- build(th); f <- 0
+    g <- numeric(nd + nc); H <- matrix(0, nd + nc, nd + nc)
+    for (k in which(live)) {
+      ch <- tryCatch(chol(P[[k]]), error = function(e) NULL)
+      if (is.null(ch)) return(NULL)
+      Pi <- chol2inv(ch); n <- psi_den[k]
+      f <- f - 0.5 * n * (2 * sum(log(diag(ch))) + sum(Pi * S[[k]]))
+      if (!deriv) next
+      A  <- Pi %*% S[[k]] %*% Pi
+      ii <- idx(k)
+      g[ii] <- g[ii] + 0.5 * n * crossprod(Dm, as.vector(A - Pi))
+      H[ii, ii] <- H[ii, ii] + 0.5 * n *
+        crossprod(Dm, (kronecker(Pi, Pi - A) - kronecker(A, Pi)) %*% Dm)
+    }
+    list(f = f, g = g, H = H)
+  }
+  th <- c(as.vector(t(vapply(P_start, diag, numeric(q)))), P_start[[1L]][lt])
+  # Only the live classes' variances and the covariances move.
+  act <- c(as.vector(outer(which(live), (seq_len(q) - 1L) * K, `+`)), nd + seq_len(nc))
+  cur <- eval_at(th, TRUE)
+  if (is.null(cur)) return(NULL)
+  for (it in seq_len(maxit)) {
+    Hn <- -cur$H[act, act, drop = FALSE]
+    ch <- tryCatch(chol(Hn), error = function(e) NULL)
+    d <- if (!is.null(ch)) backsolve(ch, forwardsolve(t(ch), cur$g[act])) else {
+      # Away from the maximum the curvature can point the wrong way along
+      # some direction; its eigenvalues are then taken by size (a modified
+      # Newton step), which still points uphill.
+      ev <- eigen((Hn + t(Hn)) / 2, symmetric = TRUE)
+      lam <- pmax(abs(ev$values), 1e-8 * max(abs(ev$values)))
+      if (!all(is.finite(lam)) || max(lam) <= 0) return(NULL)
+      ev$vectors %*% (crossprod(ev$vectors, cur$g[act]) / lam)
+    }
+    dec <- sum(cur$g[act] * d)
+    if (dec <= 1e-14 * (abs(cur$f) + 1)) return(build(th))
+    s <- 1; nxt <- NULL
+    for (h in 1:30) {
+      t1 <- th; t1[act] <- th[act] + s * d
+      v <- eval_at(t1, FALSE)
+      if (!is.null(v) && v$f >= cur$f) { nxt <- t1; break }
+      s <- s / 2
+    }
+    if (is.null(nxt)) return(NULL)
+    th <- nxt; cur <- eval_at(th, TRUE)
+  }
+  NULL
 }
 
 # Fixed Psi elements (fit_gmm(fix = )).
