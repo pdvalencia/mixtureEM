@@ -5,9 +5,11 @@
 * `add_covariates(missing_predictors = "fiml")` keeps a case missing a
   predictor and averages its class term over the values the predictor could
   take, under a multivariate normal model for the predictors that is the
-  same in every class, estimated with the class regression. Three-step only,
-  with `correction = "ML"` or `"none"`, and every `se` choice (the corrected
-  standard errors carry step 1's uncertainty as before). A case may miss up
+  same in every class, estimated with the class regression. The three-step
+  with `correction = "ML"` or `"none"`, and the two-step (`steps = 2`),
+  where the class term is each case's item likelihood at step 1's estimates;
+  every `se` choice (the corrected standard errors carry step 1's
+  uncertainty as before, the two-step's by the pseudo-ML formula). A case may miss up
   to three numeric predictors. The printout reads `Step 3 n : 1000 (353
   incomplete, FIML)`; the predictors' means and covariance are in
   `fit$sm$parameters$predictor_model`.
@@ -29,8 +31,11 @@
   listwise deletion biased the class-size intercepts (by up to 1.3 at 55%
   missing) and FIML did not. Where it depends on the missing value itself,
   listwise is the unbiased rule and FIML is not; the help page says so.
-  `"listwise"` stays the default. Not covered yet: `fit_mixture()`, a joint
-  `add_outcome(predictors = )` and the two-step, which refuse `"fiml"`.
+  `"listwise"` stays the default. Not covered yet: `fit_mixture()` and a
+  joint `add_outcome(predictors = )`, which refuse `"fiml"`.
+* The two-step agrees with a direct evaluation of its likelihood to 1e-6 on
+  the same eight sets, and its standard errors, the step-1 term included,
+  are the existing two-step formulas applied to the integrated likelihood.
 
 ## Growth mixtures with class-specific variances fit 20-70x faster
 

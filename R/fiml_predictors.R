@@ -124,10 +124,7 @@
 # What FIML can and cannot take, checked before step 3 runs. `Z` is the
 # predictor matrix (one column per coefficient, factors already dummy-coded).
 .fiml_check_predictors <- function(Z, correction, steps, target_class) {
-  if (steps != 3L)
-    stop("`missing_predictors = \"fiml\"` is available with the three-step ",
-         "(`steps = 3`) only so far.", call. = FALSE)
-  if (identical(correction, "BCH"))
+  if (steps == 3L && identical(correction, "BCH"))
     stop("`missing_predictors = \"fiml\"` needs `correction = \"ML\"` or ",
          "\"none\": the BCH weights are negative for some cases, so there is ",
          "no likelihood to integrate over a missing predictor.", call. = FALSE)
@@ -284,7 +281,7 @@
 # Objective (penalised by the latent prior on beta, as every step 3 is), its
 # gradient and the per-case scores at `th`. `ctx` carries the data.
 .fiml_eval <- function(th, ctx, what = c("value", "gradient", "scores",
-                                         "posterior")) {
+                                         "posterior", "class_scores")) {
   what <- match.arg(what)
   K <- ctx$K; p <- ctx$p; D <- p + 1L; n <- nrow(ctx$Z)
   pn <- ctx$pn; nbc <- ctx$lay$nb
@@ -298,8 +295,14 @@
     Pc <- softmax_rows(Dn %*% t(q$gamma))              # N x cells
     om <- om * Pc[cbind(seq_len(nrow(Pc)), ex$cell)]
   }
-  M  <- P %*% ctx$Cn                                    # N x K (assigned)
-  G  <- rowsum(om * M, ex$case, reorder = TRUE)         # n x K
+  # Step 3: the assigned class's probability through the classification
+  # table, one column per assigned class. Two-step: the case's own item
+  # likelihood under each class (`Lik`, rows rescaled; `shift` restores them).
+  G <- if (is.null(ctx$Lik))
+    rowsum(om * (P %*% ctx$Cn), ex$case, reorder = TRUE)  # n x K
+  else
+    rowsum(om * rowSums(P * ctx$Lik[ex$case, , drop = FALSE]), ex$case,
+           reorder = TRUE)                                # n x 1
   G  <- pmax(G, 1e-300)
   # The normal's own log-density at each case's observed part: Fisher's
   # identity covers it in the gradient, but the value needs it explicitly.
@@ -313,28 +316,25 @@
     lf[g$rows] <- -0.5 * rowSums(Zs^2) - sum(log(diag(R))) -
       length(o) / 2 * log(2 * pi)
   }
-  ll_case <- lf + rowSums(ctx$A1 * log(G))
+  ll_case <- lf + rowSums(ctx$A1 * log(G)) + ctx$shift
   prior <- if (ctx$alpha > 0 && nrow(ctx$U))
     (ctx$alpha / (K * nrow(ctx$U))) *
       sum(log(softmax_rows(ctx$U %*% t(q$beta)))) else 0
   if (what == "value") return(sum(ctx$w * ll_case) + prior)
 
   # Posterior weight of each expanded row and class.
-  Rw   <- (ctx$A1 / G) %*% t(ctx$Cn)                    # n x K (true class)
+  Rw   <- if (is.null(ctx$Lik)) (ctx$A1 / G) %*% t(ctx$Cn)  # n x K (true class)
+          else ctx$Lik / as.vector(G)
   qjk  <- om * P * Rw[ex$case, , drop = FALSE]           # N x K
   if (what == "posterior")
     return(list(post = rowsum(qjk, ex$case, reorder = TRUE), ll_case = ll_case,
                 S = q$S, mu = q$mu, beta = q$beta))
-  qdot <- rowSums(qjk)
-  # Class regression: row score for class k < K is Dm (q_jk - qdot_j P_jk).
-  Sb <- do.call(cbind, lapply(seq_len(K - 1L), function(k)
-    Dm * (qjk[, k] - qdot * P[, k])))
-  Smu <- SL <- NULL
+  # Each row's complete-data score of the predictor model (normal block,
+  # cells), before weighting by the row's posterior.
+  Nr <- NULL
   if (pn) {
-    # Normal: qdot_j times the complete-data score at the row.
     Si <- chol2inv(chol(q$S))
-    Ea <- sweep(ex$X[, nbc, drop = FALSE], 2, q$mu) %*% Si  # N x pn
-    Smu <- Ea * qdot
+    Ea <- sweep(ex$X[, nbc, drop = FALSE], 2, q$mu) %*% Si  # N x pn, Sinv (x - mu)
     # d/dSigma of log N (independent entries) = (a a' - Sinv) / 2; to the
     # log-Cholesky coordinates: dl/dL = 2 G L, diagonal times L_ii.
     li <- which(lower.tri(q$L, diag = TRUE), arr.ind = TRUE)
@@ -347,15 +347,29 @@
         v  <- v + 2 * Gm * q$L[mm, cc]
       }
       if (r == cc) v <- v * q$L[r, cc]
-      SL[, t] <- v * qdot
+      SL[, t] <- v
     }
+    Nr <- cbind(Ea, SL)
   }
-  # Cell model: the multinomial score of the row's own cell, times qdot.
-  Sg <- NULL
+  # Cell model: the multinomial score of the row's own cell.
   if (!is.null(q$gamma))
-    Sg <- do.call(cbind, lapply(2:ctx$nc, function(cc)
-      Dn * (qdot * (as.numeric(ex$cell == cc) - Pc[, cc]))))
-  S_case <- rowsum(cbind(Sb, Smu, SL, Sg), ex$case, reorder = TRUE)  # n x npar
+    Nr <- cbind(Nr, do.call(cbind, lapply(2:ctx$nc, function(cc)
+      Dn * (as.numeric(ex$cell == cc) - Pc[, cc]))))
+  # Case scores under posterior row weights `qq` (N x K). The class
+  # regression's row score for class k < K is Dm (q_jk - qdot_j P_jk); the
+  # predictor model's is qdot_j times its complete-data score.
+  case_scores <- function(qq) {
+    qd <- rowSums(qq)
+    Sb <- do.call(cbind, lapply(seq_len(K - 1L), function(k)
+      Dm * (qq[, k] - qd * P[, k])))
+    rowsum(cbind(Sb, if (!is.null(Nr)) Nr * qd), ex$case, reorder = TRUE)
+  }
+  # The same, one true class at a time (they sum to the case scores).
+  if (what == "class_scores")
+    return(lapply(seq_len(K), function(k) {
+      qq <- qjk * 0; qq[, k] <- qjk[, k]; case_scores(qq)
+    }))
+  S_case <- case_scores(qjk)                                # n x npar
   if (what == "scores") return(S_case)
   g <- colSums(S_case * ctx$w)
   if (ctx$alpha > 0 && nrow(ctx$U)) {
@@ -376,14 +390,25 @@
   (H + t(H)) / 2
 }
 
-.fiml_context <- function(Z, A1, Cn, w, alpha) {
+# `loglik` (n x K, the measurement model's log-density of each case under
+# each class) switches to the two-step objective: A1 becomes one column of
+# ones and the class term is sum_k P(k | x) f(y_i | k).
+.fiml_context <- function(Z, A1, Cn, w, alpha, loglik = NULL) {
   terms <- attr(Z, "covariate_terms"); lv <- attr(Z, "covariate_levels")
   Z <- as.matrix(Z)
   attr(Z, "covariate_terms") <- terms; attr(Z, "covariate_levels") <- lv
   lay <- .fiml_layout(Z)
-  K <- ncol(A1)
+  K <- if (is.null(loglik)) ncol(A1) else ncol(loglik)
   cc <- stats::complete.cases(Z) & w > 0
-  list(Z = Z, A1 = A1, Cn = Cn %||% diag(K), w = w, alpha = alpha, K = K,
+  Lik <- shift <- NULL
+  if (!is.null(loglik)) {
+    K <- ncol(loglik)
+    shift <- apply(loglik, 1L, max)
+    Lik <- exp(loglik - shift)
+    A1  <- matrix(1, nrow(loglik), 1L)
+  }
+  list(Z = Z, A1 = A1, Cn = Cn %||% diag(K), Lik = Lik, shift = shift %||% 0,
+       w = w, alpha = alpha, K = K,
        p = ncol(Z), pn = length(lay$nb),
        nc = if (is.null(lay$cells)) 1L else nrow(lay$cells), lay = lay,
        groups = .fiml_groups(Z, lay),
@@ -454,13 +479,18 @@
 # posteriors, the step-3 log-likelihood per case and the variance. `Z` is the
 # raw predictor matrix (NA where missing), `A1`/`Cn` the assigned-class
 # matrix and classification table fit_ml() built (Cn = NULL for the
-# uncorrected step 3), `w` the step-3 weights, `w1` step 1's.
+# uncorrected step 3), `w` the step-3 weights, `w1` step 1's. `two_step`:
+# the two-step estimator instead (Bakk & Kuha, 2018), the measurement model
+# held at step 1 and the class term each case's item likelihood; its
+# "corrected" variance is their pseudo-ML one (observed information plus
+# step 1's term), as .twostep_covariate_vcov() computes it.
 .fiml_step3 <- function(model_state, X, Z, A1, Cn, w, se, assignment, w1,
-                        resp1) {
+                        resp1, two_step = FALSE) {
   sm <- model_state$sm
   K  <- model_state$n_components
   alpha <- .bayes_alpha(sm, "latent")
-  ctx <- .fiml_context(Z, A1, Cn, w, alpha)
+  ctx <- .fiml_context(Z, A1, Cn, w, alpha,
+                       loglik = if (two_step) log_likelihood(model_state$mm, X))
   beta0 <- sm$parameters$beta
   beta0 <- sweep(beta0, 2, beta0[K, ], "-")
   fit <- .fiml_maximise(ctx, beta0)
@@ -487,17 +517,23 @@
   wtype <- model_state$weight_type %||% "sampling"
   V <- NULL; method <- NULL
   if (!identical(se, "none")) {
-    if (identical(se, "hessian")) {
+    if (identical(se, "hessian") || (two_step && identical(se, "corrected"))) {
       V <- Hinv
-      method <- "Observed information (step 3 only; FIML over missing predictors)"
-    } else {
-      S  <- .fiml_eval(th, ctx, "scores") * .meat_weights(w, wtype)
-      survey <- isTRUE(sm$has_survey_design) && length(sm$strata) == nrow(S) &&
-        length(sm$cluster) == nrow(S)
-      V <- Hinv %*% (.score_meat(S, sm$strata, sm$cluster, survey,
-                                 n = .meat_n(w, wtype)) - Hp) %*% Hinv
+      method <- if (two_step)
+        "Two-step observed information (step 2 only; FIML over missing predictors)"
+      else "Observed information (step 3 only; FIML over missing predictors)"
+    }
+    if (!identical(se, "hessian")) {
       lab <- if (isTRUE(sm$has_survey_design)) "survey-linearized" else "robust"
-      method <- sprintf("Step-3 sandwich (%s; FIML over missing predictors)", lab)
+      if (!(two_step && identical(se, "corrected"))) {
+        S  <- .fiml_eval(th, ctx, "scores") * .meat_weights(w, wtype)
+        survey <- isTRUE(sm$has_survey_design) && length(sm$strata) == nrow(S) &&
+          length(sm$cluster) == nrow(S)
+        V <- Hinv %*% (.score_meat(S, sm$strata, sm$cluster, survey,
+                                   n = .meat_n(w, wtype)) - Hp) %*% Hinv
+        method <- sprintf("%s sandwich (%s; FIML over missing predictors)",
+                          if (two_step) "Two-step" else "Step-3", lab)
+      }
       if (identical(se, "corrected")) {
         th1 <- .step1_pack(model_state)
         if (is.null(th1) || !length(th1)) {
@@ -515,7 +551,26 @@
             cx <- ctx; cx$A1 <- A; cx$Cn <- Cv %||% diag(K)
             .fiml_eval(th, cx, "gradient")
           }
-          Cmat <- vapply(seq_along(th1), function(m) {
+          Cmat <- if (two_step) {
+            # Exact form of the same derivative. Step 1 moves the score only
+            # through each case's item log-likelihood l_ik, which reweights
+            # the posterior: d g / d th1 = sum_i sum_k A_ik (dl_ik - dl_i.)',
+            # A_ik the case's score carried by true class k and dl_i. the
+            # posterior mean of dl_ik. Only the measurement density is
+            # differenced, not the integrated likelihood.
+            CS   <- .fiml_eval(th, ctx, "class_scores")
+            post <- pst$post / rowSums(pst$post)
+            vapply(seq_along(th1), function(m) {
+              a <- th1; a[m] <- a[m] + h1[m]
+              b <- th1; b[m] <- b[m] - h1[m]
+              dl <- (log_likelihood(.step1_unpack(model_state, a)$mm, X) -
+                     log_likelihood(.step1_unpack(model_state, b)$mm, X)) /
+                (2 * h1[m])
+              dc <- (dl - rowSums(post * dl)) * w
+              Reduce(`+`, lapply(seq_len(K), function(k)
+                colSums(CS[[k]] * dc[, k])))
+            }, numeric(length(th)))
+          } else vapply(seq_along(th1), function(m) {
             a <- th1; a[m] <- a[m] + h1[m]
             b <- th1; b[m] <- b[m] - h1[m]
             (s3_of(a) - s3_of(b)) / (2 * h1[m])
@@ -527,9 +582,12 @@
                                   "hessian" else "outer")
           J <- Hinv %*% Cmat
           V <- V + J %*% d1$V %*% t(J)
-          method <- sprintf(paste("Bakk-Oberski-Vermunt corrected (%s step 3,",
-                                  "%s step 1; FIML over missing predictors)"),
-                            lab, d1$method)
+          method <- if (two_step)
+            sprintf(paste("Two-step pseudo-ML (Bakk and Kuha, 2018; %s step 1;",
+                          "FIML over missing predictors)"), d1$method)
+          else sprintf(paste("Bakk-Oberski-Vermunt corrected (%s step 3,",
+                             "%s step 1; FIML over missing predictors)"),
+                       lab, d1$method)
         }
       }
     }

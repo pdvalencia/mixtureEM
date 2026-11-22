@@ -294,8 +294,8 @@
 #'   Gaussian marginal of the predictors (Sterba, 2014), which for a single
 #'   predictor is its mean; `"fiml"` keeps it and averages over the values
 #'   the missing predictor could take (full-information maximum likelihood).
-#'   `"fiml"` needs the three-step with `correction = "ML"` or `"none"`.
-#'   See "Missing predictors" below.
+#'   `"fiml"` needs the two-step, or the three-step with `correction =
+#'   "ML"` or `"none"`. See "Missing predictors" below.
 #' @param target_class One class number of `fit`. The `predictors` then move
 #'   the odds of membership in that class against all the other classes taken
 #'   together ("class k vs the rest", Collins & Lanza, 2010, sec. 6.12), and

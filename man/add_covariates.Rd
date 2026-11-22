@@ -73,8 +73,7 @@ keeps it and completes the missing value under the class-invariant
 Gaussian marginal of the predictors (Sterba, 2014), which for a single
 predictor is its mean; \code{"fiml"} keeps it and averages over the values
 the missing predictor could take (full-information maximum likelihood).
-\code{"fiml"} needs the three-step with \code{correction = "ML"} or \code{"none"}.
-See "Missing predictors" below.}
+\code{"fiml"} needs the two-step, or the three-step with \code{correction = "ML"} or \code{"none"}. See "Missing predictors" below.}
 
 \item{target_class}{One class number of \code{fit}. The \code{predictors} then move
 the odds of membership in that class against all the other classes taken

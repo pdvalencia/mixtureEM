@@ -97,9 +97,6 @@ test_that("fiml runs on every step-3 route it supports and refuses the rest", {
   expect_true(any(grepl(sprintf("%d incomplete, FIML", sum(d$miss)), out)))
   expect_error(add_covariates(fit, d$Z, correction = "BCH",
                               missing_predictors = "fiml"), "BCH weights")
-  expect_error(suppressMessages(add_covariates(fit, d$Z, steps = 2,
-                                               missing_predictors = "fiml")),
-               "three-step")
   # Categorical predictors whose combinations are too many, or never seen.
   set.seed(3)
   Zc <- data.frame(x1 = d$Z$x1,
@@ -194,4 +191,36 @@ test_that("a missing factor gets a cell model and finite errors", {
   b <- suppressMessages(add_covariates(fit, data.frame(x1 = d$Z$x1, g = g2),
                                        se = "robust", missing_predictors = "fiml"))
   expect_identical(a$sm$parameters$beta, b$sm$parameters$beta)
+})
+
+test_that("the two-step sums a missing predictor against the item likelihood", {
+  d   <- .fiml_bin_data(seed = 5)
+  fit <- fit_mixture(d$X, n_classes = 2, measurement = "binary", n_init = 5,
+                     random_state = 1,
+                     bayes_constants = list(categorical = 0, latent = 0))
+  f <- suppressMessages(add_covariates(fit, d$Z, steps = 2, se = "hessian",
+                                       missing_predictors = "fiml"))
+  expect_match(f$sm$parameters$V_method, "Two-step observed information")
+  # sum_k P(k | x) prod_j P(u_j | k), the items at step 1's estimates
+  pis <- fit$mm$parameters$pis
+  Lk  <- exp(d$X %*% t(log(pis)) + (1 - d$X) %*% t(log(1 - pis)))
+  x1 <- d$Z$x1; x3 <- d$Z$x3; m <- is.na(x3)
+  nll <- function(t) {
+    term <- function(v) {
+      e  <- t[1] + t[2] * x1 + t[3] * v
+      px <- plogis(t[4] + t[5] * x1)
+      (if (v == 1) px else 1 - px) * rowSums(cbind(plogis(e), 1 - plogis(e)) * Lk)
+    }
+    -sum(log(ifelse(m, term(0) + term(1), ifelse(x3 %in% 1, term(1), term(0)))))
+  }
+  o <- stats::optim(rep(0, 5), nll, method = "BFGS",
+                    control = list(reltol = 1e-14, maxit = 2000))
+  expect_equal(unname(f$sm$parameters$beta[1, ]), o$par[1:3], tolerance = 1e-5)
+  se <- sqrt(diag(solve(stats::optimHess(o$par, nll))))
+  expect_equal(sqrt(diag(f$sm$parameters$V_robust))[1:3], se[1:3],
+               tolerance = 1e-4)
+  g <- suppressMessages(add_covariates(fit, d$Z, steps = 2,
+                                       missing_predictors = "fiml"))
+  expect_match(g$sm$parameters$V_method, "pseudo-ML")
+  expect_true(all(sqrt(diag(g$sm$parameters$V_robust))[1:3] >= se[1:3] - 1e-8))
 })

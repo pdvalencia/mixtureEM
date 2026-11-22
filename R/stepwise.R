@@ -104,6 +104,17 @@
     resp   <- exp(model_state$log_resp)
     s_keep <- model_state$struct_keep
     w_all  <- model_state$sample_weights
+    # `missing_predictors = "fiml"` with a predictor missing: the same joint
+    # likelihood with the missing predictors integrated or summed out
+    # (R/fiml_predictors.R), maximised directly; the completed values and the
+    # step-1 posteriors only start it.
+    if (.fiml_active(model_state, Y)) {
+      Yc <- complete_covariates(as.matrix(Y))
+      model_state$sm <- m_step(init_params(model_state$sm, Yc, resp), Yc,
+                               resp, weights = w_all)
+      return(.fiml_step3(model_state, X, Y, resp, NULL, w_all, se,
+                         assignment, w_all, resp, two_step = TRUE))
+    }
     model_state$sm <- init_params(model_state$sm, Y, resp)
     if (is.null(s_keep)) {
       model_state$sm <- m_step(model_state$sm, Y, resp)
