@@ -146,6 +146,13 @@
       resp   <- exp(model_state$log_resp)
       w_all  <- model_state$sample_weights
       s_keep <- model_state$struct_keep
+      if (.fiml_active(model_state, Y)) {
+        Yc <- complete_covariates(as.matrix(Y))
+        model_state$sm <- m_step(init_params(model_state$sm, Yc, resp), Yc,
+                                 resp, weights = w_all)
+        return(.fiml_step3(model_state, X, Y, resp, NULL, w_all, se,
+                           assignment, w_all, resp))
+      }
       model_state$sm <- init_params(model_state$sm, Y, resp)
       model_state$sm <- if (is.null(s_keep)) m_step(model_state$sm, Y, resp)
                         else m_step(model_state$sm, Y, resp,
@@ -177,7 +184,7 @@
                             cols = NULL,
                             what = "class-membership regression",
                             noun = "predictor") {
-  if (is.null(Y) || identical(missing_predictors, "mean")) return(NULL)
+  if (is.null(Y) || missing_predictors %in% c("mean", "fiml")) return(NULL)
   if (!is.null(cols)) {
     if (!length(cols)) return(NULL)
     Y <- Y[, cols, drop = FALSE]

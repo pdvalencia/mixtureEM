@@ -353,6 +353,10 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   # deleted (`struct_keep`, set in .add_structural()) keeps those cases in the
   # classification table and gives them weight zero in step 3 through `w_s`;
   # their completed values are then never used.
+  # `missing_predictors = "fiml"` integrates over the missing predictors
+  # instead (R/fiml_predictors.R); the completed values only start it.
+  fiml    <- .fiml_active(model_state, Y)
+  Y_raw   <- Y
   Y       <- complete_structural_covariates(model_state$sm, Y)
   keep    <- rep(TRUE, nrow(Y))
   X_clean <- X[keep, , drop = FALSE]
@@ -421,6 +425,10 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   # Initialise structural model.
   model_state$sm <- init_params(model_state$sm, Y_clean, A1)
   model_state$sm <- m_step(model_state$sm, Y_clean, A1, weights = w_s)
+
+  if (fiml)
+    return(.fiml_step3(model_state, X_clean, Y_raw, A1, C_row_norm, w_s, se,
+                       assignment, w_clean, resp_step1))
 
   # A categorical outcome is likewise a model of P(o | k), not of P(k), so its
   # class proportions are step 3's own parameters too: they start at the

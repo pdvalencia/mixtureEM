@@ -1,5 +1,28 @@
 # mixtureEM (development version)
 
+## Missing class predictors by full-information maximum likelihood
+
+* `add_covariates(missing_predictors = "fiml")` keeps a case missing a
+  predictor and averages its class term over the values the predictor could
+  take, under a multivariate normal model for the predictors that is the
+  same in every class, estimated with the class regression. Three-step only,
+  with `correction = "ML"` or `"none"`, and every `se` choice (the corrected
+  standard errors carry step 1's uncertainty as before). Predictors with
+  missing values must be continuous; a case may miss up to three. The
+  printout reads `Step 3 n : 1000 (353 incomplete, FIML)`; the predictors'
+  means and covariance are in `fit$sm$parameters$predictor_model`.
+* With no predictor missing, the estimates and standard errors are the
+  listwise ones exactly. With one predictor 15-55% missing, the estimates
+  and standard errors agree with a direct numerical integration of the same
+  likelihood to 1e-5. A fit of 50,000 cases takes about 20 s.
+* In simulations where missingness depends on an indicator or on the class,
+  listwise deletion biased the class-size intercepts (by up to 1.3 at 55%
+  missing) and FIML did not. Where it depends on the missing value itself,
+  listwise is the unbiased rule and FIML is not; the help page says so.
+  `"listwise"` stays the default. Not covered yet: binary or factor
+  predictors with missing values, `fit_mixture()`, a joint
+  `add_outcome(predictors = )` and the two-step, which refuse `"fiml"`.
+
 ## Growth mixtures with class-specific variances fit 20-70x faster
 
 * `fit_gmm(psi = "variances")` (growth-factor variances by class, their

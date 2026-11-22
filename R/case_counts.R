@@ -73,6 +73,8 @@
     out_cols <- setdiff(idx, covc)
     filled <- if (identical(missing_predictors, "mean") && length(my_cov))
       sum(!stats::complete.cases(Y[, my_cov, drop = FALSE])) else 0L
+    fiml <- if (identical(missing_predictors, "fiml") && length(my_cov))
+      sum(!stats::complete.cases(Y[, my_cov, drop = FALSE])) else 0L
     no_out <- if (is_class || !length(out_cols)) 0L else
       sum(keep & rowSums(!is.na(Y[, out_cols, drop = FALSE])) == 0L)
     label <- if (length(blocks) == 1L) "" else if (is_class) "class" else {
@@ -81,7 +83,7 @@
     }
     data.frame(block = nm, label = label, n = sum(keep) - if (ml) 0L else no_out,
                of = n, listwise = sum(!keep), mean_fill = filled,
-               no_outcome = no_out, kept = ml && no_out > 0L,
+               fiml = fiml, no_outcome = no_out, kept = ml && no_out > 0L,
                stringsAsFactors = FALSE)
   })
   out <- do.call(rbind, rows)
@@ -175,6 +177,7 @@
     .count_value(r$n, r$of, c(
       if (r$listwise > 0L) sprintf("%d listwise", r$listwise),
       if (r$mean_fill > 0L) sprintf("%d mean-filled", r$mean_fill),
+      if (isTRUE(r$fiml > 0L)) sprintf("%d incomplete, FIML", r$fiml),
       if (r$no_outcome > 0L)
         sprintf(if (r$kept) "%d no outcome, kept" else "%d no outcome",
                 r$no_outcome)))

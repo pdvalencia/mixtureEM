@@ -13,7 +13,7 @@ add_covariates(
   assignment = c("proportional", "modal"),
   max_iter = 1000,
   data = NULL,
-  missing_predictors = c("listwise", "mean"),
+  missing_predictors = c("listwise", "mean", "fiml"),
   target_class = NULL,
   ...
 )
@@ -71,7 +71,11 @@ several columns -- are recognised as one term by the omnibus Wald test in
 regression (\code{print()} says how many, see \link{missing_data}); \code{"mean"}
 keeps it and completes the missing value under the class-invariant
 Gaussian marginal of the predictors (Sterba, 2014), which for a single
-predictor is its mean. See "Missing predictors" below.}
+predictor is its mean; \code{"fiml"} keeps it and averages over the values
+the missing predictor could take (full-information maximum likelihood).
+\code{"fiml"} needs the three-step with \code{correction = "ML"} or \code{"none"}, and
+continuous predictors wherever values are missing. See "Missing
+predictors" below.}
 
 \item{target_class}{One class number of \code{fit}. The \code{predictors} then move
 the odds of membership in that class against all the other classes taken
@@ -117,6 +121,33 @@ somewhat more precise. When missingness depends on the class itself
 neither rule is unbiased. Little (1992) sets out why deleting incomplete
 cases is unbiased in a regression whose missingness depends only on the
 predictors.
+
+\code{"fiml"} keeps every case and gives the predictors a model of their own:
+one multivariate normal distribution, the same in every class. A case
+missing a predictor contributes the average of its class term over the
+values that predictor could take given the predictors the case does have,
+and the class regression is estimated together with the predictors' means
+and covariances (Little, 1992; Ibrahim, 1990). The average is a
+Gauss-Hermite quadrature: 20 nodes for one missing predictor, 10 per
+predictor for two, 7 for three; a case missing more than three is
+refused. With no predictor missing, the predictors' model drops out and
+the estimates are the listwise ones exactly.
+
+Use it when whether a predictor is missing depends on something the model
+sees: an indicator, or the class itself. There, listwise deletion biases
+the class-size intercepts, and the bias grows with the share missing
+(Depaoli, Jia & Visser, 2025, in the same three-step setting). In our own
+simulations (two classes, 15-55\% of one predictor missing) FIML's
+estimates stayed within a few hundredths of the truth with confidence
+intervals near their nominal coverage, while listwise's intercept was off
+by up to 1.3 at 55\% missing. Do not use it when missingness depends on the
+missing predictor's own value (income left blank by high earners): that is
+the case listwise handles correctly and FIML does not. The normal model is
+an assumption too; a strongly skewed predictor is fitted as though it were
+normal. The predictors' estimated means and covariance are in
+\code{fit$sm$parameters$predictor_model}. The step-3 log-likelihood then
+includes the predictors' own density, so it is not comparable with a
+listwise fit's.
 
 \code{se = "corrected"} (the default) is the Bakk, Oberski and Vermunt (2014)
 estimator, which propagates the uncertainty in the step-1 estimates as well as
@@ -194,6 +225,14 @@ classes and external variables. \emph{Psychometrika}, \emph{83}(4),
 Jiang, Y., Elliott, M. R., Sammel, M. D., & Wang, N. (2016). Joint modeling
 of cross-sectional health outcomes and longitudinal predictors via mixtures
 of latent classes. \emph{Statistics and Its Interface}, \emph{9}, 183–201.
+
+Depaoli, S., Jia, F., & Visser, M. (2025). Addressing missing data in
+latent class analysis when using a three-step estimation approach.
+\emph{Structural Equation Modeling}, \emph{32}(2), 287–303.
+
+Ibrahim, J. G. (1990). Incomplete data in generalized linear models.
+\emph{Journal of the American Statistical Association}, \emph{85}(411),
+765–769. \doi{10.1080/01621459.1990.10474938}
 
 Little, R. J. A. (1992). Regression with missing X's: A review.
 \emph{Journal of the American Statistical Association}, \emph{87}(420),
