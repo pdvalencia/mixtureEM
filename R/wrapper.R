@@ -2483,6 +2483,8 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
                     stringsAsFactors = FALSE)
   cat("\nMEDIATION MODEL (class -> mediator -> outcome)\n")
   cat(sprintf("Standard errors: %s\n", sm$parameters$V_method %||% "joint step 3"))
+  if (inherits(mp, "mediation_glm"))
+    cat("Binary variables: logistic regressions (\"logit\" rows and their slopes are log-odds).\n")
   cat("---------------------------------------------------------\n")
   w <- max(nchar(lab), 20L)
   cat(sprintf("  %-*s %8s  %18s  %s\n", w, "", "Estimate", "[95% CI]", "P-Value"))

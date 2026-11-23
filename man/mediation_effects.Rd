@@ -4,7 +4,13 @@
 \alias{mediation_effects}
 \title{Direct and Indirect Effects of the Classes Through a Mediator}
 \usage{
-mediation_effects(fit, reference = 1, level = 0.95)
+mediation_effects(
+  fit,
+  reference = 1,
+  level = 0.95,
+  scale = c("difference", "ratio", "odds_ratio"),
+  covariates_at = c("means", "average")
+)
 }
 \arguments{
 \item{fit}{A model returned by \code{\link[=add_outcome]{add_outcome()}} with \code{mediators}.}
@@ -12,11 +18,20 @@ mediation_effects(fit, reference = 1, level = 0.95)
 \item{reference}{The class the others are compared with. Default 1.}
 
 \item{level}{Confidence level of the intervals. Default 0.95.}
+
+\item{scale}{For a binary outcome: \code{"difference"} (default; risk
+differences), \code{"ratio"} (risk ratios) or \code{"odds_ratio"}. A continuous
+outcome's effects are always differences.}
+
+\item{covariates_at}{\code{"means"} (default) evaluates the effects at the
+covariate means of the step-3 sample; \code{"average"} averages every case's
+effect over that sample. The two agree when the mediator and the outcome
+are continuous.}
 }
 \value{
 A data frame with one row per outcome, comparison and effect:
 \code{outcome}, \code{comparison}, \code{effect}, \code{estimate}, \code{se}, \code{z}, \code{p}, \code{lower},
-\code{upper}.
+\code{upper}. For a ratio, \code{z} and \code{p} test a ratio of 1 on the log scale.
 }
 \description{
 For a model fitted with \code{\link[=add_outcome]{add_outcome()}}\verb{(mediators = )}, splits the
@@ -48,6 +63,29 @@ class-specific slopes the class also changes how the mediator acts, and
 the decomposition depends on which class's slope is used (Muthén &
 Asparouhov, 2015). Because the model is linear, the effects at the
 covariate means equal the effects averaged over the sample.
+
+\strong{Binary mediator or outcome.} Every effect is a contrast of two
+counterfactual means, \eqn{Q(k, r) = E[Y(k, M(r))]}: the mean outcome
+under class \eqn{k}'s outcome model with the mediator distributed as in
+class \eqn{r} (Pearl, 2001; Muthén, 2011; VanderWeele, 2015):
+\deqn{Q(k, r) = \sum_{m = 0, 1} P(M = m \mid r, z)\, E[Y \mid k, m, z]}
+for a binary mediator, and the same integral over the normal mediator of
+class \eqn{r} for a continuous one (40-point Gauss-Hermite quadrature when
+the outcome is binary; exact otherwise), where \eqn{E[Y \mid k, m, z]} is
+a probability for a binary outcome. Then TE = \eqn{Q(k,k) - Q(r,r)}, PNDE
+= \eqn{Q(k,r) - Q(r,r)}, TNIE = \eqn{Q(k,k) - Q(k,r)}, TNDE =
+\eqn{Q(k,k) - Q(r,k)} and PNIE = \eqn{Q(r,k) - Q(r,r)}; with a linear
+mediator and outcome these are exactly the formulas above. A binary
+outcome's effects are risk differences by default; \code{scale = "ratio"} gives
+risk ratios and \code{"odds_ratio"} odds ratios, which multiply (TE = PNDE
+\eqn{\times} TNIE) rather than add (Hammerton et al., 2024). Their
+intervals are formed on the log scale.
+
+\strong{Covariates.} When anything is binary the model is not linear in the
+covariates, so the effect at the covariate means (\code{covariates_at = "means"}, the default) and the average of every case's effect
+(\code{covariates_at = "average"}, over the step-3 sample, with its weights)
+differ. The first is the effect for a case with average covariates; the
+second is the effect in the population the sample represents.
 
 The standard errors are the delta method on the step-3 covariance of
 every path at once (the class sizes, the mediator's and the outcomes'
@@ -82,6 +120,14 @@ the Seventeenth Conference on Uncertainty in Artificial Intelligence}
 
 VanderWeele, T. J. (2015). \emph{Explanation in causal inference: Methods
 for mediation and interaction}. Oxford University Press.
+
+Muthén, B. (2011). Applications of causally defined direct and indirect
+effects in mediation analysis using SEM in Mplus. Technical report.
+
+Hammerton, G., Heron, J., Lewis, K., Tilling, K., & Vansteelandt, S.
+(2024). Counterfactual mediation analysis with a latent class exposure.
+\emph{Multivariate Behavioral Research}, \emph{59}(4), 818–840.
+\doi{10.1080/00273171.2024.2335394}
 
 Muthén, B., & Asparouhov, T. (2015). Causal effects in mediation
 modeling: An introduction with applications to latent variables.

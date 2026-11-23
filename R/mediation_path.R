@@ -32,10 +32,15 @@
 # ==============================================================================
 
 mediation_path_model <- function(n_components, n_outcomes = 1L,
-                                 mediator_slopes = "pooled", ...) {
+                                 mediator_slopes = "pooled", types = NULL, ...) {
+  types <- types %||% rep("gaussian", n_outcomes + 1L)
   state <- list(n_components = n_components, n_outcomes = as.integer(n_outcomes),
-                mediator_slopes = mediator_slopes, parameters = list())
-  class(state) <- c("mediation_path", "emission")
+                mediator_slopes = mediator_slopes, types = types,
+                parameters = list())
+  # A binary mediator or outcome is fitted by the generalised-linear sibling
+  # (R/mediation_glm.R), which every "mediation_path" caller also accepts.
+  class(state) <- c(if (any(types == "binary")) "mediation_glm",
+                    "mediation_path", "emission")
   state
 }
 
@@ -235,6 +240,7 @@ m_step.mediation_path <- function(model_state, X, resp, weights = NULL, ...) {
 # derivatives as differences of these (.nested_derivs()), which costs 2p
 # evaluations where differencing the density itself costs about 2p^2.
 .mp_grad <- function(m, X, prep = NULL, W = NULL) {
+  if (inherits(m, "mediation_glm")) return(.mg_grad(m, X, prep, W))
   if (is.null(prep)) prep <- .mp_prep(m, X)
   s <- prep$s; d <- s$d; pats <- prep$pats
   p <- m$parameters
@@ -306,6 +312,7 @@ m_step.mediation_path <- function(model_state, X, resp, weights = NULL, ...) {
 # The data side of .mp_grad(), which does not move with the parameters: the
 # split into mediator/outcomes and covariates, and the missing-data patterns.
 .mp_prep <- function(m, X) {
+  if (inherits(m, "mediation_glm")) return(.mg_prep(m, X))
   s <- .mp_split(m, X)
   list(s = s, pats = .mp_patterns(s$V))
 }
@@ -324,6 +331,7 @@ n_parameters.mediation_path <- function(model_state, ...) {
 # for each outcome j: c_j (K), b_j (1 or K), d_j (q); v_M; Psi's lower
 # triangle by column.
 .mp_pack <- function(m) {
+  if (inherits(m, "mediation_glm")) return(.mg_pack(m))
   p <- m$parameters
   cs <- identical(m$mediator_slopes, "class_specific")
   D <- ncol(p$cint)
@@ -334,6 +342,7 @@ n_parameters.mediation_path <- function(model_state, ...) {
 }
 
 .mp_unpack <- function(m, par) {
+  if (inherits(m, "mediation_glm")) return(.mg_unpack(m, par))
   p <- m$parameters
   cs <- identical(m$mediator_slopes, "class_specific")
   K <- length(p$a); D <- ncol(p$cint); q <- length(p$g)
@@ -356,6 +365,7 @@ n_parameters.mediation_path <- function(model_state, ...) {
 
 # Labels for .mp_pack()'s order, from the block's variable names.
 .mp_labels <- function(m) {
+  if (inherits(m, "mediation_glm")) return(.mg_labels(m))
   p  <- m$parameters
   nm <- m$names %||% list(mediator = "M", outcomes = paste0("Y", seq_len(ncol(p$cint))),
                           covariates = paste0("Z", seq_along(p$g)))

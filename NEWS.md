@@ -26,9 +26,37 @@
   a factor sqrt(n/(n-1)). In 100 simulated samples per condition, with the
   mediator and outcomes partly missing, the effects' 95% intervals covered
   the true values 91-98% of the time.
-* Not covered yet: binary or categorical mediators and outcomes, more than
-  one mediator, class-specific residual variances, and the two-step.
-  Nothing that exists changes numerically.
+* Not covered yet: categorical mediators and outcomes with more than two
+  categories, more than one mediator, class-specific residual variances,
+  and the two-step. Nothing that exists changes numerically.
+
+## Binary mediators and outcomes
+
+* `add_outcome(mediators = )` now takes a binary mediator, binary outcomes,
+  or both, each fitted by a logistic regression in place of the linear one;
+  continuous and binary outcomes can be mixed. A variable with exactly two
+  values is treated as binary (a message says which); `mediator_type` and
+  `outcome_type` override. A case missing the mediator is still kept: a
+  binary mediator is summed over its two values, and a continuous one is
+  integrated out (by 40-point Gauss-Hermite quadrature when an outcome is
+  binary). `summary()` marks the rows on the log-odds scale.
+* `mediation_effects()` defines every effect as a contrast of
+  counterfactual means, the mean outcome under one class with the mediator
+  as it is in another, so for a binary outcome the effects are differences
+  in probability. `scale = "ratio"` or `"odds_ratio"` gives risk or odds
+  ratios instead, which multiply (TE = PNDE x TNIE). `covariates_at =
+  "average"` averages each case's effect over the sample rather than
+  evaluating it at the covariate means; the two differ once anything is
+  binary.
+* On eight simulated sets (binary mediator, binary outcome, both, a
+  continuous and a binary outcome together, three classes, an 8% class with
+  a rare outcome, weak separation, 15-20% of the mediator missing, 50,000
+  cases) the log-likelihood, estimates, standard errors and effects on all
+  three scales agree with a direct maximisation of the same likelihood to
+  3e-5 or better; BCH standard errors carry the factor sqrt(n/(n-1)). In
+  100 simulated samples per condition (500 and 2,000 cases, weak
+  separation, the mediator and outcomes partly missing), the effects' 95%
+  intervals covered the true values 91-100% of the time (mean 95.6%).
 
 ## The class as a mediator: class-specific effects beside class predictors
 

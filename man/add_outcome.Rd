@@ -22,6 +22,7 @@ add_outcome(
   distal_on = NULL,
   mediators = NULL,
   mediator_slopes = c("pooled", "class_specific"),
+  mediator_type = c("auto", "continuous", "binary"),
   ...
 )
 }
@@ -174,17 +175,27 @@ outcome's standard errors treat these classes as known (see \code{se}),
 which on a transition model makes them much too narrow; prefer BCH or
 \code{steps = 2}.}
 
-\item{mediators}{One continuous mediator through which the classes may
-act on \code{outcome}: a numeric vector, or a formula naming a column of
-\code{data}. The model is then class → mediator → outcome, estimated in one
-step-3 model; see "Mediation" below. \code{outcome} may name several
-continuous outcomes.}
+\item{mediators}{One mediator through which the classes may act on
+\code{outcome}: a vector, or a formula naming a column of \code{data}, continuous
+or binary. The model is then class → mediator → outcome, estimated in
+one step-3 model; see "Mediation" below. \code{outcome} may name several
+outcomes, each continuous or binary.}
 
 \item{mediator_slopes}{With \code{mediators}: whether each outcome's slope on
 the mediator is \code{"pooled"} (default; one slope shared by the classes) or
 \code{"class_specific"} (one per class: the class changes how the mediator
 acts as well as its level). \code{\link[=summary]{summary()}} tests whether class-specific
 slopes are equal.}
+
+\item{mediator_type}{With \code{mediators}: \code{"auto"} (default), \code{"continuous"}
+or \code{"binary"}. Under \code{"auto"} a mediator with exactly two distinct values
+(a 0/1 or two-valued number, a logical, or a two-level factor) is
+binary and anything else numeric is continuous; the outcomes follow the
+same rule unless \code{outcome_type} says otherwise (\code{"categorical"} makes
+every outcome binary, \code{"continuous"} every one continuous). A binary
+variable is coded 1 for its larger value, \code{TRUE} or its second factor
+level. Variables with more than two categories are not yet available
+as mediators or outcomes here.}
 
 \item{...}{Currently unused.}
 }
@@ -216,6 +227,16 @@ sizes, or the class regression on \code{predictors}, are estimated in the same
 step 3, under \code{correction = "BCH"} (the default) or \code{"ML"}, so the
 standard errors of every path, and of \code{\link[=mediation_effects]{mediation_effects()}}'s direct and
 indirect effects, come from one covariance of the whole model.
+
+A binary mediator or outcome takes a logistic regression in place of the
+linear one: \eqn{\mathrm{logit}\,P(M = 1) = a_k + g'z} and
+\eqn{\mathrm{logit}\,P(Y_j = 1) = c_{jk} + b_j M + d_j'z}. The binary
+outcomes are independent of each other and of the continuous ones given
+the class, the mediator and the covariates; the continuous outcomes keep
+their correlated residuals. A case missing the mediator is still kept: a
+binary mediator is summed over its two values, and a continuous one is
+integrated out, exactly for the continuous outcomes and by 40-point
+Gauss-Hermite quadrature for the binary ones. The logits carry no prior.
 }
 
 \section{Missing covariates}{

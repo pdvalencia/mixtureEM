@@ -674,11 +674,20 @@ add_covariates <- function(fit, predictors,
 #'   outcome's standard errors treat these classes as known (see `se`),
 #'   which on a transition model makes them much too narrow; prefer BCH or
 #'   `steps = 2`.
-#' @param mediators One continuous mediator through which the classes may
-#'   act on `outcome`: a numeric vector, or a formula naming a column of
-#'   `data`. The model is then class → mediator → outcome, estimated in one
-#'   step-3 model; see "Mediation" below. `outcome` may name several
-#'   continuous outcomes.
+#' @param mediators One mediator through which the classes may act on
+#'   `outcome`: a vector, or a formula naming a column of `data`, continuous
+#'   or binary. The model is then class → mediator → outcome, estimated in
+#'   one step-3 model; see "Mediation" below. `outcome` may name several
+#'   outcomes, each continuous or binary.
+#' @param mediator_type With `mediators`: `"auto"` (default), `"continuous"`
+#'   or `"binary"`. Under `"auto"` a mediator with exactly two distinct values
+#'   (a 0/1 or two-valued number, a logical, or a two-level factor) is
+#'   binary and anything else numeric is continuous; the outcomes follow the
+#'   same rule unless `outcome_type` says otherwise (`"categorical"` makes
+#'   every outcome binary, `"continuous"` every one continuous). A binary
+#'   variable is coded 1 for its larger value, `TRUE` or its second factor
+#'   level. Variables with more than two categories are not yet available
+#'   as mediators or outcomes here.
 #' @param mediator_slopes With `mediators`: whether each outcome's slope on
 #'   the mediator is `"pooled"` (default; one slope shared by the classes) or
 #'   `"class_specific"` (one per class: the class changes how the mediator
@@ -701,6 +710,16 @@ add_covariates <- function(fit, predictors,
 #' step 3, under `correction = "BCH"` (the default) or `"ML"`, so the
 #' standard errors of every path, and of [mediation_effects()]'s direct and
 #' indirect effects, come from one covariance of the whole model.
+#'
+#' A binary mediator or outcome takes a logistic regression in place of the
+#' linear one: \eqn{\mathrm{logit}\,P(M = 1) = a_k + g'z} and
+#' \eqn{\mathrm{logit}\,P(Y_j = 1) = c_{jk} + b_j M + d_j'z}. The binary
+#' outcomes are independent of each other and of the continuous ones given
+#' the class, the mediator and the covariates; the continuous outcomes keep
+#' their correlated residuals. A case missing the mediator is still kept: a
+#' binary mediator is summed over its two values, and a continuous one is
+#' integrated out, exactly for the continuous outcomes and by 40-point
+#' Gauss-Hermite quadrature for the binary ones. The logits carry no prior.
 #'
 #' @section Missing covariates:
 #' Under `"listwise"` a case missing a covariate of the outcome, or a class
@@ -826,9 +845,11 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                         max_iter = 1000, data = NULL,
                         missing_predictors = c("listwise", "mean", "fiml"),
                         distal_on = NULL, mediators = NULL,
-                        mediator_slopes = c("pooled", "class_specific"), ...) {
+                        mediator_slopes = c("pooled", "class_specific"),
+                        mediator_type = c("auto", "continuous", "binary"), ...) {
   outcome_type <- match.arg(outcome_type)
   mediator_slopes <- match.arg(mediator_slopes)
+  mediator_type <- match.arg(mediator_type)
   outcome_expr <- substitute(outcome)
   mediators_expr <- substitute(mediators)
   missing_predictors <- match.arg(missing_predictors)
@@ -891,7 +912,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                                   predictors_expr, data, outcome_type, slopes,
                                   variances, correction, steps, se, assignment,
                                   max_iter, missing_predictors, mediator_slopes,
-                                  outcome_expr)
+                                  outcome_expr, mediator_type)
     out$step3_call <- match.call()
     return(out)
   }
@@ -1052,7 +1073,8 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                                    predictors_expr, data, outcome_type, slopes,
                                    variances, correction, steps, se,
                                    assignment, max_iter, missing_predictors,
-                                   mediator_slopes, outcome_expr = NULL) {
+                                   mediator_slopes, outcome_expr = NULL,
+                                   mediator_type = "auto") {
   if (steps == 2L)
     stop("`mediators` is available for the three-step (`steps = 3`) only.",
          call. = FALSE)
@@ -1070,8 +1092,6 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   if (!identical(variances, "equal"))
     stop(paste0("With `mediators`, the residual variances are equal across ",
                 "classes for now."), call. = FALSE)
-  if (identical(outcome_type, "categorical"))
-    stop("`mediators` takes continuous outcomes for now.", call. = FALSE)
   if (correction == "auto") {
     correction <- "BCH"
     message("Using 'BCH' bias correction (set `correction` to override).")
@@ -1088,11 +1108,6 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     x <- as.data.frame(x, stringsAsFactors = FALSE)
     if (is.null(names(x)) || any(!nzchar(names(x))))
       names(x) <- paste0(fallback, seq_len(ncol(x)))
-    ok <- vapply(x, function(v) is.numeric(v) && !is.factor(v), logical(1))
-    if (!all(ok))
-      stop(sprintf(paste0("`%s` must be continuous (numeric) for now; %s ",
-                          "%s not."), what, paste(names(x)[!ok], collapse = ", "),
-                   if (sum(!ok) == 1L) "is" else "are"), call. = FALSE)
     x
   }
   M <- num_cols(mediators, mediators_expr, "mediators", "mediator")
@@ -1132,13 +1147,28 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     Z <- matrix(1, n_rows, 1L, dimnames = list(NULL, "Intercept"))
   }
 
-  dep <- as.matrix(cbind(M, Yo))
+  # Each variable continuous or binary (recoded 0/1).
+  ytype <- switch(outcome_type, categorical = "binary", continuous = "continuous",
+                  "auto")
+  mt <- .mediation_var(M[[1L]], names(M), mediator_type, "mediators")
+  yt <- lapply(seq_along(Yo), function(j)
+    .mediation_var(Yo[[j]], names(Yo)[j], ytype, "outcome"))
+  types <- c(mt$type, vapply(yt, `[[`, "", "type"))
+  auto_bin <- c(mediator_type == "auto" && mt$type == "binary",
+                ytype == "auto" & vapply(yt, `[[`, "", "type") == "binary")
+  if (any(auto_bin))
+    message(sprintf(paste0("Treated as binary: %s (set `mediator_type` or ",
+                           "`outcome_type` to override)."),
+                    paste(c(names(M), names(Yo))[auto_bin], collapse = ", ")))
+  dep <- cbind(mt$x, do.call(cbind, lapply(yt, `[[`, "x")))
+  colnames(dep) <- c(names(M), names(Yo))
   n_z <- if (is.null(Zc)) 0L else ncol(as.matrix(Zc))
   blocks <- list(
     predictor = list(model = "predict_class", n_columns = ncol(Z),
                      intercept = !is.null(predictors)),
     mediation = list(model = "mediation_path", n_columns = ncol(dep) + n_z,
-                     n_outcomes = ncol(Yo), mediator_slopes = mediator_slopes))
+                     n_outcomes = ncol(Yo), mediator_slopes = mediator_slopes,
+                     types = ifelse(types == "binary", "binary", "gaussian")))
   Y_use <- .cbind_covariates(Z, dep, Zc)
   Y_use <- .align_structural_rows(Y_use, fit, "outcome")
 
@@ -1152,10 +1182,43 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   # evaluated (mediation_effects()).
   keep <- out$struct_keep %||% rep(TRUE, n_rows)
   w <- (out$sample_weights %||% rep(1, n_rows)) * keep
-  mp$zbar <- if (n_z) {
-    Zf <- complete_covariates(as.matrix(Zc))
-    colSums(Zf * w) / sum(w)
-  } else numeric(0)
+  Zf <- if (n_z) complete_covariates(as.matrix(Zc))
+  mp$zbar <- if (n_z) colSums(Zf * w) / sum(w) else numeric(0)
+  # The step-3 sample's covariates and weights, over which
+  # mediation_effects(covariates_at = "average") averages.
+  mp$zsample <- list(Z = if (n_z) Zf[w > 0, , drop = FALSE]
+                         else matrix(0, sum(w > 0), 0L),
+                     w = w[w > 0])
+  mp$coding <- c(list(mt$coding), lapply(yt, `[[`, "coding"))
+  names(mp$coding) <- c(names(M), names(Yo))
   out$sm$models$mediation <- mp
   out
 }
+
+# One mediator or outcome of a mediation model: its type ("continuous" or
+# "binary") and its values, a binary one recoded 0/1 (1 = the larger value,
+# TRUE, or the second factor level), with the coding kept for the printout.
+.mediation_var <- function(x, name, type, what) {
+  if (is.character(x)) x <- factor(x)
+  vals <- if (is.factor(x)) levels(droplevels(x)) else sort(unique(x[!is.na(x)]))
+  if (type == "auto")
+    type <- if (is.factor(x) || is.logical(x) || length(vals) == 2L) "binary"
+            else "continuous"
+  if (type == "continuous") {
+    if (!is.numeric(x) || is.factor(x))
+      stop(sprintf("`%s` %s must be numeric to be continuous.", what, name),
+           call. = FALSE)
+    return(list(type = "continuous", x = as.numeric(x), coding = NULL))
+  }
+  if (length(vals) > 2L)
+    stop(sprintf(paste0("`%s` %s has %d categories; a mediator or outcome ",
+                        "here is continuous or binary (two categories)."),
+                 what, name, length(vals)), call. = FALSE)
+  if (length(vals) < 2L)
+    stop(sprintf("`%s` %s takes one value only.", what, name), call. = FALSE)
+  v <- if (is.factor(x)) as.integer(droplevels(x)) - 1L
+       else as.numeric(x == vals[2L])
+  list(type = "binary", x = as.numeric(v),
+       coding = stats::setNames(as.character(vals), c("0", "1")))
+}
+
