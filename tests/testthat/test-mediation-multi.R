@@ -37,6 +37,15 @@ test_that("with one mediator the several-mediator block is the one-mediator bloc
   expect_equal(mixtureEM:::log_likelihood(mm, X), mixtureEM:::log_likelihood(mp, X))
   expect_equal(mixtureEM:::.mp_pack(mm), mixtureEM:::.mp_pack(mp))
   expect_equal(unname(mixtureEM:::.mp_grad(mm, X)), unname(mixtureEM:::.mp_grad(mp, X)))
+  # the one-mediator block's weighted sum (formed through the P = 1 block)
+  W <- matrix(runif(20), 10)
+  for (cs in c("pooled", "class_specific")) {
+    mp$mediator_slopes <- cs
+    if (cs == "class_specific") mp$parameters$b <- matrix(c(.5, .2, .3, -.1), 2)
+    expect_equal(mixtureEM:::.mp_grad(mp, X, W = W),
+                 apply(mixtureEM:::.mp_grad(mp, X) * as.vector(W), 3, sum),
+                 tolerance = 1e-10)
+  }
 })
 
 test_that("the several-mediator block's exact derivatives match differences", {

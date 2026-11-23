@@ -249,6 +249,16 @@ m_step.mediation_path <- function(model_state, X, resp, weights = NULL, ...) {
   if (inherits(m, "mediation_multi")) return(.mm_grad(m, X, prep, W))
   if (inherits(m, "mediation_glm")) return(.mg_grad(m, X, prep, W))
   if (is.null(prep)) prep <- .mp_prep(m, X)
+  if (!is.null(W)) {
+    # Only the weighted sum is wanted (the standard errors' 2p differences).
+    # The block is the several-mediator block at P = 1, same density, order
+    # and derivatives, and that block forms the weighted sum without the
+    # per-case arrays.
+    pm <- prep
+    pm$s$d$P <- 1L
+    pm$Z1 <- cbind(1, prep$s$Z)
+    return(.mm_grad(.mp_as_multi(m), X, pm, W))
+  }
   s <- prep$s; d <- s$d; pats <- prep$pats
   p <- m$parameters
   K <- d$K; D <- d$D; q <- d$q; n <- nrow(s$V); P <- D + 1L
@@ -324,6 +334,20 @@ m_step.mediation_path <- function(model_state, X, resp, weights = NULL, ...) {
   if (inherits(m, "mediation_glm")) return(.mg_prep(m, X))
   s <- .mp_split(m, X)
   list(s = s, pats = .mp_patterns(s$V))
+}
+
+# The one-mediator block restated as R/mediation_multi.R's block with P = 1:
+# the same density, parameter order and derivatives.
+.mp_as_multi <- function(m) {
+  p <- m$parameters
+  K <- length(p$a); D <- ncol(p$cint)
+  mm <- m
+  mm$n_mediators <- 1L
+  class(mm) <- c("mediation_multi", class(m))
+  mm$parameters <- list(A = matrix(p$a, K, 1L), G = matrix(p$g, ncol = 1L),
+                        Sm = matrix(p$vm), cint = p$cint,
+                        b = array(p$b, c(K, D, 1L)), dz = p$dz, Psi = p$Psi)
+  mm
 }
 
 #' @exportS3Method
