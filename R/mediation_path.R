@@ -40,9 +40,11 @@ mediation_path_model <- function(n_components, n_outcomes = 1L,
                 mediator_slopes = mediator_slopes, types = types,
                 parameters = list())
   # A binary mediator or outcome is fitted by the generalised-linear sibling
-  # (R/mediation_glm.R), several continuous mediators by R/mediation_multi.R;
-  # every "mediation_path" caller accepts both.
-  class(state) <- c(if (any(types == "binary")) "mediation_glm",
+  # (R/mediation_glm.R), several continuous mediators by R/mediation_multi.R,
+  # several continuous mediators with a binary outcome by R/mediation_mglm.R;
+  # every "mediation_path" caller accepts all three.
+  class(state) <- c(if (n_mediators > 1L && any(types == "binary")) "mediation_mglm",
+                    if (any(types == "binary")) "mediation_glm",
                     if (n_mediators > 1L) "mediation_multi",
                     "mediation_path", "emission")
   state
@@ -243,6 +245,7 @@ m_step.mediation_path <- function(model_state, X, resp, weights = NULL, ...) {
 # derivatives as differences of these (.nested_derivs()), which costs 2p
 # evaluations where differencing the density itself costs about 2p^2.
 .mp_grad <- function(m, X, prep = NULL, W = NULL) {
+  if (inherits(m, "mediation_mglm")) return(.mx_grad(m, X, prep, W))
   if (inherits(m, "mediation_multi")) return(.mm_grad(m, X, prep, W))
   if (inherits(m, "mediation_glm")) return(.mg_grad(m, X, prep, W))
   if (is.null(prep)) prep <- .mp_prep(m, X)
@@ -316,6 +319,7 @@ m_step.mediation_path <- function(model_state, X, resp, weights = NULL, ...) {
 # The data side of .mp_grad(), which does not move with the parameters: the
 # split into mediator/outcomes and covariates, and the missing-data patterns.
 .mp_prep <- function(m, X) {
+  if (inherits(m, "mediation_mglm")) return(.mx_prep(m, X))
   if (inherits(m, "mediation_multi")) return(.mm_prep(m, X))
   if (inherits(m, "mediation_glm")) return(.mg_prep(m, X))
   s <- .mp_split(m, X)
@@ -336,6 +340,7 @@ n_parameters.mediation_path <- function(model_state, ...) {
 # for each outcome j: c_j (K), b_j (1 or K), d_j (q); v_M; Psi's lower
 # triangle by column.
 .mp_pack <- function(m) {
+  if (inherits(m, "mediation_mglm")) return(.mx_pack(m))
   if (inherits(m, "mediation_multi")) return(.mm_pack(m))
   if (inherits(m, "mediation_glm")) return(.mg_pack(m))
   p <- m$parameters
@@ -348,6 +353,7 @@ n_parameters.mediation_path <- function(model_state, ...) {
 }
 
 .mp_unpack <- function(m, par) {
+  if (inherits(m, "mediation_mglm")) return(.mx_unpack(m, par))
   if (inherits(m, "mediation_multi")) return(.mm_unpack(m, par))
   if (inherits(m, "mediation_glm")) return(.mg_unpack(m, par))
   p <- m$parameters
@@ -372,6 +378,7 @@ n_parameters.mediation_path <- function(model_state, ...) {
 
 # Labels for .mp_pack()'s order, from the block's variable names.
 .mp_labels <- function(m) {
+  if (inherits(m, "mediation_mglm")) return(.mx_labels(m))
   if (inherits(m, "mediation_multi")) return(.mm_labels(m))
   if (inherits(m, "mediation_glm")) return(.mg_labels(m))
   p  <- m$parameters

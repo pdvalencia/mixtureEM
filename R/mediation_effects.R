@@ -76,6 +76,11 @@
 #' printed with their standard errors. Both splits come from the same fitted
 #' model (see [add_outcome()]): they answer different questions about it.
 #' Each part uses class \eqn{k}'s slopes, so the parts add up to TNIE.
+#' A binary outcome's five effects are contrasts of \eqn{Q(k, r)} as above,
+#' where its linear predictor \eqn{b_k'M} is normal under class \eqn{r}'s
+#' mediators, so \eqn{Q(k, r)} is one 40-point Gauss-Hermite integral. Its
+#' TNIE is not split by mediator: through a logistic link the parts do not
+#' add up to it on any scale. The serial slopes are still printed.
 #'
 #' **The class as the mediator.** With `exposure = "x"` the exposure is a
 #' variable `x` that predicts class membership (`predictors`) and also enters
@@ -260,6 +265,9 @@ mediation_effects <- function(fit, reference = 1, level = 0.95,
     wr <- mp$zsample$w %||% 1
     wr <- rep_len(wr, nrow(Zr)) / sum(rep_len(wr, nrow(Zr)))
   }
+  if (inherits(mp, "mediation_mglm"))
+    return(.mx_effects_table(mp, th, Vb, reference, level, structure, scale, Zr, wr,
+                             out_names, covariates_at))
   if (inherits(mp, "mediation_multi"))
     return(.mm_effects_table(mp, th, Vb, reference, level, structure, Zr, wr,
                              out_names, covariates_at))

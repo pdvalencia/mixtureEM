@@ -101,12 +101,104 @@ test_that("several mediators: at the maximum, and the splits add up", {
   expect_equal(s$mediation$slope_tests$df, 2)
 })
 
-test_that("several mediators refuse a binary mediator or outcome", {
+mglm_block <- function(cs) {
+  mp <- mixtureEM:::mediation_path_model(2, n_outcomes = 2, n_mediators = 2,
+                                         mediator_slopes = cs,
+                                         types = c("gaussian", "gaussian", "binary", "gaussian"))
+  b <- array(c(.6, .2, -.3, .4, .5, .1, .3, -.2), c(2, 2, 2))
+  if (cs == "pooled") b[2, , ] <- b[1, , ]
+  mp$parameters <- list(A = matrix(c(0, 1, .2, -.4), 2), G = matrix(c(.3, -.2), 1),
+                        Sm = matrix(c(1, .3, .3, 1.2), 2),
+                        cint = matrix(c(-.4, .3, .1, -.3), 2), b = b,
+                        dz = matrix(c(.2, .1), 1), Psi = matrix(.8))
+  mp
+}
+
+test_that("several mediators with a binary outcome: exact derivatives match differences", {
+  set.seed(6)
+  X <- cbind(matrix(rnorm(16 * 2), 16), rbinom(16, 1, .5), rnorm(16), rnorm(16))
+  X[2, 1] <- NA; X[3, 2] <- NA; X[4, 1:2] <- NA; X[5, c(1, 4)] <- NA
+  X[6, 3] <- NA; X[7, c(1:2, 3)] <- NA
+  for (cs in c("pooled", "class_specific")) {
+    mp <- mglm_block(cs)
+    expect_s3_class(mp, "mediation_mglm")
+    th <- mixtureEM:::.mp_pack(mp)
+    expect_length(th, mixtureEM:::n_parameters(mp))
+    G  <- mixtureEM:::.mp_grad(mp, X)
+    for (i in seq_along(th)) {
+      e  <- replace(numeric(length(th)), i, 1e-6)
+      fd <- (mixtureEM:::log_likelihood(mixtureEM:::.mp_unpack(mp, th + e), X) -
+               mixtureEM:::log_likelihood(mixtureEM:::.mp_unpack(mp, th - e), X)) / 2e-6
+      expect_lt(max(abs(G[, , i] - fd)), 1e-6)
+    }
+    W <- matrix(runif(32), 16)
+    expect_equal(mixtureEM:::.mp_grad(mp, X, W = W),
+                 apply(G * as.vector(W), 3, sum), tolerance = 1e-10)
+  }
+})
+
+test_that("a missing mediator with a binary outcome is integrated exactly", {
+  mp <- mglm_block("class_specific")
+  p <- mp$parameters
+  x <- c(NA, .7, 1, .4, -.5)                     # m1 missing; y1 = 1; y2; z
+  ll <- mixtureEM:::log_likelihood(mp, rbind(x))
+  for (k in 1:2) {
+    mu <- p$A[k, ] + p$G[1, ] * x[5]
+    f <- function(m1) vapply(m1, function(v) {
+      m <- c(v, x[2])
+      dm <- -0.5 * drop(t(m - mu) %*% solve(p$Sm) %*% (m - mu)) -
+        0.5 * log(det(2 * pi * p$Sm))
+      e1 <- p$cint[k, 1] + sum(p$b[k, 1, ] * m) + p$dz[1, 1] * x[5]
+      e2 <- p$cint[k, 2] + sum(p$b[k, 2, ] * m) + p$dz[1, 2] * x[5]
+      exp(dm + stats::plogis(e1, log.p = TRUE) +
+            stats::dnorm(x[4], e2, sqrt(p$Psi[1, 1]), log = TRUE))
+    }, 0)
+    expect_equal(ll[1, k], log(stats::integrate(f, -Inf, Inf, rel.tol = 1e-12)$value),
+                 tolerance = 1e-9)
+  }
+})
+
+test_that("several mediators with a binary outcome: at the maximum, effects add up", {
+  d <- multi_fixture(miss = TRUE)
+  yb <- as.numeric(d$y > stats::median(d$y, na.rm = TRUE))
+  o <- suppressMessages(add_outcome(d$fit, data.frame(y = d$y, yb = yb),
+                                    mediators = d$M, covariates = d$z,
+                                    correction = "ML", se = "hessian",
+                                    mediator_slopes = "class_specific"))
+  sm <- o$sm
+  expect_s3_class(sm$models$mediation, "mediation_mglm")
+  pieces <- lapply(sm$models, mixtureEM:::.nested_block_pack)
+  lens <- lengths(pieces); th <- unlist(pieces, use.names = FALSE)
+  Y  <- mixtureEM:::complete_structural_covariates(sm, o$Y)
+  dv <- mixtureEM:::.nested_derivs(sm, Y, th, lens, 1e-5 * pmax(1, abs(th)))
+  r  <- exp(mixtureEM:::e_step(o, o$data, NULL)$log_resp)
+  g  <- colSums(dv$score(r, sweep(t(r) %*% r, 1, colSums(r), "/")))[-seq_len(lens[[1L]])]
+  expect_lt(max(abs(g)), 1e-3)
+
+  ef <- mediation_effects(o)
+  pick <- function(e, y, x = ef) x$estimate[x$outcome == y & x$effect == e]
+  for (y in c("y", "yb")) {
+    expect_equal(pick("TE", y), pick("PNDE", y) + pick("TNIE", y))
+    expect_equal(pick("TE", y), pick("TNDE", y) + pick("PNIE", y))
+  }
+  # the continuous outcome is split by mediator, the binary one is not
+  expect_equal(sum(ef$estimate[ef$outcome == "y" & startsWith(ef$effect, "IND(")]),
+               pick("TNIE", "y"))
+  expect_false(any(ef$outcome == "yb" & startsWith(ef$effect, "IND(")))
+  rr <- mediation_effects(o, scale = "ratio")
+  expect_equal(pick("TE", "yb", rr), pick("PNDE", "yb", rr) * pick("TNIE", "yb", rr))
+  expect_equal(rr$estimate[rr$outcome == "y"], ef$estimate[ef$outcome == "y"])
+  ser <- mediation_effects(o, structure = "serial")
+  Sm <- sm$models$mediation$parameters$Sm
+  expect_equal(attr(ser, "serial_slopes")$estimate, Sm[2, 1] / Sm[1, 1])
+  expect_output(print(ef), "Binary outcome (yb)", fixed = TRUE)
+  expect_output(s <- summary(o), "logit yb: Class 1")
+})
+
+test_that("several mediators refuse a binary mediator", {
   d <- multi_fixture(n = 200)
-  expect_error(suppressMessages(add_outcome(d$fit, d$y > 0, mediators = d$M)),
-               "must be continuous")
   expect_error(suppressMessages(add_outcome(d$fit, d$y,
-               mediators = cbind(d$M, b = d$M$m1 > 0))), "must be continuous")
+               mediators = cbind(d$M, b = d$M$m1 > 0))), "each mediator must be continuous")
   o <- suppressMessages(add_outcome(d$fit, d$y, mediators = d$M$m1))
   expect_error(mediation_effects(o, structure = "serial"), "several mediators")
 })

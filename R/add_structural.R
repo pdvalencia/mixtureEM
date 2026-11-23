@@ -677,7 +677,7 @@ add_covariates <- function(fit, predictors,
 #' @param mediators The mediator, or mediators, through which the classes
 #'   may act on `outcome`: a vector, a data frame or matrix of several, or a
 #'   formula naming columns of `data`. One mediator may be continuous or
-#'   binary; several must be continuous (as must the outcomes then). The
+#'   binary; several must be continuous (the outcomes may be binary). The
 #'   model is then class → mediator(s) → outcome, estimated in one step-3
 #'   model; see "Mediation" below. `outcome` may name several outcomes.
 #'   With several mediators, their order is the order of a serial chain in
@@ -738,6 +738,13 @@ add_covariates <- function(fit, predictors,
 #' the same fit. The choice only changes how [mediation_effects()] splits the
 #' indirect effect into paths (its `structure` argument). Missing mediators
 #' and outcomes are handled by full-information maximum likelihood as above.
+#' A binary outcome takes the logistic regression above on all the
+#' mediators. A case missing some mediators is still kept: they are
+#' integrated out over their normal distribution given what the case has,
+#' exactly when it has no binary outcome and otherwise by Gauss-Hermite
+#' quadrature (40, 15 or 8 points per missing mediator for one, two or
+#' three of them; a case missing more than three with a binary outcome is
+#' refused).
 #'
 #' @section Missing covariates:
 #' Under `"listwise"` a case missing a covariate of the outcome, or a class
@@ -1174,11 +1181,24 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   yt <- lapply(seq_along(Yo), function(j)
     .mediation_var(Yo[[j]], names(Yo)[j], ytype, "outcome"))
   types <- c(vapply(mts, `[[`, "", "type"), vapply(yt, `[[`, "", "type"))
-  if (ncol(M) > 1L && any(types == "binary"))
-    stop(paste0("With several mediators, the mediators and outcomes must be ",
-                "continuous for now (binary: ",
-                paste(c(names(M), names(Yo))[types == "binary"], collapse = ", "),
-                ")."), call. = FALSE)
+  mbin <- vapply(mts, `[[`, "", "type") == "binary"
+  if (ncol(M) > 1L && any(mbin))
+    stop(paste0("With several mediators, each mediator must be continuous for ",
+                "now (binary: ", paste(names(M)[mbin], collapse = ", "),
+                "). The outcomes may be binary."), call. = FALSE)
+  if (ncol(M) > 1L && any(types[-seq_len(ncol(M))] == "binary")) {
+    # A missing mediator is integrated over by a grid of points per missing
+    # mediator (R/mediation_mglm.R); with a binary outcome observed, four or
+    # more missing at once would need too many points.
+    yb <- types[-seq_len(ncol(M))] == "binary"
+    nmis <- rowSums(is.na(as.matrix(M)))
+    hasb <- rowSums(!is.na(as.matrix(Yo)[, yb, drop = FALSE])) > 0
+    if (any(nmis > 3L & hasb))
+      stop(sprintf(paste0("%d case(s) miss more than three mediators but have a ",
+                          "binary outcome; that integral is not supported. Drop ",
+                          "those cases or fit fewer mediators."),
+                   sum(nmis > 3L & hasb)), call. = FALSE)
+  }
   if (ncol(M) > 1L) {
     # Two copies of one mediator (or one a rescaling of the other) leave the
     # mediators' covariance singular: no split between them exists.

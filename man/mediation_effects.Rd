@@ -128,6 +128,11 @@ coefficients along it (Hayes, 2018), and the chain's slopes \eqn{h} are
 printed with their standard errors. Both splits come from the same fitted
 model (see \code{\link[=add_outcome]{add_outcome()}}): they answer different questions about it.
 Each part uses class \eqn{k}'s slopes, so the parts add up to TNIE.
+A binary outcome's five effects are contrasts of \eqn{Q(k, r)} as above,
+where its linear predictor \eqn{b_k'M} is normal under class \eqn{r}'s
+mediators, so \eqn{Q(k, r)} is one 40-point Gauss-Hermite integral. Its
+TNIE is not split by mediator: through a logistic link the parts do not
+add up to it on any scale. The serial slopes are still printed.
 
 \strong{The class as the mediator.} With \code{exposure = "x"} the exposure is a
 variable \code{x} that predicts class membership (\code{predictors}) and also enters

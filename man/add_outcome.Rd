@@ -178,7 +178,7 @@ which on a transition model makes them much too narrow; prefer BCH or
 \item{mediators}{The mediator, or mediators, through which the classes
 may act on \code{outcome}: a vector, a data frame or matrix of several, or a
 formula naming columns of \code{data}. One mediator may be continuous or
-binary; several must be continuous (as must the outcomes then). The
+binary; several must be continuous (the outcomes may be binary). The
 model is then class → mediator(s) → outcome, estimated in one step-3
 model; see "Mediation" below. \code{outcome} may name several outcomes.
 With several mediators, their order is the order of a serial chain in
@@ -255,6 +255,13 @@ with class-specific means and a shared covariance matrix, and they have
 the same fit. The choice only changes how \code{\link[=mediation_effects]{mediation_effects()}} splits the
 indirect effect into paths (its \code{structure} argument). Missing mediators
 and outcomes are handled by full-information maximum likelihood as above.
+A binary outcome takes the logistic regression above on all the
+mediators. A case missing some mediators is still kept: they are
+integrated out over their normal distribution given what the case has,
+exactly when it has no binary outcome and otherwise by Gauss-Hermite
+quadrature (40, 15 or 8 points per missing mediator for one, two or
+three of them; a case missing more than three with a binary outcome is
+refused).
 }
 
 \section{Missing covariates}{
