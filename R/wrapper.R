@@ -2494,17 +2494,24 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
   tests <- NULL
   if (identical(mp$mediator_slopes, "class_specific")) {
     K <- mp$n_components
+    mn <- mp$names$mediator
     for (y in mp$names$outcomes %||% character(0)) {
-      pos <- which(startsWith(lab, paste0(y, " ON ", mp$names$mediator, ": Class")))
-      if (length(pos) != K) next
-      R  <- cbind(-1, diag(K - 1L))
+      # Every mediator's slope equal across classes, jointly: (K - 1) per mediator.
+      pos <- lapply(mn, function(m)
+        which(startsWith(lab, paste0(y, " ON ", m, ": Class"))))
+      if (any(lengths(pos) != K)) next
+      R1 <- cbind(-1, diag(K - 1L))
+      R  <- kronecker(diag(length(mn)), R1)
+      pos <- unlist(pos)
       d  <- R %*% th[pos]
+      df <- nrow(R)
       Wv <- tryCatch(as.numeric(t(d) %*% solve(R %*% Vb[pos, pos] %*% t(R)) %*% d),
                      error = function(e) NA_real_)
-      pv <- stats::pchisq(Wv, K - 1L, lower.tail = FALSE)
-      cat(sprintf("  Wald test, %s's slope on %s equal across classes: chi^2(%d) = %.2f, p%s\n",
-                  y, mp$names$mediator, K - 1L, Wv, .fmt_pval(pv)))
-      tests <- rbind(tests, data.frame(outcome = y, chi2 = Wv, df = K - 1L, p = pv))
+      pv <- stats::pchisq(Wv, df, lower.tail = FALSE)
+      cat(sprintf("  Wald test, %s's slope%s on %s equal across classes: chi^2(%d) = %.2f, p%s\n",
+                  y, if (length(mn) > 1L) "s" else "", paste(mn, collapse = ", "),
+                  df, Wv, .fmt_pval(pv)))
+      tests <- rbind(tests, data.frame(outcome = y, chi2 = Wv, df = df, p = pv))
     }
   }
   cat("  Direct and indirect effects: mediation_effects().\n")

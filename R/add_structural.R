@@ -674,11 +674,14 @@ add_covariates <- function(fit, predictors,
 #'   outcome's standard errors treat these classes as known (see `se`),
 #'   which on a transition model makes them much too narrow; prefer BCH or
 #'   `steps = 2`.
-#' @param mediators One mediator through which the classes may act on
-#'   `outcome`: a vector, or a formula naming a column of `data`, continuous
-#'   or binary. The model is then class → mediator → outcome, estimated in
-#'   one step-3 model; see "Mediation" below. `outcome` may name several
-#'   outcomes, each continuous or binary.
+#' @param mediators The mediator, or mediators, through which the classes
+#'   may act on `outcome`: a vector, a data frame or matrix of several, or a
+#'   formula naming columns of `data`. One mediator may be continuous or
+#'   binary; several must be continuous (as must the outcomes then). The
+#'   model is then class → mediator(s) → outcome, estimated in one step-3
+#'   model; see "Mediation" below. `outcome` may name several outcomes.
+#'   With several mediators, their order is the order of a serial chain in
+#'   [mediation_effects()]`(structure = "serial")`.
 #' @param mediator_type With `mediators`: `"auto"` (default), `"continuous"`
 #'   or `"binary"`. Under `"auto"` a mediator with exactly two distinct values
 #'   (a 0/1 or two-valued number, a logical, or a two-level factor) is
@@ -688,8 +691,8 @@ add_covariates <- function(fit, predictors,
 #'   variable is coded 1 for its larger value, `TRUE` or its second factor
 #'   level. Variables with more than two categories are not yet available
 #'   as mediators or outcomes here.
-#' @param mediator_slopes With `mediators`: whether each outcome's slope on
-#'   the mediator is `"pooled"` (default; one slope shared by the classes) or
+#' @param mediator_slopes With `mediators`: whether each outcome's slopes on
+#'   the mediators are `"pooled"` (default; one slope shared by the classes) or
 #'   `"class_specific"` (one per class: the class changes how the mediator
 #'   acts as well as its level). [summary()] tests whether class-specific
 #'   slopes are equal.
@@ -720,6 +723,21 @@ add_covariates <- function(fit, predictors,
 #' binary mediator is summed over its two values, and a continuous one is
 #' integrated out, exactly for the continuous outcomes and by 40-point
 #' Gauss-Hermite quadrature for the binary ones. The logits carry no prior.
+#'
+#' **Several mediators.** Each continuous mediator has its own mean per class
+#' and its own covariate slopes, the mediators' residuals are correlated
+#' (one covariance matrix shared by the classes), and each outcome has a
+#' slope on every mediator:
+#' \deqn{M_p = a_{pk} + g_p'z + e_p, \quad
+#'   Y_j = c_{jk} + \sum_p b_{jp} M_p + d_j'z + e_j.}
+#' Letting the mediators' residuals correlate ("parallel" mediators) and
+#' letting each mediator depend on the earlier ones ("serial" mediators,
+#' \eqn{M_2 = a^*_{2k} + h_{21} M_1 + \ldots}) are two ways of writing the
+#' same model: both say that within a class the mediators are jointly normal
+#' with class-specific means and a shared covariance matrix, and they have
+#' the same fit. The choice only changes how [mediation_effects()] splits the
+#' indirect effect into paths (its `structure` argument). Missing mediators
+#' and outcomes are handled by full-information maximum likelihood as above.
 #'
 #' @section Missing covariates:
 #' Under `"listwise"` a case missing a covariate of the outcome, or a class
@@ -1111,16 +1129,15 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     x
   }
   M <- num_cols(mediators, mediators_expr, "mediators", "mediator")
-  if (ncol(M) != 1L)
-    stop(sprintf("One mediator for now; %d were named (%s).",
-                 ncol(M), paste(names(M), collapse = ", ")), call. = FALSE)
+  if (anyDuplicated(names(M)))
+    stop("Each mediator needs its own name.", call. = FALSE)
   Yo <- num_cols(outcome, outcome_expr, "outcome", "outcome")
   n_rows <- nrow(as.matrix(fit$data))
   if (nrow(M) != n_rows || nrow(Yo) != n_rows)
     stop(sprintf(paste0("`mediators` and `outcome` need one value per case of ",
                         "the fitted model (%d)."), n_rows), call. = FALSE)
   if (any(names(Yo) %in% names(M)))
-    stop("The mediator cannot also be an outcome.", call. = FALSE)
+    stop("A mediator cannot also be an outcome.", call. = FALSE)
 
   Zc <- if (!is.null(covariates))
     prepare_covariates(.as_named_covariates(covariates, cov_expr, "covariate"))
@@ -1150,24 +1167,44 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   # Each variable continuous or binary (recoded 0/1).
   ytype <- switch(outcome_type, categorical = "binary", continuous = "continuous",
                   "auto")
-  mt <- .mediation_var(M[[1L]], names(M), mediator_type, "mediators")
+  mts <- lapply(seq_along(M), function(p)
+    .mediation_var(M[[p]], names(M)[p], mediator_type, "mediators"))
   yt <- lapply(seq_along(Yo), function(j)
     .mediation_var(Yo[[j]], names(Yo)[j], ytype, "outcome"))
-  types <- c(mt$type, vapply(yt, `[[`, "", "type"))
-  auto_bin <- c(mediator_type == "auto" && mt$type == "binary",
+  types <- c(vapply(mts, `[[`, "", "type"), vapply(yt, `[[`, "", "type"))
+  if (ncol(M) > 1L && any(types == "binary"))
+    stop(paste0("With several mediators, the mediators and outcomes must be ",
+                "continuous for now (binary: ",
+                paste(c(names(M), names(Yo))[types == "binary"], collapse = ", "),
+                ")."), call. = FALSE)
+  if (ncol(M) > 1L) {
+    # Two copies of one mediator (or one a rescaling of the other) leave the
+    # mediators' covariance singular: no split between them exists.
+    R <- suppressWarnings(stats::cor(as.matrix(M), use = "pairwise.complete.obs"))
+    R[is.na(R)] <- 0; diag(R) <- 0
+    if (any(abs(R) > 1 - 1e-8)) {
+      ij <- which(abs(R) > 1 - 1e-8, arr.ind = TRUE)[1L, ]
+      stop(sprintf(paste0("Mediators %s and %s are perfectly correlated, so their ",
+                          "effects cannot be told apart. Keep one."),
+                   names(M)[ij[2L]], names(M)[ij[1L]]), call. = FALSE)
+    }
+  }
+  auto_bin <- c(mediator_type == "auto" & vapply(mts, `[[`, "", "type") == "binary",
                 ytype == "auto" & vapply(yt, `[[`, "", "type") == "binary")
   if (any(auto_bin))
     message(sprintf(paste0("Treated as binary: %s (set `mediator_type` or ",
                            "`outcome_type` to override)."),
                     paste(c(names(M), names(Yo))[auto_bin], collapse = ", ")))
-  dep <- cbind(mt$x, do.call(cbind, lapply(yt, `[[`, "x")))
+  dep <- cbind(do.call(cbind, lapply(mts, `[[`, "x")),
+               do.call(cbind, lapply(yt, `[[`, "x")))
   colnames(dep) <- c(names(M), names(Yo))
   n_z <- if (is.null(Zc)) 0L else ncol(as.matrix(Zc))
   blocks <- list(
     predictor = list(model = "predict_class", n_columns = ncol(Z),
                      intercept = !is.null(predictors)),
     mediation = list(model = "mediation_path", n_columns = ncol(dep) + n_z,
-                     n_outcomes = ncol(Yo), mediator_slopes = mediator_slopes,
+                     n_outcomes = ncol(Yo), n_mediators = ncol(M),
+                     mediator_slopes = mediator_slopes,
                      types = ifelse(types == "binary", "binary", "gaussian")))
   Y_use <- .cbind_covariates(Z, dep, Zc)
   Y_use <- .align_structural_rows(Y_use, fit, "outcome")
@@ -1189,7 +1226,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   mp$zsample <- list(Z = if (n_z) Zf[w > 0, , drop = FALSE]
                          else matrix(0, sum(w > 0), 0L),
                      w = w[w > 0])
-  mp$coding <- c(list(mt$coding), lapply(yt, `[[`, "coding"))
+  mp$coding <- c(lapply(mts, `[[`, "coding"), lapply(yt, `[[`, "coding"))
   names(mp$coding) <- c(names(M), names(Yo))
   out$sm$models$mediation <- mp
   out

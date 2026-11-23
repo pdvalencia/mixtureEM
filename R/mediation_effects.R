@@ -56,6 +56,22 @@
 #' differ. The first is the effect for a case with average covariates; the
 #' second is the effect in the population the sample represents.
 #'
+#' **Several mediators.** With continuous mediators \eqn{M_1, \ldots, M_P}
+#' the five effects above use all the mediators at once (TNIE is the change
+#' from moving every mediator to class \eqn{k}'s level, in class \eqn{k}),
+#' and the rows `IND(...)` split TNIE into parts that add up to it, each with
+#' its own standard error. With `structure = "parallel"` there is one part per
+#' mediator, \eqn{b_{kp}(\mu_{pk} - \mu_{pr})}: the outcome's slope on that
+#' mediator times how far the class moves it. With `structure = "serial"`
+#' the mediators form a chain in the order given, each regressed on the
+#' earlier ones (\eqn{M_2 = a^*_{2k} + h_{21} M_1 + \ldots}); a path such
+#' as class \eqn{\to M_1 \to M_2 \to Y} contributes
+#' \eqn{(a^*_{1k} - a^*_{1r})\, h_{21}\, b_{k2}}, the product of the
+#' coefficients along it (Hayes, 2018), and the chain's slopes \eqn{h} are
+#' printed with their standard errors. Both splits come from the same fitted
+#' model (see [add_outcome()]): they answer different questions about it.
+#' Each part uses class \eqn{k}'s slopes, so the parts add up to TNIE.
+#'
 #' The standard errors are the delta method on the step-3 covariance of
 #' every path at once (the class sizes, the mediator's and the outcomes'
 #' equations), so they carry the covariance between the class-to-mediator
@@ -76,6 +92,11 @@
 #'   covariate means of the step-3 sample; `"average"` averages every case's
 #'   effect over that sample. The two agree when the mediator and the outcome
 #'   are continuous.
+#' @param structure With several mediators: how the indirect effect is split.
+#'   `"parallel"` (default) gives one indirect effect per mediator;
+#'   `"serial"` reads the mediators as a chain in the order they were given
+#'   to [add_outcome()] and gives one indirect effect per path along it. The
+#'   fitted model is the same either way; see "Several mediators".
 #'
 #' @return A data frame with one row per outcome, comparison and effect:
 #'   `outcome`, `comparison`, `effect`, `estimate`, `se`, `z`, `p`, `lower`,
@@ -101,6 +122,9 @@
 #' \emph{Multivariate Behavioral Research}, \emph{59}(4), 818–840.
 #' \doi{10.1080/00273171.2024.2335394}
 #'
+#' Hayes, A. F. (2018). \emph{Introduction to mediation, moderation, and
+#' conditional process analysis} (2nd ed.). Guilford Press.
+#'
 #' Muthén, B., & Asparouhov, T. (2015). Causal effects in mediation
 #' modeling: An introduction with applications to latent variables.
 #' \emph{Structural Equation Modeling}, \emph{22}(1), 12–23.
@@ -122,9 +146,11 @@
 #' @export
 mediation_effects <- function(fit, reference = 1, level = 0.95,
                               scale = c("difference", "ratio", "odds_ratio"),
-                              covariates_at = c("means", "average")) {
+                              covariates_at = c("means", "average"),
+                              structure = c("parallel", "serial")) {
   scale <- match.arg(scale)
   covariates_at <- match.arg(covariates_at)
+  structure <- match.arg(structure)
   sm <- fit$sm
   j  <- if (inherits(sm, "nested"))
     which(vapply(sm$models, inherits, logical(1), "mediation_path")) else integer(0)
@@ -158,6 +184,11 @@ mediation_effects <- function(fit, reference = 1, level = 0.95,
     wr <- mp$zsample$w %||% 1
     wr <- rep_len(wr, nrow(Zr)) / sum(rep_len(wr, nrow(Zr)))
   }
+  if (inherits(mp, "mediation_multi"))
+    return(.mm_effects_table(mp, th, Vb, reference, level, structure, Zr, wr,
+                             out_names, covariates_at))
+  if (structure == "serial")
+    stop("`structure = \"serial\"` needs several mediators.", call. = FALSE)
   sc <- ifelse(ybin, scale, "difference")
   enames <- c("TE", "PNDE", "TNIE", "TNDE", "PNIE")
 
@@ -207,6 +238,51 @@ mediation_effects <- function(fit, reference = 1, level = 0.95,
   res
 }
 
+# mediation_effects() for several continuous mediators (R/mediation_multi.R):
+# the five contrasts plus the indirect effect split by mediator or by path,
+# and, for a serial chain, each mediator's slopes on the earlier ones.
+.mm_effects_table <- function(mp, th, Vb, reference, level, structure, Zr, wr,
+                              out_names, covariates_at) {
+  K <- mp$n_components; D <- mp$n_outcomes
+  mn <- mp$names$mediator %||% paste0("M", seq_len(mp$n_mediators))
+  lab <- .mm_effect_names(mn, structure)
+  wr <- rep_len(wr, max(nrow(Zr), 1L)); wr <- wr / sum(wr)
+  eff <- function(t) .mm_effects(.mp_unpack(mp, t)$parameters, reference,
+                                 structure, Zr, wr, mn)
+  est <- eff(th)
+  h   <- 1e-6 * pmax(1, abs(th))
+  J   <- vapply(seq_along(th), function(i) {
+    e <- replace(numeric(length(th)), i, h[i])
+    (eff(th + e) - eff(th - e)) / (2 * h[i])
+  }, numeric(length(est)))
+  J   <- matrix(J, length(est))
+  se  <- sqrt(pmax(diag(J %*% Vb %*% t(J)), 0))
+  zc  <- stats::qnorm(1 - (1 - level) / 2)
+  others <- setdiff(seq_len(K), reference)
+  enames <- c("TE", "PNDE", "TNIE", "TNDE", "PNIE", lab$ind)
+  ne <- length(enames); n_o <- length(others)
+  i_eff <- seq_len(ne * n_o * D)
+  mk <- function(i) data.frame(estimate = est[i], se = se[i], z = est[i] / se[i],
+                               p = 2 * stats::pnorm(-abs(est[i] / se[i])),
+                               lower = est[i] - zc * se[i], upper = est[i] + zc * se[i])
+  res <- cbind(data.frame(
+    outcome    = rep(out_names, each = ne * n_o),
+    comparison = rep(rep(sprintf("Class %d vs %d", others, reference), each = ne), D),
+    effect     = rep(enames, n_o * D), stringsAsFactors = FALSE), mk(i_eff))
+  if (length(lab$h))
+    attr(res, "serial_slopes") <- cbind(data.frame(path = lab$h, stringsAsFactors = FALSE),
+                                        mk(length(i_eff) + seq_along(lab$h)))
+  attr(res, "level") <- level
+  attr(res, "mediator") <- paste(mn, collapse = ", ")
+  attr(res, "structure") <- structure
+  attr(res, "zbar") <- mp$zbar %||% numeric(0)
+  attr(res, "scale") <- stats::setNames(rep("difference", D), out_names)
+  attr(res, "covariates_at") <- covariates_at
+  attr(res, "binary") <- c(mediator = FALSE, stats::setNames(rep(FALSE, D), out_names))
+  class(res) <- c("mediation_effects", "data.frame")
+  res
+}
+
 # Q(k, r) = E[Y_j(k, M(r))] for each row of `Zr`: outcome model of class k,
 # mediator distributed as in class r, at those covariates.
 .med_Q <- function(p, mbin, ybin, j, k, r, Zr) {
@@ -251,5 +327,17 @@ print.mediation_effects <- function(x, digits = 3, ...) {
   if (length(sc) && any(sc != "difference"))
     cat("Ratios: TE = PNDE x TNIE = TNDE x PNIE; differences add. See ?mediation_effects.\n")
   else cat("TE = PNDE + TNIE = TNDE + PNIE. See ?mediation_effects.\n")
+  if (any(startsWith(x$effect, "IND(")))
+    cat(sprintf("The IND rows split TNIE by %s.\n",
+                if (identical(attr(x, "structure"), "serial"))
+                  "path along the chain of mediators, in the order given"
+                else "mediator"))
+  sl <- attr(x, "serial_slopes")
+  if (!is.null(sl)) {
+    cat("Serial chain, each mediator on the earlier ones (shared by the classes):\n")
+    for (i in seq_len(nrow(sl)))
+      cat(sprintf("  %s: %.*f (SE %.*f, p %s)\n", sl$path[i], digits, sl$estimate[i],
+                  digits, sl$se[i], format.pval(sl$p[i], digits = 2, eps = 1e-4)))
+  }
   invisible(x)
 }

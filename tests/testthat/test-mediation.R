@@ -119,8 +119,8 @@ test_that("class-specific slopes are tested in summary()", {
 
 test_that("mediators refuses what it does not fit yet", {
   d <- med_fixture(n = 200)
-  expect_error(add_outcome(d$fit, d$Y$y1, mediators = cbind(a = d$m, b = d$m)),
-               "One mediator")
+  expect_error(add_outcome(d$fit, d$Y$y1, mediators = cbind(a = d$m, b = 2 * d$m)),
+               "perfectly correlated")
   expect_error(add_outcome(d$fit, cut(d$Y$y1, 3), mediators = d$m),
                "3 categories")
   expect_error(add_outcome(d$fit, d$Y$y1, mediators = d$m, steps = 2),

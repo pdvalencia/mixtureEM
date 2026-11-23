@@ -9,7 +9,8 @@ mediation_effects(
   reference = 1,
   level = 0.95,
   scale = c("difference", "ratio", "odds_ratio"),
-  covariates_at = c("means", "average")
+  covariates_at = c("means", "average"),
+  structure = c("parallel", "serial")
 )
 }
 \arguments{
@@ -27,6 +28,12 @@ outcome's effects are always differences.}
 covariate means of the step-3 sample; \code{"average"} averages every case's
 effect over that sample. The two agree when the mediator and the outcome
 are continuous.}
+
+\item{structure}{With several mediators: how the indirect effect is split.
+\code{"parallel"} (default) gives one indirect effect per mediator;
+\code{"serial"} reads the mediators as a chain in the order they were given
+to \code{\link[=add_outcome]{add_outcome()}} and gives one indirect effect per path along it. The
+fitted model is the same either way; see "Several mediators".}
 }
 \value{
 A data frame with one row per outcome, comparison and effect:
@@ -87,6 +94,22 @@ covariates, so the effect at the covariate means (\code{covariates_at = "means"}
 differ. The first is the effect for a case with average covariates; the
 second is the effect in the population the sample represents.
 
+\strong{Several mediators.} With continuous mediators \eqn{M_1, \ldots, M_P}
+the five effects above use all the mediators at once (TNIE is the change
+from moving every mediator to class \eqn{k}'s level, in class \eqn{k}),
+and the rows \code{IND(...)} split TNIE into parts that add up to it, each with
+its own standard error. With \code{structure = "parallel"} there is one part per
+mediator, \eqn{b_{kp}(\mu_{pk} - \mu_{pr})}: the outcome's slope on that
+mediator times how far the class moves it. With \code{structure = "serial"}
+the mediators form a chain in the order given, each regressed on the
+earlier ones (\eqn{M_2 = a^*_{2k} + h_{21} M_1 + \ldots}); a path such
+as class \eqn{\to M_1 \to M_2 \to Y} contributes
+\eqn{(a^*_{1k} - a^*_{1r})\, h_{21}\, b_{k2}}, the product of the
+coefficients along it (Hayes, 2018), and the chain's slopes \eqn{h} are
+printed with their standard errors. Both splits come from the same fitted
+model (see \code{\link[=add_outcome]{add_outcome()}}): they answer different questions about it.
+Each part uses class \eqn{k}'s slopes, so the parts add up to TNIE.
+
 The standard errors are the delta method on the step-3 covariance of
 every path at once (the class sizes, the mediator's and the outcomes'
 equations), so they carry the covariance between the class-to-mediator
@@ -128,6 +151,9 @@ Hammerton, G., Heron, J., Lewis, K., Tilling, K., & Vansteelandt, S.
 (2024). Counterfactual mediation analysis with a latent class exposure.
 \emph{Multivariate Behavioral Research}, \emph{59}(4), 818–840.
 \doi{10.1080/00273171.2024.2335394}
+
+Hayes, A. F. (2018). \emph{Introduction to mediation, moderation, and
+conditional process analysis} (2nd ed.). Guilford Press.
 
 Muthén, B., & Asparouhov, T. (2015). Causal effects in mediation
 modeling: An introduction with applications to latent variables.

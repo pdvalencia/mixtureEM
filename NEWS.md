@@ -58,6 +58,39 @@
   separation, the mediator and outcomes partly missing), the effects' 95%
   intervals covered the true values 91-100% of the time (mean 95.6%).
 
+## Several mediators, parallel or serial
+
+* `add_outcome(mediators = )` now takes several continuous mediators (a
+  data frame, a matrix, or a formula naming columns of `data`). Each has
+  its own mean per class and its own covariate slopes, their residuals are
+  correlated, and every outcome has a slope on every mediator, pooled or
+  per class (`mediator_slopes`). Missing mediators and outcomes are kept by
+  full-information maximum likelihood, as with one mediator. `summary()`
+  tests, per outcome, whether its slopes on all the mediators are equal
+  across classes.
+* `mediation_effects(structure = )` splits the indirect effect. Under
+  `"parallel"` (the default) there is one indirect effect per mediator;
+  under `"serial"` the mediators are a chain in the order given, each
+  regressed on the earlier ones, and there is one indirect effect per path
+  along the chain (for two mediators: through the first, through the
+  second, and through the first and then the second), with the chain's
+  slopes printed. Correlated mediators and a chain of mediators are the
+  same model with the same fit, written two ways, so `structure` changes
+  only the split; the parts add up to TNIE either way.
+* On seven simulated sets (two and three mediators, pooled and
+  class-specific slopes, two outcomes, three classes, an 8% class, weak
+  separation, strongly correlated mediators, 9-13% of the mediators
+  missing) the log-likelihood, estimates, standard errors and
+  every effect agree with a direct maximisation of the same likelihood to
+  1.3e-6 or better (BCH standard errors carry the factor sqrt(n/(n-1))). In
+  100 simulated samples per condition (500 to 2,000 cases, weak separation,
+  missing mediators and outcome, a strong serial path), the 95% intervals
+  of the effects, the path effects and the chain's slope covered the true
+  values 89-99% of the time (mean 94.8%).
+* Several mediators must be continuous, as must the outcomes then; a binary
+  one is refused for now. Mediators that are perfectly correlated are
+  refused with a message. Fits with one mediator do not change.
+
 ## The class as a mediator: class-specific effects beside class predictors
 
 * `add_outcome(predictors = , covariates = , slopes = "class_specific")`

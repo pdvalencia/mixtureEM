@@ -175,14 +175,17 @@ outcome's standard errors treat these classes as known (see \code{se}),
 which on a transition model makes them much too narrow; prefer BCH or
 \code{steps = 2}.}
 
-\item{mediators}{One mediator through which the classes may act on
-\code{outcome}: a vector, or a formula naming a column of \code{data}, continuous
-or binary. The model is then class → mediator → outcome, estimated in
-one step-3 model; see "Mediation" below. \code{outcome} may name several
-outcomes, each continuous or binary.}
+\item{mediators}{The mediator, or mediators, through which the classes
+may act on \code{outcome}: a vector, a data frame or matrix of several, or a
+formula naming columns of \code{data}. One mediator may be continuous or
+binary; several must be continuous (as must the outcomes then). The
+model is then class → mediator(s) → outcome, estimated in one step-3
+model; see "Mediation" below. \code{outcome} may name several outcomes.
+With several mediators, their order is the order of a serial chain in
+\code{\link[=mediation_effects]{mediation_effects()}}\code{(structure = "serial")}.}
 
-\item{mediator_slopes}{With \code{mediators}: whether each outcome's slope on
-the mediator is \code{"pooled"} (default; one slope shared by the classes) or
+\item{mediator_slopes}{With \code{mediators}: whether each outcome's slopes on
+the mediators are \code{"pooled"} (default; one slope shared by the classes) or
 \code{"class_specific"} (one per class: the class changes how the mediator
 acts as well as its level). \code{\link[=summary]{summary()}} tests whether class-specific
 slopes are equal.}
@@ -237,6 +240,21 @@ their correlated residuals. A case missing the mediator is still kept: a
 binary mediator is summed over its two values, and a continuous one is
 integrated out, exactly for the continuous outcomes and by 40-point
 Gauss-Hermite quadrature for the binary ones. The logits carry no prior.
+
+\strong{Several mediators.} Each continuous mediator has its own mean per class
+and its own covariate slopes, the mediators' residuals are correlated
+(one covariance matrix shared by the classes), and each outcome has a
+slope on every mediator:
+\deqn{M_p = a_{pk} + g_p'z + e_p, \quad
+  Y_j = c_{jk} + \sum_p b_{jp} M_p + d_j'z + e_j.}
+Letting the mediators' residuals correlate ("parallel" mediators) and
+letting each mediator depend on the earlier ones ("serial" mediators,
+\eqn{M_2 = a^*_{2k} + h_{21} M_1 + \ldots}) are two ways of writing the
+same model: both say that within a class the mediators are jointly normal
+with class-specific means and a shared covariance matrix, and they have
+the same fit. The choice only changes how \code{\link[=mediation_effects]{mediation_effects()}} splits the
+indirect effect into paths (its \code{structure} argument). Missing mediators
+and outcomes are handled by full-information maximum likelihood as above.
 }
 
 \section{Missing covariates}{

@@ -242,7 +242,7 @@
     unlist(lapply(engine, function(b) {
       idx   <- start + seq_len(b$n_columns)
       start <<- start + b$n_columns
-      one(b$model, idx, (b$n_outcomes %||% 0L) + 1L)
+      one(b$model, idx, (b$n_outcomes %||% 0L) + (b$n_mediators %||% 1L))
     }))
   } else one(engine, seq_len(ncol(Y)))
   if (length(cols)) as.integer(cols) else NULL
