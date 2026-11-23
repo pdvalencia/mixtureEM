@@ -10,7 +10,9 @@ mediation_effects(
   level = 0.95,
   scale = c("difference", "ratio", "odds_ratio"),
   covariates_at = c("means", "average"),
-  structure = c("parallel", "serial")
+  structure = c("parallel", "serial"),
+  exposure = NULL,
+  values = NULL
 )
 }
 \arguments{
@@ -34,6 +36,15 @@ are continuous.}
 \code{"serial"} reads the mediators as a chain in the order they were given
 to \code{\link[=add_outcome]{add_outcome()}} and gives one indirect effect per path along it. The
 fitted model is the same either way; see "Several mediators".}
+
+\item{exposure}{For the class as the mediator: the name of the predictor
+of class membership whose effect the classes carry (it must also be a
+covariate of the outcome for a direct effect). See "The class as the
+mediator". \code{reference} and \code{structure} do not apply.}
+
+\item{values}{With \code{exposure}: its reference and target values, two
+numbers. Default: a binary exposure's two values, otherwise its mean and
+one standard deviation above it in the step-3 sample.}
 }
 \value{
 A data frame with one row per outcome, comparison and effect:
@@ -45,6 +56,10 @@ For a model fitted with \code{\link[=add_outcome]{add_outcome()}}\verb{(mediator
 difference that belonging to one class rather than another makes to each
 distal outcome into the part carried by the mediator (the indirect effect)
 and the rest (the direct effect), with delta-method standard errors.
+
+With \code{exposure}, for a model fitted with \code{\link[=add_outcome]{add_outcome()}}\verb{(predictors = x, covariates = x)}, the class is the mediator instead: the effect of \code{x}
+on each outcome is split into the part that runs through changing which
+class people are in and the part that does not.
 }
 \details{
 Write \eqn{\mu_j = a_j + g'\bar z} for the mean mediator in class \eqn{j}
@@ -109,6 +124,28 @@ coefficients along it (Hayes, 2018), and the chain's slopes \eqn{h} are
 printed with their standard errors. Both splits come from the same fitted
 model (see \code{\link[=add_outcome]{add_outcome()}}): they answer different questions about it.
 Each part uses class \eqn{k}'s slopes, so the parts add up to TNIE.
+
+\strong{The class as the mediator.} With \code{exposure = "x"} the exposure is a
+variable \code{x} that predicts class membership (\code{predictors}) and also enters
+the outcome model (\code{covariates}, usually with \code{slopes = "class_specific"}),
+and the class carries part of its effect: \code{x} moves people between
+classes, and the classes differ in their outcomes. Write
+\eqn{Q(a, b) = \sum_k P(k \mid x_b)\, E[Y \mid k, x_a]} for the mean
+outcome when the outcome model is set at exposure value \eqn{x_a} and
+the class sizes at \eqn{x_b}. Comparing \eqn{x_1} with \eqn{x_0}, TE =
+\eqn{Q(1,1) - Q(0,0)}, PNDE = \eqn{Q(1,0) - Q(0,0)} (the classes kept as
+they are at \eqn{x_0}), TNIE = \eqn{Q(1,1) - Q(1,0)} (only the classes
+move), TNDE = \eqn{Q(1,1) - Q(0,1)} and PNIE = \eqn{Q(0,1) - Q(0,0)}
+(Muthén & Asparouhov, 2015; VanderWeele, 2015). For a categorical
+outcome \eqn{E[Y \mid k, x]} is the probability of a category: the
+second one for a binary outcome, each one otherwise. Other predictors and
+covariates are held at their step-3 means (\code{covariates_at = "means"})
+or averaged over (\code{"average"}). The exposure's two values are \code{values};
+by default the two values of a binary exposure, and otherwise its mean
+and one standard deviation above it. The causal reading needs the
+classes to be measured after the exposure; with a randomised exposure
+and classes measured before it, the class-specific slopes are the effects
+of interest instead (see "The class as a mediator" in \code{\link[=add_outcome]{add_outcome()}}).
 
 The standard errors are the delta method on the step-3 covariance of
 every path at once (the class sizes, the mediator's and the outcomes'

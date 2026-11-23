@@ -6,6 +6,11 @@
 #' distal outcome into the part carried by the mediator (the indirect effect)
 #' and the rest (the direct effect), with delta-method standard errors.
 #'
+#' With `exposure`, for a model fitted with [add_outcome()]`(predictors = x,
+#' covariates = x)`, the class is the mediator instead: the effect of `x`
+#' on each outcome is split into the part that runs through changing which
+#' class people are in and the part that does not.
+#'
 #' @details
 #' Write \eqn{\mu_j = a_j + g'\bar z} for the mean mediator in class \eqn{j}
 #' at the covariate means \eqn{\bar z} of the step-3 sample, \eqn{c_j} for the
@@ -72,6 +77,28 @@
 #' model (see [add_outcome()]): they answer different questions about it.
 #' Each part uses class \eqn{k}'s slopes, so the parts add up to TNIE.
 #'
+#' **The class as the mediator.** With `exposure = "x"` the exposure is a
+#' variable `x` that predicts class membership (`predictors`) and also enters
+#' the outcome model (`covariates`, usually with `slopes = "class_specific"`),
+#' and the class carries part of its effect: `x` moves people between
+#' classes, and the classes differ in their outcomes. Write
+#' \eqn{Q(a, b) = \sum_k P(k \mid x_b)\, E[Y \mid k, x_a]} for the mean
+#' outcome when the outcome model is set at exposure value \eqn{x_a} and
+#' the class sizes at \eqn{x_b}. Comparing \eqn{x_1} with \eqn{x_0}, TE =
+#' \eqn{Q(1,1) - Q(0,0)}, PNDE = \eqn{Q(1,0) - Q(0,0)} (the classes kept as
+#' they are at \eqn{x_0}), TNIE = \eqn{Q(1,1) - Q(1,0)} (only the classes
+#' move), TNDE = \eqn{Q(1,1) - Q(0,1)} and PNIE = \eqn{Q(0,1) - Q(0,0)}
+#' (Muthén & Asparouhov, 2015; VanderWeele, 2015). For a categorical
+#' outcome \eqn{E[Y \mid k, x]} is the probability of a category: the
+#' second one for a binary outcome, each one otherwise. Other predictors and
+#' covariates are held at their step-3 means (`covariates_at = "means"`)
+#' or averaged over (`"average"`). The exposure's two values are `values`;
+#' by default the two values of a binary exposure, and otherwise its mean
+#' and one standard deviation above it. The causal reading needs the
+#' classes to be measured after the exposure; with a randomised exposure
+#' and classes measured before it, the class-specific slopes are the effects
+#' of interest instead (see "The class as a mediator" in [add_outcome()]).
+#'
 #' The standard errors are the delta method on the step-3 covariance of
 #' every path at once (the class sizes, the mediator's and the outcomes'
 #' equations), so they carry the covariance between the class-to-mediator
@@ -97,6 +124,14 @@
 #'   `"serial"` reads the mediators as a chain in the order they were given
 #'   to [add_outcome()] and gives one indirect effect per path along it. The
 #'   fitted model is the same either way; see "Several mediators".
+#'
+#' @param exposure For the class as the mediator: the name of the predictor
+#'   of class membership whose effect the classes carry (it must also be a
+#'   covariate of the outcome for a direct effect). See "The class as the
+#'   mediator". `reference` and `structure` do not apply.
+#' @param values With `exposure`: its reference and target values, two
+#'   numbers. Default: a binary exposure's two values, otherwise its mean and
+#'   one standard deviation above it in the step-3 sample.
 #'
 #' @return A data frame with one row per outcome, comparison and effect:
 #'   `outcome`, `comparison`, `effect`, `estimate`, `se`, `z`, `p`, `lower`,
@@ -147,24 +182,34 @@
 mediation_effects <- function(fit, reference = 1, level = 0.95,
                               scale = c("difference", "ratio", "odds_ratio"),
                               covariates_at = c("means", "average"),
-                              structure = c("parallel", "serial")) {
+                              structure = c("parallel", "serial"),
+                              exposure = NULL, values = NULL) {
   scale <- match.arg(scale)
   covariates_at <- match.arg(covariates_at)
   structure <- match.arg(structure)
+  if (!is.numeric(level) || length(level) != 1L || level <= 0 || level >= 1)
+    stop("`level` must be one number between 0 and 1.", call. = FALSE)
   sm <- fit$sm
   j  <- if (inherits(sm, "nested"))
     which(vapply(sm$models, inherits, logical(1), "mediation_path")) else integer(0)
+  if (!is.null(exposure)) {
+    if (length(j))
+      stop(paste0("`exposure` is for the class as the mediator; this fit has ",
+                  "a mediator of its own (drop `exposure`)."), call. = FALSE)
+    if (!is.character(exposure) || length(exposure) != 1L)
+      stop("`exposure` must be the name of one predictor.", call. = FALSE)
+    return(.cm_effects_table(fit, exposure, values, level, scale, covariates_at))
+  }
   if (!length(j))
     stop(paste0("`fit` has no mediator. Fit one with ",
-                "add_outcome(fit, outcome, mediators = ...)."), call. = FALSE)
+                "add_outcome(fit, outcome, mediators = ...), or name the ",
+                "`exposure` whose effect the classes carry."), call. = FALSE)
   mp <- sm$models[[j]]
   K  <- mp$n_components
   reference <- as.integer(reference)
   if (length(reference) != 1L || is.na(reference) || reference < 1L || reference > K)
     stop(sprintf("`reference` must be one class number between 1 and %d.", K),
          call. = FALSE)
-  if (!is.numeric(level) || length(level) != 1L || level <= 0 || level >= 1)
-    stop("`level` must be one number between 0 and 1.", call. = FALSE)
   V <- sm$parameters$vcov_joint
   if (is.null(V))
     stop("This fit kept no joint covariance, so the effects have no standard errors.",
@@ -306,8 +351,11 @@ mediation_effects <- function(fit, reference = 1, level = 0.95,
 print.mediation_effects <- function(x, digits = 3, ...) {
   at <- if (identical(attr(x, "covariates_at"), "average"))
     "averaged over the sample's covariates" else "covariates at their means"
-  cat(sprintf("Effects of class membership through %s (counterfactual; %s)\n",
-              attr(x, "mediator") %||% "the mediator", at))
+  if (!is.null(attr(x, "exposure")))
+    cat(sprintf("Effects of %s through class membership (counterfactual; %s)\n",
+                attr(x, "exposure"), at))
+  else cat(sprintf("Effects of class membership through %s (counterfactual; %s)\n",
+                   attr(x, "mediator") %||% "the mediator", at))
   sc <- attr(x, "scale")
   bin <- attr(x, "binary")
   if (length(bin) && any(bin[-1L])) {

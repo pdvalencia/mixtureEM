@@ -770,7 +770,9 @@ add_covariates <- function(fit, predictors,
 #' the classes are measured after treatment, the treatment can change who is
 #' in which class, and the class becomes a mediator; the class-specific slopes
 #' are then direct effects, and the class regression is the treatment's
-#' effect on the mediator.
+#' effect on the mediator. [mediation_effects()]`(exposure = "x")` then
+#' splits the treatment's effect on the outcome into the part that runs
+#' through the classes and the direct part.
 #'
 #' @section The outcome as a covariate of class membership:
 #' Lanza, Tan and Bray (2013) relate classes to a distal outcome differently:

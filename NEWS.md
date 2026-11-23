@@ -91,6 +91,25 @@
   one is refused for now. Mediators that are perfectly correlated are
   refused with a message. Fits with one mediator do not change.
 
+## The class as the mediator: direct and indirect effects of a predictor
+
+* `mediation_effects(exposure = "x")` splits the effect of a predictor of
+  class membership on the distal outcomes into the part that runs through
+  the classes (x changes which class people are in, and the classes differ
+  in their outcomes) and the direct part, for a model fitted with
+  `add_outcome(predictors = x, covariates = x)`. It reports the same five
+  counterfactual effects as with a mediator (TE, PNDE, TNIE, TNDE, PNIE),
+  for continuous outcomes and for each category's probability of a
+  categorical one (`scale = "ratio"` or `"odds_ratio"` as well), at the
+  covariate means or averaged over the sample. `values` sets the two
+  values of `x` compared; by default a binary exposure's two values, and
+  otherwise its mean and one standard deviation above it.
+* In 100 simulated samples per condition (continuous and binary exposures,
+  continuous and binary outcomes, 15% of the outcome missing, weak
+  separation, 500 to 2,000 cases), the 95% intervals covered the true
+  effects 92-98% of the time (mean 95.0%) under both ML and BCH. Nothing
+  that exists changes numerically.
+
 ## The class as a mediator: class-specific effects beside class predictors
 
 * `add_outcome(predictors = , covariates = , slopes = "class_specific")`
