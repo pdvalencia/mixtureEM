@@ -99,6 +99,26 @@
 #' and classes measured before it, the class-specific slopes are the effects
 #' of interest instead (see "The class as a mediator" in [add_outcome()]).
 #'
+#' **A latent mediator and a latent outcome.** For a fit from
+#' [link_models()] of two models with a covariate `x` in both
+#' `predictors_initial` and `predictors_transition`, the first model's
+#' classes are the mediator and the second model's classes the outcome:
+#' `x` changes which class of the first model people are in, which changes
+#' their chances of each class of the second, and `x` can also act on the
+#' second directly. Write \eqn{Q_j(a, b) = \sum_m P(C_1 = m \mid x_b)\,
+#' P(C_2 = j \mid C_1 = m, x_a)} for the probability of class \eqn{j} of the
+#' second model when its own regression is set at \eqn{x_a} and the first
+#' model's classes at \eqn{x_b}. The five effects are the contrasts above,
+#' one set per class \eqn{j}, on the probability scale (`scale = "ratio"` or
+#' `"odds_ratio"` for the others); TNIE is the change in that probability
+#' from moving people between the first model's classes alone. Because the
+#' probabilities of the second model's classes sum to one, each effect sums
+#' to zero over them. Without `x` in `predictors_transition` the model has no
+#' direct path and the direct effects are zero. Other covariates are held at
+#' their step-3 means or averaged over the cases, with the link's weights.
+#' The link has to be `association = "free"`; three or more linked models
+#' are not covered.
+#'
 #' The standard errors are the delta method on the step-3 covariance of
 #' every path at once (the class sizes, the mediator's and the outcomes'
 #' equations), so they carry the covariance between the class-to-mediator
@@ -109,7 +129,10 @@
 #' the exposure the class is not randomised, so the covariates should
 #' include what drives both the mediator and the outcome.
 #'
-#' @param fit A model returned by [add_outcome()] with `mediators`.
+#' @param fit A model returned by [add_outcome()] with `mediators` (or with
+#'   `predictors` and `covariates`, for `exposure`), or a fit from
+#'   [link_models()] of two models (see "A latent mediator and a latent
+#'   outcome"). On a link the standard errors follow the link's own `se`.
 #' @param reference The class the others are compared with. Default 1.
 #' @param level Confidence level of the intervals. Default 0.95.
 #' @param scale For a binary outcome: `"difference"` (default; risk
@@ -128,7 +151,8 @@
 #' @param exposure For the class as the mediator: the name of the predictor
 #'   of class membership whose effect the classes carry (it must also be a
 #'   covariate of the outcome for a direct effect). See "The class as the
-#'   mediator". `reference` and `structure` do not apply.
+#'   mediator". `reference` and `structure` do not apply. Required on a
+#'   [link_models()] fit, where it names a covariate in `predictors_initial`.
 #' @param values With `exposure`: its reference and target values, two
 #'   numbers. Default: a binary exposure's two values, otherwise its mean and
 #'   one standard deviation above it in the step-3 sample.
@@ -165,7 +189,7 @@
 #' \emph{Structural Equation Modeling}, \emph{22}(1), 12–23.
 #' \doi{10.1080/10705511.2014.935843}
 #'
-#' @seealso [add_outcome()] (argument `mediators`).
+#' @seealso [add_outcome()] (argument `mediators`), [link_models()].
 #'
 #' @examples
 #' set.seed(2)
@@ -189,6 +213,13 @@ mediation_effects <- function(fit, reference = 1, level = 0.95,
   structure <- match.arg(structure)
   if (!is.numeric(level) || length(level) != 1L || level <= 0 || level >= 1)
     stop("`level` must be one number between 0 and 1.", call. = FALSE)
+  if (inherits(fit, "linked_model")) {
+    if (!is.character(exposure) || length(exposure) != 1L)
+      stop(paste0("On a link_models() fit, name the `exposure`: a covariate in ",
+                  "predictors_initial (and predictors_transition) whose effect ",
+                  "on the second model's classes is split."), call. = FALSE)
+    return(.link_effects_table(fit, exposure, values, level, scale, covariates_at))
+  }
   sm <- fit$sm
   j  <- if (inherits(sm, "nested"))
     which(vapply(sm$models, inherits, logical(1), "mediation_path")) else integer(0)
@@ -351,7 +382,17 @@ mediation_effects <- function(fit, reference = 1, level = 0.95,
 print.mediation_effects <- function(x, digits = 3, ...) {
   at <- if (identical(attr(x, "covariates_at"), "average"))
     "averaged over the sample's covariates" else "covariates at their means"
-  if (!is.null(attr(x, "exposure")))
+  lk <- attr(x, "link")
+  if (!is.null(lk)) {
+    cat(sprintf("Effects of %s on %s's classes through %s's classes (counterfactual; %s)\n",
+                attr(x, "exposure"), lk[2L], lk[1L], at))
+    cat(sprintf("Each row is the probability of one %s class; %s.%s\n", lk[2L],
+                c(difference = "differences in probability", ratio = "risk ratios",
+                  odds_ratio = "odds ratios")[[attr(x, "scale")[[1L]]]],
+                if (isTRUE(attr(x, "direct"))) "" else
+                  sprintf(" %s is not in predictors_transition: no direct effect.",
+                          attr(x, "exposure"))))
+  } else if (!is.null(attr(x, "exposure")))
     cat(sprintf("Effects of %s through class membership (counterfactual; %s)\n",
                 attr(x, "exposure"), at))
   else cat(sprintf("Effects of class membership through %s (counterfactual; %s)\n",

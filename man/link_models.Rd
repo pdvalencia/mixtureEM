@@ -73,7 +73,11 @@ transition probabilities (\code{transitions}, one K_t x K_(t+1) matrix per pair
 of occasions, averaged over cases), each occasion's posterior class
 probabilities given the assigned classes (\code{posterior}), the
 classification-error tables (rows the assigned class, columns the true
-class) and the modal assignments.
+class), the modal assignments and the covariates as step 3 read them
+(\code{predictors}). With a covariate in both \code{predictors_initial} and
+\code{predictors_transition}, \code{\link[=mediation_effects]{mediation_effects()}}\verb{(link, exposure = )}
+splits its effect on the second model's classes into the part carried by
+the first model's classes and the rest.
 }
 \description{
 Relates the latent classes of two or more mixture models fitted on the same

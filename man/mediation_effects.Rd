@@ -16,7 +16,10 @@ mediation_effects(
 )
 }
 \arguments{
-\item{fit}{A model returned by \code{\link[=add_outcome]{add_outcome()}} with \code{mediators}.}
+\item{fit}{A model returned by \code{\link[=add_outcome]{add_outcome()}} with \code{mediators} (or with
+\code{predictors} and \code{covariates}, for \code{exposure}), or a fit from
+\code{\link[=link_models]{link_models()}} of two models (see "A latent mediator and a latent
+outcome"). On a link the standard errors follow the link's own \code{se}.}
 
 \item{reference}{The class the others are compared with. Default 1.}
 
@@ -40,7 +43,8 @@ fitted model is the same either way; see "Several mediators".}
 \item{exposure}{For the class as the mediator: the name of the predictor
 of class membership whose effect the classes carry (it must also be a
 covariate of the outcome for a direct effect). See "The class as the
-mediator". \code{reference} and \code{structure} do not apply.}
+mediator". \code{reference} and \code{structure} do not apply. Required on a
+\code{\link[=link_models]{link_models()}} fit, where it names a covariate in \code{predictors_initial}.}
 
 \item{values}{With \code{exposure}: its reference and target values, two
 numbers. Default: a binary exposure's two values, otherwise its mean and
@@ -147,6 +151,26 @@ classes to be measured after the exposure; with a randomised exposure
 and classes measured before it, the class-specific slopes are the effects
 of interest instead (see "The class as a mediator" in \code{\link[=add_outcome]{add_outcome()}}).
 
+\strong{A latent mediator and a latent outcome.} For a fit from
+\code{\link[=link_models]{link_models()}} of two models with a covariate \code{x} in both
+\code{predictors_initial} and \code{predictors_transition}, the first model's
+classes are the mediator and the second model's classes the outcome:
+\code{x} changes which class of the first model people are in, which changes
+their chances of each class of the second, and \code{x} can also act on the
+second directly. Write \eqn{Q_j(a, b) = \sum_m P(C_1 = m \mid x_b)\,
+P(C_2 = j \mid C_1 = m, x_a)} for the probability of class \eqn{j} of the
+second model when its own regression is set at \eqn{x_a} and the first
+model's classes at \eqn{x_b}. The five effects are the contrasts above,
+one set per class \eqn{j}, on the probability scale (\code{scale = "ratio"} or
+\code{"odds_ratio"} for the others); TNIE is the change in that probability
+from moving people between the first model's classes alone. Because the
+probabilities of the second model's classes sum to one, each effect sums
+to zero over them. Without \code{x} in \code{predictors_transition} the model has no
+direct path and the direct effects are zero. Other covariates are held at
+their step-3 means or averaged over the cases, with the link's weights.
+The link has to be \code{association = "free"}; three or more linked models
+are not covered.
+
 The standard errors are the delta method on the step-3 covariance of
 every path at once (the class sizes, the mediator's and the outcomes'
 equations), so they carry the covariance between the class-to-mediator
@@ -198,5 +222,5 @@ modeling: An introduction with applications to latent variables.
 \doi{10.1080/10705511.2014.935843}
 }
 \seealso{
-\code{\link[=add_outcome]{add_outcome()}} (argument \code{mediators}).
+\code{\link[=add_outcome]{add_outcome()}} (argument \code{mediators}), \code{\link[=link_models]{link_models()}}.
 }

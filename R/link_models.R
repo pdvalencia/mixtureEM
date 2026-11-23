@@ -106,7 +106,11 @@
 #'   of occasions, averaged over cases), each occasion's posterior class
 #'   probabilities given the assigned classes (`posterior`), the
 #'   classification-error tables (rows the assigned class, columns the true
-#'   class) and the modal assignments.
+#'   class), the modal assignments and the covariates as step 3 read them
+#'   (`predictors`). With a covariate in both `predictors_initial` and
+#'   `predictors_transition`, [mediation_effects()]`(link, exposure = )`
+#'   splits its effect on the second model's classes into the part carried by
+#'   the first model's classes and the rest.
 #'
 #' @references
 #' Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
@@ -195,8 +199,9 @@ link_models <- function(models,
     if (is.null(x)) return(NULL)
     .lta_design(x, n, label)[, -1L, drop = FALSE]
   }
-  fit <- .link_step3(W, D, prep(predictors_initial, "predictors_initial"),
-                     prep(predictors_transition, "predictors_transition"),
+  Zd <- prep(predictors_initial, "predictors_initial")
+  Zt <- prep(predictors_transition, "predictors_transition")
+  fit <- .link_step3(W, D, Zd, Zt,
                      weights, n_init = n_init, random_state = random_state,
                      standard_errors = standard_errors, labels = labels,
                      association = association)
@@ -253,6 +258,9 @@ link_models <- function(models,
   fit$random_state      <- random_state
   fit$n_init            <- n_init
   fit$se_type           <- if (correction == "ML") se else "hessian"
+  # The covariates as step 3 read them (missing values completed), kept for
+  # mediation_effects(), which evaluates the class probabilities at them.
+  fit$predictors        <- list(initial = Zd, transition = Zt)
   fit$models            <- models
   fit
 }
@@ -569,29 +577,53 @@ link_models <- function(models,
     if (is.finite(v)) v else -1e300
   }
 
-  # The closed-form gradient (.link_eval()'s scores). BFGS gets it too: its
-  # own finite-difference gradient was 95% of a fit's time once covariates
-  # stop the rows from collapsing (26 s of 27 on 1,500 cases).
+  # The closed-form gradient (.link_eval()'s scores, one row per distinct
+  # pattern, per unit weight).
   grad <- function(par, lD = ev$logD) colSums(w * ev$scores(par, lD))
-  grad_opt <- function(par) {
-    g <- grad(par)
-    g[!is.finite(g)] <- 0
-    g
+
+  # Each start climbs by BHHH: the curvature is the weighted outer product of
+  # the rows' scores, which the gradient has already formed, so a step costs
+  # one score pass and a likelihood or two. Step halving keeps every step
+  # uphill. On 40,000 distinct rows (two covariates) it reaches the maximum
+  # from every start in 6-7 steps, under a second each; a general
+  # quasi-Newton search took 7-21 s per start and from the all-zero start
+  # stopped 23 log-likelihood units short.
+  bhhh <- function(par, maxit = 1000L) {
+    f <- ll(par)
+    for (it in seq_len(maxit)) {
+      G <- ev$scores(par)
+      G[!is.finite(G)] <- 0
+      g <- colSums(w * G)
+      B <- crossprod(G * sqrt(w))
+      step <- tryCatch(solve(B + diag(1e-8 * max(1, max(diag(B))), length(par)), g),
+                       error = function(e) g)
+      a <- 1
+      repeat {
+        cand <- par + a * step
+        fc <- ll(cand)
+        if (fc >= f) break
+        a <- a / 2
+        if (a < 1e-6) break
+      }
+      if (a < 1e-6) break
+      df <- fc - f
+      par <- cand; f <- fc
+      if (df < 1e-12 * (abs(f) + 1)) break
+    }
+    list(par = par, value = f)
   }
 
   npar <- ev$npar
   if (!is.null(random_state)) set.seed(random_state)
   starts <- c(list(numeric(npar)),
               lapply(seq_len(max(0L, n_init - 1L)), function(i) stats::rnorm(npar)))
-  runs <- lapply(starts, function(s)
-    stats::optim(s, ll, grad_opt, method = "BFGS",
-                 control = list(fnscale = -1, maxit = 1000, reltol = 1e-10)))
+  runs <- lapply(starts, bhhh)
   lls  <- vapply(runs, `[[`, 0, "value")
   best <- runs[[which.max(lls)]]$par
 
   # A few Newton steps on the closed-form gradient (its Hessian by central
-  # differences of it) take BFGS's stopping point to the maximum; accepted
-  # only while they raise the log-likelihood.
+  # differences of it) take the climb's stopping point to the maximum;
+  # accepted only while they raise the log-likelihood.
   hess <- function(par) {
     H <- vapply(seq_along(par), function(j) {
       h <- 1e-5 * max(1, abs(par[j]))
@@ -602,17 +634,20 @@ link_models <- function(models,
     (H + t(H)) / 2
   }
   # The curvature barely moves over steps this small, so it is formed once
-  # for the steps and once more at the end, where the standard errors read it.
+  # for the steps, and again at the end (where the standard errors read it)
+  # only if the steps moved the estimates by more than 1e-6.
   H <- hess(best)
+  moved <- 0
   for (it in 1:5) {
     step <- tryCatch(solve(H, grad(best)), error = function(e) NULL)
     if (is.null(step)) break
     cand <- best - step
     if (ll(cand) < ll(best)) break
     best <- cand
+    moved <- moved + max(abs(step))
     if (max(abs(step)) < 1e-10) break
   }
-  H <- hess(best)
+  if (moved > 1e-6) H <- hess(best)
   loglik <- ll(best)
 
   # Names in the model's own terms: the destination class, then what it is

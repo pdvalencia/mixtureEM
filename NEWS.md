@@ -1,5 +1,41 @@
 # mixtureEM (development version)
 
+## A latent mediator and a latent outcome: effects through `link_models()`
+
+* `mediation_effects(link, exposure = "x")` on a `link_models()` fit of two
+  models, with `x` in both `predictors_initial` and
+  `predictors_transition`, splits the effect of `x` on the second model's
+  classes into the part carried by the first model's classes (`x` moves
+  people between them, and they differ in where people end up) and the
+  direct part. It reports the same five counterfactual effects (TE, PNDE,
+  TNIE, TNDE, PNIE) for the probability of each class of the second model,
+  as differences or (`scale =`) ratios, at the covariate means or averaged
+  over the cases, with delta-method standard errors from the link's own
+  covariance (so `se = "corrected"` carries step 1's uncertainty). Without
+  `x` in `predictors_transition` the direct effects are zero. Two linked
+  models only; `link_models()` now keeps the covariates it was given
+  (`predictors`).
+* `link_models()` finds its step-3 maximum by BHHH steps (the curvature
+  from the cases' own scores) instead of a general quasi-Newton search,
+  which could stop short of the maximum from some starts. With covariates
+  that keep the cases from collapsing it is much faster: 40,000 cases with
+  two continuous covariates now take 16 s rather than 145 s. The maximum
+  reached, and so every estimate and standard error, is unchanged where the
+  old search reached it.
+* On eight simulated sets (binary and continuous exposures, a second
+  covariate, two to three classes in each model, a continuous second model,
+  15% of the items missing, weak separation, a 9% class with a transition
+  that never happens, a survey design with sampling weights, and 40,000
+  cases) the link's log-likelihood and every effect agree with a direct
+  computation from the definitions at the same estimates, as do the
+  standard errors with the classification error held known (inverse
+  information, and the design sandwich) and with step 1's uncertainty
+  added. In 100 simulated samples per condition (500 to 2,000 cases, two or
+  three classes, weak separation with 15% of the items missing), the 95%
+  intervals covered the true effects 89-98% of the time (mean 94.1%); the
+  lowest coverage, and an indirect effect about 6% too small, came with
+  weak separation and missing items. Nothing else changes numerically.
+
 ## Class → mediator → outcome, with direct and indirect effects
 
 * `add_outcome(mediators = )` fits a continuous mediator between the classes
