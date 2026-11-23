@@ -674,7 +674,33 @@ add_covariates <- function(fit, predictors,
 #'   outcome's standard errors treat these classes as known (see `se`),
 #'   which on a transition model makes them much too narrow; prefer BCH or
 #'   `steps = 2`.
+#' @param mediators One continuous mediator through which the classes may
+#'   act on `outcome`: a numeric vector, or a formula naming a column of
+#'   `data`. The model is then class → mediator → outcome, estimated in one
+#'   step-3 model; see "Mediation" below. `outcome` may name several
+#'   continuous outcomes.
+#' @param mediator_slopes With `mediators`: whether each outcome's slope on
+#'   the mediator is `"pooled"` (default; one slope shared by the classes) or
+#'   `"class_specific"` (one per class: the class changes how the mediator
+#'   acts as well as its level). [summary()] tests whether class-specific
+#'   slopes are equal.
 #' @param ... Currently unused.
+#'
+#' @section Mediation:
+#' With `mediators`, each class has its own mean mediator, and each outcome
+#' its own intercept per class and a slope on the mediator:
+#' \deqn{M = a_k + g'z + e_M, \quad Y_j = c_{jk} + b_j M + d_j'z + e_j,}
+#' with the covariates `z` (`covariates`, which adjust the mediator and every
+#' outcome, with slopes pooled across classes). The residual variances, and
+#' the outcomes' residual covariances, are shared by the classes. Several
+#' outcomes are modelled together with correlated residuals. Within a class
+#' the mediator and the outcomes are jointly normal, so a case missing the
+#' mediator but not the outcome, or the other way round, is kept and
+#' contributes what it has (full-information maximum likelihood). The class
+#' sizes, or the class regression on `predictors`, are estimated in the same
+#' step 3, under `correction = "BCH"` (the default) or `"ML"`, so the
+#' standard errors of every path, and of [mediation_effects()]'s direct and
+#' indirect effects, come from one covariance of the whole model.
 #'
 #' @section Missing covariates:
 #' Under `"listwise"` a case missing a covariate of the outcome, or a class
@@ -764,7 +790,8 @@ add_covariates <- function(fit, predictors,
 #' Modeling}, \emph{20}(1), 1–26. \doi{10.1080/10705511.2013.742377}
 #'
 #' @seealso [outcome_contrasts()] for class-vs-class differences on the
-#'   outcome; [add_covariates()] for predictors of class membership;
+#'   outcome; [mediation_effects()] for direct and indirect effects through
+#'   `mediators`; [add_covariates()] for predictors of class membership;
 #'   [fit_mixture()] to fit the unconditional model.
 #'
 #' @examples
@@ -798,8 +825,12 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                         assignment = c("proportional", "modal"),
                         max_iter = 1000, data = NULL,
                         missing_predictors = c("listwise", "mean", "fiml"),
-                        distal_on = NULL, ...) {
+                        distal_on = NULL, mediators = NULL,
+                        mediator_slopes = c("pooled", "class_specific"), ...) {
   outcome_type <- match.arg(outcome_type)
+  mediator_slopes <- match.arg(mediator_slopes)
+  outcome_expr <- substitute(outcome)
+  mediators_expr <- substitute(mediators)
   missing_predictors <- match.arg(missing_predictors)
   corr_set     <- !missing(correction)
   correction   <- match.arg(correction)
@@ -838,7 +869,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   # the formula-only test here, where `predictors` and `covariates` take either.
   if (!is.null(data) && inherits(outcome, "formula")) {
     outcome <- .columns_from_data(outcome, data, "outcome")
-    if (ncol(outcome) != 1L && is.null(predictors))
+    if (ncol(outcome) != 1L && is.null(predictors) && is.null(mediators))
       stop(sprintf(paste0("`outcome` must name exactly one distal outcome, ",
                           "but %d were named (%s). Fit them one at a time."),
                    ncol(outcome), paste(names(outcome), collapse = ", ")),
@@ -852,6 +883,17 @@ add_outcome <- function(fit, outcome, covariates = NULL,
             (inherits(covariates, "formula") || is.character(covariates))) {
     covariates <- .columns_from_data(covariates, data, "covariates")
     cov_expr   <- NULL
+  }
+
+  if (!is.null(mediators)) {
+    out <- .add_mediation_outcome(fit, outcome, mediators, mediators_expr,
+                                  covariates, cov_expr, predictors,
+                                  predictors_expr, data, outcome_type, slopes,
+                                  variances, correction, steps, se, assignment,
+                                  max_iter, missing_predictors, mediator_slopes,
+                                  outcome_expr)
+    out$step3_call <- match.call()
+    return(out)
   }
 
   if (!is.null(predictors)) {
@@ -997,4 +1039,123 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   .add_structural(fit, Y_use, blocks, correction, se, max_iter,
                   assignment = assignment, steps = steps,
                   missing_predictors = missing_predictors)
+}
+
+# add_outcome() with `mediators`: class -> mediator -> distal outcome(s), one
+# step-3 model. A class regression (on `predictors`, or intercept-only, which
+# is the class sizes) and one mediation block (R/mediation_path.R) holding the
+# mediator, every outcome and their shared covariates, fitted by the ML- or
+# BCH-corrected step 3 like any joint model, so the variance of every path and
+# of every effect built from them comes from one covariance (`vcov_joint`).
+.add_mediation_outcome <- function(fit, outcome, mediators, mediators_expr,
+                                   covariates, cov_expr, predictors,
+                                   predictors_expr, data, outcome_type, slopes,
+                                   variances, correction, steps, se,
+                                   assignment, max_iter, missing_predictors,
+                                   mediator_slopes, outcome_expr = NULL) {
+  if (steps == 2L)
+    stop("`mediators` is available for the three-step (`steps = 3`) only.",
+         call. = FALSE)
+  if (correction == "none")
+    stop("`mediators` needs a corrected step 3: `correction = \"BCH\"` or \"ML\".",
+         call. = FALSE)
+  if (identical(missing_predictors, "fiml"))
+    stop(paste0("`missing_predictors = \"fiml\"` is not yet available with ",
+                "`mediators`; a missing mediator or outcome is already kept ",
+                "(full-information ML). Use \"listwise\" or \"mean\" for ",
+                "the predictors."), call. = FALSE)
+  if (!identical(slopes, "pooled"))
+    stop(paste0("With `mediators`, the covariates' slopes are pooled across ",
+                "classes; use `mediator_slopes` for the mediator's."), call. = FALSE)
+  if (!identical(variances, "equal"))
+    stop(paste0("With `mediators`, the residual variances are equal across ",
+                "classes for now."), call. = FALSE)
+  if (identical(outcome_type, "categorical"))
+    stop("`mediators` takes continuous outcomes for now.", call. = FALSE)
+  if (correction == "auto") {
+    correction <- "BCH"
+    message("Using 'BCH' bias correction (set `correction` to override).")
+  }
+
+  num_cols <- function(x, expr, what, fallback) {
+    if (!is.null(data) && inherits(x, "formula"))
+      x <- .columns_from_data(x, data, what)
+    if (is.null(dim(x))) {
+      nm <- if (!is.null(expr)) .derive_name(expr)
+      x  <- stats::setNames(data.frame(x),
+                            if (is.null(nm) || !nzchar(nm)) fallback else nm)
+    }
+    x <- as.data.frame(x, stringsAsFactors = FALSE)
+    if (is.null(names(x)) || any(!nzchar(names(x))))
+      names(x) <- paste0(fallback, seq_len(ncol(x)))
+    ok <- vapply(x, function(v) is.numeric(v) && !is.factor(v), logical(1))
+    if (!all(ok))
+      stop(sprintf(paste0("`%s` must be continuous (numeric) for now; %s ",
+                          "%s not."), what, paste(names(x)[!ok], collapse = ", "),
+                   if (sum(!ok) == 1L) "is" else "are"), call. = FALSE)
+    x
+  }
+  M <- num_cols(mediators, mediators_expr, "mediators", "mediator")
+  if (ncol(M) != 1L)
+    stop(sprintf("One mediator for now; %d were named (%s).",
+                 ncol(M), paste(names(M), collapse = ", ")), call. = FALSE)
+  Yo <- num_cols(outcome, outcome_expr, "outcome", "outcome")
+  n_rows <- nrow(as.matrix(fit$data))
+  if (nrow(M) != n_rows || nrow(Yo) != n_rows)
+    stop(sprintf(paste0("`mediators` and `outcome` need one value per case of ",
+                        "the fitted model (%d)."), n_rows), call. = FALSE)
+  if (any(names(Yo) %in% names(M)))
+    stop("The mediator cannot also be an outcome.", call. = FALSE)
+
+  Zc <- if (!is.null(covariates))
+    prepare_covariates(.as_named_covariates(covariates, cov_expr, "covariate"))
+  if (!is.null(Zc) && nrow(as.matrix(Zc)) != n_rows)
+    stop(sprintf("`covariates` need one row per case of the fitted model (%d).",
+                 n_rows), call. = FALSE)
+
+  if (!is.null(predictors)) {
+    .check_data_form(predictors, data, "predictors")
+    if (!is.null(data) && inherits(predictors, "formula") &&
+        .formula_has_interaction(predictors)) {
+      predictors <- .covariate_matrix_from_formula(predictors, data, "predictors")
+      predictors_expr <- NULL
+    } else if (!is.null(data) &&
+               (inherits(predictors, "formula") || is.character(predictors))) {
+      predictors <- .columns_from_data(predictors, data, "predictors")
+      predictors_expr <- NULL
+    }
+    Z <- prepare_covariates(
+      .as_named_covariates(predictors, predictors_expr, "predictor"))
+  } else {
+    # No predictors: the class regression is its intercept alone, which is the
+    # class sizes, estimated in step 3 as the correction requires.
+    Z <- matrix(1, n_rows, 1L, dimnames = list(NULL, "Intercept"))
+  }
+
+  dep <- as.matrix(cbind(M, Yo))
+  n_z <- if (is.null(Zc)) 0L else ncol(as.matrix(Zc))
+  blocks <- list(
+    predictor = list(model = "predict_class", n_columns = ncol(Z),
+                     intercept = !is.null(predictors)),
+    mediation = list(model = "mediation_path", n_columns = ncol(dep) + n_z,
+                     n_outcomes = ncol(Yo), mediator_slopes = mediator_slopes))
+  Y_use <- .cbind_covariates(Z, dep, Zc)
+  Y_use <- .align_structural_rows(Y_use, fit, "outcome")
+
+  out <- .add_structural(fit, Y_use, blocks, correction, se, max_iter,
+                         assignment = assignment, steps = steps,
+                         missing_predictors = missing_predictors)
+  mp <- out$sm$models$mediation
+  mp$names <- list(mediator = names(M), outcomes = names(Yo),
+                   covariates = if (n_z) colnames(as.matrix(Zc)) else character(0))
+  # The covariate means of the step-3 sample, at which the effects are
+  # evaluated (mediation_effects()).
+  keep <- out$struct_keep %||% rep(TRUE, n_rows)
+  w <- (out$sample_weights %||% rep(1, n_rows)) * keep
+  mp$zbar <- if (n_z) {
+    Zf <- complete_covariates(as.matrix(Zc))
+    colSums(Zf * w) / sum(w)
+  } else numeric(0)
+  out$sm$models$mediation <- mp
+  out
 }

@@ -2457,8 +2457,56 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
       class_specific_slopes = .rbind_tidy(mod_rows))
   }
 
+  # G. Mediation block (add_outcome(mediators = )): the mediator's and the
+  #    outcomes' equations, and per outcome the test that the mediator's
+  #    slope is the same in every class.
+  if (inherits(object$sm, "nested")) {
+    jm <- which(vapply(object$sm$models, inherits, logical(1), "mediation_path"))
+    if (length(jm)) out$mediation <- .summary_mediation(object$sm, jm)
+  }
+
   cat("=========================================================\n")
   invisible(out)
+}
+
+.summary_mediation <- function(sm, jm) {
+  mp  <- sm$models[[jm]]
+  th  <- .mp_pack(mp)
+  lab <- .mp_labels(mp)
+  V   <- sm$parameters$vcov_joint
+  idx <- grep(paste0("^", names(sm$models)[jm], "\\["), rownames(V))
+  Vb  <- V[idx, idx, drop = FALSE]
+  se  <- sqrt(pmax(diag(Vb), 0))
+  p   <- 2 * stats::pnorm(-abs(th / se))
+  tab <- data.frame(parameter = lab, estimate = th, se = se, p = p,
+                    lower = th - 1.96 * se, upper = th + 1.96 * se,
+                    stringsAsFactors = FALSE)
+  cat("\nMEDIATION MODEL (class -> mediator -> outcome)\n")
+  cat(sprintf("Standard errors: %s\n", sm$parameters$V_method %||% "joint step 3"))
+  cat("---------------------------------------------------------\n")
+  w <- max(nchar(lab), 20L)
+  cat(sprintf("  %-*s %8s  %18s  %s\n", w, "", "Estimate", "[95% CI]", "P-Value"))
+  for (i in seq_along(lab))
+    cat(sprintf("  %-*s %8.3f  [%7.3f, %7.3f]  %s\n", w, lab[i], th[i],
+                tab$lower[i], tab$upper[i], .fmt_pval(p[i])))
+  tests <- NULL
+  if (identical(mp$mediator_slopes, "class_specific")) {
+    K <- mp$n_components
+    for (y in mp$names$outcomes %||% character(0)) {
+      pos <- which(startsWith(lab, paste0(y, " ON ", mp$names$mediator, ": Class")))
+      if (length(pos) != K) next
+      R  <- cbind(-1, diag(K - 1L))
+      d  <- R %*% th[pos]
+      Wv <- tryCatch(as.numeric(t(d) %*% solve(R %*% Vb[pos, pos] %*% t(R)) %*% d),
+                     error = function(e) NA_real_)
+      pv <- stats::pchisq(Wv, K - 1L, lower.tail = FALSE)
+      cat(sprintf("  Wald test, %s's slope on %s equal across classes: chi^2(%d) = %.2f, p%s\n",
+                  y, mp$names$mediator, K - 1L, Wv, .fmt_pval(pv)))
+      tests <- rbind(tests, data.frame(outcome = y, chi2 = Wv, df = K - 1L, p = pv))
+    }
+  }
+  cat("  Direct and indirect effects: mediation_effects().\n")
+  list(parameters = tab, slope_tests = tests)
 }
 
 #' Fit a Latent Mixture Model (LCA / LPA)

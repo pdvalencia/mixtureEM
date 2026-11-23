@@ -75,6 +75,12 @@
       sum(!stats::complete.cases(Y[, my_cov, drop = FALSE])) else 0L
     fiml <- if (identical(missing_predictors, "fiml") && length(my_cov))
       sum(!stats::complete.cases(Y[, my_cov, drop = FALSE])) else 0L
+    # A mediation block keeps a case missing the mediator or an outcome (but
+    # not all of them) by full-information ML (R/mediation_path.R).
+    if (identical(b$model, "mediation_path")) {
+      nobs <- rowSums(!is.na(Y[, out_cols, drop = FALSE]))
+      fiml <- fiml + sum(keep & nobs > 0L & nobs < length(out_cols))
+    }
     no_out <- if (is_class || !length(out_cols)) 0L else
       sum(keep & rowSums(!is.na(Y[, out_cols, drop = FALSE])) == 0L)
     label <- if (length(blocks) == 1L) "" else if (is_class) "class" else {

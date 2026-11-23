@@ -40,7 +40,7 @@
 # slot for the result to be written back to.
 .nested_packable <- function(m) {
   inherits(m, c("covariate", "distal_continuous", "distal_continuous_pooled",
-                "distal_pooled", "distal_regression"))
+                "distal_pooled", "distal_regression", "mediation_path"))
 }
 
 # The anchor row of a covariate block's coefficient matrix: the one held at
@@ -73,6 +73,7 @@
     free <- setdiff(seq_len(nrow(p$beta)), .covariate_anchor(p$beta))
     return(as.vector(t(p$beta[free, , drop = FALSE])))
   }
+  if (inherits(m, "mediation_path")) return(.mp_pack(m))
   if (inherits(m, "distal_continuous_pooled")) {
     v <- if (identical(m$variances, "class_specific")) as.vector(p$covariances)
          else p$covariances[1L, 1L]
@@ -94,6 +95,7 @@
 }
 
 .nested_block_unpack <- function(m, par) {
+  if (inherits(m, "mediation_path")) return(.mp_unpack(m, par))
   p <- m$parameters
   if (!is.null(lay <- .nested_cov_target(m))) {
     v <- numeric(length(p$beta)); v[lay$keep] <- par
@@ -175,10 +177,23 @@
   for (j in seq_len(nb)) L <- L + blk_ll(j, th_b[[j]])
   n <- nrow(L); K <- ncol(L); p <- length(theta)
   G <- array(0, c(n, K, p))
-  for (j in seq_len(nb)) for (q in seq_len(lens[j])) {
-    i <- starts[j] + q - 1L
-    e <- replace(numeric(lens[j]), q, h[i])
-    G[, , i] <- (blk_ll(j, th_b[[j]] + e) - blk_ll(j, th_b[[j]] - e)) / (2 * h[i])
+  # A block with exact first derivatives (the mediation block, .mp_grad())
+  # supplies them; the others are differenced.
+  exact <- vapply(sm$models, inherits, logical(1), "mediation_path")
+  prep  <- lapply(seq_len(nb), function(j)
+    if (exact[j]) .mp_prep(sm$models[[j]], Yb[[j]]))
+  blk_grad <- function(j, par, W = NULL)
+    .mp_grad(.nested_block_unpack(sm$models[[j]], par), Yb[[j]], prep[[j]], W)
+  for (j in seq_len(nb)) {
+    if (exact[j]) {
+      G[, , starts[j]:ends[j]] <- blk_grad(j, th_b[[j]])
+      next
+    }
+    for (q in seq_len(lens[j])) {
+      i <- starts[j] + q - 1L
+      e <- replace(numeric(lens[j]), q, h[i])
+      G[, , i] <- (blk_ll(j, th_b[[j]] + e) - blk_ll(j, th_b[[j]] - e)) / (2 * h[i])
+    }
   }
   Gk  <- lapply(seq_len(K), function(k) matrix(G[, k, ], n, p))
   lsh <- .row_max(L)
@@ -207,7 +222,19 @@
       A[, a] * P[[a]]))
     WU <- w * U
     H  <- matrix(0, p, p)
-    for (j in seq_len(nb)) for (q in seq_len(lens[j])) for (r in q:lens[j]) {
+    # Exact first derivatives: the block's rows of the contracted second
+    # derivative are differences of them, 2 p_b evaluations in all; the
+    # symmetrisation at the end averages the two triangles.
+    for (j in which(exact)) {
+      idx <- starts[j]:ends[j]
+      for (q in seq_len(lens[j])) {
+        iq <- starts[j] + q - 1L
+        eq <- replace(numeric(lens[j]), q, h[iq])
+        H[iq, idx] <- (blk_grad(j, th_b[[j]] + eq, WU) -
+                         blk_grad(j, th_b[[j]] - eq, WU)) / (2 * h[iq])
+      }
+    }
+    for (j in which(!exact)) for (q in seq_len(lens[j])) for (r in q:lens[j]) {
       iq <- starts[j] + q - 1L; ir <- starts[j] + r - 1L
       eq <- replace(numeric(lens[j]), q, h[iq])
       er <- replace(numeric(lens[j]), r, h[ir])
@@ -394,6 +421,12 @@
       # The variances are taken with the signed weights, where the weighted
       # log-likelihood peaks, so their rows of V are their variance too.
       m$parameters$var_ses <- rep_len(sqrt(pmax(diag(Vj)[-seq_len(K)], 0)), K)
+    } else if (inherits(m, "mediation_path")) {
+      # The block's own share, in .mp_pack()'s order; the effects
+      # (mediation_effects()) also read its covariance with the class
+      # regression from `vcov_joint`.
+      m$parameters$vcov <- Vj
+      m$parameters$ses  <- sqrt(pmax(diag(Vj), 0))
     } else if (inherits(m, "distal_regression")) {
       # Each class's block, as a lone outcome stores it, and the whole block
       # with the covariance between classes (`V_outcome`, read by the test that

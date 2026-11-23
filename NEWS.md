@@ -1,5 +1,35 @@
 # mixtureEM (development version)
 
+## Class → mediator → outcome, with direct and indirect effects
+
+* `add_outcome(mediators = )` fits a continuous mediator between the classes
+  and one or several continuous distal outcomes in one step-3 model: each
+  class has its own mean mediator, each outcome its own intercept per class
+  and a slope on the mediator (`mediator_slopes = "pooled"`, or
+  `"class_specific"` when the class also changes how the mediator acts),
+  `covariates` adjust the mediator and every outcome, and several outcomes
+  have correlated residuals. A case missing the mediator or an outcome, but
+  not all of them, is kept by full-information maximum likelihood. BCH (the
+  default) or ML, with `predictors` or without; `summary()` prints the
+  equations and, with class-specific slopes, tests whether they are equal.
+* `mediation_effects()` splits each class-vs-reference difference in an
+  outcome into the part carried by the mediator and the rest: the total
+  effect and the pure and total natural direct and indirect effects, with
+  delta-method standard errors from the covariance of every path at once.
+* On eight simulated sets (one and two outcomes, pooled and class-specific
+  slopes, three classes, a small class of 8%, weak separation, classes from
+  a growth mixture model, 20% of the mediator and 8-10% of the outcomes
+  missing, 50,000 cases) the log-likelihood, estimates, standard errors
+  (inverse information, sandwich, BCH sandwich) and effects agree with a
+  direct maximisation of the same likelihood to 1e-5 (the 50,000-case set
+  checked by its log-likelihood); the sandwich and BCH standard errors carry
+  a factor sqrt(n/(n-1)). In 100 simulated samples per condition, with the
+  mediator and outcomes partly missing, the effects' 95% intervals covered
+  the true values 91-98% of the time.
+* Not covered yet: binary or categorical mediators and outcomes, more than
+  one mediator, class-specific residual variances, and the two-step.
+  Nothing that exists changes numerically.
+
 ## The class as a mediator: class-specific effects beside class predictors
 
 * `add_outcome(predictors = , covariates = , slopes = "class_specific")`

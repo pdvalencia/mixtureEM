@@ -230,8 +230,10 @@
                  "categorical_outcome_adjusted", "categorical_outcome_moderated",
                  "distal_continuous_pooled", "distal_continuous_regression",
                  "distal_pooled", "distal_regression")
-  one <- function(model, idx) {
+  one <- function(model, idx, n_dep = 1L) {
     if (model %in% class_reg) idx
+    else if (identical(model, "mediation_path"))
+      idx[-seq_len(n_dep)]
     else if (model %in% adjusted && length(idx) > 1L) idx[-1L]
     else integer(0)
   }
@@ -240,7 +242,7 @@
     unlist(lapply(engine, function(b) {
       idx   <- start + seq_len(b$n_columns)
       start <<- start + b$n_columns
-      one(b$model, idx)
+      one(b$model, idx, (b$n_outcomes %||% 0L) + 1L)
     }))
   } else one(engine, seq_len(ncol(Y)))
   if (length(cols)) as.integer(cols) else NULL

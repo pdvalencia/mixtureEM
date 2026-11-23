@@ -20,6 +20,8 @@ add_outcome(
   data = NULL,
   missing_predictors = c("listwise", "mean", "fiml"),
   distal_on = NULL,
+  mediators = NULL,
+  mediator_slopes = c("pooled", "class_specific"),
   ...
 )
 }
@@ -172,6 +174,18 @@ outcome's standard errors treat these classes as known (see \code{se}),
 which on a transition model makes them much too narrow; prefer BCH or
 \code{steps = 2}.}
 
+\item{mediators}{One continuous mediator through which the classes may
+act on \code{outcome}: a numeric vector, or a formula naming a column of
+\code{data}. The model is then class → mediator → outcome, estimated in one
+step-3 model; see "Mediation" below. \code{outcome} may name several
+continuous outcomes.}
+
+\item{mediator_slopes}{With \code{mediators}: whether each outcome's slope on
+the mediator is \code{"pooled"} (default; one slope shared by the classes) or
+\code{"class_specific"} (one per class: the class changes how the mediator
+acts as well as its level). \code{\link[=summary]{summary()}} tests whether class-specific
+slopes are equal.}
+
 \item{...}{Currently unused.}
 }
 \value{
@@ -186,6 +200,24 @@ to a distal outcome with the bias-adjusted three-step approach. The
 measurement model is reused exactly as fitted — no re-estimation, and no
 risk of landing on a different solution.
 }
+\section{Mediation}{
+
+With \code{mediators}, each class has its own mean mediator, and each outcome
+its own intercept per class and a slope on the mediator:
+\deqn{M = a_k + g'z + e_M, \quad Y_j = c_{jk} + b_j M + d_j'z + e_j,}
+with the covariates \code{z} (\code{covariates}, which adjust the mediator and every
+outcome, with slopes pooled across classes). The residual variances, and
+the outcomes' residual covariances, are shared by the classes. Several
+outcomes are modelled together with correlated residuals. Within a class
+the mediator and the outcomes are jointly normal, so a case missing the
+mediator but not the outcome, or the other way round, is kept and
+contributes what it has (full-information maximum likelihood). The class
+sizes, or the class regression on \code{predictors}, are estimated in the same
+step 3, under \code{correction = "BCH"} (the default) or \code{"ML"}, so the
+standard errors of every path, and of \code{\link[=mediation_effects]{mediation_effects()}}'s direct and
+indirect effects, come from one covariance of the whole model.
+}
+
 \section{Missing covariates}{
 
 Under \code{"listwise"} a case missing a covariate of the outcome, or a class
@@ -297,6 +329,7 @@ Modeling}, \emph{20}(1), 1–26. \doi{10.1080/10705511.2013.742377}
 }
 \seealso{
 \code{\link[=outcome_contrasts]{outcome_contrasts()}} for class-vs-class differences on the
-outcome; \code{\link[=add_covariates]{add_covariates()}} for predictors of class membership;
+outcome; \code{\link[=mediation_effects]{mediation_effects()}} for direct and indirect effects through
+\code{mediators}; \code{\link[=add_covariates]{add_covariates()}} for predictors of class membership;
 \code{\link[=fit_mixture]{fit_mixture()}} to fit the unconditional model.
 }

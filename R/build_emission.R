@@ -184,6 +184,11 @@ build_emission <- function(descriptor, n_components = 2, ...) {
     } else if (descriptor == "predict_class") {
       return(.construct_emission(covariate_model, args_list))
 
+      # A mediator and the distal outcomes it leads to, as one joint normal
+      # block of a step-3 model (add_outcome(mediators = ), R/mediation_path.R).
+    } else if (descriptor == "mediation_path") {
+      return(.construct_emission(mediation_path_model, args_list))
+
       # ------------------------------------------------------------------
       # A class's prevalence held equal across groups while the rest stay
       # free (Collins & Lanza sec. 5.11-5.12's restricted models). Extra

@@ -505,6 +505,14 @@ complete_structural_covariates <- function(sm, Y) {
     }
     return(Y)
   }
+  # A mediation block's mediator and outcomes are modelled (a missing one is
+  # integrated out by its own likelihood); only its covariates are completed.
+  if (inherits(sm, "mediation_path")) {
+    dep <- sm$n_outcomes + 1L
+    if (ncol(Y) > dep)
+      Y[, -seq_len(dep)] <- complete_covariates(Y[, -seq_len(dep), drop = FALSE])
+    return(Y)
+  }
   distal_types <- c("distal_continuous", "distal_continuous_regression",
                     "distal_continuous_pooled", "distal_pooled",
                     "distal_regression", "distal_categorical")
