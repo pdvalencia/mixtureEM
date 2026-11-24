@@ -311,6 +311,22 @@ pinv <- function(X, tol = sqrt(.Machine$double.eps)) {
   return(s$v %*% diag(d_inv, nrow = length(d)) %*% t(s$u))
 }
 
+# pinv() of a symmetric matrix after scaling it to a unit diagonal, then
+# scaled back: X^+ = D^-1 (D^-1 X D^-1)^+ D^-1 with D = sqrt|diag X|. pinv()'s
+# cutoff is relative to the largest singular value, so on an information
+# matrix it depends on the units of the data: a covariate measured in years
+# rather than decades multiplies its slope's curvature by a hundred and can
+# push a weakly determined but genuine direction (a small class's intercept
+# and slope) under the cutoff, where it is dropped and reported with zero
+# variance. After the scaling the cutoff reads a correlation-like matrix, so
+# it drops only what is singular whatever the units. Where X is invertible
+# the result is X's inverse either way.
+.pinv_scaled <- function(X, tol = sqrt(.Machine$double.eps)) {
+  d <- sqrt(abs(diag(X)))
+  d[!is.finite(d) | d == 0] <- 1
+  pinv(X / outer(d, d), tol) / outer(d, d)
+}
+
 # Design-adjusted "meat" matrix for the robust sandwich estimator under a
 # complex survey design (Taylor-series linearization).
 #

@@ -1,5 +1,21 @@
 # mixtureEM (development version)
 
+## Standard errors no longer depend on a covariate's units
+
+* The standard errors of a joint step-3 model (`add_outcome()` with
+  `mediators`, `predictors` or several outcomes) were computed with a
+  pseudo-inverse whose cutoff was relative to the largest curvature in the
+  model. A covariate in large units, such as age in years, makes that
+  curvature large, and a weakly determined direction, typically a small
+  class's intercept and class-specific slope, could fall under the cutoff
+  and be reported with almost no variance. On one real data set a 7%
+  class's mediator slope had a standard error of 0.41 where the correct
+  value is 2.79, and a test that the slopes are equal across classes gave
+  p < .001 where the correct p is about 0.5. The inverse is now taken on a
+  unit diagonal, so rescaling a covariate leaves every standard error
+  unchanged except its own slopes'. Where nothing was dropped before (the
+  usual case) the standard errors are unchanged.
+
 ## Growth factors with no variance left are a real maximum
 
 * A growth model whose growth factors have no within-class variance left,

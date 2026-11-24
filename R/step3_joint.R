@@ -334,7 +334,9 @@
   }
   H <- H + Hp
 
-  B_inv <- pinv(-H)
+  # Inverted on a unit diagonal (.pinv_scaled()), so that a covariate's units
+  # cannot decide which directions count as singular.
+  B_inv <- .pinv_scaled(-H)
   if (identical(se, "hessian") && !is.null(Cn)) {
     V      <- B_inv
     method <- "Inverse observed information of the step-3 log-likelihood (joint model)"
@@ -436,10 +438,10 @@
       nk <- b[2L] * b[3L]
       for (k in seq_len(b[1L])) {
         ik <- (k - 1L) * nk + seq_len(nk)
-        m$parameters$hessians[[k]] <- -pinv(Vj[ik, ik, drop = FALSE])
+        m$parameters$hessians[[k]] <- -.pinv_scaled(Vj[ik, ik, drop = FALSE])
       }
     } else {
-      m$parameters$hessian <- -pinv(Vj)
+      m$parameters$hessian <- -.pinv_scaled(Vj)
     }
     sm$models[[j]] <- m
   }

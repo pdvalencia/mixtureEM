@@ -117,6 +117,26 @@ test_that("class-specific slopes are tested in summary()", {
   expect_false(isTRUE(all.equal(v[["TNIE"]], v[["PNIE"]])))
 })
 
+test_that("standard errors do not depend on the units of a covariate", {
+  # A covariate in large units makes the step-3 information span many orders
+  # of magnitude; a weakly determined class-specific slope must keep its
+  # variance rather than lose it to a cutoff relative to the largest
+  # curvature. Rescaling z leaves every parameter but z's slopes unchanged.
+  d <- med_fixture()
+  for (corr in c("ML", "BCH")) {
+    se_at <- function(s) {
+      o <- suppressMessages(add_outcome(d$fit, d$Y$y1, mediators = d$m,
+                                        covariates = data.frame(z = s * d$z$z),
+                                        mediator_slopes = "class_specific",
+                                        correction = corr, se = "robust"))
+      m <- o$sm$models$mediation
+      lab <- mixtureEM:::.mp_labels(m)
+      setNames(m$parameters$ses, lab)[!grepl("ON z", lab)]
+    }
+    expect_equal(se_at(1e4), se_at(1), tolerance = 1e-4)
+  }
+})
+
 test_that("mediators refuses what it does not fit yet", {
   d <- med_fixture(n = 200)
   expect_error(add_outcome(d$fit, d$Y$y1, mediators = cbind(a = d$m, b = 2 * d$m)),
