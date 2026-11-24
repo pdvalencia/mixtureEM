@@ -188,7 +188,11 @@
   continuous_outcome_moderated = "distal_continuous_regression",
   distal_continuous_pooled = "distal_continuous_pooled",
   continuous_outcome_adjusted = "distal_continuous_pooled",
-  group_prevalence = "group_prevalence")
+  group_prevalence = "group_prevalence",
+  # A block of the joint step 3 only (add_outcome(mediators = )), packed and
+  # climbed there (.nested_block_pack(), R/step3_joint.R); no mixture fit
+  # carries it.
+  mediation_path = "step3:mediation_path")
 
 test_that("every descriptor build_emission() accepts is accounted for", {
   txt  <- paste(deparse(body(build_emission)), collapse = "\n")
@@ -196,7 +200,8 @@ test_that("every descriptor build_emission() accepts is accounted for", {
     'descriptor (%in%|==) (c\\([^)]*\\)|"[^"]*")', txt))[[1]]
   desc <- unique(gsub('"', "", unlist(regmatches(lits, gregexpr('"[^"]*"', lits)))))
   expect_setequal(desc, names(.cov_classes))
-  cls <- setdiff(unique(.cov_classes), c("lta:ordinal", "lta:time_blocks"))
+  cls <- setdiff(unique(.cov_classes),
+                 c("lta:ordinal", "lta:time_blocks", "step3:mediation_path"))
   # A class is covered by a fixture below, or refused with a reason.
   covered <- c(names(.cov_fixtures), names(.qn_refused))
   expect_true(all(cls %in% covered),
