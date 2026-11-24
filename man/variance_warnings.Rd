@@ -28,9 +28,22 @@ admissible solution; in the second they cannot, and the remedies are the
 constraints that keep a class from shrinking alone: one growth-factor
 covariance for all classes (\code{psi = "equal"}), residual variances held equal
 across classes (\code{residual_equal = TRUE}), fewer random effects, or fewer
-classes. A class with no growth-factor variation left is a latent class
-growth class, which \code{random_effects = "none"} (or \code{\link[=fit_lcga]{fit_lcga()}}) fits
-directly and without this failure mode.
+classes.
+}
+
+\section{Growth factors with no variance left}{
+
+A class whose growth factors have no variation left, while its residual
+variances stay healthy, has not collapsed: its likelihood is bounded, and
+the fit is a real maximum on the edge of the model, the latent class growth
+model with the same classes (one variance heavier). Its BIC compares with
+other fits as usual, so it stays a candidate for the best number of classes
+in \code{\link[=compare_longitudinal]{compare_longitudinal()}} and the other sweeps. The warning names the
+growth factors and how little of the outcome's variance they still carry;
+the zero variances themselves are not estimates. \code{random_effects = "none"}
+(or \code{\link[=fit_lcga]{fit_lcga()}}) fits that model directly. Only when the class's whole
+covariance closes too (a residual variance shrinking with the growth
+factors') is the finding a collapse, as above.
 }
 
 \section{A residual variance below zero}{

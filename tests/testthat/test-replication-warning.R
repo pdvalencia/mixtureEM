@@ -76,7 +76,9 @@ test_that("the specification reading waits for starts that were run out", {
   full <- .replication_advice(200L, 200L)
   expect_match(full, "about the specification", fixed = TRUE)
   # The claim is hedged rather than asserted: more starts can still be the fix.
-  expect_match(full, "More starts can still help", fixed = TRUE)
+  expect_match(full, "more starts can still help", fixed = TRUE)
+  # One finding and one remedy, inside the short-warning rule.
+  expect_lt(nchar(full), 200L)
 
   # A caller with only the requested count is treated as an unstaged search.
   expect_equal(.replication_advice(200L), full)

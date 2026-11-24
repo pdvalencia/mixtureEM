@@ -853,12 +853,19 @@ fit_gmm <- function(indicator,
     fix               = .gmm_fix_table(mm),
     wave_missing      = prep$wave_missing
   )
-  fit$growth$boundary <- .gmm_boundary(mm, fit$data, fit$sample_weights,
-                                      post = exp(fit$log_resp))
+  bd <- .gmm_boundary(mm, fit$data, fit$sample_weights, post = exp(fit$log_resp))
+  # A spike (no real maximum) is a collapse; growth factors with no variance
+  # left over healthy residual variances are a real maximum, the latent class
+  # growth model one variance heavier, and only a note (user, 2026-11-23).
+  ok <- attr(bd, "bounded") %||% rep(FALSE, length(bd))
+  fit$growth$boundary <- as.character(bd)[!ok]
+  fit$growth$psi_zero <- as.character(bd)[ok]
   if (length(fit$growth$boundary))
     warning(.gmm_boundary_message(fit$growth$boundary, mm,
                                   isTRUE(fit$metrics$all_degenerate)),
             call. = FALSE)
+  else if (length(fit$growth$psi_zero))
+    warning(.gmm_psi_zero_message(fit$growth$psi_zero), call. = FALSE)
   fit$growth$inadmissible <- .gmm_inadmissible(mm)
   if (length(fit$growth$inadmissible))
     warning(.gmm_inadmissible_message(fit$growth$inadmissible, mm),
@@ -1011,6 +1018,9 @@ fit_gmm <- function(indicator,
 .gmm_boundary <- function(mm, X = NULL, weights = NULL, threshold = 0.01,
                           post = NULL) {
   msg <- character(0)
+  # per finding: is the likelihood bounded there (a real maximum on the edge
+  # of the parameter space) rather than a spike?
+  bounded <- logical(0)
 
   s2 <- .gmm_marginal(mm, X, weights)
   Tn <- nrow(mm$design)
@@ -1021,6 +1031,7 @@ fit_gmm <- function(indicator,
     msg <- c(msg, sprintf(
       "class %d sits on a single value at occasion %d (%.0f%% of the class at %s)",
       hits$class[i], hits$col[i], 100 * hits$share[i], format(hits$value[i])))
+    bounded <- c(bounded, FALSE)
   }
 
   theta      <- mm$parameters$theta
@@ -1037,6 +1048,7 @@ fit_gmm <- function(indicator,
         if (shared_t) "(constant over occasions)" else sprintf("at occasion %d", t))
       msg <- c(msg, sprintf("residual variance %s at the estimation floor (%.3g)",
                             where, v))
+      bounded <- c(bounded, FALSE)
     }
   }
 
@@ -1067,16 +1079,41 @@ fit_gmm <- function(indicator,
       where <- if (psi_rows == 1L) "the growth factors"
                else sprintf("the growth factors in class %d", k)
       detail <- if (is.finite(share))
-        sprintf(" (contributing at most %s of the outcome's variance)",
-                .gmm_pct(share))
+        sprintf(" (at most %s of the outcome's variance)", .gmm_pct(share))
       else ""
-      msg <- c(msg, sprintf(
-        paste0("no within-class variation left in %s%s, which is the latent ",
-               "class growth model fit_lcga() estimates directly"),
-        where, detail))
+      msg <- c(msg, sprintf("no within-class variation left in %s%s", where, detail))
+      bounded <- c(bounded, .gmm_psi_zero_bounded(
+        mm, if (psi_rows == 1L) seq_along(mm$parameters$psi) else k, s2, threshold))
     }
   }
+  attr(msg, "bounded") <- bounded
   msg
+}
+
+# Whether growth factors with no variance left leave the likelihood bounded:
+# the class's covariance of the outcomes, Lambda Psi Lambda' + Theta, keeps
+# at least `threshold` of the outcomes' variance in every direction, so the
+# residual variances hold it away from singular. Then the fit is a real
+# maximum on the edge of the parameter space -- the latent class growth
+# model with the same classes, one variance heavier -- and its BIC compares
+# as usual. When the covariance itself is closing (a residual variance
+# shrinking with the growth factors') the likelihood spikes, and the finding
+# stays a collapse. Without the data's variances there is nothing to judge
+# against, and the finding stays a collapse too.
+.gmm_psi_zero_bounded <- function(mm, classes, s2, threshold) {
+  if (is.null(s2)) return(FALSE)
+  d <- 1 / sqrt(s2)
+  ok <- vapply(classes, function(k) {
+    S <- tryCatch({
+      P  <- mm$parameters$psi[[min(k, length(mm$parameters$psi))]]
+      Lr <- mm$design[, mm$r_cols, drop = FALSE]
+      .sn_theta_matrix(mm, min(k, nrow(mm$parameters$theta))) + Lr %*% P %*% t(Lr)
+    }, error = function(e) NULL)
+    if (is.null(S) || any(!is.finite(S)) || nrow(S) != length(d)) return(FALSE)
+    min(eigen(S * outer(d, d), symmetric = TRUE, only.values = TRUE)$values) >=
+      threshold
+  }, NA)
+  all(ok)
 }
 
 # Observed variance of each occasion, or NULL when the data are not available.
@@ -1136,6 +1173,17 @@ fit_gmm <- function(indicator,
          paste(fixes, collapse = ", "), ". See ?variance_warnings.")
 }
 
+# Growth factors with no variance left over healthy residual variances: the
+# fit is the latent class growth model on the edge of this one, a real
+# maximum whose BIC compares as usual. Says so, names the model to fit
+# instead, and keeps the "not estimates" caution short.
+.gmm_psi_zero_message <- function(lines) {
+  paste0(.warn_list(lines, 1L, "fit$growth$psi_zero", cap = TRUE), ". ",
+         "So the fit is the latent class growth model and its BIC compares ",
+         "as usual (the zero variances are not estimates); ",
+         "random_effects = \"none\" fits it directly. See ?variance_warnings.")
+}
+
 # The first `show` entries of a warning's list of findings, and how many more
 # there are and where the whole list is kept. A warning names what happened and
 # the remedy in a few hundred characters (R cuts any condition message at
@@ -1144,7 +1192,9 @@ fit_gmm <- function(indicator,
 # remedy past the cut; ?variance_warnings carries the explanation.
 .warn_list <- function(x, show, where, cap = FALSE) {
   x <- as.character(x)
-  x <- substr(x, 1L, 140L)
+  # A long finding is cut at a word, never inside one, and says it was cut.
+  long <- nchar(x) > 140L
+  x[long] <- paste0(sub("\\s+\\S*$", "", substr(x[long], 1L, 137L)), "...")
   out <- paste(utils::head(x, show), collapse = "; ")
   if (length(x) > show)
     out <- sprintf("%s (and %d more in %s)", out, length(x) - show, where)
@@ -1178,9 +1228,20 @@ fit_gmm <- function(indicator,
 #' constraints that keep a class from shrinking alone: one growth-factor
 #' covariance for all classes (`psi = "equal"`), residual variances held equal
 #' across classes (`residual_equal = TRUE`), fewer random effects, or fewer
-#' classes. A class with no growth-factor variation left is a latent class
-#' growth class, which `random_effects = "none"` (or [`fit_lcga()`]) fits
-#' directly and without this failure mode.
+#' classes.
+#'
+#' @section Growth factors with no variance left:
+#' A class whose growth factors have no variation left, while its residual
+#' variances stay healthy, has not collapsed: its likelihood is bounded, and
+#' the fit is a real maximum on the edge of the model, the latent class growth
+#' model with the same classes (one variance heavier). Its BIC compares with
+#' other fits as usual, so it stays a candidate for the best number of classes
+#' in [`compare_longitudinal()`] and the other sweeps. The warning names the
+#' growth factors and how little of the outcome's variance they still carry;
+#' the zero variances themselves are not estimates. `random_effects = "none"`
+#' (or [`fit_lcga()`]) fits that model directly. Only when the class's whole
+#' covariance closes too (a residual variance shrinking with the growth
+#' factors') is the finding a collapse, as above.
 #'
 #' @section A residual variance below zero:
 #' The likelihood needs only each class's covariance of the outcomes to be
@@ -1318,6 +1379,14 @@ NULL
     for (line in edge) cat("  ", line, "\n", sep = "")
     cat("  The fit is a valid maximum; a model without that variation may fit\n")
     cat("  as well (compare on BIC). See ?variance_warnings.\n")
+  }
+  zero <- x$growth$psi_zero
+  if (length(zero)) {
+    cat("\nNOTE - growth factors with no variance left:\n")
+    for (line in zero) cat("  ", line, "\n", sep = "")
+    cat("  The fit is the latent class growth model with the same classes, a valid\n")
+    cat("  maximum whose BIC compares as usual (random_effects = \"none\" fits it\n")
+    cat("  directly). The zero variances are not estimates. See ?variance_warnings.\n")
   }
   lines <- x$growth$boundary
   if (!length(lines)) return(invisible(NULL))

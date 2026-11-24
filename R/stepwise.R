@@ -564,12 +564,9 @@
       "raise n_init further before reading anything into it"),
       n_conv, if (n_conv == 1L) "" else "s", n_req))
 
-  paste0("a search this large that still does not replicate is more likely to ",
-         "be telling you about the specification than about the search. Look ",
-         "at how well separated the classes are, at how heavily parameterised ",
-         "the within-class structure is, and at whether there are more classes ",
-         "than the data support. More starts can still help: models with many ",
-         "classes or many free parameters may need several hundred")
+  paste0("a search this large that still does not replicate is more likely ",
+         "about the specification than the search: check whether there are ",
+         "more classes than the data support (more starts can still help)")
 }
 
 # The same fact as a warning, because the printed note above is invisible to

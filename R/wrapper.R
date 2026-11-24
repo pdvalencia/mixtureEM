@@ -1420,6 +1420,13 @@ class_assignments.default <- function(object,
   sprintf("   %5.3f", p)
 }
 
+# The same p-value in running text: "p = 0.141", "p < .001".
+.fmt_p_text <- function(p) {
+  if (is.na(p) || is.nan(p)) return("p = -")
+  if (p < 0.001)              return("p < .001")
+  sprintf("p = %.3f", p)
+}
+
 # Per-covariate omnibus Wald tests, printed under the class-predictor table.
 #
 # The coefficient table above answers "does this covariate distinguish class c
@@ -1861,8 +1868,8 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
                                   K_distal, ref_class)
       if (!is.na(omni$stat)) {
         cat(sprintf(
-          "\nOmnibus test (class differences): Wald chi^2(%d) = %.2f, p%s\n",
-          omni$df, omni$stat, .fmt_pval(omni$p)))
+          "\nOmnibus test (class differences): Wald chi^2(%d) = %.2f, %s\n",
+          omni$df, omni$stat, .fmt_p_text(omni$p)))
       }
 
       # --- Predicted probabilities ---
@@ -1945,8 +1952,8 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
                                    K_distal, D_cov, ref_class)
       if (!is.na(omni$stat)) {
         cat(sprintf(
-          "\nOmnibus test (class differences): Wald chi^2(%d) = %.2f, p%s\n",
-          omni$df, omni$stat, .fmt_pval(omni$p)))
+          "\nOmnibus test (class differences): Wald chi^2(%d) = %.2f, %s\n",
+          omni$df, omni$stat, .fmt_p_text(omni$p)))
       }
 
       # --- Predicted probabilities (primary display) ---
@@ -2119,8 +2126,8 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
           W  <- as.numeric(t(d) %*% pinv(R %*% Vo %*% t(R)) %*% d)
           df <- nrow(R)
           p  <- stats::pchisq(W, df, lower.tail = FALSE)
-          cat(sprintf("  %-13s chi^2(%d) = %.2f, p%s\n", var_names[v], df, W,
-                      .fmt_pval(p)))
+          cat(sprintf("  %-13s chi^2(%d) = %.2f, %s\n", var_names[v], df, W,
+                      .fmt_p_text(p)))
           slope_tests <- rbind(slope_tests, data.frame(
             term = var_names[v], chi2 = W, df = df, p = p,
             stringsAsFactors = FALSE))
@@ -2153,8 +2160,8 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     omni <- .wald_omnibus_means(means, ses, K, Sigma_mu = Sigma_mu)
     if (!is.na(omni$stat)) {
       cat(sprintf(
-        "\nOmnibus test (class differences): Wald chi^2(%d) = %.2f, p%s\n",
-        omni$df, omni$stat, .fmt_pval(omni$p)))
+        "\nOmnibus test (class differences): Wald chi^2(%d) = %.2f, %s\n",
+        omni$df, omni$stat, .fmt_p_text(omni$p)))
     }
 
     cat("\n                 Mean       [95% CI]        SE\n")
@@ -2232,10 +2239,10 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     omni <- list(stat = W_stat_int, df = K - 1L,
                  p = pchisq(W_stat_int, df = K - 1L, lower.tail = FALSE))
     if (!is.na(omni$stat)) {
-      cov_note <- if (D > 1L) " (at covariate zero)" else ""
+      cov_note <- if (D > 1L) " at covariate zero" else ""
       cat(sprintf(
-        "\nOmnibus test (class differences%s): Wald chi^2(%d) = %.2f, p%s\n",
-        cov_note, omni$df, omni$stat, .fmt_pval(omni$p)))
+        "\nOmnibus test (class differences%s): Wald chi^2(%d) = %.2f, %s\n",
+        cov_note, omni$df, omni$stat, .fmt_p_text(omni$p)))
     }
 
     est_rows <- list()
@@ -2350,10 +2357,13 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     }
 
     if (!is.na(omni$stat)) {
-      cov_note <- if (D_cov + D_mod > 0) " (at covariate zero)" else ""
+      # With pooled slopes the class differences are the same at every
+      # covariate value; only class-specific slopes tie them to zero.
+      cov_note <- if (D_mod > 0) " at covariate zero"
+                  else if (D_cov > 0) ", adjusted for the covariates" else ""
       cat(sprintf(
-        "\nOmnibus test (class differences%s): Wald chi^2(%d) = %.2f, p%s\n",
-        cov_note, omni$df, omni$stat, .fmt_pval(omni$p)))
+        "\nOmnibus test (class differences%s): Wald chi^2(%d) = %.2f, %s\n",
+        cov_note, omni$df, omni$stat, .fmt_p_text(omni$p)))
     }
 
     int_rows <- list()
@@ -2442,8 +2452,8 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
           p_j   <- if (!is.na(W_j))
             pchisq(W_j, df = K_distal - 1L, lower.tail = FALSE) else NA_real_
           cat(sprintf(
-            "    Wald test (equality across classes): chi^2(%d) = %.2f, p%s\n",
-            K_distal - 1L, W_j, .fmt_pval(p_j)))
+            "    Wald test (equality across classes): chi^2(%d) = %.2f, %s\n",
+            K_distal - 1L, W_j, .fmt_p_text(p_j)))
         }
       }
       .cat_label_legend(disp_mod)
@@ -2508,9 +2518,9 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
       Wv <- tryCatch(as.numeric(t(d) %*% solve(R %*% Vb[pos, pos] %*% t(R)) %*% d),
                      error = function(e) NA_real_)
       pv <- stats::pchisq(Wv, df, lower.tail = FALSE)
-      cat(sprintf("  Wald test, %s's slope%s on %s equal across classes: chi^2(%d) = %.2f, p%s\n",
+      cat(sprintf("  Wald test, %s's slope%s on %s equal across classes: chi^2(%d) = %.2f, %s\n",
                   y, if (length(mn) > 1L) "s" else "", paste(mn, collapse = ", "),
-                  df, Wv, .fmt_pval(pv)))
+                  df, Wv, .fmt_p_text(pv)))
       tests <- rbind(tests, data.frame(outcome = y, chi2 = Wv, df = df, p = pv))
     }
   }

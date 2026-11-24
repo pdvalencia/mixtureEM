@@ -1,5 +1,27 @@
 # mixtureEM (development version)
 
+## Growth factors with no variance left are a real maximum
+
+* A growth model whose growth factors have no within-class variance left,
+  while its residual variances stay healthy, is no longer reported as
+  collapsed. Its likelihood is bounded there: the fit is the latent class
+  growth model with the same classes, one variance heavier, and its BIC
+  compares with the other fits as usual. `compare_longitudinal()` and the
+  other sweeps keep such a row as a candidate, so **the best number of
+  classes they name can change** where it was passed over before. The
+  warning now says that the fit is that model and that `random_effects =
+  "none"` fits it directly; the finding is kept in `fit$growth$psi_zero`
+  and printed as a note. A class whose whole covariance is closing (a
+  residual variance shrinking with the growth factors'), or a class on one
+  value, is still a collapse and still left out of the best-K choice.
+* Smaller printout fixes: a long finding in a warning is cut at a word with
+  "..." instead of mid-word; the omnibus and slope tests print "p = 0.141"
+  and "p < .001" in running text; with covariate slopes pooled across
+  classes the class differences are described as adjusted for the
+  covariates rather than "at covariate zero" (which stays where slopes are
+  class-specific), without nested parentheses; and the note on a large
+  search that still does not replicate is shorter.
+
 ## A latent mediator and a latent outcome: effects through `link_models()`
 
 * `mediation_effects(link, exposure = "x")` on a `link_models()` fit of two

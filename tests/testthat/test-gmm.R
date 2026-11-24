@@ -128,7 +128,9 @@ test_that("a solution on the boundary is reported rather than passed off", {
   degenerate$parameters$psi[[1]] <- matrix(0, 2, 2)
   expect_match(.gmm_boundary(degenerate, X), "growth factors in class 1",
                all = FALSE)
-  expect_match(.gmm_boundary(degenerate, X), "fit_lcga", all = FALSE)
+  # Theta stays healthy, so the likelihood is bounded there: a real maximum
+  # on the edge (the latent class growth model), not a spike.
+  expect_true(all(attr(.gmm_boundary(degenerate, X), "bounded")))
 })
 
 test_that("a spike is a class on one value, judged on the data, not on the variance", {
@@ -852,4 +854,46 @@ test_that("the VLMR test runs on a growth model", {
     expect_gt(res[[v]]$sd, 0)
     expect_true(res[[v]]$p >= 0 && res[[v]]$p <= 1)
   }
+})
+
+test_that("growth factors at zero over healthy residuals are a bounded edge, not a collapse", {
+  # The likelihood sees Psi only through Sigma = Lambda Psi Lambda' + Theta.
+  # Psi at zero with Theta healthy leaves Sigma well away from singular: a real
+  # maximum, the latent class growth model one variance heavier, which stays
+  # a candidate for the best K (user, 2026-11-23). Only a Sigma that is itself
+  # closing is a spike.
+  L  <- .lcga_design(0:3, 1)
+  mm <- structured_normal_model(2, L, psi = "variances")
+  mm$parameters$alpha <- rbind(c(0, 0.2), c(2, -0.1))
+  mm$parameters$psi   <- list(diag(1e-6, 2), diag(1e-6, 2))
+  mm$parameters$theta <- matrix(0.5, 2, 4)
+  set.seed(3)
+  X <- matrix(rnorm(400, sd = 1.2), 100, 4)
+  b <- .gmm_boundary(mm, X)
+  expect_match(b, "no within-class variation left", all = FALSE)
+  expect_true(all(attr(b, "bounded")))
+  # Theta closing with Psi: the same finding is a spike.
+  mm$parameters$theta[1, 2] <- 1e-4
+  b2 <- .gmm_boundary(mm, X)
+  expect_false(all(attr(b2, "bounded")))
+  # Without the data there is nothing to judge against: a collapse, as before.
+  expect_false(any(attr(.gmm_boundary(mm), "bounded")))
+  # The message names the reduced model and says the BIC compares.
+  msg <- .gmm_psi_zero_message(as.character(b))
+  expect_match(msg, "random_effects = \"none\"", fixed = TRUE)
+  expect_match(msg, "BIC compares as usual", fixed = TRUE)
+  # ~300 characters for one class; a second adds only "(and 1 more in ...)".
+  expect_lt(nchar(.gmm_psi_zero_message(as.character(b)[1L])), 300L)
+  expect_lt(nchar(msg), 350L)
+  # The fit is not marked collapsed by the sweeps.
+  expect_false(.fit_collapsed(list(growth = list(boundary = character(0),
+                                                 psi_zero = as.character(b)))))
+})
+
+test_that("a long finding in a warning is cut at a word, never inside one", {
+  long <- paste(rep("abcdefghij", 20), collapse = " ")
+  out <- .warn_list(long, 1L, "x")
+  expect_lte(nchar(out), 140L)
+  expect_true(endsWith(out, "abcdefghij..."))
+  expect_identical(.warn_list("short finding", 1L, "x"), "short finding")
 })

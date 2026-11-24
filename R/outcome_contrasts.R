@@ -451,7 +451,9 @@ outcome_contrasts <- function(fit, ref = NULL,
   if (!is.null(cpool) && !is.null(cpool$parameters$cov_theta)) {
     return(list(
       type   = "continuous",
-      method = "covariance of the class intercepts (class means at covariates of zero)",
+      method = if (length(cpool$moderated %||% integer(0)))
+        "covariance of the class intercepts (class means at covariates of zero)"
+      else "covariance of the class intercepts (class differences adjusted for the covariates)",
       parts  = list(list(category = NA_integer_,
                          theta = as.vector(cpool$parameters$beta_pooled)[seq_len(K)],
                          V = cpool$parameters$cov_theta[seq_len(K), seq_len(K),
