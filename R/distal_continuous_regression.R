@@ -50,7 +50,7 @@ m_step.distal_continuous_regression <- function(model_state, X, resp,
     ZWZ   <- t(Z_v) %*% sweep(Z_v, 1, W_k, "*")
     ZWY   <- t(Z_v) %*% (W_k * Y_v)
     diag(ZWZ) <- diag(ZWZ) + 1e-6
-    B_inv <- pinv(ZWZ)
+    B_inv <- .pinv_scaled(ZWZ)
     betas[k, ]  <- as.vector(B_inv %*% ZWY)
     B_invs[[k]] <- B_inv
   }

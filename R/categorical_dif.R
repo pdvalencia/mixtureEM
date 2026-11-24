@@ -450,7 +450,7 @@ dif_effects <- function(fit, se = TRUE) {
     if (!is.null(par)) {
       w  <- fit$sample_weights %||% rep(1, nrow(fit$data))
       ll <- function(v) sum(w * .joint_ll_case(fit, fit$data, v))
-      V  <- pinv(-.step1_fd_hessian(ll, par))
+      V  <- .pinv_scaled(-.step1_fd_hessian(ll, par))
       n_sl <- nrow(out)
       at   <- length(.step1_pack_mm(mm)) - n_sl
       out$se <- sqrt(pmax(diag(V)[at + seq_len(n_sl)], 0))

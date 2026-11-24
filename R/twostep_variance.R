@@ -56,12 +56,13 @@
 # probabilities (a distal outcome) the measurement side carries the step-1
 # class sizes and theta1 is .step1_pack()'s vector, sizes included.
 .twostep_information <- function(model_state, X, Y, w, pack = .step1_pack_sm,
-                                 unpack = .step1_unpack_sm) {
+                                 unpack = .step1_unpack_sm, h2 = NULL,
+                                 round = 1L) {
   mm <- model_state$mm
   sm <- model_state$sm
   th2 <- pack(sm)
   p2  <- length(th2)
-  h2  <- .fd_hessian_step * pmax(1, abs(th2))
+  if (is.null(h2)) h2 <- .fd_hessian_step * pmax(1, abs(th2))
 
   sizes <- !.supplies_class_probs(sm)
   A_of  <- function(ms) {
@@ -96,6 +97,16 @@
            ll(A0, B_at(th2 - ea + eb)) + ll(A0, B_at(th2 - ea - eb))) /
         (4 * h2[a] * h2[b])
     }
+  }
+  # A step too coarse for its coordinate's own standard error (a slope on a
+  # covariate in large units): everything again at steps sized to the errors,
+  # read off the larger of the curvature and the scores' outer product, until
+  # they settle (.fd_refine_loop(), R/utils.R).
+  if (round < 5L) {
+    hr <- .fd_refine_steps(h2, pmax(abs(diag(H22)), colSums(S2^2 / pmax(w, 1e-300))))
+    if (length(attr(hr, "refined")))
+      return(.twostep_information(model_state, X, Y, w, pack, unpack,
+                                  h2 = as.vector(hr), round = round + 1L))
   }
 
   th1 <- if (sizes) .step1_pack(model_state) else .step1_pack_mm(mm)
@@ -158,7 +169,7 @@
   beta0 <- sweep(sm$parameters$beta, 2, sm$parameters$beta[K, ], "-")
   Hp   <- .covariate_prior_derivs(beta0, .covariate_design(sm, Y),
                                   .bayes_alpha(sm, "latent"), w)$hessian
-  V2   <- pinv(-(info$H22 + Hp))
+  V2   <- .pinv_scaled(-(info$H22 + Hp))
   V2   <- (V2 + t(V2)) / 2
 
   if (identical(se, "hessian"))
@@ -257,10 +268,10 @@
     nk <- b[2L] * b[3L]
     for (k in seq_len(b[1L])) {
       ik <- (k - 1L) * nk + seq_len(nk)
-      sm$parameters$hessians[[k]] <- -pinv(Vr[ik, ik, drop = FALSE])
+      sm$parameters$hessians[[k]] <- -.pinv_scaled(Vr[ik, ik, drop = FALSE])
     }
   } else {
-    sm$parameters$hessian <- -pinv(Vr)
+    sm$parameters$hessian <- -.pinv_scaled(Vr)
   }
   sm
 }
@@ -284,7 +295,7 @@
   lp   <- .qn_sm_prior(sm, Y, w)
   Hp   <- .step1_fd_hessian(function(v) lp(.qn_unpack_sm(sm, v)), th2,
                             .fd_hessian_step)
-  V2 <- pinv(-(info$H22 + Hp))
+  V2 <- .pinv_scaled(-(info$H22 + Hp))
   V2 <- (V2 + t(V2)) / 2
   q  <- seq_len(K - 1L)
   joint <- function(V, Sqq = matrix(0, K - 1L, K - 1L),

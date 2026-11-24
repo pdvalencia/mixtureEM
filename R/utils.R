@@ -327,6 +327,89 @@ pinv <- function(X, tol = sqrt(.Machine$double.eps)) {
   pinv(X / outer(d, d), tol) / outer(d, d)
 }
 
+# Each covariate column's standard deviation over its observed values, 1 where
+# it is undefined or zero: the scale a fitting loop divides a covariate by so
+# that its fixed-size safeguards do not depend on the covariate's units.
+.covariate_sds <- function(Z) {
+  Z <- as.matrix(Z)
+  if (!ncol(Z)) return(numeric(0))
+  s <- apply(Z, 2, stats::sd, na.rm = TRUE)
+  s[!is.finite(s) | s <= 0] <- 1
+  unname(s)
+}
+
+# Central-difference steps sized to each parameter's own scale. The usual
+# step 1e-4 * max(1, |theta|) is a fixed size in the parameter's units, so a
+# slope on a covariate measured in large units (age in days, income in
+# dollars), whose standard error is tiny, gets a step that is a sizeable
+# fraction of that error, and the curvature read across it is no longer the
+# curvature at the estimate. Any coordinate whose step exceeds `ratio` of a
+# standard error (1/sqrt of `info_diag`, its information) is given `target` of
+# one instead; the rest keep theirs, so an ordinary fit's derivatives are
+# unchanged. Returns the steps with the indices changed in attribute
+# "refined": only those shrunk by more than half, so that a caller repeating
+# the refinement stops once the steps settle.
+.fd_refine_steps <- function(h, info_diag, ratio = 0.1, target = 0.01) {
+  s <- sqrt(abs(info_diag))
+  r <- which(is.finite(s) & s > 0 & h * s > ratio)
+  r <- r[target / s[r] < 0.5 * h[r]]
+  h[r] <- target / s[r]
+  attr(h, "refined") <- r
+  h
+}
+
+# Repeats .fd_refine_steps() until the steps settle (five rounds at most).
+# The information read across a step far too coarse is not merely inaccurate
+# but can be far too small -- across thirty logits a case's probability
+# saturates and the curvature vanishes -- so one round can leave the step
+# too coarse. `info()` returns the current estimate of the information's
+# diagonal; the caller passes the larger of the differenced curvature and the
+# scores' outer product, which needs no step where the scores are exact.
+# `redo(h, r)` takes the derivatives again at steps `h`, `r` the coordinates
+# whose steps changed. Returns the final steps.
+.fd_refine_loop <- function(h, info, redo, rounds = 5L, ...) {
+  h <- as.vector(h)
+  for (i in seq_len(rounds)) {
+    hn <- .fd_refine_steps(h, info(), ...)
+    r  <- attr(hn, "refined")
+    if (!length(r)) break
+    h <- as.vector(hn)
+    redo(h, r)
+  }
+  h
+}
+
+# Central-difference Hessian of an objective from its gradient `grad`,
+# symmetrised, at steps `h`, with any coordinate whose step is too coarse for
+# its own standard error differenced again (.fd_refine_loop()).
+#
+# With `inner`, `grad(x, hs)` is itself a difference at steps `hs`, taken as a
+# tenth of these; any resizing then changes every gradient, and the whole
+# matrix is taken again. `opg(hs)`, where given, is the scores' outer-product
+# diagonal at those steps, a second estimate of the information. The steps
+# used are returned in attribute "h".
+.fd_hessian_grad <- function(grad, par, h = 1e-4 * pmax(1, abs(par)),
+                             inner = FALSE, opg = NULL) {
+  g <- if (inner) function(x) grad(x, h / 10) else grad
+  col <- function(j) {
+    a <- par; a[j] <- a[j] + h[j]
+    b <- par; b[j] <- b[j] - h[j]
+    (g(a) - g(b)) / (2 * h[j])
+  }
+  p <- length(par)
+  H <- vapply(seq_len(p), col, numeric(p))
+  h <- .fd_refine_loop(h,
+    info = function() pmax(abs(diag(H)), if (is.null(opg)) 0 else opg(h / 10)),
+    redo = function(hn, r) {
+      h <<- hn
+      if (inner) H <<- vapply(seq_len(p), col, numeric(p))
+      else for (j in r) H[, j] <<- col(j)
+    })
+  H <- (H + t(H)) / 2
+  attr(H, "h") <- h
+  H
+}
+
 # Design-adjusted "meat" matrix for the robust sandwich estimator under a
 # complex survey design (Taylor-series linearization).
 #
@@ -491,7 +574,7 @@ complete_covariates <- function(Z) {
       Z[i, mis] <- mu[mis]                 # whole row missing: marginal mean
       next
     }
-    S_oo_inv  <- pinv(Sigma[obs, obs, drop = FALSE])
+    S_oo_inv  <- .pinv_scaled(Sigma[obs, obs, drop = FALSE])
     S_mo      <- Sigma[mis, obs, drop = FALSE]
     Z[i, mis] <- mu[mis] +
       as.vector(S_mo %*% S_oo_inv %*% (Z[i, obs] - mu[obs]))

@@ -964,7 +964,7 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
     free <- nrow(beta) - 1L
     D    <- ncol(beta)
     if (is.null(V))
-      V  <- if (is.null(hessian)) NULL else tryCatch(pinv(-hessian),
+      V  <- if (is.null(hessian)) NULL else tryCatch(.pinv_scaled(-hessian),
                                                     error = function(e) NULL)
     se   <- if (is.null(V)) rep(NA_real_, free * D) else
       sqrt(pmax(diag(V), 0))

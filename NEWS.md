@@ -21,19 +21,38 @@
 
 ## Standard errors no longer depend on a covariate's units
 
-* The standard errors of a joint step-3 model (`add_outcome()` with
-  `mediators`, `predictors` or several outcomes) were computed with a
-  pseudo-inverse whose cutoff was relative to the largest curvature in the
-  model. A covariate in large units, such as age in years, makes that
-  curvature large, and a weakly determined direction, typically a small
-  class's intercept and class-specific slope, could fall under the cutoff
-  and be reported with almost no variance. On one real data set a 7%
-  class's mediator slope had a standard error of 0.41 where the correct
-  value is 2.79, and a test that the slopes are equal across classes gave
-  p < .001 where the correct p is about 0.5. The inverse is now taken on a
-  unit diagonal, so rescaling a covariate leaves every standard error
-  unchanged except its own slopes'. Where nothing was dropped before (the
-  usual case) the standard errors are unchanged.
+* Rescaling a covariate (age in days rather than years, income in dollars
+  rather than thousands) could change standard errors that have nothing to
+  do with it, and on some paths the estimates too. With age multiplied by
+  100, the standard errors of a class regression fitted in one, two or
+  three steps, of a distal outcome with covariates (continuous or
+  categorical, BCH or ML) and of a joint step-3 model moved by 5% to 100%,
+  and a categorical distal outcome's fit ran its intercepts to the edge of
+  the allowed range. Three things were at fault, each fixed:
+  * Matrices were inverted, and judged singular, with a cutoff relative to
+    their largest entry, which a covariate in large units makes enormous.
+    Every such inversion is now taken on a unit diagonal. In a joint step-3
+    model on one real data set this had given a 7% class's mediator slope a
+    standard error of 0.41 where the correct value is 2.79, and a test that
+    the slopes are equal across classes p < .001 where the correct p is
+    about 0.5.
+  * Numerical derivatives used steps of a fixed size in each parameter's
+    own units, so a slope on a covariate in large units, whose standard
+    error is tiny, was differenced across a large fraction of it. A step
+    larger than a tenth of a parameter's standard error is now resized to a
+    hundredth of one.
+  * The categorical distal outcome's fit, and the final polishing of a fit,
+    took steps whose safeguards were fixed sizes in the slope's units. The
+    first now works on standardised covariates and the second on a
+    unit-free scale; at a covariate times 10,000 the polishing had stopped
+    at its iteration limit short of the maximum.
+
+  Now every estimate and standard error stays put when a covariate is
+  rescaled by 0.1, 100 or 10,000, apart from that covariate's own slopes
+  and their standard errors, which scale as they should: income in dollars
+  gives the same z statistics, standard errors and log-likelihood as the
+  same income in thousands. Where nothing was dropped before (a covariate
+  in ordinary units) the numbers are unchanged.
 
 ## Growth factors with no variance left are a real maximum
 

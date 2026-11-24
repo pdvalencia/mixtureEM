@@ -56,8 +56,11 @@ init_params.distal_pooled <- function(model_state, X, resp,
   L     <- K + D_cov
 
   model_state$max_val <- M
+  # A slope's start is drawn per standard deviation of its covariate, so the
+  # start means the same thing whatever the covariate's units.
   model_state$parameters$beta_pooled <-
-    matrix(rnorm((M - 1) * L, 0, 1.0), nrow = M - 1, ncol = L)
+    sweep(matrix(rnorm((M - 1) * L, 0, 1.0), nrow = M - 1, ncol = L), 2,
+          c(rep(1, K), .covariate_sds(Z)), "/")
   return(model_state)
 }
 
@@ -132,7 +135,15 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
     }
   }
 
-  beta_mat <- model_state$parameters$beta_pooled
+  # The Newton loop works on covariates divided by their standard deviations
+  # and the coefficients scaled to match, then scales back. Newton's step is
+  # unit-free, but its safeguards are not: the cap on a step's largest
+  # element, the ridge and the +/-15 bound are fixed sizes, and on a covariate
+  # in large units (age in days) a fixed size in its slope is an enormous
+  # change in the logits, which sent the fit to the bound and stopped it there.
+  sc <- c(rep(1, K), .covariate_sds(Z))
+  U_valid  <- sweep(U_valid, 2, sc, "/")
+  beta_mat <- sweep(model_state$parameters$beta_pooled, 2, sc, "*")
   # The loop computes P at the coefficients it is about to test; when it stops
   # on the gradient those are the final coefficients, and the curvature below
   # reuses that P (rows are independent, so dropping the prior's rows from it
@@ -175,7 +186,7 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
     diag(H_nr) <- diag(H_nr) - 1e-4
 
     update_step       <- numeric(length(G_flat))
-    update_step[free] <- pinv(-H_nr[free, free, drop = FALSE]) %*% G_flat[free]
+    update_step[free] <- .pinv_scaled(-H_nr[free, free, drop = FALSE]) %*% G_flat[free]
     max_step    <- 1.0
     if (max(abs(update_step)) > max_step)
       update_step <- update_step * (max_step / max(abs(update_step)))
@@ -195,7 +206,8 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
   # part of the objective that was maximised, not part of the data whose
   # curvature the standard errors describe.
   # ----------------------------------------------------------------
-  U_final <- U_valid[seq_len(n_data), , drop = FALSE]
+  beta_mat <- sweep(beta_mat, 2, sc, "/")
+  U_final <- sweep(U_valid[seq_len(n_data), , drop = FALSE], 2, sc, "*")
   W_final <- W_valid[seq_len(n_data)]
   P_final <- if (is.null(P_at_final)) distal_forward(U_final, beta_mat) else
     P_at_final[seq_len(n_data), , drop = FALSE]

@@ -878,15 +878,18 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     rowSums(A1 * log(pmax(Z, 1e-300))) + as.vector(lsh)
   }
   idx  <- seq_along(par)
-  S    <- .qn_fd_scores(case_ll, par, idx)
-  grad <- function(x) colSums(w * .qn_fd_scores(case_ll, x, idx))
-  h    <- 1e-4 * pmax(1, abs(par))
-  H    <- vapply(idx, function(j) {
-    a <- par; a[j] <- a[j] + h[j]
-    b <- par; b[j] <- b[j] - h[j]
-    (grad(a) - grad(b)) / (2 * h[j])
-  }, numeric(length(par)))
-  Hi <- tryCatch(solve(-(H + t(H)) / 2), error = function(e) NULL)
+  # Differenced scores at a tenth of the Hessian's steps, both resized where
+  # a step is too coarse for its coordinate's standard error (a slope on a
+  # covariate in large units; .fd_hessian_grad(), R/utils.R).
+  grad <- function(x, hs) colSums(w * .qn_fd_scores(case_ll, x, idx, hs))
+  H    <- .fd_hessian_grad(grad, par, inner = TRUE, opg = function(hs)
+    colSums(w * .qn_fd_scores(case_ll, par, idx, hs)^2))
+  h    <- attr(H, "h")
+  S    <- .qn_fd_scores(case_ll, par, idx, h / 10)
+  # Solved on a unit diagonal, so that a covariate's units cannot make it
+  # look singular (.pinv_scaled(), R/utils.R).
+  d  <- sqrt(abs(diag(H))); d[!is.finite(d) | d == 0] <- 1
+  Hi <- tryCatch(solve(-H / outer(d, d)) / outer(d, d), error = function(e) NULL)
   if (is.null(Hi)) return(sm)
   V  <- if (identical(se, "hessian")) Hi else Hi %*% crossprod(.meat_weights(w, weight_type) * S) %*% Hi
   V_method <- if (identical(se, "hessian"))
@@ -1051,7 +1054,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   pk  <- pmax(pk, 1e-12)
   ia  <- seq_len(K - 1L)
   inf <- .step3_cat_info(put(sm, theta0), Y, A1, Cn, w, log(pk[-K] / pk[K]))
-  B_inv <- pinv(-inf$H)
+  B_inv <- .pinv_scaled(-inf$H)
   V <- B_inv %*% meat(inf$S) %*% B_inv
   V[-ia, -ia, drop = FALSE]
 }

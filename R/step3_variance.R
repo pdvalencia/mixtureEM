@@ -808,7 +808,7 @@ NULL
   # sqrt(w) instead (.meat_weights()) and counts cases rather than rows.
   wtype   <- model_state$weight_type %||% "sampling"
   outer_v <- function()
-    pinv(.score_meat(scores * (.meat_weights(w, wtype) / pmax(w, 1e-300)),
+    .pinv_scaled(.score_meat(scores * (.meat_weights(w, wtype) / pmax(w, 1e-300)),
                      n = .meat_n(w, wtype)))
   if (method == "outer")
     return(list(V = outer_v(), method = "outer", fallback = FALSE))
@@ -840,7 +840,7 @@ NULL
     H <- H + .step1_fd_hessian(lp, par)
   }
 
-  V1 <- pinv(-H)
+  V1 <- .pinv_scaled(-H)
   V1 <- (V1 + t(V1)) / 2
   ev <- eigen(V1, symmetric = TRUE, only.values = TRUE)$values
   if (!all(is.finite(ev)) || min(ev) < -1e-8 * max(1, max(ev))) {
@@ -955,9 +955,10 @@ NULL
 # `.fd_hessian_step`. Kept in one place because .step1_variance() and the VLMR
 # test (R/vlmr.R) need the same matrix: the former negates and inverts it, the
 # latter passes it on as Vuong's `A`.
-.step1_fd_hessian <- function(ll, par, step = .fd_hessian_step) {
+.step1_fd_hessian <- function(ll, par, step = .fd_hessian_step, h = NULL,
+                              round = 1L) {
   p <- length(par)
-  h <- step * pmax(1, abs(par))
+  if (is.null(h)) h <- step * pmax(1, abs(par))
   H <- matrix(0, p, p)
   for (a in seq_len(p)) {
     for (b in a:p) {
@@ -967,6 +968,14 @@ NULL
         (ll(par + ea + eb) - ll(par + ea - eb) -
            ll(par - ea + eb) + ll(par - ea - eb)) / (4 * h[a] * h[b])
     }
+  }
+  # Steps too coarse for a coordinate's own standard error are resized and
+  # the whole matrix differenced again, until they settle (.fd_refine_steps(),
+  # R/utils.R).
+  if (round < 5L) {
+    hr <- .fd_refine_steps(h, -diag(H))
+    if (length(attr(hr, "refined")))
+      return(.step1_fd_hessian(ll, par, h = as.vector(hr), round = round + 1L))
   }
   H
 }
@@ -1087,7 +1096,7 @@ NULL
   Hp     <- .covariate_prior_derivs(beta, Zmat, .bayes_alpha(sm, "latent"),
                                     w)$hessian[kp, kp, drop = FALSE]
   H3     <- .step3_hessian(pieces, Zmat, w, resp1, K)[kp, kp, drop = FALSE] + Hp
-  H3_inv <- pinv(-H3)
+  H3_inv <- .pinv_scaled(-H3)
 
   if (identical(se, "hessian"))
     return(list(V = pad(H3_inv), method = "Observed information (step 3 only)"))

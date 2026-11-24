@@ -150,7 +150,7 @@ prevalence_change <- function(fit, from = 1, to = NULL, class = NULL,
   # Wald: the first K - 1 changes of each comparison.
   use <- grid$k < K
   Su <- S[use, use, drop = FALSE]
-  Si <- tryCatch(solve(Su), error = function(e) pinv(Su))
+  Si <- tryCatch(solve(Su), error = function(e) .pinv_scaled(Su))
   W  <- as.numeric(t(est[use]) %*% Si %*% est[use])
   df <- sum(use)
   test <- list(statistic = W, df = df,

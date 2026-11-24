@@ -297,6 +297,16 @@
   score_at <- function(A = A1, Cv = Cn) dv$score(A, Cv)
   S <- score_at()
   H <- dv$hessian(A1, Cn, w)
+  # Steps too coarse for a coordinate's own standard error (a slope on a
+  # covariate in large units) are resized and everything differenced again
+  # (.fd_refine_steps(), R/utils.R).
+  h <- .fd_refine_loop(h,
+    info = function() pmax(abs(diag(H)), colSums(w * S^2)),
+    redo = function(hn, r) {
+      dv <<- .nested_derivs(sm, Y, theta, lens, hn, lone)
+      S  <<- score_at()
+      H  <<- dv$hessian(A1, Cn, w)
+    })
 
   # A covariate block is fitted with the latent prior, so the joint estimate
   # maximises the step-3 log-likelihood plus that prior: its curvature joins the

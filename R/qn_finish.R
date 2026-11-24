@@ -186,8 +186,8 @@
 # A difference that crosses there is taken one-sided from the side that
 # exists, and a coordinate with neither side scores 0, so the step does not
 # move it.
-.qn_fd_scores <- function(case_ll, par, idx) {
-  h  <- 1e-5 * pmax(1, abs(par[idx]))
+.qn_fd_scores <- function(case_ll, par, idx, h = NULL) {
+  if (is.null(h)) h <- 1e-5 * pmax(1, abs(par[idx]))
   l0 <- NULL
   S <- vapply(seq_along(idx), function(m) {
     a <- par; a[idx[m]] <- a[idx[m]] + h[m]
@@ -296,7 +296,21 @@
   modified     <- isTRUE(curvature$modified)
   refresh      <- isTRUE(curvature$refresh)
   radius       <- curvature$radius %||% .qn_radius
-  scores <- scores %||% function(p, idx) .qn_fd_scores(case_ll, p, idx)
+  if (is.null(scores)) {
+    # Differenced scores, at steps sized once, at the start, to each
+    # coordinate's own standard error where 1e-5 is over a tenth of one (a
+    # slope on a covariate in large units; .fd_refine_loop(), R/utils.R).
+    # Elsewhere the steps are the usual relative ones.
+    i0 <- seq_along(par0)
+    S0 <- .qn_fd_scores(case_ll, par0, i0)
+    hs <- .fd_refine_loop(1e-5 * pmax(1, abs(par0)),
+                          info = function() colSums(w * S0^2),
+                          redo = function(hn, r) S0 <<- .qn_fd_scores(case_ll, par0, i0, hn))
+    sized <- hs < 1e-5 * pmax(1, abs(par0))
+    scores <- if (!any(sized)) function(p, idx) .qn_fd_scores(case_ll, p, idx)
+    else function(p, idx) .qn_fd_scores(case_ll, p, idx,
+      ifelse(sized[idx], hs[idx], 1e-5 * pmax(1, abs(p[idx]))))
+  }
   kind   <- kind %||% rep("logit", length(par0))
   reach  <- reach %||% numeric(length(par0))
   value  <- function(p) {
@@ -379,9 +393,13 @@
       info <- curvature[["information"]]
       Hn <- if (is.function(info)) info(x, free)
       if (is.null(Hn)) {
+        # Steps of 1e-5, or a hundredth of a standard error by the scores'
+        # own information where 1e-5 is over a tenth of one (a slope on a
+        # covariate in large units; .fd_refine_steps(), R/utils.R).
+        hn <- .fd_refine_steps(rep(1e-5, length(free)), colSums(S^2 * w))
         Hn <- vapply(seq_along(free), function(i) {
-          e <- rep(0, length(x)); e[free[i]] <- 1e-5
-          (grad_at(x + e) - grad_at(x - e)) / 2e-5
+          e <- rep(0, length(x)); e[free[i]] <- hn[i]
+          (grad_at(x + e) - grad_at(x - e)) / (2 * hn[i])
         }, numeric(length(free)))
         Hn <- -(Hn + t(Hn)) / 2
       }
@@ -408,9 +426,21 @@
       B <- crossprod(S * sqrt(w))
       diag(B) <- diag(B) + pmax(-gp$h, 0)
     }
-    e  <- eigen(B, symmetric = TRUE)
+    # A coordinate whose curvature is over a million times the median (a
+    # slope on a covariate in large units) is scaled down to that bound
+    # before solving and back after, so that it does not set the eigenvalue
+    # floor below and push every ordinary direction under it. Only those:
+    # a nearly flat coordinate (a class running off along a ridge) keeps
+    # the floor's damping, without which its step takes the whole radius
+    # and the climb stalls. An ordinary fit's step is unchanged.
+    db <- abs(diag(B))
+    cap <- 1e6 * stats::median(db[db > 0])
+    sb <- rep(1, length(db))
+    big <- is.finite(db) & is.finite(cap) & db > cap
+    sb[big] <- sqrt(db[big] / cap)
+    e  <- eigen(B / outer(sb, sb), symmetric = TRUE)
     lam <- pmax(e$values, 1e-10 * max(e$values, 1e-300))
-    d  <- as.vector(e$vectors %*% (crossprod(e$vectors, g) / lam))
+    d  <- as.vector(e$vectors %*% (crossprod(e$vectors, g / sb) / lam)) / sb
     big <- max(abs(d))
     if (big > radius) d <- d * radius / big
 

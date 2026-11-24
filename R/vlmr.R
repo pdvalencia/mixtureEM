@@ -352,11 +352,18 @@
 # large one of the wrong sign: on a real 76-parameter weighted fit, one such
 # direction inverted to a contribution to tr(A^-1 B) fifteen times any other
 # and negative, which is what collapsed and flipped the sign of `c`.
+#
+# The matrix is taken to a unit diagonal first and scaled back afterwards, as
+# .pinv_scaled() does (R/utils.R): the cutoff is relative to the largest
+# eigenvalue, so on the raw matrix it would depend on the units of the data.
 .psd_pinv <- function(A, tol = sqrt(.Machine$double.eps)) {
-  eg <- eigen((A + t(A)) / 2, symmetric = TRUE)
+  A <- (A + t(A)) / 2
+  s <- sqrt(abs(diag(A)))
+  s[!is.finite(s) | s == 0] <- 1
+  eg <- eigen(A / outer(s, s), symmetric = TRUE)
   d <- eg$values
   d_inv <- ifelse(d > tol * max(d), 1 / d, 0)
-  eg$vectors %*% diag(d_inv, nrow = length(d)) %*% t(eg$vectors)
+  (eg$vectors %*% diag(d_inv, nrow = length(d)) %*% t(eg$vectors)) / outer(s, s)
 }
 
 # Whether a fit's log-likelihood is a pseudo-likelihood that a plain

@@ -129,7 +129,7 @@ m_step.distal_continuous_pooled <- function(model_state, X, resp, weights = NULL
   UWY <- t(U) %*% (W_fit * Y_flat)
 
   diag(UWU) <- diag(UWU) + 1e-6        # ridge penalty for stability
-  B_inv <- pinv(UWU)
+  B_inv <- .pinv_scaled(UWU)
   theta <- B_inv %*% UWY
 
   # 3. Pooled residual variance

@@ -480,7 +480,12 @@ covariate_model <- function(n_components, tol = 1e-6, max_iter = 500, intercept 
   if (!is.finite(f)) return(NULL)
   for (it in seq_len(max_iter)) {
     g    <- gr(par)
-    step <- tryCatch(solve(hess(par), g), error = function(e) NULL)
+    # Solved on a unit diagonal: the same step, but a covariate in large
+    # units cannot make the Hessian look singular to solve() and send the
+    # fit to the unit-dependent BFGS fallback.
+    Hs   <- hess(par)
+    d    <- sqrt(abs(diag(Hs))); d[!is.finite(d) | d == 0] <- 1
+    step <- tryCatch(solve(Hs / outer(d, d), g / d) / d, error = function(e) NULL)
     if (is.null(step) || !all(is.finite(step))) return(NULL)
     dec <- sum(g * step)
     if (!is.finite(dec) || dec < 0) return(NULL)
@@ -609,7 +614,7 @@ m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
     score_mat <- do.call(cbind, score_list)[, keep, drop = FALSE]
 
     meat     <- compute_survey_B(score_mat, model_state$strata, model_state$cluster)
-    B_inv    <- pinv(-H_full[keep, keep, drop = FALSE])
+    B_inv    <- .pinv_scaled(-H_full[keep, keep, drop = FALSE])
     V_robust <- B_inv %*% meat %*% B_inv
 
     # Pad with zeros for the anchor class to match the K*D layout of H_full.
@@ -652,7 +657,7 @@ m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
   # -1e8 marker too (m_step.covariate()), and are dropped with it.
   free_idx <- setdiff(seq_len(K * D), c(ref_idx, which(diag(H) == -1e8)))
   Sigma <- matrix(0, K * D, K * D)
-  Sigma[free_idx, free_idx] <- pinv(-H[free_idx, free_idx, drop = FALSE])
+  Sigma[free_idx, free_idx] <- .pinv_scaled(-H[free_idx, free_idx, drop = FALSE])
   Sigma
 }
 
@@ -738,7 +743,7 @@ m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
   free_idx <- setdiff(free_idx, fx)
   H_new <- matrix(0, K * D, K * D)
   H_new[free_idx, free_idx] <-
-    -pinv(Sigma_new_full[free_idx, free_idx, drop = FALSE])
+    -.pinv_scaled(Sigma_new_full[free_idx, free_idx, drop = FALSE])
   diag(H_new)[c(ref_idx, fx)] <- -1e8
   sm$parameters$hessian <- H_new
 

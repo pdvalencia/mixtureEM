@@ -178,7 +178,7 @@ analytical_wald_test <- function(model, term_name, ref_class = 1) {
   V_cov     <- C %*% Sigma_full %*% t(C)
 
   # Safe matrix inversion
-  W  <- as.numeric(t(diff_beta) %*% pinv(V_cov) %*% diff_beta)
+  W  <- as.numeric(t(diff_beta) %*% .pinv_scaled(V_cov) %*% diff_beta)
   list(W = W, df = num_tests,
        p_value = pchisq(W, df = num_tests, lower.tail = FALSE),
        method = test_method)

@@ -3423,7 +3423,7 @@ fit_lta <- function(indicators,
     else if (robust_used) "Robust sandwich around the observed information"
     else "Observed information"
   } else if (is.null(ts)) {
-    V <- tryCatch(pinv(info), error = function(e) NULL)
+    V <- tryCatch(.pinv_scaled(info), error = function(e) NULL)
     if (is.null(V)) return(NULL)
     if (design_based) V <- V %*% meat %*% V
     v_method <- if (design_based)

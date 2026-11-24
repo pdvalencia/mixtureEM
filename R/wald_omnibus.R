@@ -85,7 +85,7 @@ wald_omnibus_test <- function(boot_results, term_name, assume_independence = TRU
     # plain scalar. Passing nrow explicitly forces the correct dimensions always.
     inv_Sigma <- diag(1 / diag(Sigma), nrow = length(beta_hat))
   } else {
-    inv_Sigma <- pinv(Sigma)
+    inv_Sigma <- .pinv_scaled(Sigma)
   }
 
   W_stat <- as.numeric(t(beta_hat) %*% inv_Sigma %*% beta_hat)

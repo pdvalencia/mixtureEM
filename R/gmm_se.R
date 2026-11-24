@@ -293,20 +293,39 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     an <- if (fiml) function(x) list(S = pr$scores(x)) else
       function(x) .qn_mixture_scores(pr$unpack(x), pr$lay, fit$data, pr$Yp)
     a0 <- an(par)
+    hs <- NULL
     if (!is.null(a0)) {
       S <- a0$S
       grad <- function(x) colSums(w * an(x)$S)
     } else {
       S <- .qn_fd_scores(pr$case_ll, par, idx)
-      grad <- function(x) colSums(w * .qn_fd_scores(pr$case_ll, x, idx))
+      grad <- function(x) colSums(w * .qn_fd_scores(pr$case_ll, x, idx, hs))
     }
-    H <- vapply(idx, function(j) {
+    col <- function(j) {
       a <- par; a[j] <- a[j] + h[j]
       b <- par; b[j] <- b[j] - h[j]
       (grad(a) - grad(b)) / (2 * h[j])
-    }, numeric(p))
+    }
+    H <- vapply(idx, col, numeric(p))
+    # A coordinate whose step was a sizeable fraction of its own standard
+    # error (a slope on a covariate in large units) is differenced again at
+    # a step sized to that error (.fd_refine_steps(), R/utils.R).
+    # Differenced scores carry steps of their own, a tenth of the Hessian's,
+    # so there every gradient changes and all of it is taken again.
+    h <- .fd_refine_loop(h,
+      info = function() pmax(abs(diag(H)), colSums(w * S^2)),
+      redo = function(hn, r) {
+        h <<- hn
+        if (is.null(a0)) {
+          hs <<- hn / 10
+          S  <<- .qn_fd_scores(pr$case_ll, par, idx, hs)
+          H  <<- vapply(idx, col, numeric(p))
+        } else for (j in r) H[, j] <<- col(j)
+      })
     info <- -(H + t(H)) / 2
   }
+  # The same steps for the reported table's Jacobian below.
+  if (!is.null(cf)) h <- .fd_refine_loop(h, function() diag(info), function(hn, r) NULL)
 
   # A survey design takes the linearisation meat every other clustered
   # sandwich in the package uses (compute_survey_B()): PSU score totals within
@@ -367,11 +386,17 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # column, i.e. no sampling variance.
   keep <- if (drop_walls) !.qn_wall_hit(par, pr$kind) & !.lcga_runaway(pr, sum(w))
           else rep(TRUE, p)
+  # Judged and inverted on a unit diagonal and scaled back, so that whether
+  # the information counts as singular does not depend on a covariate's units
+  # (.pinv_scaled(), R/utils.R).
   inv <- function(M) {
-    e <- eigen(M[keep, keep, drop = FALSE], symmetric = TRUE)
+    M <- M[keep, keep, drop = FALSE]
+    s <- sqrt(abs(diag(M)))
+    s[!is.finite(s) | s == 0] <- 1
+    e <- eigen(M / outer(s, s), symmetric = TRUE)
     if (min(e$values) <= 1e-8 * max(abs(e$values))) return(NULL)
     out <- matrix(0, p, p)
-    out[keep, keep] <- e$vectors %*% (t(e$vectors) / e$values)
+    out[keep, keep] <- (e$vectors %*% (t(e$vectors) / e$values)) / outer(s, s)
     out
   }
   Hi <- inv(info)

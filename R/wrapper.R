@@ -1537,7 +1537,7 @@ class_assignments.default <- function(object,
   if (M_minus_1 == 0L || K <= 1L)
     return(list(stat = NA_real_, df = 0L, p = NA_real_))
 
-  Sigma   <- pinv(-Hessian)
+  Sigma   <- .pinv_scaled(-Hessian)
   non_ref <- setdiff(seq_len(K), ref_class)
   n_ctr   <- M_minus_1 * (K - 1L)
   R       <- matrix(0, nrow = n_ctr, ncol = M_minus_1 * L)
@@ -1555,7 +1555,7 @@ class_assignments.default <- function(object,
   beta_vec <- as.vector(t(beta_mat))
   r_vec    <- R %*% beta_vec
   V        <- R %*% Sigma %*% t(R)
-  W        <- tryCatch(as.numeric(t(r_vec) %*% pinv(V) %*% r_vec),
+  W        <- tryCatch(as.numeric(t(r_vec) %*% .pinv_scaled(V) %*% r_vec),
                        error = function(e) NA_real_)
   p        <- if (is.na(W)) NA_real_ else pchisq(W, df = n_ctr, lower.tail = FALSE)
   list(stat = W, df = n_ctr, p = p)
@@ -1575,7 +1575,7 @@ class_assignments.default <- function(object,
 .wald_omnibus_probs <- function(beta_mat, Hessian, K, ref_class) {
   Mm1 <- nrow(beta_mat)
   if (Mm1 == 0L || K <= 1L) return(list(stat = NA_real_, df = 0L, p = NA_real_))
-  Sigma <- pinv(-Hessian)
+  Sigma <- .pinv_scaled(-Hessian)
   P <- matrix(0, Mm1, K)
   J <- matrix(0, Mm1 * K, Mm1 * K)
   for (k in seq_len(K)) {
@@ -1596,7 +1596,7 @@ class_assignments.default <- function(object,
     R[i, (m - 1L) * K + ref_class] <- -1
   }
   r <- R %*% as.vector(t(P))
-  W <- tryCatch(as.numeric(t(r) %*% pinv(R %*% Vp %*% t(R)) %*% r),
+  W <- tryCatch(as.numeric(t(r) %*% .pinv_scaled(R %*% Vp %*% t(R)) %*% r),
                 error = function(e) NA_real_)
   list(stat = W, df = n_ctr,
        p = if (is.na(W)) NA_real_ else pchisq(W, n_ctr, lower.tail = FALSE))
@@ -1858,7 +1858,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     if (M_minus_1 == 0L) {
       cat("  (Constant outcome - no parameters to display)\n")
     } else {
-      Sigma <- pinv(-cat_sub$parameters$hessian)
+      Sigma <- .pinv_scaled(-cat_sub$parameters$hessian)
 
       # --- Omnibus test, on the class probabilities (.wald_omnibus_probs());
       #     the logit form is kept on the returned object ---
@@ -1942,7 +1942,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     K_distal  <- K
     D_cov     <- ncol(beta_mat) - K_distal
     M         <- M_minus_1 + 1L
-    Sigma     <- pinv(-pooled_sub$parameters$hessian)
+    Sigma     <- .pinv_scaled(-pooled_sub$parameters$hessian)
     var_names <- .outcome_cov_names(object, D_cov)
 
     if (M_minus_1 > 0L) {
@@ -2074,7 +2074,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
         cat(sprintf("\nClass %d:\n", k))
         Sigma <- if (!is.null(distal_sub$parameters$hessians) &&
                      length(distal_sub$parameters$hessians) >= k)
-          pinv(-distal_sub$parameters$hessians[[k]])
+          .pinv_scaled(-distal_sub$parameters$hessians[[k]])
         else
           matrix(0, M_minus_1 * D_distal, M_minus_1 * D_distal)
 
@@ -2123,7 +2123,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
             R[r, pos(1L, m, v)] <- -1
           }
           d  <- R %*% b_vec
-          W  <- as.numeric(t(d) %*% pinv(R %*% Vo %*% t(R)) %*% d)
+          W  <- as.numeric(t(d) %*% .pinv_scaled(R %*% Vo %*% t(R)) %*% d)
           df <- nrow(R)
           p  <- stats::pchisq(W, df, lower.tail = FALSE)
           cat(sprintf("  %-13s chi^2(%d) = %.2f, %s\n", var_names[v], df, W,

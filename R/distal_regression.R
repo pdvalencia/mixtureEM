@@ -66,8 +66,11 @@ init_params.distal_regression <- function(model_state, X, resp,
   M <- max(Y, na.rm = TRUE)
 
   model_state$max_val <- M
-  model_state$parameters$betas <-
-    array(rnorm(K * (M - 1) * D, 0, 1.0), dim = c(K, M - 1, D))
+  # Slope starts per standard deviation of the covariate (as distal_pooled).
+  b0 <- array(rnorm(K * (M - 1) * D, 0, 1.0), dim = c(K, M - 1, D))
+  sdz <- c(1, .covariate_sds(Z[, -1, drop = FALSE]))
+  for (d in seq_len(D)) b0[, , d] <- b0[, , d] / sdz[d]
+  model_state$parameters$betas <- b0
   return(model_state)
 }
 
@@ -87,6 +90,10 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
 
   if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
   model_state$parameters$hessians <- list()
+  # Newton on covariates divided by their standard deviations, coefficients
+  # scaled to match and back (the note in m_step.distal_pooled()).
+  sc <- c(1, .covariate_sds(Z_raw))
+  Z  <- sweep(Z, 2, sc, "/")
 
   for (k in seq_len(K)) {
     W_k        <- resp[valid_Y, k]
@@ -99,6 +106,7 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
     # instead of (M-1)x1. Use matrix() with explicit dims always.
     if (!is.matrix(beta_k))
       beta_k <- matrix(beta_k, nrow = M - 1, ncol = D)
+    beta_k <- sweep(beta_k, 2, sc, "*")
 
     # ----------------------------------------------------------------
     # Guard: skip optimization for near-empty classes.
@@ -137,7 +145,7 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
         diag(H_nr) <- diag(H_nr) - 1e-4
 
         # Step with clipping — prevents divergence for small classes
-        update_step <- pinv(-H_nr) %*% G_flat
+        update_step <- .pinv_scaled(-H_nr) %*% G_flat
         max_step    <- 1.0
         if (max(abs(update_step)) > max_step)
           update_step <- update_step * (max_step / max(abs(update_step)))
@@ -152,6 +160,8 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
     # true observed Fisher information is captured.
     # ----------------------------------------------------------------
     P_final  <- if (is.null(P_at_final)) distal_forward(Z_valid, beta_k) else P_at_final
+    beta_k   <- sweep(beta_k, 2, sc, "/")
+    Z_valid  <- sweep(Z_valid, 2, sc, "*")
     H_final  <- matrix(0, nrow = (M - 1) * D, ncol = (M - 1) * D)
     for (m in 2:M) {
       for (m_prime in 2:M) {

@@ -476,7 +476,7 @@ outcome_contrasts <- function(fit, ref = NULL,
            "contrasts cannot be formed. Refit it with `se = \"corrected\"` or ",
            "`se = \"robust\"`.", call. = FALSE)
 
-    V <- pinv(-pooled$parameters$hessian)
+    V <- .pinv_scaled(-pooled$parameters$hessian)
     L <- ncol(beta)
 
     parts <- lapply(seq_len(nrow(beta)), function(m) {

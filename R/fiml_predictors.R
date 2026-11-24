@@ -405,13 +405,8 @@
 
 # Central-difference Hessian of the penalised objective, from its gradient.
 .fiml_hessian <- function(th, ctx) {
-  h <- 1e-5 * pmax(1, abs(th))
-  H <- vapply(seq_along(th), function(j) {
-    a <- th; a[j] <- a[j] + h[j]
-    b <- th; b[j] <- b[j] - h[j]
-    (.fiml_eval(a, ctx, "gradient") - .fiml_eval(b, ctx, "gradient")) / (2 * h[j])
-  }, numeric(length(th)))
-  (H + t(H)) / 2
+  .fd_hessian_grad(function(x) .fiml_eval(x, ctx, "gradient"), th,
+                   1e-5 * pmax(1, abs(th)))
 }
 
 # `loglik` (n x K, the measurement model's log-density of each case under
@@ -546,7 +541,7 @@
   # conventions, .score_meat()), less the prior's curvature as in
   # .step3_covariate_vcov(); "corrected" adds step 1's term through the
   # sensitivity of the total score to step 1's parameters.
-  Hinv <- pinv(-fit$H)
+  Hinv <- .pinv_scaled(-fit$H)
   Hp <- matrix(0, length(th), length(th))
   if (alpha > 0 && nrow(ctx$U))
     Hp[seq_len(nb), seq_len(nb)] <- .covariate_prior_derivs(
@@ -846,15 +841,7 @@
     if (is.finite(v)) v else -Inf
   }
   grad <- function(th) evaluate(th)$gradient
-  hess <- function(th) {
-    h <- 1e-5 * pmax(1, abs(th))
-    H <- vapply(seq_along(th), function(j) {
-      a <- th; a[j] <- a[j] + h[j]
-      b <- th; b[j] <- b[j] - h[j]
-      (grad(a) - grad(b)) / (2 * h[j])
-    }, numeric(length(th)))
-    (H + t(H)) / 2
-  }
+  hess <- function(th) .fd_hessian_grad(grad, th, 1e-5 * pmax(1, abs(th)))
 
   # Start: the mean-fill estimate, the structural block maximised at it.
   B0 <- sm$models[[jc]]$parameters$beta
@@ -909,7 +896,7 @@
   # taken out of the meat ("robust"); and step 1's term added ("corrected"),
   # through the sensitivity of the total score to step 1's parameters by way
   # of the assignment and the classification table.
-  Hinv <- pinv(-fin$H)
+  Hinv <- .pinv_scaled(-fin$H)
   Hp <- matrix(0, length(th), length(th))
   if (alpha > 0 && nrow(ctx$U))
     Hp[ib, ib] <- .covariate_prior_derivs(q$beta, ctx$U, alpha, NULL)$hessian
@@ -1117,15 +1104,7 @@
   }
   gr <- function(t) -evaluate(t)$gradient / nw
   grad <- function(t) evaluate(t)$gradient
-  hess <- function(t) {
-    h <- 1e-4 * pmax(1, abs(t))
-    H <- vapply(seq_along(t), function(j) {
-      a <- t; a[j] <- a[j] + h[j]
-      b <- t; b[j] <- b[j] - h[j]
-      (grad(a) - grad(b)) / (2 * h[j])
-    }, numeric(length(t)))
-    (H + t(H)) / 2
-  }
+  hess <- function(t) .fd_hessian_grad(grad, t)
 
   list(sm = sm, K = K, n = n, w = w, st = st, pr = pr, im = im, na = na,
        par0 = par0, kind = kind, Xu = Xu, iu = iu, mm_at = mm_at, llu = llu,
@@ -1213,7 +1192,7 @@
   # .reported_vcov() does.
   V <- NULL; method <- NULL
   if (!identical(se, "none")) {
-    Hinv   <- pinv(-fin$H)
+    Hinv   <- .pinv_scaled(-fin$H)
     robust <- identical(se, "robust") || .fit_has_design(model_state)
     if (!robust) {
       V <- Hinv
