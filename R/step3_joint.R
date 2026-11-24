@@ -94,6 +94,27 @@
   as.vector(t(p$beta_pooled))
 }
 
+# The Hessian of a categorical outcome's Dirichlet prior, (alpha / K) sum_k
+# sum_m q_m log P_km (.qn_sm_prior()), over the block's packed coefficients:
+# beta_pooled row-major (.nested_block_pack()), so class k's M - 1 logits sit
+# at (m - 1) K + k. In class k it is -(alpha / K) (diag(p_k) - p_k p_k'),
+# p_k the class's probabilities of categories 2..M; it does not involve q.
+# Zero without the prior.
+.nested_cat_prior_hessian <- function(m) {
+  B <- m$parameters$beta_pooled
+  K <- m$n_components; M <- m$max_val
+  H <- matrix(0, length(B), length(B))
+  a <- .bayes_alpha(m, "categorical")
+  if (!(a > 0) || ncol(B) != K) return(H)
+  P <- distal_forward(diag(K), B)
+  for (k in seq_len(K)) {
+    pk <- P[k, -1L]
+    i  <- (seq_len(M - 1L) - 1L) * K + k
+    H[i, i] <- -(a / K) * (diag(pk, M - 1L) - tcrossprod(pk))
+  }
+  H
+}
+
 .nested_block_unpack <- function(m, par) {
   if (inherits(m, "mediation_path")) return(.mp_unpack(m, par))
   p <- m$parameters
@@ -339,6 +360,13 @@
         Hpj <- Hpj[pos, pos, drop = FALSE]
       }
       Hp[idx, idx] <- Hpj
+    } else if (inherits(m, "distal_categorical") && nc == 1L) {
+      # A categorical outcome without covariates is fitted with its
+      # Dirichlet prior (m_step.distal_pooled()), so its curvature joins the
+      # bread too, as for a lone categorical outcome
+      # (.step3_cat_prior_hessian(), R/corrections.R).
+      idx <- (ends[j] - lens[j] + 1L):ends[j]
+      Hp[idx, idx] <- .nested_cat_prior_hessian(m)
     }
     first <- first + nc
   }

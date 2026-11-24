@@ -317,3 +317,25 @@ test_that("the class regression carries the predictors' names, a factor as one t
                c("Intercept", "z", "gb", "gc", "z:gb", "z:gc"))
   expect_equal(terms_of(predictors = s$d$z)$names, c("Intercept", "z"))
 })
+
+test_that("a categorical outcome's prior curvature enters the joint step 3", {
+  # Under the default prior the categorical block is a penalised fit, so its
+  # Dirichlet prior's curvature belongs in the bread: the helper equals the
+  # prior's second differences over the block's packed coefficients.
+  s <- .joint_sim()
+  fit <- fit_mixture(s$X, n_classes = 2, measurement = "binary", n_init = 5,
+                     random_state = 1, n_cores = 1)
+  y3 <- factor(cut(s$d$y1, 3, labels = FALSE))
+  j  <- suppressMessages(add_outcome(fit, y3, predictors = s$d["z"]))
+  m  <- Filter(function(b) inherits(b, "distal_categorical"), j$sm$models)[[1]]
+  pr <- mixtureEM:::.qn_sm_prior(m, as.matrix(as.integer(y3)))
+  par <- mixtureEM:::.nested_block_pack(m)
+  f  <- function(v) pr(mixtureEM:::.nested_block_unpack(m, v))
+  Hn <- mixtureEM:::.step1_fd_hessian(f, par)
+  Ha <- mixtureEM:::.nested_cat_prior_hessian(m)
+  expect_true(any(abs(Ha) > 1e-3))
+  expect_lt(max(abs(Ha - Hn)), 1e-5)
+  # With the prior off the term is zero, and plain ML is unchanged.
+  m0 <- m; m0$bayes_constants <- list(categorical = 0)
+  expect_true(all(mixtureEM:::.nested_cat_prior_hessian(m0) == 0))
+})

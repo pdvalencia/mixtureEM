@@ -54,6 +54,16 @@
   same income in thousands. Where nothing was dropped before (a covariate
   in ordinary units) the numbers are unchanged.
 
+## A categorical outcome's prior in a joint step 3
+
+* In a joint step-3 model (`add_outcome()` with `predictors`, `mediators`
+  or several outcomes), a categorical outcome without covariates is fitted
+  with its default Dirichlet prior, but its standard errors left that
+  prior's curvature out. They now include it, as a lone categorical
+  outcome's always did; the outcome's standard errors shrink by about
+  0.1%, and nothing else moves. With `bayes_constants = list(categorical =
+  0)` nothing changes.
+
 ## Growth factors with no variance left are a real maximum
 
 * A growth model whose growth factors have no within-class variance left,
