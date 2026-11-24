@@ -81,7 +81,13 @@ classes) or \code{"class_specific"} (one per class). The shared variance is
 the more stable choice when a class is small, because one estimate pools
 every case; one per class is the better description when the classes
 really do differ in spread, and the two can be compared by their BIC on
-the same fit.}
+the same fit. With \code{mediators}, \code{"class_specific"} frees, in every
+class, the mediator's residual variance (with several mediators, their
+residual covariance matrix) and the outcomes' residual covariance
+matrix; the slopes stay as \code{mediator_slopes} and \code{covariates} set them,
+estimated by weighting each class by its own precision. Every mediator
+and outcome must then be continuous, and \code{mediation_effects()} splits
+the indirect effect by mediator (\code{structure = "parallel"}) only.}
 
 \item{correction}{Bias correction for the third step: \code{"auto"} (default)
 picks \code{"BCH"} for continuous outcomes (Bakk & Vermunt, 2016) and \code{"ML"}

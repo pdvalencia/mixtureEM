@@ -588,7 +588,13 @@ add_covariates <- function(fit, predictors,
 #'   the more stable choice when a class is small, because one estimate pools
 #'   every case; one per class is the better description when the classes
 #'   really do differ in spread, and the two can be compared by their BIC on
-#'   the same fit.
+#'   the same fit. With `mediators`, `"class_specific"` frees, in every
+#'   class, the mediator's residual variance (with several mediators, their
+#'   residual covariance matrix) and the outcomes' residual covariance
+#'   matrix; the slopes stay as `mediator_slopes` and `covariates` set them,
+#'   estimated by weighting each class by its own precision. Every mediator
+#'   and outcome must then be continuous, and `mediation_effects()` splits
+#'   the indirect effect by mediator (`structure = "parallel"`) only.
 #' @param correction Bias correction for the third step: `"auto"` (default)
 #'   picks `"BCH"` for continuous outcomes (Bakk & Vermunt, 2016) and `"ML"`
 #'   for categorical outcomes; or set `"BCH"`, `"ML"`, `"none"` directly.
@@ -1131,9 +1137,6 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   if (!identical(slopes, "pooled"))
     stop(paste0("With `mediators`, the covariates' slopes are pooled across ",
                 "classes; use `mediator_slopes` for the mediator's."), call. = FALSE)
-  if (!identical(variances, "equal"))
-    stop(paste0("With `mediators`, the residual variances are equal across ",
-                "classes for now."), call. = FALSE)
   if (correction == "auto") {
     correction <- "BCH"
     message("Using 'BCH' bias correction (set `correction` to override).")
@@ -1213,6 +1216,11 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     M <- M[ord]; mts <- mts[ord]; mbin <- mbin[ord]
   }
   types <- c(vapply(mts, `[[`, "", "type"), vapply(yt, `[[`, "", "type"))
+  if (identical(variances, "class_specific") && any(types == "binary"))
+    stop(paste0("`variances = \"class_specific\"` with `mediators` needs every ",
+                "mediator and outcome continuous for now (binary: ",
+                paste(c(names(M), names(Yo))[types == "binary"], collapse = ", "),
+                ")."), call. = FALSE)
   if (ncol(M) > 1L && any(types[-seq_len(ncol(M))] == "binary")) {
     # A missing continuous mediator is integrated over by a grid of points per
     # missing mediator (R/mediation_mglm.R); with a binary outcome observed,
@@ -1254,7 +1262,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                      intercept = !is.null(predictors)),
     mediation = list(model = "mediation_path", n_columns = ncol(dep) + n_z,
                      n_outcomes = ncol(Yo), n_mediators = ncol(M),
-                     mediator_slopes = mediator_slopes,
+                     mediator_slopes = mediator_slopes, variances = variances,
                      types = ifelse(types == "binary", "binary", "gaussian")))
   Y_use <- .cbind_covariates(Z, dep, Zc)
   Y_use <- .align_structural_rows(Y_use, fit, "outcome")

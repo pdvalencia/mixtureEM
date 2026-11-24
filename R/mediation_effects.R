@@ -281,9 +281,16 @@ mediation_effects <- function(fit, reference = 1, level = 0.95,
   if (inherits(mp, "mediation_mglm"))
     return(.mx_effects_table(mp, th, Vb, reference, level, structure, scale, Zr, wr,
                              out_names, covariates_at))
-  if (inherits(mp, "mediation_multi"))
+  if (inherits(mp, "mediation_multi")) {
+    if (structure == "serial" && mp$n_mediators < 2L)
+      stop("`structure = \"serial\"` needs several mediators.", call. = FALSE)
+    if (structure == "serial" && .mm_classvar(mp))
+      stop(paste0("`structure = \"serial\"` reads the mediators' residual covariance, ",
+                  "which differs by class under `variances = \"class_specific\"`; ",
+                  "use \"parallel\"."), call. = FALSE)
     return(.mm_effects_table(mp, th, Vb, reference, level, structure, Zr, wr,
                              out_names, covariates_at))
+  }
   if (structure == "serial")
     stop("`structure = \"serial\"` needs several mediators.", call. = FALSE)
   sc <- ifelse(ybin, scale, "difference")

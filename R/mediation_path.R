@@ -33,19 +33,22 @@
 
 mediation_path_model <- function(n_components, n_outcomes = 1L,
                                  mediator_slopes = "pooled", types = NULL,
-                                 n_mediators = 1L, ...) {
+                                 n_mediators = 1L, variances = "equal", ...) {
   types <- types %||% rep("gaussian", n_outcomes + n_mediators)
   state <- list(n_components = n_components, n_outcomes = as.integer(n_outcomes),
                 n_mediators = as.integer(n_mediators),
                 mediator_slopes = mediator_slopes, types = types,
-                parameters = list())
+                variances = variances, parameters = list())
   # A binary mediator or outcome is fitted by the generalised-linear sibling
   # (R/mediation_glm.R), several continuous mediators by R/mediation_multi.R,
   # several continuous mediators with a binary outcome by R/mediation_mglm.R;
-  # every "mediation_path" caller accepts all three.
+  # every "mediation_path" caller accepts all three. Residual (co)variances
+  # that differ by class are carried by R/mediation_multi.R, one mediator
+  # being its P = 1 case.
+  multi <- n_mediators > 1L || identical(variances, "class_specific")
   class(state) <- c(if (n_mediators > 1L && any(types == "binary")) "mediation_mglm",
                     if (any(types == "binary")) "mediation_glm",
-                    if (n_mediators > 1L) "mediation_multi",
+                    if (multi) "mediation_multi",
                     "mediation_path", "emission")
   state
 }

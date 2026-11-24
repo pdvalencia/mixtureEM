@@ -1,5 +1,24 @@
 # mixtureEM (development version)
 
+## Mediation with a different spread in every class
+
+* `add_outcome(mediators = , variances = "class_specific")` lets every
+  class have its own residual variance for the mediator (with several
+  mediators, their own residual covariance matrix) and its own residual
+  covariance matrix for the outcomes, under ML or BCH, with missing
+  mediators and outcomes kept (full-information ML). The slopes shared by
+  the classes are estimated by weighting each class by its own precision.
+  The effects keep their definitions and their table; `structure =
+  "serial"` is refused, because the chain's slopes would then differ by
+  class. Every mediator and outcome must be continuous for now. The
+  shared-variance model is this one with the classes tied, so it never fits
+  better, and the two compare by BIC. On eight simulated sets (two and
+  three classes, spreads up to ten times apart, an 8% class, weak
+  separation, two mediators, missing data, and 50,000 cases) every fit sits
+  at a maximum of its likelihood, its exact derivatives agree with
+  differences of the likelihood, and the 50,000-case fit takes under two
+  seconds. Models with shared variances are unchanged to the last digit.
+
 ## Standard errors no longer depend on a covariate's units
 
 * The standard errors of a joint step-3 model (`add_outcome()` with
