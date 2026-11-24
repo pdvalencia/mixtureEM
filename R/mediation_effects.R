@@ -82,6 +82,19 @@
 #' TNIE is not split by mediator: through a logistic link the parts do not
 #' add up to it on any scale. The serial slopes are still printed.
 #'
+#' With a binary mediator \eqn{B} among them, \eqn{\mu_{Bk}} is its
+#' probability of 1 in class \eqn{k} (at the covariate means, or averaged
+#' over the sample), and \eqn{Q(k, r)} averages over \eqn{B}'s values under
+#' class \eqn{r}, the continuous mediators normal given \eqn{B}. A continuous
+#' outcome stays linear in the mediators, so `"parallel"` splits TNIE by
+#' mediator as above, \eqn{\mathrm{IND}(B) = b_{kB}(\mu_{Bk} - \mu_{Br})}
+#' included. `"serial"` takes one binary mediator at the head of the chain
+#' (list it first in [add_outcome()]): the path class \eqn{\to B \to M \to Y}
+#' is \eqn{(\mu_{Bk} - \mu_{Br})\, h\, b_{kM}}, with \eqn{h} the slope of
+#' \eqn{M} on \eqn{B} within a class. With two or more binary mediators only
+#' `"parallel"` applies: the second one's probability moves with the first by
+#' an amount that differs between classes, so the paths would not add up.
+#'
 #' **The class as the mediator.** With `exposure = "x"` the exposure is a
 #' variable `x` that predicts class membership (`predictors`) and also enters
 #' the outcome model (`covariates`, usually with `slopes = "class_specific"`),

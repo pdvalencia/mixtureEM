@@ -156,8 +156,40 @@
   outcomes, missing mediators and outcome), the 95% intervals of the
   effects on both scales covered the true values 90-99% of the time (mean
   95.4%).
-* Not covered yet: a binary mediator among several, and cases missing more
-  than three mediators that have a binary outcome.
+* Not covered yet: cases missing more than three continuous mediators that
+  have a binary outcome.
+
+## A binary mediator among several
+
+* `add_outcome(mediators = )` now takes binary mediators beside continuous
+  ones (up to four, with at least one continuous). Each binary mediator is a
+  logistic regression on the class, the covariates and the binary mediators
+  listed before it, and each continuous mediator is regressed on the binary
+  ones too, with one slope per pair shared by the classes. So a binary and a
+  continuous mediator may be associated within a class, as two continuous
+  mediators are through their correlated residuals; no association is
+  assumed away. The binary mediators are taken first whatever their order.
+  A case missing a binary mediator is kept and summed over its two values;
+  missing continuous mediators are integrated out as before.
+* `mediation_effects()` gives the five effects for continuous and binary
+  outcomes as before. A continuous outcome's indirect effect splits by
+  mediator (`structure = "parallel"`), the binary mediator's part being its
+  slope times the change in its probability; with one binary mediator listed
+  first, `structure = "serial"` splits it by path along the chain from the
+  binary mediator through the continuous ones. With two or more binary
+  mediators only the parallel split is given, since the paths would not add
+  up.
+* On four simulated sets (a binary outcome, three classes with an 8% class
+  and a rare binary mediator, and two sets with up to 17% of the binary
+  mediator, 10% of the continuous one and 5% of the outcome missing, one of
+  them with a binary outcome) the log-likelihood and every estimate agree
+  with a direct maximisation of the same likelihood, written separately, to
+  1e-12 and 3e-8. In 100 simulated samples per condition (500 to 2,000
+  cases, weak separation, missing mediators and outcome, continuous and
+  binary outcomes), the 95% intervals of the effects, the paths and the
+  ratios covered the true values 92-100% of the time (mean 95.8%). 50,000
+  cases take about 6 s under ML and 4 s under BCH. Fits without a binary
+  mediator do not change.
 
 ## The class as the mediator: direct and indirect effects of a predictor
 

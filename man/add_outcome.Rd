@@ -177,12 +177,13 @@ which on a transition model makes them much too narrow; prefer BCH or
 
 \item{mediators}{The mediator, or mediators, through which the classes
 may act on \code{outcome}: a vector, a data frame or matrix of several, or a
-formula naming columns of \code{data}. One mediator may be continuous or
-binary; several must be continuous (the outcomes may be binary). The
-model is then class → mediator(s) → outcome, estimated in one step-3
-model; see "Mediation" below. \code{outcome} may name several outcomes.
-With several mediators, their order is the order of a serial chain in
-\code{\link[=mediation_effects]{mediation_effects()}}\code{(structure = "serial")}.}
+formula naming columns of \code{data}. Each mediator may be continuous or
+binary; with several, at least one must be continuous (the outcomes may
+be binary too). The model is then class → mediator(s) → outcome,
+estimated in one step-3 model; see "Mediation" below. \code{outcome} may
+name several outcomes. With several mediators, their order is the order
+of a serial chain in \code{\link[=mediation_effects]{mediation_effects()}}\code{(structure = "serial")}; a
+binary mediator heads such a chain, so list it first.}
 
 \item{mediator_slopes}{With \code{mediators}: whether each outcome's slopes on
 the mediators are \code{"pooled"} (default; one slope shared by the classes) or
@@ -262,6 +263,20 @@ exactly when it has no binary outcome and otherwise by Gauss-Hermite
 quadrature (40, 15 or 8 points per missing mediator for one, two or
 three of them; a case missing more than three with a binary outcome is
 refused).
+
+\strong{A binary mediator among several.} Up to four binary mediators may sit
+beside the continuous ones. Each takes a logistic regression on the
+class, the covariates and the binary mediators listed before it, and
+each continuous mediator is regressed on the binary ones as well:
+\deqn{\mathrm{logit}\,P(B = 1) = a_{Bk} + g_B'z, \quad
+  M_p = a_{pk} + g_p'z + h_p B + e_p,}
+with the slopes \eqn{h} shared by the classes. A binary and a continuous
+mediator are therefore free to be associated within a class (no slope is
+fixed at zero), which plays the part the correlated residuals play
+between continuous mediators; the continuous mediators keep those. The
+binary mediators are taken first whatever their order in \code{mediators}. A
+case missing a binary mediator is summed over its two values, and a
+missing continuous one is integrated out as above.
 }
 
 \section{Missing covariates}{

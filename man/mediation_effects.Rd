@@ -134,6 +134,19 @@ mediators, so \eqn{Q(k, r)} is one 40-point Gauss-Hermite integral. Its
 TNIE is not split by mediator: through a logistic link the parts do not
 add up to it on any scale. The serial slopes are still printed.
 
+With a binary mediator \eqn{B} among them, \eqn{\mu_{Bk}} is its
+probability of 1 in class \eqn{k} (at the covariate means, or averaged
+over the sample), and \eqn{Q(k, r)} averages over \eqn{B}'s values under
+class \eqn{r}, the continuous mediators normal given \eqn{B}. A continuous
+outcome stays linear in the mediators, so \code{"parallel"} splits TNIE by
+mediator as above, \eqn{\mathrm{IND}(B) = b_{kB}(\mu_{Bk} - \mu_{Br})}
+included. \code{"serial"} takes one binary mediator at the head of the chain
+(list it first in \code{\link[=add_outcome]{add_outcome()}}): the path class \eqn{\to B \to M \to Y}
+is \eqn{(\mu_{Bk} - \mu_{Br})\, h\, b_{kM}}, with \eqn{h} the slope of
+\eqn{M} on \eqn{B} within a class. With two or more binary mediators only
+\code{"parallel"} applies: the second one's probability moves with the first by
+an amount that differs between classes, so the paths would not add up.
+
 \strong{The class as the mediator.} With \code{exposure = "x"} the exposure is a
 variable \code{x} that predicts class membership (\code{predictors}) and also enters
 the outcome model (\code{covariates}, usually with \code{slopes = "class_specific"}),

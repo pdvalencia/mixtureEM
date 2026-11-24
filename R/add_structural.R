@@ -676,12 +676,13 @@ add_covariates <- function(fit, predictors,
 #'   `steps = 2`.
 #' @param mediators The mediator, or mediators, through which the classes
 #'   may act on `outcome`: a vector, a data frame or matrix of several, or a
-#'   formula naming columns of `data`. One mediator may be continuous or
-#'   binary; several must be continuous (the outcomes may be binary). The
-#'   model is then class → mediator(s) → outcome, estimated in one step-3
-#'   model; see "Mediation" below. `outcome` may name several outcomes.
-#'   With several mediators, their order is the order of a serial chain in
-#'   [mediation_effects()]`(structure = "serial")`.
+#'   formula naming columns of `data`. Each mediator may be continuous or
+#'   binary; with several, at least one must be continuous (the outcomes may
+#'   be binary too). The model is then class → mediator(s) → outcome,
+#'   estimated in one step-3 model; see "Mediation" below. `outcome` may
+#'   name several outcomes. With several mediators, their order is the order
+#'   of a serial chain in [mediation_effects()]`(structure = "serial")`; a
+#'   binary mediator heads such a chain, so list it first.
 #' @param mediator_type With `mediators`: `"auto"` (default), `"continuous"`
 #'   or `"binary"`. Under `"auto"` a mediator with exactly two distinct values
 #'   (a 0/1 or two-valued number, a logical, or a two-level factor) is
@@ -745,6 +746,20 @@ add_covariates <- function(fit, predictors,
 #' quadrature (40, 15 or 8 points per missing mediator for one, two or
 #' three of them; a case missing more than three with a binary outcome is
 #' refused).
+#'
+#' **A binary mediator among several.** Up to four binary mediators may sit
+#' beside the continuous ones. Each takes a logistic regression on the
+#' class, the covariates and the binary mediators listed before it, and
+#' each continuous mediator is regressed on the binary ones as well:
+#' \deqn{\mathrm{logit}\,P(B = 1) = a_{Bk} + g_B'z, \quad
+#'   M_p = a_{pk} + g_p'z + h_p B + e_p,}
+#' with the slopes \eqn{h} shared by the classes. A binary and a continuous
+#' mediator are therefore free to be associated within a class (no slope is
+#' fixed at zero), which plays the part the correlated residuals play
+#' between continuous mediators; the continuous mediators keep those. The
+#' binary mediators are taken first whatever their order in `mediators`. A
+#' case missing a binary mediator is summed over its two values, and a
+#' missing continuous one is integrated out as above.
 #'
 #' @section Missing covariates:
 #' Under `"listwise"` a case missing a covariate of the outcome, or a class
@@ -1180,23 +1195,36 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     .mediation_var(M[[p]], names(M)[p], mediator_type, "mediators"))
   yt <- lapply(seq_along(Yo), function(j)
     .mediation_var(Yo[[j]], names(Yo)[j], ytype, "outcome"))
-  types <- c(vapply(mts, `[[`, "", "type"), vapply(yt, `[[`, "", "type"))
   mbin <- vapply(mts, `[[`, "", "type") == "binary"
-  if (ncol(M) > 1L && any(mbin))
-    stop(paste0("With several mediators, each mediator must be continuous for ",
-                "now (binary: ", paste(names(M)[mbin], collapse = ", "),
-                "). The outcomes may be binary."), call. = FALSE)
+  reordered <- FALSE
+  if (ncol(M) > 1L && any(mbin)) {
+    if (all(mbin))
+      stop(paste0("With several mediators, at least one must be continuous for ",
+                  "now (all of ", paste(names(M), collapse = ", "), " are binary)."),
+           call. = FALSE)
+    if (sum(mbin) > 4L)
+      stop(sprintf("At most four binary mediators can be fitted together (%d given).",
+                   sum(mbin)), call. = FALSE)
+    # The block takes the binary mediators first (R/mediation_mglm.R): each
+    # continuous mediator is regressed on them, so the association between a
+    # binary and a continuous mediator is estimated, not assumed away.
+    ord <- c(which(mbin), which(!mbin))
+    reordered <- !identical(ord, seq_along(ord))
+    M <- M[ord]; mts <- mts[ord]; mbin <- mbin[ord]
+  }
+  types <- c(vapply(mts, `[[`, "", "type"), vapply(yt, `[[`, "", "type"))
   if (ncol(M) > 1L && any(types[-seq_len(ncol(M))] == "binary")) {
-    # A missing mediator is integrated over by a grid of points per missing
-    # mediator (R/mediation_mglm.R); with a binary outcome observed, four or
-    # more missing at once would need too many points.
+    # A missing continuous mediator is integrated over by a grid of points per
+    # missing mediator (R/mediation_mglm.R); with a binary outcome observed,
+    # four or more missing at once would need too many points. A missing
+    # binary mediator is summed over its two values and costs no grid.
     yb <- types[-seq_len(ncol(M))] == "binary"
-    nmis <- rowSums(is.na(as.matrix(M)))
+    nmis <- rowSums(is.na(as.matrix(M)[, !mbin, drop = FALSE]))
     hasb <- rowSums(!is.na(as.matrix(Yo)[, yb, drop = FALSE])) > 0
     if (any(nmis > 3L & hasb))
-      stop(sprintf(paste0("%d case(s) miss more than three mediators but have a ",
-                          "binary outcome; that integral is not supported. Drop ",
-                          "those cases or fit fewer mediators."),
+      stop(sprintf(paste0("%d case(s) miss more than three continuous mediators but ",
+                          "have a binary outcome; that integral is not supported. ",
+                          "Drop those cases or fit fewer mediators."),
                    sum(nmis > 3L & hasb)), call. = FALSE)
   }
   if (ncol(M) > 1L) {
@@ -1235,6 +1263,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                          assignment = assignment, steps = steps,
                          missing_predictors = missing_predictors)
   mp <- out$sm$models$mediation
+  mp$mediators_reordered <- reordered
   mp$names <- list(mediator = names(M), outcomes = names(Yo),
                    covariates = if (n_z) colnames(as.matrix(Zc)) else character(0))
   # The covariate means of the step-3 sample, at which the effects are
