@@ -22,7 +22,7 @@
 
 .fit_u <- function(X, K = c(3, 2, 3), ...)
   suppressMessages(suppressWarnings(fit_lta(X, n_statuses = K, times = 3,
-    n_init = 4, random_state = 5, n_cores = 1, ...)))
+    measurement = "binary", n_init = 4, random_state = 5, n_cores = 1, ...)))
 
 test_that("two occasions reproduce fit_joint_classes() exactly", {
   X <- .unequal_sim()[, 1:10]
@@ -31,7 +31,7 @@ test_that("two occasions reproduce fit_joint_classes() exactly", {
     fj <- suppressWarnings(fit_joint_classes(X[, 1:5], X[, 6:10], n_x = 3,
       n_y = 2, n_init = 4, random_state = 5, n_cores = 1, smoothing = sm,
       bayes_constants = bc, standard_errors = FALSE))
-    fl <- suppressWarnings(fit_lta(X, n_statuses = c(3, 2), times = 2,
+    fl <- suppressWarnings(fit_lta(X, measurement = "binary", n_statuses = c(3, 2), times = 2,
       n_init = 4, random_state = 5, n_cores = 1, smoothing = sm,
       bayes_constants = bc, standard_errors = FALSE))
     expect_identical(fl$metrics$ll, fj$metrics$ll)
@@ -140,7 +140,7 @@ test_that("covariates on the transitions reproduce the joint model in both shape
     fj <- suppressWarnings(fit_joint_classes(X[, cols[1:5]], X[, cols[6:10]],
       n_x = KK[1], n_y = KK[2], predictors_x = x, predictors_y = x,
       n_init = 4, random_state = 5, n_cores = 1, standard_errors = FALSE))
-    fl <- suppressWarnings(fit_lta(X[, cols], n_statuses = KK, times = 2,
+    fl <- suppressWarnings(fit_lta(X[, cols], measurement = "binary", n_statuses = KK, times = 2,
       predictors_initial = x, predictors_transition = x, n_init = 4,
       random_state = 5, n_cores = 1, standard_errors = FALSE))
     expect_identical(fl$metrics$ll, fj$metrics$ll)
@@ -166,7 +166,7 @@ test_that("each pair's transition regression has its own destinations", {
 
 test_that("compare_longitudinal() compares numbers of statuses per occasion", {
   X <- .unequal_sim()
-  cmp <- suppressMessages(suppressWarnings(compare_longitudinal(X,
+  cmp <- suppressMessages(suppressWarnings(compare_longitudinal(X, measurement = "binary",
     k_range = list(c(3, 2, 3), c(3, 3, 3), 2), model = "lta", times = 3,
     n_init = 4, random_state = 5, n_cores = 1, verbose = FALSE)))
   tab <- cmp$fit_table
@@ -191,7 +191,7 @@ test_that("compare_longitudinal() compares numbers of statuses per occasion", {
   expect_true(any(grepl("3-2-3, 3-3-3 and 2 statuses", unlist(rm), fixed = TRUE)))
   expect_s3_class(report_methods(cmp, k = c(3, 3, 3)), "methods_report")
   expect_error(blrt(cmp), "no such pairs")
-  expect_error(compare_longitudinal(X, k_range = list(c(3, 2, 3)),
+  expect_error(compare_longitudinal(X, measurement = "binary", k_range = list(c(3, 2, 3)),
                                     model = "rmlca", times = 3),
                "for model = \"lta\" only")
 })

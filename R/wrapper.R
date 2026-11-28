@@ -3255,6 +3255,21 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
        call. = FALSE)
 }
 
+# The same rule for the longitudinal fits, whose `measurement` describes one
+# occasion's items. The hint reads wide input only: a long data frame holds
+# the id and time columns beside the items.
+.require_occasion_measurement <- function(fn, X, wide, choices) {
+  hint <- if (wide) .measurement_hint(X)
+  msg <- sprintf(paste0("`measurement` is required in %s(): the type of one ",
+                        "occasion's items, %s, or a named list for a mixed ",
+                        "block."), fn,
+                 paste(paste0("\"", choices, "\""), collapse = ", "))
+  if (!is.null(hint) && hint %in% choices)
+    msg <- paste0(msg, sprintf("\nYour items look %s, so you probably want\n  measurement = \"%s\"",
+                               hint, hint))
+  stop(msg, call. = FALSE)
+}
+
 # Columns are grouped in the order given so the engine's block structure lines
 # up; column names are preserved for display.
 .normalize_measurement <- function(measurement, indicators) {

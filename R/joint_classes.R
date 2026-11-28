@@ -123,9 +123,10 @@
 #'   [`fit_mixture()`] fits (classes on the item-slope covariates, with the
 #'   same item slopes), from which step 1 is continued. `NULL` (the default)
 #'   fits step 1.
-#' @param smoothing,bayes_constants,n_init,random_state,n_cores,standard_errors
+#' @param smoothing,bayes_constants,n_init,random_state,n_cores,se
 #'   As in [`fit_lta()`].
 #' @param ... Further arguments passed to [`fit_lta()`], such as `weights`.
+#' @param standard_errors Old name of `se`; still accepted.
 #'
 #' @return An object of class `joint_classes` (inheriting from `lta_model`, so
 #'   [`lr_test()`] and the information criteria apply), with `n_x`, `n_y`,
@@ -173,8 +174,11 @@ fit_joint_classes <- function(x_items, y_items,
                               n_init = 20,
                               random_state = NULL,
                               n_cores = .default_n_cores(),
-                              standard_errors = TRUE,
-                              ...) {
+                              se = TRUE,
+                              ...,
+                              standard_errors = NULL) {
+  standard_errors <- .lta_se_arg(.arg_alias(se, standard_errors, !missing(se),
+                                            "se", "standard_errors"))
   measurement_x <- match.arg(measurement_x)
   measurement_y <- match.arg(measurement_y)
   association <- match.arg(association)
@@ -381,7 +385,7 @@ fit_joint_classes <- function(x_items, y_items,
                  transition_effects = effects,
                  smoothing = smoothing, bayes_constants = bayes_constants,
                  n_init = n_init_lta, random_state = random_state,
-                 n_cores = n_cores, standard_errors = standard_errors,
+                 n_cores = n_cores, se = standard_errors,
                  .start_writer = start_w, .twostep_step1 = s1_fit,
                  .twostep_writer = s1_writer, ...)
 

@@ -829,8 +829,8 @@ lta_covariate_summary <- function(object, digits = 3) {
       is.null(object$ri_beta))
     .stop_no_covariates(fn, object)
   if (is.null(object$se$vcov))
-    stop("This model was fitted with `standard_errors = FALSE`, so there is ",
-         "no covariance matrix. Refit with `standard_errors = TRUE`.",
+    stop("This model was fitted with `se = FALSE`, so there is ",
+         "no covariance matrix. Refit with `se = TRUE`.",
          call. = FALSE)
   K <- object$n_statuses
   est <- numeric(0); lab <- character(0); cols <- integer(0); na <- logical(0)
@@ -944,7 +944,7 @@ confint.lta_model <- function(object, parm = NULL, level = 0.95, ...) {
   # or the corrected three-step variance; each is stored in the packing order,
   # one contiguous slice per block. The M-step Hessian, which covers the free
   # classes only, packed row-major by class, is the fallback for a fit fitted
-  # with `standard_errors = FALSE`. Looked up by the block's own
+  # with `se = FALSE`. Looked up by the block's own
   # name so that the two descriptions of the vector -- the one the scores use
   # and the one printed here -- cannot be matched up by position and drift.
   ts_block <- function(name) {

@@ -1126,7 +1126,7 @@ logLik.lta_assoc <- function(object, ...) {
 #' @export
 vcov.lta_assoc <- function(object, ...) {
   if (is.null(object$vcov))
-    stop("This fit has no standard errors (`standard_errors = FALSE`, or the ",
+    stop("This fit has no standard errors (`se = FALSE`, or the ",
          "information matrix was not invertible).", call. = FALSE)
   object$vcov
 }

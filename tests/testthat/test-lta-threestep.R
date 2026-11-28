@@ -314,7 +314,7 @@ test_that("nothing changes for an ordinary fit", {
   mixtureEM:::.lta_threestep_step3(
     s12,
     match.call(fit_lta, quote(fit_lta(
-      X, n_statuses = 3, times = 4, n_init = 6, random_state = 1,
+      X, measurement = "binary", n_statuses = 3, times = 4, n_init = 6, random_state = 1,
       n_cores = 1, smoothing = 0, standard_errors = FALSE))),
     environment())
 }
@@ -531,7 +531,7 @@ test_that("step 3 reports standard errors, with the measurement model known", {
   fit <- mixtureEM:::.lta_threestep_step3(
     s12,
     match.call(fit_lta, quote(fit_lta(
-      X, n_statuses = 3, times = 4, n_init = 6, random_state = 1,
+      X, measurement = "binary", n_statuses = 3, times = 4, n_init = 6, random_state = 1,
       n_cores = 1, smoothing = 0, standard_errors = TRUE))),
     environment())
   expect_true(fit$se$conditional)
@@ -576,7 +576,7 @@ test_that("nothing changes for a fit that plants no emission", {
   mixtureEM:::.lta_threestep_step3(
     s12,
     match.call(fit_lta, quote(fit_lta(
-      X, n_statuses = 3, times = 4, n_init = 4, random_state = 1,
+      X, measurement = "binary", n_statuses = 3, times = 4, n_init = 4, random_state = 1,
       n_cores = 1, smoothing = 0, standard_errors = se,
       predictors_initial = z, predictors_transition = z))),
     environment())
@@ -716,7 +716,7 @@ test_that("by_origin on a binary covariate is its two patterns fitted apart", {
   fit <- suppressWarnings(mixtureEM:::.lta_threestep_step3(
     s12,
     match.call(fit_lta, quote(fit_lta(
-      X, n_statuses = 3, times = 4, n_init = 4, random_state = 1,
+      X, measurement = "binary", n_statuses = 3, times = 4, n_init = 4, random_state = 1,
       n_cores = 1, smoothing = 0, standard_errors = FALSE,
       predictors_initial = z, predictors_transition = z,
       transition_effects = "by_origin"))),
@@ -730,7 +730,7 @@ test_that("the pattern start reproduces each pattern's own fit exactly", {
   s12 <- .ts3_s12()
   X <- .ts3_sim(); z <- .ts3_cov()
   cl  <- match.call(fit_lta, quote(fit_lta(
-    X, n_statuses = 3, times = 4, n_init = 4, random_state = 1, n_cores = 1,
+    X, measurement = "binary", n_statuses = 3, times = 4, n_init = 4, random_state = 1, n_cores = 1,
     smoothing = 0, predictors_initial = z, predictors_transition = z,
     transition_effects = "by_origin")))
   red <- mixtureEM:::.lta_threestep_reduce(s12, cbind(z, z))
@@ -759,7 +759,7 @@ test_that("the pattern start reproduces each pattern's own fit exactly", {
 test_that("there is no pattern start without a few covariate patterns", {
   s12 <- .ts3_s12()
   X <- .ts3_sim()
-  cl  <- match.call(fit_lta, quote(fit_lta(X, n_statuses = 3, times = 4)))
+  cl  <- match.call(fit_lta, quote(fit_lta(X, measurement = "binary", n_statuses = 3, times = 4)))
   red <- mixtureEM:::.lta_threestep_reduce(s12)
   expect_null(mixtureEM:::.lta_threestep_pattern_start(s12, red, 0L, 0L, cl,
                                                        environment()))

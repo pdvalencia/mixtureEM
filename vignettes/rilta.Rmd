@@ -71,7 +71,7 @@ about one log-likelihood unit and no change in interpretation.
 ml <- list(smoothing = 0, bayes_constants = list(categorical = 0))
 ```
 
-Every fit is also run at `standard_errors = FALSE` until the final model,
+Every fit is also run at `se = FALSE` until the final model,
 because the standard errors are the slow part and are not needed to
 compare models.
 
@@ -79,8 +79,8 @@ compare models.
 
 
 ``` r
-fit_lta0 <- fit_lta(items, n_statuses = 3, times = 4, n_init = 50,
-                    random_state = 7, standard_errors = FALSE,
+fit_lta0 <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+                    n_init = 50, random_state = 7, se = FALSE,
                     smoothing = ml$smoothing, bayes_constants = ml$bayes_constants)
 fit_lta0
 #> 
@@ -155,9 +155,9 @@ below.
 
 
 ``` r
-fit_ri <- fit_lta(items, n_statuses = 3, times = 4, n_init = 20,
-                  random_intercept = "continuous", n_quadrature = 30,
-                  random_state = 7, standard_errors = FALSE,
+fit_ri <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+                  n_init = 20, random_intercept = "continuous", n_quadrature = 30,
+                  random_state = 7, se = FALSE,
                   smoothing = ml$smoothing, bayes_constants = ml$bayes_constants)
 fit_ri
 #> 
@@ -350,9 +350,9 @@ without repeating the random-start search, so the check is cheap:
 
 
 ``` r
-fit_ri60 <- fit_lta(items, n_statuses = 3, times = 4,
+fit_ri60 <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
                     random_intercept = "continuous", n_quadrature = 60,
-                    refine_from = fit_ri, standard_errors = FALSE,
+                    refine_from = fit_ri, se = FALSE,
                     smoothing = ml$smoothing, bayes_constants = ml$bayes_constants)
 c(nodes_30 = fit_ri$loglik, nodes_60 = fit_ri60$loglik)
 #>  nodes_30  nodes_60 
@@ -382,9 +382,9 @@ compared by BIC like everything else:
 
 
 ``` r
-fit_ri2 <- fit_lta(items, n_statuses = 3, times = 4, n_init = 20,
-                   random_intercept = "binary",
-                   random_state = 7, standard_errors = FALSE,
+fit_ri2 <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+                   n_init = 20, random_intercept = "binary",
+                   random_state = 7, se = FALSE,
                    smoothing = ml$smoothing, bayes_constants = ml$bayes_constants)
 ```
 
@@ -426,12 +426,12 @@ neighbourhood. `refine_from` continues from it in a single run.
 
 ``` r
 pov <- ecls_reading["poverty"]
-fit_pov_ri <- fit_lta(items, n_statuses = 3, times = 4,
+fit_pov_ri <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
                       random_intercept = "continuous", n_quadrature = 30,
                       predictors_random_intercept = pov,
-                      refine_from = fit_ri, standard_errors = FALSE,
+                      refine_from = fit_ri, se = FALSE,
                       smoothing = ml$smoothing, bayes_constants = ml$bayes_constants)
-fit_pov_tr <- fit_lta(items, n_statuses = 3, times = 4,
+fit_pov_tr <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
                       random_intercept = "continuous", n_quadrature = 30,
                       predictors_random_intercept = pov,
                       predictors_transition = pov,

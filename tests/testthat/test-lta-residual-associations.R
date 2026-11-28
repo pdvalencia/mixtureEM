@@ -111,7 +111,7 @@ test_that("fit_rmlca(): the class sum, with one class for the whole sequence", {
   # 1 class logit + 4 items x 2 classes + 2 associations.
   expect_equal(f$n_params, 1 + 8 + 2)
   expect_output(print(f), "REPEATED-MEASURES")
-  expect_error(fit_rmlca(X, n_classes = 2, times = 3,
+  expect_error(fit_rmlca(X, measurement = "binary", n_classes = 2, times = 3,
                          residual_associations = "u1 with u2",
                          weights = rep(1, nrow(X))), "weights")
 })
@@ -148,24 +148,24 @@ test_that("the association recovers the generating log odds ratio", {
 
 test_that("what the path route does not carry is refused", {
   X <- lta_ra_data(Tn = 2)
-  expect_error(fit_lta(X, n_statuses = 2, times = 2, n_classes = 2,
+  expect_error(fit_lta(X, measurement = "binary", n_statuses = 2, times = 2, n_classes = 2,
                        residual_associations = "u1 with u2"),
                "n_classes > 1")
-  expect_error(fit_lta(X, n_statuses = 2, times = 2,
+  expect_error(fit_lta(X, measurement = "binary", n_statuses = 2, times = 2,
                        residual_associations = "u1 with u2",
                        associations_equal = FALSE),
                "associations_equal")
-  expect_error(fit_lta(X, n_statuses = 2, times = 2,
+  expect_error(fit_lta(X, measurement = "binary", n_statuses = 2, times = 2,
                        residual_associations = "u1 with u9"),
                "u9")
-  expect_error(fit_lta(X, n_statuses = 2, times = 2,
+  expect_error(fit_lta(X, measurement = "binary", n_statuses = 2, times = 2,
                        residual_associations = "u1 with u2",
                        predictors_initial = rnorm(nrow(X))),
                "predictors")
   Y <- lta_ra_data(n = 50, Tn = 2)
   Y <- cbind(Y, Y, Y, Y, Y)      # ten occasions of four items
   names(Y) <- sprintf("u%d_%d", 1:4, rep(1:10, each = 4))
-  expect_error(fit_lta(Y, n_statuses = 3, times = 10,
+  expect_error(fit_lta(Y, measurement = "binary", n_statuses = 3, times = 10,
                        residual_associations = "u1 with u2"),
                "59,049 paths")
 })

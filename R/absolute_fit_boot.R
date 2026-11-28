@@ -160,7 +160,7 @@
   args <- as.list(object$call)[-1L]
   drop <- c("indicators", "id", "time", "items", "layout", "times",
             "weights", "weight_type", "strata", "cluster", "n_init",
-            "n_cores", "refine_from", "random_state", "standard_errors",
+            "n_cores", "refine_from", "random_state", "se", "standard_errors",
             "refine")
   args <- args[setdiff(names(args), drop)]
   vals <- tryCatch(lapply(args, eval, envir = env), error = function(e) NULL)
@@ -169,6 +169,8 @@
          "here; call absolute_fit() where fit_lta() was called.",
          call. = FALSE)
   vals$times <- object$n_times
+  # A fit made before `measurement` was required may lean on its old default.
+  if (is.null(vals$measurement)) vals$measurement <- "binary"
   donor <- object
   force(n_init)
   # With no random starts asked for, the replicate is continued from the
@@ -181,7 +183,7 @@
   function(X, w, seed, group = NULL) {
     suppressWarnings(suppressMessages(do.call(fit_lta, c(list(
       indicators = X, n_cores = 1L, random_state = seed,
-      standard_errors = FALSE, refine = refine), start, vals))))
+      se = FALSE, refine = refine), start, vals))))
   }
 }
 

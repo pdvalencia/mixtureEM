@@ -111,7 +111,7 @@
 fit_rmlca <- function(indicators,
                       n_classes = 2,
                       times = NULL,
-                      measurement = "binary",
+                      measurement,
                       measurement_invariance = c("none", "full", "partial"),
                       invariant_items = NULL,
                       invariant_classes = NULL,
@@ -124,6 +124,9 @@ fit_rmlca <- function(indicators,
                       ...) {
 
   .refuse_wrapper_dots("fit_rmlca", names(match.call(expand.dots = FALSE)$...))
+  if (missing(measurement))
+    .require_occasion_measurement("fit_rmlca", indicators, is.null(id),
+                                  c("binary", "categorical", "continuous"))
   measurement_invariance <- match.arg(measurement_invariance)
   layout                 <- match.arg(layout)
   time_invariance        <- measurement_invariance

@@ -147,7 +147,7 @@ test_that("vlmr_test() on two LTAs, one status against two included", {
   pr <- rbind(c(.8, .8, .75, .7), c(.2, .25, .2, .3))
   gen <- function(s) t(vapply(s, function(k) rbinom(4, 1, pr[k, ]), numeric(4)))
   y <- cbind(gen(s1), gen(s2))
-  f <- lapply(1:3, function(k) fit_lta(y, n_statuses = k, times = 2,
+  f <- lapply(1:3, function(k) fit_lta(y, measurement = "binary", n_statuses = k, times = 2,
     n_init = 5, random_state = 1, smoothing = 0,
     bayes_constants = list(categorical = 0), n_cores = 1,
     standard_errors = FALSE))

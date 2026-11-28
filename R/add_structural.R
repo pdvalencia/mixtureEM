@@ -181,19 +181,19 @@
   invisible(NULL)
 }
 
-# `steps` on add_covariates()/add_outcome(): 3 is the bias-adjusted three-step,
+# `n_steps` on add_covariates()/add_outcome(): 3 is the bias-adjusted three-step,
 # 2 the two-step of Bakk and Kuha (2018). `correction` is a property of the
-# third step only, so naming one under `steps = 2` is refused rather than
+# third step only, so naming one under `n_steps = 2` is refused rather than
 # ignored.
 .check_steps <- function(steps, corr_set) {
   if (length(steps) > 1L) steps <- steps[1L]
   if (!steps %in% c(2, 3))
-    stop("`steps` must be 3 (bias-adjusted three-step) or 2 (two-step).",
+    stop("`n_steps` must be 3 (bias-adjusted three-step) or 2 (two-step).",
          call. = FALSE)
   if (steps == 2 && corr_set)
     stop("`correction` applies to the three-step only; a two-step fit has no ",
          "classification step to correct. Drop `correction` or set ",
-         "`steps = 3`.", call. = FALSE)
+         "`n_steps = 3`.", call. = FALSE)
   as.integer(steps)
 }
 
@@ -256,8 +256,8 @@
 #'   fit to.
 #' @param correction Bias correction for the third step: `"ML"` (default;
 #'   Vermunt, 2010), `"BCH"`, or `"none"`. Three-step only; an error with
-#'   `steps = 2`.
-#' @param steps `3` (default) for the bias-adjusted three-step, or `2` for
+#'   `n_steps = 2`.
+#' @param n_steps `3` (default) for the bias-adjusted three-step, or `2` for
 #'   the two-step estimator of Bakk and Kuha (2018): `fit`'s measurement
 #'   model is held fixed and the class-membership regression is estimated by
 #'   maximising the full likelihood, with every case's class probabilities
@@ -303,9 +303,10 @@
 #'   multinomial regression with every other class's slopes fixed at zero
 #'   against a reference class that is not the target. The class is the one
 #'   `fit` prints as class `target_class`, so identify it by its item profile
-#'   first. Three-step only (`steps = 3`), and not on a multi-group fit. See
+#'   first. Three-step only (`n_steps = 3`), and not on a multi-group fit. See
 #'   `target_class` in [fit_mixture()].
 #' @param ... Currently unused.
+#' @param steps Old name of `n_steps`; still accepted.
 #'
 #' @section Missing predictors:
 #' Under `"listwise"` a case missing a predictor is still part of step 1 and
@@ -465,15 +466,16 @@
 #' @export
 add_covariates <- function(fit, predictors,
                            correction = c("ML", "BCH", "none"),
-                           steps = c(3, 2),
+                           n_steps = c(3, 2),
                            se = c("corrected", "robust", "hessian"),
                            assignment = c("proportional", "modal"),
                            max_iter = 1000, data = NULL,
                            missing_predictors = c("listwise", "mean", "fiml"),
-                           target_class = NULL, ...) {
+                           target_class = NULL, ..., steps = NULL) {
   corr_set        <- !missing(correction)
   correction      <- match.arg(correction)
-  steps           <- .check_steps(steps, corr_set)
+  steps           <- .check_steps(.arg_alias(n_steps, steps, !missing(n_steps),
+                                             "n_steps", "steps"), corr_set)
   se              <- match.arg(se)
   se              <- .route_design_se(se, .fit_has_design(fit))
   assignment      <- match.arg(assignment)
@@ -493,7 +495,7 @@ add_covariates <- function(fit, predictors,
   tc <- NULL
   if (!is.null(target_class)) {
     if (steps == 2L)
-      stop("`target_class` is available with the three-step (`steps = 3`) ",
+      stop("`target_class` is available with the three-step (`n_steps = 3`) ",
            "only so far.", call. = FALSE)
     tc <- .target_class_setup(target_class, fit$n_components, predictors,
                               fit$group_effects, NULL, NULL, FALSE, 3L,
@@ -598,8 +600,8 @@ add_covariates <- function(fit, predictors,
 #' @param correction Bias correction for the third step: `"auto"` (default)
 #'   picks `"BCH"` for continuous outcomes (Bakk & Vermunt, 2016) and `"ML"`
 #'   for categorical outcomes; or set `"BCH"`, `"ML"`, `"none"` directly.
-#'   Three-step only; an error with `steps = 2`.
-#' @param steps `3` (default) for the bias-adjusted three-step, or `2` for
+#'   Three-step only; an error with `n_steps = 2`.
+#' @param n_steps `3` (default) for the bias-adjusted three-step, or `2` for
 #'   the two-step estimator of Bakk and Kuha (2018): `fit`'s measurement
 #'   model and class sizes are held fixed and the outcome model is estimated
 #'   by maximising the full likelihood, every case's class probabilities
@@ -663,7 +665,7 @@ add_covariates <- function(fit, predictors,
 #'   related to. `"last"` is the status at the last wave, and the default for
 #'   a model with one chain of statuses; it works for a model with a random
 #'   intercept too, whose statuses can only be read off the whole fitted
-#'   model (the factor runs through every wave), so `steps = 2`, BCH and ML
+#'   model (the factor runs through every wave), so `n_steps = 2`, BCH and ML
 #'   all start from that model's own posteriors (Asparouhov & Muthen, 2021,
 #'   sec. 10). `"chain"` (the default with `n_classes >= 2` or
 #'   `mover_stayer = TRUE`) is the type of change, the latent
@@ -673,7 +675,7 @@ add_covariates <- function(fit, predictors,
 #'   state at the last wave, one mean (or probability) per pair. The classes
 #'   are those of `fit`, never moved by the outcome; each case's chance of
 #'   belonging to each class (or pair) is what the correction works from, so
-#'   everything above applies unchanged, `steps = 2` included, and
+#'   everything above applies unchanged, `n_steps = 2` included, and
 #'   `se = "corrected"` carries the uncertainty of every parameter of the
 #'   transition model. A pair that few cases are likely to occupy has a very
 #'   uncertain mean. `fit_lta(n_steps = 3, distal = )` is the other route to
@@ -687,7 +689,7 @@ add_covariates <- function(fit, predictors,
 #'   the simulation and the recommended check. Under ML a lone continuous
 #'   outcome's standard errors treat these classes as known (see `se`),
 #'   which on a transition model makes them much too narrow; prefer BCH or
-#'   `steps = 2`.
+#'   `n_steps = 2`.
 #' @param mediators The mediator, or mediators, through which the classes
 #'   may act on `outcome`: a vector, a data frame or matrix of several, or a
 #'   formula naming columns of `data`. Each mediator may be continuous or
@@ -712,6 +714,7 @@ add_covariates <- function(fit, predictors,
 #'   acts as well as its level). [summary()] tests whether class-specific
 #'   slopes are equal.
 #' @param ... Currently unused.
+#' @param steps Old name of `n_steps`; still accepted.
 #'
 #' @section Mediation:
 #' With `mediators`, each class has its own mean mediator, and each outcome
@@ -895,14 +898,15 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                         slopes = "pooled", predictors = NULL,
                         variances = c("equal", "class_specific"),
                         correction = c("auto", "BCH", "ML", "none"),
-                        steps = c(3, 2),
+                        n_steps = c(3, 2),
                         se = c("corrected", "robust", "hessian"),
                         assignment = c("proportional", "modal"),
                         max_iter = 1000, data = NULL,
                         missing_predictors = c("listwise", "mean", "fiml"),
                         distal_on = NULL, mediators = NULL,
                         mediator_slopes = c("pooled", "class_specific"),
-                        mediator_type = c("auto", "continuous", "binary"), ...) {
+                        mediator_type = c("auto", "continuous", "binary"), ...,
+                        steps = NULL) {
   outcome_type <- match.arg(outcome_type)
   mediator_slopes <- match.arg(mediator_slopes)
   mediator_type <- match.arg(mediator_type)
@@ -911,7 +915,8 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   missing_predictors <- match.arg(missing_predictors)
   corr_set     <- !missing(correction)
   correction   <- match.arg(correction)
-  steps        <- .check_steps(steps, corr_set)
+  steps        <- .check_steps(.arg_alias(n_steps, steps, !missing(n_steps),
+                                          "n_steps", "steps"), corr_set)
   se           <- match.arg(se)
   se           <- .route_design_se(se, .fit_has_design(fit))
   assignment   <- match.arg(assignment)
@@ -1028,7 +1033,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                                missing_predictors = "listwise") {
   if (steps == 2L)
     stop("`predictors` with a distal outcome is available for the three-step ",
-         "(`steps = 3`) only.", call. = FALSE)
+         "(`n_steps = 3`) only.", call. = FALSE)
   if (correction == "none")
     stop(paste0(
       "`correction = \"none\"` is not yet available when `predictors` and an ",
@@ -1132,7 +1137,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                                    mediator_slopes, outcome_expr = NULL,
                                    mediator_type = "auto") {
   if (steps == 2L)
-    stop("`mediators` is available for the three-step (`steps = 3`) only.",
+    stop("`mediators` is available for the three-step (`n_steps = 3`) only.",
          call. = FALSE)
   if (correction == "none")
     stop("`mediators` needs a corrected step 3: `correction = \"BCH\"` or \"ML\".",

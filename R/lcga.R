@@ -597,12 +597,12 @@ n_parameters.lcga <- function(model_state, ...) {
 #' GMM model" (Berlin et al., 2014, p. 191) — which is also how Jung and
 #' Wickrama (2008, p. 304) recommend starting.
 #'
-#' @param indicator The repeated outcome. Either a wide matrix or data frame
+#' @param indicators The repeated outcome. Either a wide matrix or data frame
 #'   with one column per occasion, a three-dimensional array with dimensions n
 #'   by 1 by times, or a long data frame together with `id` and `time`. Exactly
 #'   one variable may be modelled; for several at once see [`fit_rmlca()`].
-#'   Named for consistency with [`fit_rmlca()`]'s `indicators`, and so that
-#'   `outcome=` stays free for a distal outcome caused by the trajectory class.
+#'   Named as in every other fitting function, and so that `outcome=` stays
+#'   free for a distal outcome caused by the trajectory class.
 #' @param n_classes Integer. Number of trajectory classes.
 #' @param times Integer. Number of occasions. Required for wide input; inferred
 #'   otherwise.
@@ -672,6 +672,7 @@ n_parameters.lcga <- function(model_state, ...) {
 #' @param ... Further arguments passed to [`fit_mixture()`], such as `outcome`
 #'   and its companions, `n_init`, `random_state`, `weights`, `strata` or
 #'   `cluster`.
+#' @param indicator Old name of `indicators`; still accepted.
 #'
 #' @return An object of class `c("lcga", "mixture_model")`; for
 #'   `family = "gaussian"`, the [`fit_gmm()`] fit (class `c("gmm",
@@ -745,7 +746,7 @@ n_parameters.lcga <- function(model_state, ...) {
 #' \emph{International Journal of Behavioral Development}, \emph{33}(6),
 #' 565-576. \doi{10.1177/0165025409343765}
 #' @export
-fit_lcga <- function(indicator,
+fit_lcga <- function(indicators,
                      n_classes = 2,
                      times = NULL,
                      degree = 1,
@@ -758,7 +759,10 @@ fit_lcga <- function(indicator,
                      id = NULL, time = NULL, item = NULL,
                      time_labels = NULL,
                      predictors = NULL,
-                     ...) {
+                     ...,
+                     indicator = NULL) {
+  indicator <- .arg_alias(indicators, indicator, !missing(indicators),
+                          "indicators", "indicator")
 
   .refuse_wrapper_dots("fit_lcga", names(match.call(expand.dots = FALSE)$...))
   # The outcome's distribution is the model's most consequential choice and

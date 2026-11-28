@@ -97,7 +97,7 @@
     residual_associations = pairs, smoothing = smoothing,
     bayes_constants = bayes_constants, n_init = n_init,
     random_state = random_state, n_cores = n_cores,
-    standard_errors = standard_errors), dots))
+    se = standard_errors), dots))
   .joint_assoc_object(fit, K, xn, yn, A, S)
 }
 

@@ -113,10 +113,10 @@ test_that("fit_lta deletes cases observed at no occasion", {
   colnames(X) <- c(paste0("i", 1:4, "_t1"), paste0("i", 1:4, "_t2"))
   X_empty <- rbind(X, matrix(NA_real_, 60, 8, dimnames = list(NULL, colnames(X))))
 
-  clean <- fit_lta(X, n_statuses = 2, times = 2, n_init = 4,
+  clean <- fit_lta(X, measurement = "binary", n_statuses = 2, times = 2, n_init = 4,
                    random_state = 1, standard_errors = FALSE)
   padded <- suppressWarnings(
-    fit_lta(X_empty, n_statuses = 2, times = 2, n_init = 4,
+    fit_lta(X_empty, measurement = "binary", n_statuses = 2, times = 2, n_init = 4,
             random_state = 1, standard_errors = FALSE))
 
   expect_equal(padded$metrics$bic,     clean$metrics$bic)

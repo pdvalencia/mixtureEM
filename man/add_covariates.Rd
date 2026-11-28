@@ -8,14 +8,15 @@ add_covariates(
   fit,
   predictors,
   correction = c("ML", "BCH", "none"),
-  steps = c(3, 2),
+  n_steps = c(3, 2),
   se = c("corrected", "robust", "hessian"),
   assignment = c("proportional", "modal"),
   max_iter = 1000,
   data = NULL,
   missing_predictors = c("listwise", "mean", "fiml"),
   target_class = NULL,
-  ...
+  ...,
+  steps = NULL
 )
 }
 \arguments{
@@ -29,9 +30,9 @@ fit to.}
 
 \item{correction}{Bias correction for the third step: \code{"ML"} (default;
 Vermunt, 2010), \code{"BCH"}, or \code{"none"}. Three-step only; an error with
-\code{steps = 2}.}
+\code{n_steps = 2}.}
 
-\item{steps}{\code{3} (default) for the bias-adjusted three-step, or \code{2} for
+\item{n_steps}{\code{3} (default) for the bias-adjusted three-step, or \code{2} for
 the two-step estimator of Bakk and Kuha (2018): \code{fit}'s measurement
 model is held fixed and the class-membership regression is estimated by
 maximising the full likelihood, with every case's class probabilities
@@ -82,10 +83,12 @@ leave the other classes' sizes relative to each other untouched: the
 multinomial regression with every other class's slopes fixed at zero
 against a reference class that is not the target. The class is the one
 \code{fit} prints as class \code{target_class}, so identify it by its item profile
-first. Three-step only (\code{steps = 3}), and not on a multi-group fit. See
+first. Three-step only (\code{n_steps = 3}), and not on a multi-group fit. See
 \code{target_class} in \code{\link[=fit_mixture]{fit_mixture()}}.}
 
 \item{...}{Currently unused.}
+
+\item{steps}{Old name of \code{n_steps}; still accepted.}
 }
 \value{
 A \code{mixture_model} with the class-membership regression attached.

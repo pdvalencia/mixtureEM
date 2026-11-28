@@ -6,6 +6,19 @@
 # on rlang or on base R >= 4.4 (which introduced `%||%`).
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
+# An argument renamed for consistency across the families keeps its old name
+# as an alias: a formal after `...` with default NULL, so it is matched only
+# by its exact name, never by position or by a prefix. `new_given` is
+# `!missing(<new>)` in the caller. The old name wins when it alone is given;
+# both given with different values is refused rather than one silently kept.
+.arg_alias <- function(new, old, new_given, new_name, old_name) {
+  if (is.null(old)) return(new)
+  if (new_given && !identical(new, old))
+    stop(sprintf("`%s` is the old name of `%s`; give one of them.",
+                 old_name, new_name), call. = FALSE)
+  old
+}
+
 # Log-Sum-Exp trick for numerical stability
 logsumexp <- function(x, MARGIN = 1) {
   if (is.null(dim(x))) {

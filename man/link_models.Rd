@@ -12,12 +12,12 @@ link_models(
   weights = NULL,
   n_init = 10,
   random_state = NULL,
-  standard_errors = TRUE,
   se = c("corrected", "hessian"),
   association = c("free", "none"),
   weight_type = NULL,
   strata = NULL,
-  cluster = NULL
+  cluster = NULL,
+  standard_errors = NULL
 )
 }
 \arguments{
@@ -41,8 +41,6 @@ coefficients zero, the rest random.}
 
 \item{random_state}{Optional seed for the random starts.}
 
-\item{standard_errors}{Logical; compute standard errors.}
-
 \item{se}{\code{"corrected"} (default) adds to the step-3 variance the
 uncertainty of each model's step-1 estimates, carried through its
 classification-error table (Bakk, Oberski & Vermunt, 2014). The models
@@ -52,7 +50,7 @@ step-1 estimates cannot be perturbed one by one (see \link{covariate_se} for
 the families that can) or that carries a structural model of its own
 cannot be corrected; the standard errors are then the \code{"hessian"} ones,
 with a warning. With \code{correction = "none"} there is no error table to
-correct and \code{se} is ignored.}
+correct and \code{se} is ignored. \code{FALSE} skips the standard errors.}
 
 \item{association}{\code{"free"} (default) regresses each later class on the
 previous one; \code{"none"} leaves that out, the model of no relation.}
@@ -64,6 +62,9 @@ rescaled to sum to the number of cases.}
 
 \item{strata, cluster}{Optional survey design, one value per case: the
 stratum and the primary sampling unit.}
+
+\item{standard_errors}{Old way to skip the standard errors
+(\code{standard_errors = FALSE} is \code{se = FALSE}); still accepted.}
 }
 \value{
 An object of class \code{linked_model} with the step-3 log-likelihood

@@ -3,7 +3,7 @@
 
 .me_fit <- function(...) suppressWarnings(fit_lta(
   .lta_refine_sim(n = 250, K = 2, Tn = 2, J = 4), n_statuses = 2, times = 2,
-  smoothing = 0, bayes_constants = .ml, n_init = 5, random_state = 3,
+  measurement = "binary", smoothing = 0, bayes_constants = .ml, n_init = 5, random_state = 3,
   n_cores = 1, ...))
 
 test_that("an invariant LTA reports each item parameter once, with SEs", {

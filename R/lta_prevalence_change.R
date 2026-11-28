@@ -68,7 +68,8 @@
 #' items <- function(s) sapply(1:4, function(j)
 #'   rbinom(n, 1, ifelse(s == 1, 0.85, 0.15)))
 #' Y <- cbind(items(s1), items(s2))
-#' fit <- fit_lta(Y, n_statuses = 2, times = 2, n_init = 5, random_state = 1)
+#' fit <- fit_lta(Y, n_statuses = 2, times = 2, measurement = "binary",
+#'                n_init = 5, random_state = 1)
 #' prevalence_change(fit)
 #' }
 #' @export
@@ -108,7 +109,7 @@ prevalence_change <- function(fit, from = 1, to = NULL, class = NULL,
   V <- fit$se$vcov
   if (is.null(V))
     stop("The fit carries no covariance matrix; refit with ",
-         "`standard_errors = TRUE`.", call. = FALSE)
+         "`se = TRUE`.", call. = FALSE)
   layout <- tryCatch(.lta_par_layout(fit), error = function(e) NULL)
   par <- if (!is.null(layout)) .lta_par_pack(fit, layout)
   if (is.null(par) || nrow(V) != length(par))

@@ -272,14 +272,14 @@ test_that("three-step target fits: corrected SEs, the free fit, refusals", {
 }
 
 .tl_fit <- function(d, donor, ...)
-  suppressMessages(fit_lta(d$u, n_statuses = 3, times = 2, smoothing = 0,
+  suppressMessages(fit_lta(d$u, measurement = "binary", n_statuses = 3, times = 2, smoothing = 0,
                            bayes_constants = list(categorical = 0),
                            refine_from = donor, n_cores = 1,
                            predictors_initial = data.frame(x = d$x),
                            predictors_transition = data.frame(x = d$x), ...))
 
 .tl_donor <- function(d)
-  suppressMessages(fit_lta(d$u, n_statuses = 3, times = 2, smoothing = 0,
+  suppressMessages(fit_lta(d$u, measurement = "binary", n_statuses = 3, times = 2, smoothing = 0,
                            bayes_constants = list(categorical = 0), n_init = 5,
                            random_state = 2, n_cores = 1,
                            standard_errors = FALSE))
@@ -362,12 +362,12 @@ test_that("LTA target fits: counts, the free fit, by origin, print and refusals"
   expect_match(rm, "status 1 versus the other statuses combined")
 
   X <- data.frame(x = d$x)
-  expect_error(fit_lta(d$u, n_statuses = 3, times = 2, target_status = 1),
+  expect_error(fit_lta(d$u, measurement = "binary", n_statuses = 3, times = 2, target_status = 1),
                "name `predictors_initial`")
-  expect_error(fit_lta(d$u, n_statuses = 3, times = 2, predictors_initial = X,
+  expect_error(fit_lta(d$u, measurement = "binary", n_statuses = 3, times = 2, predictors_initial = X,
                        target_status = 4), "between 1 and 3")
-  expect_error(fit_lta(d$u, n_statuses = 3, times = 2, predictors_initial = X,
+  expect_error(fit_lta(d$u, measurement = "binary", n_statuses = 3, times = 2, predictors_initial = X,
                        target_status = 1, n_steps = 2), "n_steps = 2 or 3")
-  expect_error(fit_lta(d$u, n_statuses = 3, times = 2, predictors_initial = X,
+  expect_error(fit_lta(d$u, measurement = "binary", n_statuses = 3, times = 2, predictors_initial = X,
                        target_status = 1, group = rep(1:2, 250)), "group")
 })

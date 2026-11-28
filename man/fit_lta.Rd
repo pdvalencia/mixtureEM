@@ -8,7 +8,7 @@ fit_lta(
   indicators,
   n_statuses = 2,
   times = NULL,
-  measurement = "binary",
+  measurement,
   measurement_invariance = c("full", "none", "partial"),
   invariant_items = NULL,
   invariant_statuses = NULL,
@@ -41,7 +41,7 @@ fit_lta(
   smoothing = 1,
   random_state = NULL,
   order_by_size = TRUE,
-  standard_errors = TRUE,
+  se = TRUE,
   predictors_initial = NULL,
   predictors_transition = NULL,
   predictors_items = NULL,
@@ -62,7 +62,8 @@ fit_lta(
   associations_equal = TRUE,
   residual_covariances = NULL,
   covariances_equal = NULL,
-  ...
+  ...,
+  standard_errors = NULL
 )
 }
 \arguments{
@@ -398,8 +399,8 @@ first occasion. Ignored whenever the labels already carry meaning, which is
 the case when \code{forbidden_transitions} defines an ordering of stages or when
 covariates index the statuses through their regression coefficients.}
 
-\item{standard_errors}{Compute standard errors. \code{TRUE} (the default) uses
-the inverse observed information of the objective the fit maximises: the
+\item{se}{Standard errors. \code{TRUE} (the default; \code{"hessian"} is the same)
+uses the inverse observed information of the objective the fit maximises: the
 log-likelihood plus the priors set by \code{smoothing} and \code{bayes_constants},
 so the standard errors include the prior's curvature, which matters for
 rare statuses, transitions near zero and small samples. \code{FALSE} skips
@@ -595,7 +596,7 @@ with a \code{class} column (and \code{status} for \code{"both"}), and
 \code{\link[=outcome_contrasts]{outcome_contrasts()}} gives the class-versus-class differences (with
 \code{mover_stayer = TRUE}, stayers versus movers). Not yet available with
 covariates, groups, a random intercept, \code{strata}/\code{cluster},
-\code{refine_from} or \code{standard_errors = "robust"}; the standard errors are
+\code{refine_from} or \code{se = "robust"}; the standard errors are
 the observed information of the fitted objective. To keep the classes
 where the model without the outcome puts them, fit it without \code{distal}
 and call \code{\link[=add_outcome]{add_outcome()}} on it, with the same \code{distal_on};
@@ -669,6 +670,8 @@ own, as each status already has its own variances.}
 
 \item{...}{Not used. A name \code{fit_lta()} does not take is refused, so a
 misspelled argument stops the fit rather than being ignored.}
+
+\item{standard_errors}{Old name of \code{se}; still accepted.}
 }
 \value{
 An object of class \code{"lta_model"} with components including \code{delta},
@@ -785,8 +788,8 @@ then replaces that regression with the caller's structural model.
 
 Two costs come with it. The information matrices are differenced
 numerically, which is a few thousand likelihood evaluations and can take
-minutes on a large model; pass \code{standard_errors = FALSE} to skip it.
-And \code{standard_errors = "robust"} is the sandwich on the case-level
+minutes on a large model; pass \code{se = FALSE} to skip it.
+And \code{se = "robust"} is the sandwich on the case-level
 scores, which is a step-2-only estimator and does not include
 \eqn{V_1}. \code{n_steps = 1} is unaffected by any of this.
 }

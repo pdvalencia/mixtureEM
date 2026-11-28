@@ -37,7 +37,7 @@
                  exposure, exposure), call. = FALSE)
   V <- fit$vcov
   if (is.null(V))
-    stop("This link has no covariance matrix (standard_errors = FALSE), so the ",
+    stop("This link has no covariance matrix (se = FALSE), so the ",
          "effects have no standard errors.", call. = FALSE)
 
   w  <- fit$weights %||% rep(1, nrow(Zd))

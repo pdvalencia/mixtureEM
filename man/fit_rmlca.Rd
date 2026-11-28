@@ -8,7 +8,7 @@ fit_rmlca(
   indicators,
   n_classes = 2,
   times = NULL,
-  measurement = "binary",
+  measurement,
   measurement_invariance = c("none", "full", "partial"),
   invariant_items = NULL,
   invariant_classes = NULL,

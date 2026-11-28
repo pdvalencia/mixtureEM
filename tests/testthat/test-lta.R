@@ -139,7 +139,7 @@ test_that("the binary recode pools the occasions rather than deciding per column
 test_that("bayes_constants reaches the measurement model", {
   X  <- .lta_prior_fixture()
   go <- function(...) fit_lta(X, n_statuses = 2, times = 2, n_init = 3,
-                              random_state = 1, standard_errors = FALSE, ...)
+                              measurement = "binary", random_state = 1, standard_errors = FALSE, ...)
 
   a <- .lta_rho(go())
   b <- .lta_rho(go(bayes_constants = list(categorical = 5)))
@@ -153,7 +153,7 @@ test_that("bayes_constants reaches the measurement model", {
 
 test_that("smoothing does not supply the measurement model's prior", {
   X <- .lta_prior_fixture()
-  f <- fit_lta(X, n_statuses = 2, times = 2, n_init = 3, random_state = 1,
+  f <- fit_lta(X, measurement = "binary", n_statuses = 2, times = 2, n_init = 3, random_state = 1,
                smoothing = 0, standard_errors = FALSE)
   r <- .lta_rho(f)
 
@@ -165,7 +165,7 @@ test_that("smoothing does not supply the measurement model's prior", {
   expect_gt(min(r), 1e-4)
   # The transitions themselves are unsmoothed, which is what was asked for.
   expect_lt(min(vapply(f$tau, min, numeric(1))),
-            min(vapply(fit_lta(X, n_statuses = 2, times = 2, n_init = 3,
+            min(vapply(fit_lta(X, measurement = "binary", n_statuses = 2, times = 2, n_init = 3,
                                random_state = 1, standard_errors = FALSE)$tau,
                        min, numeric(1))))
 })
@@ -173,7 +173,7 @@ test_that("smoothing does not supply the measurement model's prior", {
 test_that("fit_lta() warns that bayes_constants$latent is not read", {
   X <- .lta_prior_fixture()
   go <- function(...) fit_lta(X, n_statuses = 2, times = 2, n_init = 3,
-                              random_state = 1, standard_errors = FALSE, ...)
+                              measurement = "binary", random_state = 1, standard_errors = FALSE, ...)
 
   expect_warning(go(bayes_constants = list(latent = 0)), "smoothing")
   # `categorical` is read, so it must not trigger the same warning.
@@ -195,7 +195,7 @@ test_that("the reported pull is the Fienberg-Holland weight of the row", {
   s1 <- sample(1:2, n, TRUE)
   s2 <- ifelse(runif(n) < .75, s1, 3 - s1)
   mk <- function(s) matrix(rbinom(n * 3, 1, ifelse(s == 1, .85, .15)), n, 3)
-  fit <- fit_lta(cbind(mk(s1), mk(s2)), n_statuses = 2, times = 2, n_init = 3,
+  fit <- fit_lta(cbind(mk(s1), mk(s2)), measurement = "binary", n_statuses = 2, times = 2, n_init = 3,
                  random_state = 1, standard_errors = FALSE)
 
   inf <- fit$smoothing_influence
@@ -227,7 +227,7 @@ test_that("a sparse origin row is reported, and pooling the occasions relieves i
   s  <- lapply(1:3, function(i) sample(1:3, n, TRUE, c(.60, .38, .02)))
   X  <- do.call(cbind, lapply(s, mk))
   go <- function(...) fit_lta(X, n_statuses = 3, times = 3, n_init = 5,
-                              random_state = 3, standard_errors = FALSE, ...)
+                              measurement = "binary", random_state = 3, standard_errors = FALSE, ...)
 
   expect_warning(fit <- go(), "transitions out of status",
                  class = "mixtureEM_smoothing")
@@ -262,7 +262,7 @@ test_that("nothing is reported when the prior does not reach the transitions", {
   s  <- lapply(1:3, function(i) sample(1:3, n, TRUE, c(.60, .38, .02)))
   X  <- do.call(cbind, lapply(s, mk))
   go <- function(...) fit_lta(X, n_statuses = 3, times = 3, n_init = 5,
-                              random_state = 3, standard_errors = FALSE, ...)
+                              measurement = "binary", random_state = 3, standard_errors = FALSE, ...)
 
   quiet <- function(expr) withCallingHandlers(
     expr, mixtureEM_smoothing = function(w)

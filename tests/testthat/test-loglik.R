@@ -22,7 +22,7 @@ test_that("logLik/AIC/BIC equal the fit's own metrics: LCA, weighted LCA, LTA", 
   expect_equal(BIC(fw), fw$metrics$bic)
 
   Bt <- matrix(rbinom(n * 8, 1, c(.2, .8)[z]), n, 8)
-  l <- fit_lta(Bt, n_statuses = 2, times = 2, n_init = 2, random_state = 1,
+  l <- fit_lta(Bt, measurement = "binary", n_statuses = 2, times = 2, n_init = 2, random_state = 1,
                n_cores = 1, standard_errors = FALSE)
   expect_equal(as.numeric(logLik(l)), l$metrics$ll)
   expect_equal(AIC(l), l$metrics$aic)

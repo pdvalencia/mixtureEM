@@ -13,7 +13,7 @@ add_outcome(
   predictors = NULL,
   variances = c("equal", "class_specific"),
   correction = c("auto", "BCH", "ML", "none"),
-  steps = c(3, 2),
+  n_steps = c(3, 2),
   se = c("corrected", "robust", "hessian"),
   assignment = c("proportional", "modal"),
   max_iter = 1000,
@@ -23,7 +23,8 @@ add_outcome(
   mediators = NULL,
   mediator_slopes = c("pooled", "class_specific"),
   mediator_type = c("auto", "continuous", "binary"),
-  ...
+  ...,
+  steps = NULL
 )
 }
 \arguments{
@@ -92,9 +93,9 @@ the indirect effect by mediator (\code{structure = "parallel"}) only.}
 \item{correction}{Bias correction for the third step: \code{"auto"} (default)
 picks \code{"BCH"} for continuous outcomes (Bakk & Vermunt, 2016) and \code{"ML"}
 for categorical outcomes; or set \code{"BCH"}, \code{"ML"}, \code{"none"} directly.
-Three-step only; an error with \code{steps = 2}.}
+Three-step only; an error with \code{n_steps = 2}.}
 
-\item{steps}{\code{3} (default) for the bias-adjusted three-step, or \code{2} for
+\item{n_steps}{\code{3} (default) for the bias-adjusted three-step, or \code{2} for
 the two-step estimator of Bakk and Kuha (2018): \code{fit}'s measurement
 model and class sizes are held fixed and the outcome model is estimated
 by maximising the full likelihood, every case's class probabilities
@@ -163,7 +164,7 @@ information. See "Missing covariates" below.}
 related to. \code{"last"} is the status at the last wave, and the default for
 a model with one chain of statuses; it works for a model with a random
 intercept too, whose statuses can only be read off the whole fitted
-model (the factor runs through every wave), so \code{steps = 2}, BCH and ML
+model (the factor runs through every wave), so \code{n_steps = 2}, BCH and ML
 all start from that model's own posteriors (Asparouhov & Muthen, 2021,
 sec. 10). \code{"chain"} (the default with \code{n_classes >= 2} or
 \code{mover_stayer = TRUE}) is the type of change, the latent
@@ -173,7 +174,7 @@ better or worse later?". \code{"both"} is the type of change together with the
 state at the last wave, one mean (or probability) per pair. The classes
 are those of \code{fit}, never moved by the outcome; each case's chance of
 belonging to each class (or pair) is what the correction works from, so
-everything above applies unchanged, \code{steps = 2} included, and
+everything above applies unchanged, \code{n_steps = 2} included, and
 \code{se = "corrected"} carries the uncertainty of every parameter of the
 transition model. A pair that few cases are likely to occupy has a very
 uncertain mean. \code{fit_lta(n_steps = 3, distal = )} is the other route to
@@ -187,7 +188,7 @@ that is not there. "Which to use" under \code{distal_on} in \code{\link[=fit_lta
 the simulation and the recommended check. Under ML a lone continuous
 outcome's standard errors treat these classes as known (see \code{se}),
 which on a transition model makes them much too narrow; prefer BCH or
-\code{steps = 2}.}
+\code{n_steps = 2}.}
 
 \item{mediators}{The mediator, or mediators, through which the classes
 may act on \code{outcome}: a vector, a data frame or matrix of several, or a
@@ -216,6 +217,8 @@ level. Variables with more than two categories are not yet available
 as mediators or outcomes here.}
 
 \item{...}{Currently unused.}
+
+\item{steps}{Old name of \code{n_steps}; still accepted.}
 }
 \value{
 A \code{mixture_model} with the distal-outcome model attached. Use

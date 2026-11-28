@@ -1,5 +1,26 @@
 # mixtureEM (development version)
 
+## One name for each argument across the fitting functions
+
+* `fit_lta()` and `fit_rmlca()` no longer assume binary items:
+  `measurement` is now required, as it already is in `fit_mixture()`, and
+  `compare_longitudinal(model = "lta")` or `"rmlca"` asks for it once
+  before the first fit. A script that relied on the old default gets an
+  error naming the choices; add `measurement = "binary"` and the fit is
+  exactly what it was.
+* Three arguments now carry the name the rest of the package uses. The
+  old names still work and give the same fit:
+  * `add_covariates()` and `add_outcome()` take `n_steps`, as every fitting
+    function does (was `steps`);
+  * `fit_lcga()` and `fit_gmm()` take `indicators`, as `fit_mixture()`,
+    `fit_rmlca()` and `fit_lta()` do (was `indicator`);
+  * `fit_lta()`, `fit_joint_classes()` and `link_models()` take `se` (was
+    `standard_errors`). In `fit_lta()` and `fit_joint_classes()` it takes
+    `TRUE` (or `"hessian"`, the same thing), `"robust"` or `FALSE`; in
+    `link_models()` `se = FALSE` joins `"corrected"` and `"hessian"`.
+  Giving both the old and the new name with different values is an error.
+  No estimate, standard error or test changes.
+
 ## An outcome on the last status of any latent transition model
 
 * `add_outcome()` on a latent transition model now takes

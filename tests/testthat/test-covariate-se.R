@@ -193,10 +193,10 @@ test_that("step-1 packing respects equality constraints across occasions", {
   X   <- cbind(matrix(rbinom(n * 4, 1, ifelse(rep(cls, 4) == 1, .8, .2)), n, 4),
                matrix(rbinom(n * 4, 1, ifelse(rep(cls, 4) == 1, .75, .25)), n, 4))
 
-  inv  <- suppressMessages(fit_rmlca(X, n_classes = 2, times = 2,
+  inv  <- suppressMessages(fit_rmlca(X, measurement = "binary", n_classes = 2, times = 2,
                                      measurement_invariance = "full",
                                      n_init = 3, random_state = 3))
-  free <- suppressMessages(fit_rmlca(X, n_classes = 2, times = 2,
+  free <- suppressMessages(fit_rmlca(X, measurement = "binary", n_classes = 2, times = 2,
                                      measurement_invariance = "none",
                                      n_init = 3, random_state = 3))
 

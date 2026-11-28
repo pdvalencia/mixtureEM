@@ -23,8 +23,9 @@ fit_joint_classes(
   n_init = 20,
   random_state = NULL,
   n_cores = .default_n_cores(),
-  standard_errors = TRUE,
-  ...
+  se = TRUE,
+  ...,
+  standard_errors = NULL
 )
 }
 \arguments{
@@ -97,9 +98,11 @@ or \code{list(x = , y = )}, the two latent class analyses as
 same item slopes), from which step 1 is continued. \code{NULL} (the default)
 fits step 1.}
 
-\item{smoothing, bayes_constants, n_init, random_state, n_cores, standard_errors}{As in \code{\link[=fit_lta]{fit_lta()}}.}
+\item{smoothing, bayes_constants, n_init, random_state, n_cores, se}{As in \code{\link[=fit_lta]{fit_lta()}}.}
 
 \item{...}{Further arguments passed to \code{\link[=fit_lta]{fit_lta()}}, such as \code{weights}.}
+
+\item{standard_errors}{Old name of \code{se}; still accepted.}
 }
 \value{
 An object of class \code{joint_classes} (inheriting from \code{lta_model}, so

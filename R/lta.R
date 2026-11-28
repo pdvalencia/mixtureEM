@@ -343,8 +343,8 @@
 #'   first occasion. Ignored whenever the labels already carry meaning, which is
 #'   the case when `forbidden_transitions` defines an ordering of stages or when
 #'   covariates index the statuses through their regression coefficients.
-#' @param standard_errors Compute standard errors. `TRUE` (the default) uses
-#'   the inverse observed information of the objective the fit maximises: the
+#' @param se Standard errors. `TRUE` (the default; `"hessian"` is the same)
+#'   uses the inverse observed information of the objective the fit maximises: the
 #'   log-likelihood plus the priors set by `smoothing` and `bayes_constants`,
 #'   so the standard errors include the prior's curvature, which matters for
 #'   rare statuses, transitions near zero and small samples. `FALSE` skips
@@ -522,7 +522,7 @@
 #'   [outcome_contrasts()] gives the class-versus-class differences (with
 #'   `mover_stayer = TRUE`, stayers versus movers). Not yet available with
 #'   covariates, groups, a random intercept, `strata`/`cluster`,
-#'   `refine_from` or `standard_errors = "robust"`; the standard errors are
+#'   `refine_from` or `se = "robust"`; the standard errors are
 #'   the observed information of the fitted objective. To keep the classes
 #'   where the model without the outcome puts them, fit it without `distal`
 #'   and call [add_outcome()] on it, with the same `distal_on`;
@@ -591,6 +591,7 @@
 #'   own, as each status already has its own variances.
 #' @param ... Not used. A name `fit_lta()` does not take is refused, so a
 #'   misspelled argument stops the fit rather than being ignored.
+#' @param standard_errors Old name of `se`; still accepted.
 #'
 #' @return An object of class `"lta_model"` with components including `delta`,
 #'   `tau` (a list of transition matrices), `prevalences` (status prevalence by
@@ -675,8 +676,8 @@
 #'
 #'   Two costs come with it. The information matrices are differenced
 #'   numerically, which is a few thousand likelihood evaluations and can take
-#'   minutes on a large model; pass `standard_errors = FALSE` to skip it.
-#'   And `standard_errors = "robust"` is the sandwich on the case-level
+#'   minutes on a large model; pass `se = FALSE` to skip it.
+#'   And `se = "robust"` is the sandwich on the case-level
 #'   scores, which is a step-2-only estimator and does not include
 #'   \eqn{V_1}. `n_steps = 1` is unaffected by any of this.
 #'
@@ -825,7 +826,7 @@
 fit_lta <- function(indicators,
                     n_statuses = 2,
                     times = NULL,
-                    measurement = "binary",
+                    measurement,
                     measurement_invariance = c("full", "none", "partial"),
                     invariant_items = NULL,
                     invariant_statuses = NULL,
@@ -855,7 +856,7 @@ fit_lta <- function(indicators,
                     smoothing = 1.0,
                     random_state = NULL,
                     order_by_size = TRUE,
-                    standard_errors = TRUE,
+                    se = TRUE,
                     predictors_initial = NULL,
                     predictors_transition = NULL,
                     predictors_items = NULL,
@@ -876,11 +877,17 @@ fit_lta <- function(indicators,
                     associations_equal = TRUE,
                     residual_covariances = NULL,
                     covariances_equal = NULL,
-                    ...) {
+                    ...,
+                    standard_errors = NULL) {
 
   # Read before anything can touch `n_init`: `refine_from` refuses to be given
   # a restart budget, and "the user did not ask for one" is only knowable here.
   n_init_default <- missing(n_init)
+  # The items' type settles what the statuses are, so it is never assumed.
+  if (missing(measurement))
+    .require_occasion_measurement("fit_lta", indicators, is.null(id),
+                                  c("binary", "categorical", "ordinal",
+                                    "continuous", "count"))
   # Read for the same reason: with a different number of statuses at each
   # occasion the default becomes "none" (R/lta_unequal.R).
   mi_default <- missing(measurement_invariance)
@@ -949,9 +956,8 @@ fit_lta <- function(indicators,
   group_effects          <- match.arg(group_effects)
   missing_predictors     <- match.arg(missing_predictors)
   weight_type            <- match.arg(weight_type)
-  if (!(isTRUE(standard_errors) || identical(standard_errors, FALSE) ||
-        identical(standard_errors, "robust")))
-    stop("`standard_errors` must be TRUE, FALSE or \"robust\".", call. = FALSE)
+  standard_errors <- .lta_se_arg(.arg_alias(se, standard_errors, !missing(se),
+                                            "se", "standard_errors"))
 
   n_steps <- as.integer(n_steps)[1L]
   if (is.na(n_steps) || !(n_steps %in% 1:3))
@@ -982,7 +988,7 @@ fit_lta <- function(indicators,
       "target_status"         = !is.null(target_status),
       "refine_from"           = !is.null(refine_from),
       "different numbers of statuses" = length(n_statuses) > 1L,
-      "standard_errors = \"robust\"" = identical(standard_errors, "robust"),
+      "se = \"robust\"" = identical(standard_errors, "robust"),
       "transition_invariance = \"slopes\"" =
         identical(transition_invariance[1L], "slopes"),
       "this measurement" = !(is.character(measurement) &&
@@ -1077,7 +1083,7 @@ fit_lta <- function(indicators,
              "group"                 = !is.null(group),
              "strata or cluster"     = !is.null(strata) || !is.null(cluster),
              "refine_from"           = !is.null(refine_from),
-             "standard_errors = \"robust\"" = identical(standard_errors, "robust"))
+             "se = \"robust\"" = identical(standard_errors, "robust"))
     if (any(bad))
       stop(sprintf("`distal_on = \"%s\"` is not yet available with %s.",
                    distal_on, paste(names(bad)[bad], collapse = ", ")),
@@ -1359,7 +1365,7 @@ fit_lta <- function(indicators,
         transition_invariance = if (tau_homogeneous) "full" else "none",
         smoothing = alpha, bayes_constants = bayes_constants,
         n_init = max(5L, ceiling(n_init / 4)), random_state = random_state,
-        standard_errors = FALSE)))
+        se = FALSE)))
       # Its exact posterior over the paths: initial x transitions x each
       # occasion's item likelihood, normalised per case.
       paths <- as.matrix(expand.grid(rep(list(seq_len(Kn)), Tn0)))
@@ -1874,7 +1880,8 @@ fit_lta <- function(indicators,
       cl$.transition_free     <- TRUE
       # Step 1's own variance is computed where it is used
       # (.lta_twostep_vcov()), on the reduced vector.
-      cl$standard_errors      <- FALSE
+      cl$standard_errors      <- NULL
+      cl$se                   <- FALSE
     }
     # With item slopes, the status at every occasion is also regressed on the
     # same covariates, as in the three-step's step 1 (R/lta_threestep.R) and
@@ -3330,6 +3337,16 @@ fit_lta <- function(indicators,
 # errors for the probabilities themselves follow by the delta method.
 #
 # `alpha` is the fit's `smoothing`, which the curvature of the objective needs.
+# `se` on fit_lta() and fit_joint_classes(), read into the value the code
+# below works with: TRUE (the observed information), FALSE or "robust".
+# "hessian" names the default, as `se` does on the cross-sectional fits.
+.lta_se_arg <- function(se) {
+  if (identical(se, "hessian")) return(TRUE)
+  if (isTRUE(se) || identical(se, FALSE) || identical(se, "robust")) return(se)
+  stop("`se` must be TRUE (or \"hessian\"), \"robust\" or FALSE.",
+       call. = FALSE)
+}
+
 .lta_standard_errors <- function(state, X, robust = FALSE, step1 = NULL,
                                  alpha = 0, n_cores = 1L, opg = FALSE) {
   # An outcome on the chain class: the score blocks are the rest of the

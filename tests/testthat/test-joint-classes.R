@@ -119,7 +119,7 @@ test_that("covariates on a smaller y: the padded class has no category", {
   expect_true(all(is.finite(a$se) & a$se > 0))
   # a forbidden move that is not a whole destination still has no logit form
   forb <- matrix(FALSE, 3, 3); forb[1, 3] <- TRUE
-  expect_error(fit_lta(cbind(d$A, d$S, NA), n_statuses = 3, times = 2,
+  expect_error(fit_lta(cbind(d$A, d$S, NA), measurement = "binary", n_statuses = 3, times = 2,
                        forbidden_transitions = forb, predictors_transition = z,
                        n_init = 1), "whole destinations")
 })

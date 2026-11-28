@@ -107,7 +107,8 @@
   cl1$zero_floor                  <- NULL
   cl1$.transition_free            <- TRUE
   # Its variance is computed where it is used, on the reduced vector.
-  cl1$standard_errors             <- FALSE
+  cl1$standard_errors             <- NULL
+  cl1$se                          <- FALSE
 
   # With `predictors_items`, step 1 also regresses the status at every occasion
   # on the same covariates, and step 3 fits whatever structural predictors the
@@ -462,7 +463,7 @@
   }
 
   carried <- c("n_init", "refine", "max_iter", "n_cores", "tol", "smoothing",
-               "random_state", "standard_errors", "bayes_constants",
+               "random_state", "se", "standard_errors", "bayes_constants",
                "transition_invariance", "transition_effects",
                "forbidden_transitions")
   carried <- cl[intersect(carried, names(cl))]
@@ -545,7 +546,7 @@
       measurement = "categorical", measurement_invariance = "none",
       weights = red$weights[i], weight_type = "frequency",
       transition_invariance = if (inv == "full") "full" else "none",
-      standard_errors = FALSE, .fixed_emission = lapply(s12$D, t)),
+      se = FALSE, .fixed_emission = lapply(s12$D, t)),
       search))), silent = TRUE)
   })
   if (any(vapply(fits, inherits, TRUE, "try-error"))) return(NULL)

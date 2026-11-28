@@ -24,7 +24,7 @@
 
 .stepwise_lta_fit <- function(sim, ...)
   suppressWarnings(fit_lta(sim$X, n_statuses = 2, times = sim$Tn,
-                           n_classes = 2, n_init = 4, n_cores = 1,
+                           measurement = "binary", n_classes = 2, n_init = 4, n_cores = 1,
                            random_state = 1, ...))
 
 # The default fixture and its fit, built once for the whole file.
@@ -114,14 +114,14 @@ test_that("fit_lta(n_steps = 2 or 3) with distal_on hands off to add_outcome()",
   fx  <- .stepwise_fixture(); sim <- fx$sim; fit <- fx$fit
   by_hand <- suppressMessages(add_outcome(fit, sim$y))
   routed  <- suppressWarnings(suppressMessages(
-    fit_lta(sim$X, n_statuses = 2, times = sim$Tn, n_classes = 2,
+    fit_lta(sim$X, measurement = "binary", n_statuses = 2, times = sim$Tn, n_classes = 2,
             n_init = 4, n_cores = 1, random_state = 1, distal = sim$y,
             distal_on = "chain", n_steps = 3)))
   expect_s3_class(routed, "lta_outcome")
   expect_equal(routed$sm$parameters$means, by_hand$sm$parameters$means,
                tolerance = 1e-10)
   two <- suppressWarnings(suppressMessages(
-    fit_lta(sim$X, n_statuses = 2, times = sim$Tn, n_classes = 2,
+    fit_lta(sim$X, measurement = "binary", n_statuses = 2, times = sim$Tn, n_classes = 2,
             n_init = 4, n_cores = 1, random_state = 1, distal = sim$y,
             distal_on = "chain", n_steps = 2)))
   expect_equal(two$n_steps, 2L)
@@ -129,7 +129,7 @@ test_that("fit_lta(n_steps = 2 or 3) with distal_on hands off to add_outcome()",
 
 test_that("the stepwise route refuses what it does not describe", {
   sim <- .stepwise_lta_sim(n = 150)
-  one <- suppressWarnings(fit_lta(sim$X, n_statuses = 2, times = sim$Tn,
+  one <- suppressWarnings(fit_lta(sim$X, measurement = "binary", n_statuses = 2, times = sim$Tn,
                                   n_init = 2, n_cores = 1, random_state = 1))
   # One chain: the type of change needs a mixture; the last status does not.
   expect_error(add_outcome(one, sim$y, distal_on = "chain"), "type of change")
@@ -145,7 +145,7 @@ test_that("the stepwise route refuses what it does not describe", {
                                       random_state = 1))
   expect_error(add_outcome(lca, sim$y, distal_on = "chain"),
                "latent transition model only")
-  one_step <- suppressWarnings(fit_lta(sim$X, n_statuses = 2, times = sim$Tn,
+  one_step <- suppressWarnings(fit_lta(sim$X, measurement = "binary", n_statuses = 2, times = sim$Tn,
                                        n_classes = 2, distal = sim$y,
                                        distal_on = "chain", n_init = 2,
                                        n_cores = 1, random_state = 1))

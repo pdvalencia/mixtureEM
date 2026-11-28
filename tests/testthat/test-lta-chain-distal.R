@@ -26,7 +26,7 @@
 
 .chain_distal_fit <- function(sim, on = "chain", ...)
   suppressWarnings(fit_lta(sim$X, n_statuses = 2, times = sim$Tn,
-                           n_classes = 2, distal = sim$y, distal_on = on,
+                           measurement = "binary", n_classes = 2, distal = sim$y, distal_on = on,
                            n_init = 4, n_cores = 1, random_state = 1, ...))
 
 # log P(items, y) summed over class and status path, from the fitted tables.
@@ -99,11 +99,11 @@ test_that("the outcome's prior follows bayes_constants", {
 
 test_that("distal_on is refused where it does not apply", {
   sim <- .chain_distal_sim(n = 60)
-  expect_error(fit_lta(sim$X, n_statuses = 2, times = 3, n_classes = 2,
+  expect_error(fit_lta(sim$X, measurement = "binary", n_statuses = 2, times = 3, n_classes = 2,
                        distal_on = "chain"), "give the outcome")
-  expect_error(fit_lta(sim$X, n_statuses = 2, times = 3, distal = sim$y,
+  expect_error(fit_lta(sim$X, measurement = "binary", n_statuses = 2, times = 3, distal = sim$y,
                        distal_on = "chain"), "n_classes >= 2")
-  expect_error(fit_lta(sim$X, n_statuses = 2, times = 3, n_classes = 2,
+  expect_error(fit_lta(sim$X, measurement = "binary", n_statuses = 2, times = 3, n_classes = 2,
                        distal = sim$y, distal_on = "chain",
                        random_intercept = "binary"), "random_intercept")
 })

@@ -12,7 +12,7 @@ random_intercept_loadings(fit)
 }
 \value{
 A data frame with one row per indicator: \code{item}, \code{loading}, \code{se}
-(\code{NA} when the fit was run with \code{standard_errors = FALSE}) and \code{z}.
+(\code{NA} when the fit was run with \code{se = FALSE}) and \code{z}.
 }
 \description{
 The loading of each indicator on the between-subject factor a

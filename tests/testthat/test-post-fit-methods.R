@@ -17,7 +17,7 @@
 
 test_that("class_sizes() reports an LTA's statuses occasion by occasion", {
   d <- .pf_lta_data()
-  f <- suppressWarnings(fit_lta(d$y, n_statuses = 2, times = 2, n_init = 3,
+  f <- suppressWarnings(fit_lta(d$y, measurement = "binary", n_statuses = 2, times = 2, n_init = 3,
                                 random_state = 1))
   cs <- class_sizes(f)
   expect_equal(names(cs), c("occasion", "status", "proportion", "n_expected",
@@ -32,7 +32,7 @@ test_that("class_sizes() reports an LTA's statuses occasion by occasion", {
 
 test_that("vcov(), confint() and wald_test() read an LTA's covariate coefficients", {
   d <- .pf_lta_data()
-  f <- suppressWarnings(fit_lta(d$y, n_statuses = 2, times = 2,
+  f <- suppressWarnings(fit_lta(d$y, measurement = "binary", n_statuses = 2, times = 2,
                                 predictors_initial = d$x,
                                 predictors_transition = d$x, n_init = 3,
                                 random_state = 1))
@@ -47,7 +47,7 @@ test_that("vcov(), confint() and wald_test() read an LTA's covariate coefficient
   expect_equal(w$Wald_Chi2, (ci$estimate[i] / ci$se[i])^2, tolerance = 1e-10)
   expect_identical(nrow(confint(f, parm = "Initial Status 1:x")), 1L)
 
-  f0 <- suppressWarnings(fit_lta(d$y, n_statuses = 2, times = 2, n_init = 3,
+  f0 <- suppressWarnings(fit_lta(d$y, measurement = "binary", n_statuses = 2, times = 2, n_init = 3,
                                  random_state = 1))
   expect_error(vcov(f0), "no class predictors.*measurement_estimates")
 })

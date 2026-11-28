@@ -390,7 +390,7 @@
          paste(dist$names, collapse = ", "), ".", call. = FALSE)
   if (is.null(fit$se$vcov))
     stop("The fit carries no covariance matrix; refit with ",
-         "`standard_errors = TRUE`.", call. = FALSE)
+         "`se = TRUE`.", call. = FALSE)
   K    <- .lta_distal_rows(dist)
   lay  <- .lta_par_layout(fit)
   len  <- vapply(lay, function(b) as.integer(b$len), integer(1))

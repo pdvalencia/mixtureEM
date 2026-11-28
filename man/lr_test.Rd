@@ -71,7 +71,7 @@ is refused beside a one- or two-step fit. Two three-step fits are tested only
 when their third steps saw the same data: the same assigned statuses and the
 same classification-error matrices.
 
-A two-step fit (\code{n_steps = 2}, or \code{\link[=add_covariates]{add_covariates()}} with \code{steps = 2})
+A two-step fit (\code{n_steps = 2}, or \code{\link[=add_covariates]{add_covariates()}} with \code{n_steps = 2})
 holds the measurement model at its step-1 estimate, and its log-likelihood
 is the joint one at that fixed block. Two such fits are tested when they
 share the measurement model: two structural models built on the same step-1

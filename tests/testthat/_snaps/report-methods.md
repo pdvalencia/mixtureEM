@@ -72,8 +72,8 @@
       
       Models were estimated with the R package mixtureEM (version #.#.#) in R
       #.#.#. Random starts were drawn with random_state = #. The model is
-      refitted by: fit_lcga(indicator = y, n_classes = #, times = #, family =
-      "gaussian", n_init = #, random_state = #)
+      refitted by: fit_lcga(indicators = y, n_classes = #, times = #, family
+      = "gaussian", n_init = #, random_state = #)
       
       References
       Chen, J., Tan, X., & Zhang, R. (#). Inference for normal mixtures in
@@ -127,7 +127,7 @@
       #. Are the syntax files available?
           Models were estimated with the R package mixtureEM (version #.#.#)
           in R #.#.#. Random starts were drawn with random_state = #. The
-          model is refitted by: fit_lcga(indicator = y, n_classes = #, times
+          model is refitted by: fit_lcga(indicators = y, n_classes = #, times
           = #, family = "gaussian", n_init = #, random_state = #)
       
       

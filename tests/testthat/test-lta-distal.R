@@ -51,8 +51,8 @@ test_that("a distal outcome on the last occasion is recovered with SEs", {
 
 test_that("distal is refused outside modal three-step", {
   sim <- .lta_distal_sim()
-  expect_error(fit_lta(sim$X, n_statuses = 2, times = 2, distal = sim$distal),
+  expect_error(fit_lta(sim$X, measurement = "binary", n_statuses = 2, times = 2, distal = sim$distal),
                "n_steps = 3")
-  expect_error(fit_lta(sim$X, n_statuses = 2, times = 2, n_steps = 3,
+  expect_error(fit_lta(sim$X, measurement = "binary", n_statuses = 2, times = 2, n_steps = 3,
                        distal = sim$distal), "modal")
 })

@@ -63,7 +63,8 @@ s2[s1 == 1 & runif(n) < 0.15] <- 2L
 items <- function(s) sapply(1:4, function(j)
   rbinom(n, 1, ifelse(s == 1, 0.85, 0.15)))
 Y <- cbind(items(s1), items(s2))
-fit <- fit_lta(Y, n_statuses = 2, times = 2, n_init = 5, random_state = 1)
+fit <- fit_lta(Y, n_statuses = 2, times = 2, measurement = "binary",
+               n_init = 5, random_state = 1)
 prevalence_change(fit)
 }
 }

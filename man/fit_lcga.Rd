@@ -5,7 +5,7 @@
 \title{Latent Class Growth Analysis}
 \usage{
 fit_lcga(
-  indicator,
+  indicators,
   n_classes = 2,
   times = NULL,
   degree = 1,
@@ -19,16 +19,17 @@ fit_lcga(
   item = NULL,
   time_labels = NULL,
   predictors = NULL,
-  ...
+  ...,
+  indicator = NULL
 )
 }
 \arguments{
-\item{indicator}{The repeated outcome. Either a wide matrix or data frame
+\item{indicators}{The repeated outcome. Either a wide matrix or data frame
 with one column per occasion, a three-dimensional array with dimensions n
 by 1 by times, or a long data frame together with \code{id} and \code{time}. Exactly
 one variable may be modelled; for several at once see \code{\link[=fit_rmlca]{fit_rmlca()}}.
-Named for consistency with \code{\link[=fit_rmlca]{fit_rmlca()}}'s \code{indicators}, and so that
-\verb{outcome=} stays free for a distal outcome caused by the trajectory class.}
+Named as in every other fitting function, and so that \verb{outcome=} stays
+free for a distal outcome caused by the trajectory class.}
 
 \item{n_classes}{Integer. Number of trajectory classes.}
 
@@ -112,6 +113,8 @@ either as column names or as vectors.}
 \item{...}{Further arguments passed to \code{\link[=fit_mixture]{fit_mixture()}}, such as \code{outcome}
 and its companions, \code{n_init}, \code{random_state}, \code{weights}, \code{strata} or
 \code{cluster}.}
+
+\item{indicator}{Old name of \code{indicators}; still accepted.}
 }
 \value{
 An object of class \code{c("lcga", "mixture_model")}; for

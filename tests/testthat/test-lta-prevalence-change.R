@@ -29,7 +29,7 @@
   key <- paste(Tn, ...length())
   if (is.null(.pc_cache[[key]]))
     .pc_cache[[key]] <- suppressMessages(fit_lta(.pc_data(Tn), n_statuses = 2,
-      times = Tn, n_init = 3, random_state = 1, n_cores = 1, ...))
+      measurement = "binary", times = Tn, n_init = 3, random_state = 1, n_cores = 1, ...))
   .pc_cache[[key]]
 }
 
@@ -84,7 +84,7 @@ test_that("prevalence_change() refuses what it cannot test", {
   expect_error(prevalence_change(list()), "latent transition model")
   bare <- fit; bare$se <- NULL
   expect_error(prevalence_change(bare), "no covariance matrix")
-  free <- suppressMessages(fit_lta(.pc_data(2L), n_statuses = 2, times = 2,
+  free <- suppressMessages(fit_lta(.pc_data(2L), measurement = "binary", n_statuses = 2, times = 2,
     measurement_invariance = "none", n_init = 3, random_state = 1, n_cores = 1))
   expect_error(prevalence_change(free), "free across occasions")
 })
@@ -92,14 +92,14 @@ test_that("prevalence_change() refuses what it cannot test", {
 test_that("covariate and two-step fits are served through their own covariance", {
   Y <- .pc_data(2L)
   set.seed(5); x <- data.frame(x = stats::rnorm(nrow(Y)))
-  cov1 <- suppressMessages(fit_lta(Y, n_statuses = 2, times = 2,
+  cov1 <- suppressMessages(fit_lta(Y, measurement = "binary", n_statuses = 2, times = 2,
     predictors_initial = x, predictors_transition = x, n_init = 3,
     random_state = 1, n_cores = 1))
   pc1 <- prevalence_change(cov1)
   P <- status_prevalences(cov1)
   expect_equal(pc1$change, as.vector(P[2, ] - P[1, ]), tolerance = 1e-8)
   expect_true(all(is.finite(pc1$se) & pc1$se > 0))
-  two <- suppressMessages(fit_lta(Y, n_statuses = 2, times = 2,
+  two <- suppressMessages(fit_lta(Y, measurement = "binary", n_statuses = 2, times = 2,
     predictors_initial = x, predictors_transition = x, n_steps = 2,
     n_init = 3, random_state = 1, n_cores = 1))
   pc2 <- prevalence_change(two)

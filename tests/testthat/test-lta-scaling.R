@@ -125,6 +125,6 @@ test_that("fit_lta() accepts standard_errors = \"robust\", and only the three va
     suppressMessages(suppressWarnings(
       fit_lta(X, n_statuses = 3, times = 3, measurement = "binary",
               n_init = 1, random_state = 1, standard_errors = "banana"))),
-    "must be TRUE, FALSE"
+    "`se` must be TRUE"
   )
 })

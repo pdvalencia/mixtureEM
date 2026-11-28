@@ -265,7 +265,7 @@ test_that("the longitudinal wrappers refuse groups and item effects by name", {
   g <- rep(1:2, 30)
   expect_error(fit_lcga(y, times = 4, group = g, family = "binomial"), "multiple-group.*`group`")
   expect_error(fit_gmm(y + rnorm(240), times = 4, group = g, family = "gaussian"), "multiple-group.*`group`")
-  expect_error(fit_rmlca(y, times = 2, group = g), "multiple-group.*`group`")
-  expect_error(fit_rmlca(y, times = 2, predictors_items = list(V1 = ~ x)),
+  expect_error(fit_rmlca(y, measurement = "binary", times = 2, group = g), "multiple-group.*`group`")
+  expect_error(fit_rmlca(y, measurement = "binary", times = 2, predictors_items = list(V1 = ~ x)),
                "direct effects.*`predictors_items`")
 })

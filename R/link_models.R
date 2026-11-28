@@ -79,7 +79,6 @@
 #' @param n_init Number of starting points for step 3; the first is all
 #'   coefficients zero, the rest random.
 #' @param random_state Optional seed for the random starts.
-#' @param standard_errors Logical; compute standard errors.
 #' @param se `"corrected"` (default) adds to the step-3 variance the
 #'   uncertainty of each model's step-1 estimates, carried through its
 #'   classification-error table (Bakk, Oberski & Vermunt, 2014). The models
@@ -89,7 +88,7 @@
 #'   the families that can) or that carries a structural model of its own
 #'   cannot be corrected; the standard errors are then the `"hessian"` ones,
 #'   with a warning. With `correction = "none"` there is no error table to
-#'   correct and `se` is ignored.
+#'   correct and `se` is ignored. `FALSE` skips the standard errors.
 #' @param association `"free"` (default) regresses each later class on the
 #'   previous one; `"none"` leaves that out, the model of no relation.
 #' @param weight_type `"frequency"` or `"sampling"`. Default: the models' own
@@ -98,6 +97,8 @@
 #'   rescaled to sum to the number of cases.
 #' @param strata,cluster Optional survey design, one value per case: the
 #'   stratum and the primary sampling unit.
+#' @param standard_errors Old way to skip the standard errors
+#'   (`standard_errors = FALSE` is `se = FALSE`); still accepted.
 #'
 #' @return An object of class `linked_model` with the step-3 log-likelihood
 #'   (`loglik`), the number of parameters, BIC, the coefficients and their
@@ -156,15 +157,24 @@ link_models <- function(models,
                         weights               = NULL,
                         n_init                = 10,
                         random_state          = NULL,
-                        standard_errors       = TRUE,
                         se                    = c("corrected", "hessian"),
                         association           = c("free", "none"),
                         weight_type           = NULL,
                         strata                = NULL,
-                        cluster               = NULL) {
+                        cluster               = NULL,
+                        standard_errors       = NULL) {
   call        <- match.call()
   correction  <- match.arg(correction)
-  se          <- match.arg(se)
+  # `se = FALSE` skips them; `standard_errors` is its old, logical form.
+  if (!is.null(standard_errors)) {
+    if (!isTRUE(standard_errors) && !identical(standard_errors, FALSE))
+      stop("`standard_errors` must be TRUE or FALSE.", call. = FALSE)
+    if (!missing(se) && !identical(se, FALSE) && !standard_errors)
+      stop("`standard_errors` is the old name of `se = FALSE`; give one of ",
+           "them.", call. = FALSE)
+  }
+  standard_errors <- !identical(se, FALSE) && !identical(standard_errors, FALSE)
+  se          <- if (standard_errors) match.arg(se) else "corrected"
   association <- match.arg(association)
   if (!is.list(models) || inherits(models, "mixture_model") || length(models) < 2L)
     stop("`models` must be a list of at least two fitted models, one per ",

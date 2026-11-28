@@ -824,6 +824,14 @@ compare_longitudinal <- function(indicators, k_range = NULL,
                  if (model == "gmm") "\"gaussian\" or \"binomial\""
                  else "\"binomial\", \"gaussian\", \"poisson\", \"zip\" or \"negbin\""),
          call. = FALSE)
+  # Likewise the items' type for the two status models.
+  if (!growth && !"measurement" %in% names(match.call(expand.dots = FALSE)$...))
+    .require_occasion_measurement(
+      paste0("fit_", model), indicators,
+      !"id" %in% names(match.call(expand.dots = FALSE)$...),
+      if (model == "lta") c("binary", "categorical", "ordinal", "continuous",
+                            "count")
+      else c("binary", "categorical", "continuous"))
   if (is.null(k_range)) k_range <- if (growth) 1:4 else 2:4
   # A list gives one number of statuses per occasion in each element, so its
   # rows are labels ("5-4-5"), not points on a K axis: kept in the order
@@ -1019,7 +1027,7 @@ compare_longitudinal <- function(indicators, k_range = NULL,
 #' when their third steps saw the same data: the same assigned statuses and the
 #' same classification-error matrices.
 #'
-#' A two-step fit (`n_steps = 2`, or [`add_covariates()`] with `steps = 2`)
+#' A two-step fit (`n_steps = 2`, or [`add_covariates()`] with `n_steps = 2`)
 #' holds the measurement model at its step-1 estimate, and its log-likelihood
 #' is the joint one at that fixed block. Two such fits are tested when they
 #' share the measurement model: two structural models built on the same step-1

@@ -672,7 +672,7 @@ random_intercept_scores <- function(fit) {
 #' @param fit A model fitted by [`fit_lta()`] with
 #'   `random_intercept = "continuous"`.
 #' @return A data frame with one row per indicator: `item`, `loading`, `se`
-#'   (`NA` when the fit was run with `standard_errors = FALSE`) and `z`.
+#'   (`NA` when the fit was run with `se = FALSE`) and `z`.
 #' @seealso [`random_intercept_scores()`] for the per-case factor scores.
 #' @export
 random_intercept_loadings <- function(fit) {

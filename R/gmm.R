@@ -375,7 +375,7 @@
 #' and epidemiology usually publish. The two are nested, so the choice can be
 #' made on BIC.
 #'
-#' @param indicator The repeated outcome. Either a wide matrix or data frame
+#' @param indicators The repeated outcome. Either a wide matrix or data frame
 #'   with one column per occasion, a three-dimensional array with dimensions n
 #'   by 1 by times, or a long data frame together with `id` and `time`. For
 #'   several outcomes (see Details), a wide matrix with one column per outcome
@@ -577,6 +577,7 @@
 #' @param ... Further arguments passed to [`fit_mixture()`], such as `outcome`
 #'   and its companions, `n_init`, `random_state`, `weights`, `strata` or
 #'   `cluster`.
+#' @param indicator Old name of `indicators`; still accepted.
 #'
 #' @return An object of class `c("gmm", "mixture_model")`. In addition to the
 #'   usual fields it carries `$growth`, holding the design matrix, time scores,
@@ -645,7 +646,7 @@
 #' fit
 #' }
 #' @export
-fit_gmm <- function(indicator,
+fit_gmm <- function(indicators,
                     n_classes = 2,
                     times = NULL,
                     degree = 1,
@@ -667,7 +668,10 @@ fit_gmm <- function(indicator,
                     second_order = NULL,
                     family = c("gaussian", "binomial"),
                     n_quadrature = 30,
-                    ...) {
+                    ...,
+                    indicator = NULL) {
+  indicator <- .arg_alias(indicators, indicator, !missing(indicators),
+                          "indicators", "indicator")
 
   growth_predictors_expr <- substitute(growth_predictors)
   .refuse_wrapper_dots("fit_gmm", names(match.call(expand.dots = FALSE)$...))
