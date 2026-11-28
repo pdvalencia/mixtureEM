@@ -131,9 +131,15 @@ test_that("the stepwise route refuses what it does not describe", {
   sim <- .stepwise_lta_sim(n = 150)
   one <- suppressWarnings(fit_lta(sim$X, n_statuses = 2, times = sim$Tn,
                                   n_init = 2, n_cores = 1, random_state = 1))
-  expect_error(add_outcome(one, sim$y), "type of change")
+  # One chain: the type of change needs a mixture; the last status does not.
+  expect_error(add_outcome(one, sim$y, distal_on = "chain"), "type of change")
+  last1 <- suppressWarnings(suppressMessages(add_outcome(one, sim$y)))
+  expect_identical(last1$distal_on, "last")
+  # A mixture: "last" is the status at the last wave, summed over the classes.
   fit <- .stepwise_lta_fit(sim)
-  expect_error(add_outcome(fit, sim$y, distal_on = "last"), "fit_lta\\(distal")
+  last2 <- suppressWarnings(suppressMessages(
+    add_outcome(fit, sim$y, distal_on = "last")))
+  expect_identical(nrow(last2$sm$parameters$means), 2L)
   lca <- suppressWarnings(fit_mixture(sim$X[, 1:4], n_classes = 2,
                                       measurement = "binary", n_init = 2,
                                       random_state = 1))

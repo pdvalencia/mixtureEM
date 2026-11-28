@@ -660,7 +660,13 @@ add_covariates <- function(fit, predictors,
 #'   deleted for this reason: that case simply contributes no outcome
 #'   information. See "Missing covariates" below.
 #' @param distal_on For a latent transition model only: what the outcome is
-#'   related to. `"chain"` (the default) is the type of change, the latent
+#'   related to. `"last"` is the status at the last wave, and the default for
+#'   a model with one chain of statuses; it works for a model with a random
+#'   intercept too, whose statuses can only be read off the whole fitted
+#'   model (the factor runs through every wave), so `steps = 2`, BCH and ML
+#'   all start from that model's own posteriors (Asparouhov & Muthen, 2021,
+#'   sec. 10). `"chain"` (the default with `n_classes >= 2` or
+#'   `mover_stayer = TRUE`) is the type of change, the latent
 #'   class above the chain of statuses (with `mover_stayer = TRUE`, movers and
 #'   stayers), so the outcome answers "do people who change in this way do
 #'   better or worse later?". `"both"` is the type of change together with the
@@ -670,8 +676,10 @@ add_covariates <- function(fit, predictors,
 #'   everything above applies unchanged, `steps = 2` included, and
 #'   `se = "corrected"` carries the uncertainty of every parameter of the
 #'   transition model. A pair that few cases are likely to occupy has a very
-#'   uncertain mean. For the state at the last wave alone, use
-#'   `fit_lta(distal = )`. When the items separate the types of change
+#'   uncertain mean. `fit_lta(n_steps = 3, distal = )` is the other route to
+#'   the state at the last wave, from occasion-by-occasion classifications.
+#'   Covariates, groups and a survey design on the transition model are not
+#'   yet supported here. When the items separate the types of change
 #'   poorly, the classes held here can differ from the true ones and the
 #'   difference is then pulled towards zero; fitting the outcome in one step
 #'   (`fit_lta(distal_on = )`) estimates it better but can find a difference

@@ -57,7 +57,7 @@
 # class sizes and theta1 is .step1_pack()'s vector, sizes included.
 .twostep_information <- function(model_state, X, Y, w, pack = .step1_pack_sm,
                                  unpack = .step1_unpack_sm, h2 = NULL,
-                                 round = 1L) {
+                                 round = 1L, cross = TRUE) {
   mm <- model_state$mm
   sm <- model_state$sm
   th2 <- pack(sm)
@@ -106,9 +106,13 @@
     hr <- .fd_refine_steps(h2, pmax(abs(diag(H22)), colSums(S2^2 / pmax(w, 1e-300))))
     if (length(attr(hr, "refined")))
       return(.twostep_information(model_state, X, Y, w, pack, unpack,
-                                  h2 = as.vector(hr), round = round + 1L))
+                                  h2 = as.vector(hr), round = round + 1L,
+                                  cross = cross))
   }
 
+  # The cross block costs two passes of the measurement model per step-1
+  # parameter; a caller that reads only step 2's information skips it.
+  if (!cross) return(list(H22 = H22, H12 = NULL, S2 = S2))
   th1 <- if (sizes) .step1_pack(model_state) else .step1_pack_mm(mm)
   if (is.null(th1) || !length(th1))
     return(list(H22 = H22, H12 = NULL, S2 = S2))
@@ -291,7 +295,8 @@
   pk  <- function(s) .qn_pack_sm(s)$par
   th2 <- pk(sm)
   p2  <- length(th2)
-  info <- .twostep_information(model_state, X, Y, w, pk, .qn_unpack_sm)
+  info <- .twostep_information(model_state, X, Y, w, pk, .qn_unpack_sm,
+                               cross = !se %in% c("hessian", "robust"))
   lp   <- .qn_sm_prior(sm, Y, w)
   Hp   <- .step1_fd_hessian(function(v) lp(.qn_unpack_sm(sm, v)), th2,
                             .fd_hessian_step)

@@ -1,0 +1,92 @@
+# ==============================================================================
+# add_outcome() on a latent transition model with distal_on = "last": the
+# status at the last wave, on a one-chain LTA, a mixture LTA, and an LTA with
+# a random intercept.
+#
+# The stand-in fit (R/lta_stepwise.R) must hand the step-3 machinery exactly
+# the LTA's own posterior of the last status: weights x exp(L), normalised,
+# is P(S_T = k | x_i). Everything downstream (BCH, ML, the two-step) is the
+# cross-sectional code, so the checks are that posterior, a BCH mean by hand,
+# the two-step's fixed point, and the reuse of the LTA's own covariance.
+# ==============================================================================
+
+.ol_cache <- new.env(parent = emptyenv())
+
+.ol_data <- function(ri = FALSE) {
+  key <- if (ri) "ri" else "plain"
+  if (!is.null(.ol_cache[[key]])) return(.ol_cache[[key]])
+  set.seed(if (ri) 31 else 30)
+  n <- 400; Tn <- 2; J <- 5
+  f <- if (ri) rnorm(n) else rep(0, n)
+  S <- matrix(0L, n, Tn)
+  S[, 1] <- sample.int(2, n, TRUE)
+  S[, 2] <- ifelse(runif(n) < .8, S[, 1], 3L - S[, 1])
+  X <- matrix(0L, n, J * Tn)
+  for (t in 1:Tn) for (j in 1:J)
+    X[, (t - 1) * J + j] <- rbinom(n, 1, plogis(c(1.5, -1.5)[S[, t]] + 0.8 * f))
+  y <- rnorm(n, c(0, 1)[S[, Tn]])
+  fit <- fit_lta(X, n_statuses = 2, times = Tn, measurement = "binary",
+                 random_intercept = if (ri) "continuous" else "none",
+                 n_quadrature = 7, n_init = 2, random_state = 1, n_cores = 1)
+  .ol_cache[[key]] <- list(fit = fit, y = y)
+  .ol_cache[[key]]
+}
+
+.ol_post <- function(proxy) {
+  lp <- sweep(proxy$mm$L, 2, log(proxy$weights), "+")
+  exp(lp - apply(lp, 1, function(r) max(r) + log(sum(exp(r - max(r))))))
+}
+
+test_that("the stand-in's posterior is the LTA's own, plain or with a random intercept", {
+  for (ri in c(FALSE, TRUE)) {
+    d <- .ol_data(ri)
+    px <- mixtureEM:::.lta_stepwise_proxy(d$fit, NULL)
+    expect_identical(px$distal_on, "last")
+    expect_equal(unname(.ol_post(px)), unname(d$fit$gamma[[2]]),
+                 tolerance = 1e-8)
+  }
+})
+
+test_that("the BCH means are the one-variable BCH on the last status", {
+  d <- .ol_data(FALSE)
+  o <- suppressWarnings(suppressMessages(
+    add_outcome(d$fit, d$y, correction = "BCH", se = "robust")))
+  r <- d$fit$gamma[[2]]
+  C <- sweep(crossprod(r, r), 2, colSums(r), "/")
+  b <- r %*% t(solve(C))
+  expect_equal(as.vector(o$sm$parameters$means),
+               as.vector(crossprod(b, d$y) / colSums(b)), tolerance = 1e-6)
+  expect_output(print(o), "state at the last wave")
+  expect_output(print(o), "Last status 2")
+})
+
+test_that("the two-step sits at its own fixed point with the LTA held", {
+  d <- .ol_data(TRUE)
+  o <- suppressWarnings(suppressMessages(
+    add_outcome(d$fit, d$y, steps = 2, variances = "class_specific",
+                se = "hessian")))
+  p <- o$sm$parameters
+  m <- as.vector(p$means); v <- as.vector(p$covariances)
+  g <- d$fit$gamma[[2]] * sapply(1:2, function(k) dnorm(d$y, m[k], sqrt(v[k])))
+  g <- g / rowSums(g)
+  expect_equal(m, as.vector(crossprod(g, d$y) / colSums(g)), tolerance = 1e-5)
+  expect_output(print(o), "random intercept; two-step")
+})
+
+test_that("step 1's covariance is the LTA's own, and only when model-based", {
+  d  <- .ol_data(TRUE)
+  px <- mixtureEM:::.lta_stepwise_proxy(d$fit, NULL)
+  V  <- mixtureEM:::.lta_frozen_vcov(px, px$mm$par)
+  expect_equal(V, unname(d$fit$se$vcov), tolerance = 1e-12)
+  px$mm$lta$se$robust <- TRUE
+  expect_null(mixtureEM:::.lta_frozen_vcov(px, px$mm$par))
+  expect_null(mixtureEM:::.lta_frozen_vcov(px, px$mm$par + 1e-3))
+})
+
+test_that("a type-of-change cell needs a mixture, and says what to use", {
+  d <- .ol_data(FALSE)
+  expect_error(add_outcome(d$fit, d$y, distal_on = "chain"),
+               "use `distal_on = \"last\"`")
+  expect_error(add_outcome(d$fit, d$y, distal_on = "path"),
+               "must be \"last\", \"chain\" or \"both\"")
+})

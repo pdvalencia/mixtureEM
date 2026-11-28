@@ -813,6 +813,16 @@ NULL
   if (method == "outer")
     return(list(V = outer_v(), method = "outer", fallback = FALSE))
 
+  # A latent transition model presented as a frozen measurement model
+  # (R/lta_stepwise.R) already carries this matrix: its own model-based
+  # covariance is the inverse curvature of the same penalised objective on
+  # the same packing, at the same point. Differencing it again costs p^2
+  # passes, each a forward-backward per quadrature node under a random
+  # intercept (minutes at p = 30).
+  V_lta <- .lta_frozen_vcov(model_state, par)
+  if (!is.null(V_lta))
+    return(list(V = V_lta, method = "hessian", fallback = FALSE))
+
   # Step 1 maximised the log-likelihood plus its prior (.em_log_prior()), so
   # its information is that sum's curvature. The prior's centre (the item
   # marginals) is a property of the data, held fixed while theta1 moves. A

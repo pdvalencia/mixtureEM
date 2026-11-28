@@ -13,6 +13,8 @@
 #                         weights[c]       = P(class c)
 #   distal_on = "both":   L[i, (c, k)]     = log P(y_i | class c, S_T = k)
 #                         weights[(c, k)]  = P(class c) P(S_T = k | class c)
+#   distal_on = "last":   L[i, k]          = log P(y_i | S_T = k)
+#                         weights[k]       = P(S_T = k)
 #
 # (columns ordered (c - 1) K + k, as fit_lta(distal_on = "both")'s table).
 # Under these the ordinary E-step returns the LTA's own class (pair)
@@ -22,29 +24,32 @@
 # the step-1 corrections of the step-3 and two-step variances need
 # (.step1_pack(), .step1_unpack(), .step1_ll_case(), R/step3_variance.R), and
 # the LTA's own prior prices step 1's curvature, as its own standard errors do.
+#
+# "last" needs no classes above the chain, so it serves every LTA, and a
+# random-intercept LTA too: its occasions cannot be separated (the factor
+# runs through all of them), so the whole fitted model is what classifies,
+# and P(y_i | S_T = k) integrates the factor out (.lta_ri_e_step()). For an
+# outcome on the last status the per-occasion BCH weights of a product
+# construction collapse to the last occasion's (each row of an inverted
+# error table sums to one), so BCH here is the one-variable BCH on S_T.
 # ==============================================================================
 
 # Refuse what the adapter does not describe, then build the stand-in fit.
 .lta_stepwise_proxy <- function(fit, distal_on = NULL) {
   C <- fit$n_classes %||% 1L
-  if (C < 2L)
-    stop("`add_outcome()` on a latent transition model relates the outcome to ",
-         "the type of change, which needs a mixture: `n_classes >= 2` or ",
-         "`mover_stayer = TRUE`. For the state at the last wave use ",
-         "`fit_lta(distal = )`.", call. = FALSE)
-  on <- distal_on %||% "chain"
+  on <- distal_on %||% if (C < 2L) "last" else "chain"
   if (!is.character(on) || length(on) != 1L || !on %in% c("chain", "both", "last"))
-    stop('`distal_on` must be "chain" or "both".', call. = FALSE)
-  if (on == "last")
-    stop('`distal_on = "last"` (the state at the last wave) is fitted by ',
-         '`fit_lta(distal = )`; `add_outcome()` takes "chain" or "both".',
-         call. = FALSE)
+    stop('`distal_on` must be "last", "chain" or "both".', call. = FALSE)
+  if (C < 2L && on != "last")
+    stop(sprintf(paste0("`distal_on = \"%s\"` relates the outcome to the type ",
+                        "of change, which needs a mixture: `n_classes >= 2` or ",
+                        "`mover_stayer = TRUE`. For the state at the last ",
+                        "wave use `distal_on = \"last\"`."), on), call. = FALSE)
   if (!is.null(fit$mm$distal))
     stop("This model already carries a distal outcome, so its classes were ",
          "shaped by it. Fit it without `distal`, then call `add_outcome()`.",
          call. = FALSE)
-  bad <- c("a random intercept" = !is.null(fit$ri),
-           "covariates" = !is.null(fit$Z_delta) || !is.null(fit$Z_tau) ||
+  bad <- c("covariates" = !is.null(fit$Z_delta) || !is.null(fit$Z_tau) ||
              !is.null(fit$dif),
            "groups" = !is.null(fit$group_info),
            "a survey design" = isTRUE(fit$has_survey_design),
@@ -95,16 +100,42 @@
   X  <- mm$X
   C  <- st$n_classes; K <- st$n_statuses; Tn <- st$n_times
   w  <- st$weights_vec %||% rep(1, nrow(X))
-  logB <- .lta_emission_loglik(st$mm, X)
-  fb <- lapply(seq_len(C), function(c) {
-    sub <- .lta_class_state(st, c)
-    .lta_forward_backward(logB, log(pmax(sub$delta, 1e-300)),
-                          lapply(sub$tau, function(m) log(pmax(m, 1e-300))), w)
-  })
+  C  <- C %||% 1L
+  if (!is.null(st$ri)) {
+    # The factor is integrated out per class (.lta_ri_e_step()); each class's
+    # `ll` and last-occasion `gamma` are what the forward-backward pass gives
+    # a model without one.
+    fb <- .lta_ri_class_pieces(st, X, w)
+  } else {
+    logB <- .lta_emission_loglik(st$mm, X)
+    fb <- lapply(seq_len(C), function(c) {
+      sub <- .lta_class_state(st, c)
+      .lta_forward_last(logB, log(pmax(sub$delta, 1e-300)),
+                        lapply(sub$tau, function(m) log(pmax(m, 1e-300))))
+    })
+  }
   ll <- matrix(vapply(fb, `[[`, numeric(nrow(X)), "ll"), nrow(X))
-  pi <- pmax(st$class_weights, 1e-300)
+  pi <- pmax(st$class_weights %||% 1, 1e-300)
+  # P(S_T = k | c): the class's initial distribution carried through its
+  # transition tables. A table shared by every interval is stored once.
+  m_of <- function(c) {
+    sub <- .lta_class_state(st, c)
+    m <- matrix(sub$delta, 1L)
+    if (Tn > 1L) for (t in seq_len(Tn - 1L))
+      m <- m %*% sub$tau[[min(t, length(sub$tau))]]
+    pmax(as.vector(m), 1e-300)
+  }
   if (mm$on == "chain") {
     L <- ll; wts <- pi
+  } else if (mm$on == "last") {
+    # log P(x_i, S_T = k) summed over the classes, less log P(S_T = k).
+    lp <- lapply(seq_len(C), function(c)
+      log(pi[c]) + ll[, c] + log(pmax(fb[[c]]$gamma[[Tn]], 1e-300)))
+    wts <- Reduce(`+`, lapply(seq_len(C), function(c) pi[c] * m_of(c)))
+    L <- matrix(0, nrow(X), K)
+    for (k in seq_len(K))
+      L[, k] <- logsumexp(vapply(lp, function(a) a[, k], numeric(nrow(X))),
+                          MARGIN = 1) - log(wts[k])
   } else {
     # P(S_T = k | c): the class's initial distribution carried through its
     # transition tables. A table shared by every interval is stored once.
@@ -157,6 +188,7 @@ init_params.lta_frozen <- function(model_state, X, resp, ...) model_state
 # mover-stayer model, or (class, last status) pairs.
 .lta_outcome_labels <- function(fit) {
   lta <- fit$lta; C <- lta$n_classes; K <- lta$n_statuses
+  if (identical(fit$distal_on, "last")) return(paste("Last status", seq_len(K)))
   cl <- if (isTRUE(lta$mover_stayer)) c("Movers", "Stayers")[seq_len(C)]
         else paste("Class", seq_len(C))
   if (identical(fit$distal_on, "both"))
@@ -167,14 +199,18 @@ init_params.lta_frozen <- function(model_state, X, resp, ...) model_state
 #' @export
 print.lta_outcome <- function(x, ...) {
   lta <- x$lta
+  C <- lta$n_classes %||% 1L
   cat(sprintf("Distal outcome by %s of a latent transition model\n",
-              if (identical(x$distal_on, "both"))
-                "type of change and state at the last wave"
-              else "type of change"))
-  cat(sprintf("  %d statuses, %d occasions, %d %s; %s\n",
-              lta$n_statuses, lta$n_times, lta$n_classes,
-              if (isTRUE(lta$mover_stayer)) "classes (movers, stayers)"
-              else "classes of change",
+              switch(x$distal_on %||% "chain",
+                     both = "type of change and state at the last wave",
+                     last = "state at the last wave",
+                     "type of change")))
+  cat(sprintf("  %d statuses, %d occasions, %s%s; %s\n",
+              lta$n_statuses, lta$n_times,
+              if (C < 2L) "one chain" else paste(C,
+                if (isTRUE(lta$mover_stayer)) "classes (movers, stayers)"
+                else "classes of change"),
+              if (!is.null(lta$ri)) ", random intercept" else "",
               if (x$n_steps == 2L) "two-step, classes held at the fitted model"
               else sprintf("three-step, %s correction, %s assignment",
                            x$correction, x$assignment)))
@@ -215,4 +251,70 @@ print.lta_outcome <- function(x, ...) {
                       estimate = as.vector(t(P[, m, drop = FALSE]))))
   }
   NULL
+}
+
+# The LTA's own covariance for .step1_variance() (R/step3_variance.R), when
+# it is the model-based one (the inverse observed information of the
+# penalised objective) on the packing the stand-in fit moves, at the fitted
+# point; NULL otherwise, and the caller differences the objective itself.
+.lta_frozen_vcov <- function(model_state, par) {
+  mm <- model_state$mm
+  if (!inherits(mm, "lta_frozen")) return(NULL)
+  se <- mm$lta$se
+  V  <- se$vcov
+  if (is.null(V) || !identical(dim(V), rep(length(par), 2L)) ||
+      !identical(se$method, "Observed information") || isTRUE(se$robust) ||
+      isTRUE(se$design_based) || isTRUE(se$twostep) ||
+      length(mm$par) != length(par) || max(abs(mm$par - par)) > 1e-10 ||
+      !all(is.finite(V)))
+    return(NULL)
+  V <- unname(V)
+  (V + t(V)) / 2
+}
+
+# Per class of a random-intercept LTA, the case log-likelihood with the factor
+# integrated out and the posterior of the last occasion's status, mixed
+# over the quadrature nodes by each case's node posterior: the two pieces of
+# .lta_ri_e_step()'s `es` that .lta_frozen_pieces() reads, without the
+# pairwise blocks and joint (status, node) tables it builds for the M-step.
+.lta_ri_class_pieces <- function(state, X, w) {
+  n  <- nrow(X)
+  Tn <- state$n_times
+  C  <- state$n_classes %||% 1L
+  Q  <- length(state$ri$mass)
+  logB  <- .lta_ri_logB(state, X)
+  lmass <- .lta_ri_log_mass(state, n)
+  lapply(seq_len(C), function(c) {
+    sub <- .lta_class_state(state, c)
+    ld  <- .lta_log_delta(sub)
+    lt  <- .lta_log_tau(sub)
+    fq  <- lapply(seq_len(Q), function(q) .lta_forward_last(logB[[q]], ld, lt))
+    lq  <- vapply(seq_len(Q), function(q) lmass[, q] + fq[[q]]$ll, numeric(n))
+    ll  <- logsumexp(lq, MARGIN = 1)
+    pq  <- exp(lq - ll)
+    gamma <- vector("list", Tn)
+    gamma[[Tn]] <- Reduce(`+`, lapply(seq_len(Q), function(q)
+      fq[[q]]$gamma[[Tn]] * pq[, q]))
+    list(ll = ll, gamma = gamma)
+  })
+}
+
+# The forward pass alone: each case's log-likelihood and the posterior of the
+# status at the last occasion, which is the normalised forward probability
+# there (nothing comes after it for a backward pass to add). All
+# .lta_frozen_pieces() reads, at half a forward-backward pass's cost.
+# `log_tau` holds one table per interval, or one shared by all.
+.lta_forward_last <- function(logB, log_delta, log_tau) {
+  Tn <- length(logB)
+  la <- sweep(logB[[1L]], 2L, log_delta, "+")
+  if (Tn > 1L) for (t in 2:Tn) {
+    m  <- .row_max(la)
+    P  <- exp(log_tau[[min(t - 1L, length(log_tau))]])
+    la <- log(exp(la - m) %*% P) + m + logB[[t]]
+  }
+  m  <- .row_max(la)
+  ll <- m + log(rowSums(exp(la - m)))
+  gamma <- vector("list", Tn)
+  gamma[[Tn]] <- exp(la - ll)
+  list(ll = ll, gamma = gamma)
 }

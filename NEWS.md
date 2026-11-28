@@ -1,5 +1,31 @@
 # mixtureEM (development version)
 
+## An outcome on the last status of any latent transition model
+
+* `add_outcome()` on a latent transition model now takes
+  `distal_on = "last"`, the status at the last wave, and it is the default
+  for a model with one chain of statuses, which `add_outcome()` used to
+  refuse. It works for a model with a random intercept too, whose statuses
+  can only be read off the whole fitted model because the intercept runs
+  through every wave: the two-step, BCH and ML all start from that model's
+  posterior of the last status. On a mixture of chains, `"last"` sums over
+  the types of change. Covariates, groups and a survey design on the
+  transition model are not yet supported here.
+* The corrected standard errors of every stepwise outcome on a latent
+  transition model reuse the model's own covariance matrix for step 1's
+  share instead of recomputing it numerically: the same matrix, to about
+  six significant digits, at a fraction of the cost (on a random-intercept
+  model with 30 quadrature points, about 250 seconds became under 10). With
+  `se = "hessian"` or `"robust"`, a two-step outcome no longer computes the
+  step-1 cross terms it does not use. Those standard errors are unchanged.
+* On eight simulated sets (two and three statuses, weak and strong
+  separation, a strong random intercept, a binary outcome, missing answers,
+  occasions and outcomes, 20,000 cases, and one model without a random
+  intercept), the two-step reproduces its own likelihood with every
+  transition-model parameter held at its estimate, and the BCH and ML
+  estimates equal the one-variable three-step on the last status's
+  posterior.
+
 ## Missing predictors by multiple imputation
 
 * New `pool_imputations()` combines fits made on several imputed copies of
