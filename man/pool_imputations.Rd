@@ -84,6 +84,11 @@ fits <- lapply(imps, function(xm)
 pool_imputations(fits)
 }
 \references{
+Asparouhov, T., & Muthen, B. (2021). Auxiliary variables in mixture
+modeling: Using the BCH method in Mplus to estimate a distal outcome model
+and an arbitrary secondary model. \emph{Mplus Web Notes}, No. 21, version
+11.
+
 Rubin, D. B. (1987). \emph{Multiple imputation for nonresponse in surveys}.
 Wiley.
 

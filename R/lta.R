@@ -765,6 +765,11 @@
 #'   status regressions included.
 #'
 #' @references
+#' Asparouhov, T., & Muthen, B. (2021). Auxiliary variables in mixture
+#' modeling: Using the BCH method in Mplus to estimate a distal outcome model
+#' and an arbitrary secondary model. \emph{Mplus Web Notes}, No. 21, version
+#' 11.
+#'
 #' Collins, L. M., & Lanza, S. T. (2010). \emph{Latent Class and Latent
 #' Transition Analysis: With Applications in the Social, Behavioral, and Health
 #' Sciences}. Wiley (chapters 7-8).

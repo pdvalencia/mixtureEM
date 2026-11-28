@@ -842,6 +842,11 @@ add_covariates <- function(fit, predictors,
 #'   whether any of them do.
 #'
 #' @references
+#' Asparouhov, T., & Muthen, B. (2021). Auxiliary variables in mixture
+#' modeling: Using the BCH method in Mplus to estimate a distal outcome model
+#' and an arbitrary secondary model. \emph{Mplus Web Notes}, No. 21, version
+#' 11.
+#'
 #' Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
 #' three-step approaches. \emph{Political Analysis}, \emph{18}(4), 450–469.
 #' \doi{10.1093/pan/mpq025}
