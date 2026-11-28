@@ -68,3 +68,30 @@ test_that("a continuous item missing at a later occasion keeps its missing-data 
   expect_true(is.finite(f$metrics$ll))
   expect_s3_class(f$mm$models[[1]]$models$continuous, "gaussian_diag_nan")
 })
+
+test_that("a mixed block can name one occasion's items by type", {
+  X <- sim_lta_mixed(300, seed = 7)
+  colnames(X) <- paste0(rep(c("c1", "c2", "c3", "b1", "b2", "b3"), 2), "_",
+                        rep(1:2, each = 6))
+  a <- fit_lta(X, n_statuses = 2, times = 2, measurement = mixed_meas,
+               n_init = 2, random_state = 1, n_cores = 1)
+  b <- fit_lta(X, n_statuses = 2, times = 2,
+               measurement = list(continuous = 1:3, binary = 4:6),
+               n_init = 2, random_state = 1, n_cores = 1)
+  expect_equal(b$mm, a$mm, tolerance = 0)
+  expect_equal(b$tau, a$tau, tolerance = 0)
+  r1 <- fit_rmlca(X, n_classes = 2, times = 2, measurement = mixed_meas,
+                  n_init = 2, random_state = 1, n_cores = 1)
+  r2 <- fit_rmlca(X, n_classes = 2, times = 2,
+                  item_names = c("c1", "c2", "c3", "b1", "b2", "b3"),
+                  measurement = list(continuous = c("c1", "c2", "c3"),
+                                     binary = c("b1", "b2", "b3")),
+                  n_init = 2, random_state = 1, n_cores = 1)
+  expect_equal(r2$metrics$ll, r1$metrics$ll, tolerance = 0)
+  expect_error(fit_lta(X, n_statuses = 2, times = 2,
+                       measurement = list(binary = 4:6, continuous = 1:3)),
+               "order their items come")
+  expect_error(fit_lta(X, n_statuses = 2, times = 2,
+                       measurement = list(continuous = 1:3, binary = 4:5)),
+               "unassigned")
+})

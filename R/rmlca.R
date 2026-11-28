@@ -37,7 +37,9 @@
 #'   otherwise.
 #' @param measurement Measurement model for a single occasion's items:
 #'   `"binary"`, `"categorical"`, `"continuous"`, or a named list for a mixed
-#'   block (as in [`fit_mixture()`]).
+#'   block, mapping each type to one occasion's items by position or by name
+#'   (`list(binary = 1:3, continuous = 4:5)`), the types listed in the order
+#'   their items come within each occasion.
 #' @param measurement_invariance Whether the item parameters are held equal
 #'   across occasions. `"none"` (the default) estimates them separately at every
 #'   occasion, which is usually what you want here: the classes are patterns of
@@ -135,6 +137,7 @@ fit_rmlca <- function(indicators,
                                 layout = layout, id = id, time = time,
                                 item_names = item_names,
                                 time_labels = time_labels)
+  measurement <- .occasion_measurement(measurement, prep$item_names)
 
   spec <- .resolve_status_invariance(time_invariance, invariant_items,
                                      invariant_classes, invariant_params,

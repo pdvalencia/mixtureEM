@@ -4630,11 +4630,17 @@ fit_mixture <- function(indicators = NULL,
   cont_types <- c("continuous", "continuous_nan", "gaussian_diag",
                   "gaussian_diag_nan")
   mixed_cont <- is.list(measurement) && any(names(measurement) %in% cont_types)
+  # A repeated-measures model (fit_rmlca()) arrives as "time_blocks" with its
+  # occasions' own type in `sub_model`; continuous occasions take the flag.
+  # Its unset default stays FALSE, as gaussian_model()'s note above says.
+  sub_cont <- identical(measurement, "time_blocks") &&
+    is.character(sub_md <- list(...)$sub_model) && length(sub_md) == 1L &&
+    sub_md %in% cont_types
   if (is.null(variances_equal))
     variances_equal <- mixed_cont ||
       (is.character(measurement) && length(measurement) == 1L &&
          measurement %in% cont_types)
-  if (isTRUE(variances_equal) && !mixed_cont &&
+  if (isTRUE(variances_equal) && !mixed_cont && !sub_cont &&
       !(is.character(measurement) && length(measurement) == 1L &&
         measurement %in% cont_types))
     stop("`variances_equal` holds the variances of continuous indicators ",

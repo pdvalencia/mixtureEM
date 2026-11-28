@@ -224,3 +224,49 @@
     try_rule("^[A-Za-z]{0,4}0*1[._ -]", "^[A-Za-z]{0,4}0*2[._ -]") %||%
     raw
 }
+
+# A mixed occasion block given the way fit_mixture() takes one, a named list
+# mapping each measurement type to the items it covers (by name or by
+# position within one occasion), turned into the descriptor the longitudinal
+# engine reads: one sub-block per type over consecutive columns. The items of
+# each occasion must already come in that order, type by type, so no column
+# moves and a fit's items stay in the order of the user's data (which
+# predict() and holdout_fit() read new data in). A list already in descriptor
+# form (each entry a list with `model` and `n_columns`) is returned as it is.
+.occasion_measurement <- function(measurement, item_names) {
+  if (!is.list(measurement) ||
+      all(vapply(measurement, function(m) is.list(m) && !is.null(m$model),
+                 logical(1))))
+    return(measurement)
+  if (is.null(names(measurement)) || any(names(measurement) == ""))
+    stop("A mixed `measurement` must be a named list whose names are ",
+         "measurement types (e.g. \"binary\", \"continuous\").", call. = FALSE)
+  J <- length(item_names)
+  pos <- function(sel) {
+    idx <- if (is.character(sel)) match(sel, item_names) else
+      suppressWarnings(as.integer(sel))
+    if (anyNA(idx) || any(idx < 1L | idx > J))
+      stop("A mixed `measurement` names the items of one occasion, by name (",
+           paste(utils::head(item_names, 4L), collapse = ", "),
+           if (J > 4L) ", ..." else "", ") or by position, 1 to ", J, ".",
+           call. = FALSE)
+    idx
+  }
+  sel <- lapply(measurement, pos)
+  ord <- unlist(sel, use.names = FALSE)
+  if (anyDuplicated(ord))
+    stop("An item was assigned to more than one measurement type.",
+         call. = FALSE)
+  if (length(ord) != J)
+    stop("Every item must be assigned a measurement type; unassigned: ",
+         paste(item_names[setdiff(seq_len(J), ord)], collapse = ", "), ".",
+         call. = FALSE)
+  if (!identical(ord, seq_len(J)))
+    stop("In a mixed `measurement`, list the types in the order their items ",
+         "come within each occasion, each type's items next to each other ",
+         "(e.g. list(binary = 1:3, continuous = 4:5)); reorder the columns ",
+         "of every occasion so that they do.", call. = FALSE)
+  stats::setNames(lapply(seq_along(sel), function(i)
+    list(model = names(measurement)[i], n_columns = length(sel[[i]]))),
+    make.unique(names(measurement), sep = "_"))
+}

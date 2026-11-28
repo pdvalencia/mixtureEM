@@ -94,7 +94,9 @@ most alike across occasions share a number, beside the random starts.}
 
 \item{measurement}{Measurement model for one occasion's items: \code{"binary"},
 \code{"categorical"}, \code{"ordinal"}, \code{"continuous"}, or a named list for a mixed
-block. \code{"ordinal"} fits one cumulative-logit block per item, with its own
+block, mapping each type to one occasion's items by position or by name
+(\code{list(binary = 1:3, continuous = 4:5)}), the types listed in the order
+their items come within each occasion. \code{"ordinal"} fits one cumulative-logit block per item, with its own
 number of ordered categories inferred per item (so a 3/3/2-category block
 needs no mixed specification); without a random intercept it is
 numerically identical to \code{"categorical"}. A continuous item's variances are

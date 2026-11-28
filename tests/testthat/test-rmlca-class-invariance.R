@@ -113,3 +113,23 @@ test_that("refusals name the problem", {
   part <- .fit_r(X, measurement_invariance = "partial", invariant_classes = 1)
   expect_error(blrt(from_fit = part, k_small = 2, k_large = 3), "held equal")
 })
+
+test_that("continuous occasions take variances_equal", {
+  set.seed(11); n <- 400; cl <- sample(1:2, n, TRUE, c(.6, .4))
+  X <- sapply(1:6, function(j) rnorm(n, c(0, 1.5)[cl], 1))
+  colnames(X) <- paste0("y", 1:6)
+  rm <- fit_rmlca(X, n_classes = 2, times = 2, measurement = "continuous",
+                  variances_equal = TRUE, n_init = 5, random_state = 1,
+                  n_cores = 1)
+  lp <- fit_mixture(X, n_classes = 2, measurement = "continuous",
+                    variances_equal = TRUE, n_init = 5, random_state = 1,
+                    n_cores = 1)
+  # Nothing held across occasions: the profile model on all six items.
+  expect_equal(rm$metrics$ll, lp$metrics$ll, tolerance = 1e-8)
+  expect_equal(rm$metrics$n_params, lp$metrics$n_params)
+  full <- fit_rmlca(X, n_classes = 2, times = 2, measurement = "continuous",
+                    measurement_invariance = "full", variances_equal = TRUE,
+                    n_init = 5, random_state = 1, n_cores = 1)
+  # Three means per class, three variances, one class share.
+  expect_equal(full$metrics$n_params, 10)
+})

@@ -37,7 +37,9 @@ otherwise.}
 
 \item{measurement}{Measurement model for a single occasion's items:
 \code{"binary"}, \code{"categorical"}, \code{"continuous"}, or a named list for a mixed
-block (as in \code{\link[=fit_mixture]{fit_mixture()}}).}
+block, mapping each type to one occasion's items by position or by name
+(\code{list(binary = 1:3, continuous = 4:5)}), the types listed in the order
+their items come within each occasion.}
 
 \item{measurement_invariance}{Whether the item parameters are held equal
 across occasions. \code{"none"} (the default) estimates them separately at every

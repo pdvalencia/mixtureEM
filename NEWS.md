@@ -21,6 +21,24 @@
   the ML step 3's own bias when classes are this poorly separated, which the
   one-step model does not have (see `?fit_lta`, `distal_on`).
 
+## Equal variances and mixed item blocks in the longitudinal models
+
+* `fit_rmlca(measurement = "continuous", variances_equal = TRUE)` now fits
+  the model with each item's variance shared by the classes; it used to stop
+  with a message that the option has no meaning for the model. Held across
+  occasions as well (`measurement_invariance = "full"`), each item has one
+  variance in all classes and at every occasion. The default is unchanged
+  (class-specific variances).
+* `fit_lta()` and `fit_rmlca()` take a mixed block of items the way their
+  help pages describe it, a named list from each type to one occasion's
+  items by position or by name, such as `list(binary = 1:3, continuous =
+  4:5)`; it used to stop with an R error ("$ operator is invalid for atomic
+  vectors"). The types are listed in the order their items come within each
+  occasion, and a list that is out of order, leaves an item out or names an
+  item twice is refused with a message saying which. The fit is identical
+  to the one the longer form (`list(binary = list(model = "binary",
+  n_columns = 3), ...)`) gives.
+
 ## One name for each argument across the fitting functions
 
 * `fit_lta()` and `fit_rmlca()` no longer assume binary items:

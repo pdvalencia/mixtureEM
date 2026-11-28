@@ -58,7 +58,9 @@
 #' @param times Integer. Number of occasions. Required for wide input.
 #' @param measurement Measurement model for one occasion's items: `"binary"`,
 #'   `"categorical"`, `"ordinal"`, `"continuous"`, or a named list for a mixed
-#'   block. `"ordinal"` fits one cumulative-logit block per item, with its own
+#'   block, mapping each type to one occasion's items by position or by name
+#'   (`list(binary = 1:3, continuous = 4:5)`), the types listed in the order
+#'   their items come within each occasion. `"ordinal"` fits one cumulative-logit block per item, with its own
 #'   number of ordered categories inferred per item (so a 3/3/2-category block
 #'   needs no mixed specification); without a random intercept it is
 #'   numerically identical to `"categorical"`. A continuous item's variances are
@@ -1203,6 +1205,7 @@ fit_lta <- function(indicators,
                                 layout = layout, id = id, time = time,
                                 item_names = item_names,
                                 time_labels = time_labels)
+  measurement <- .occasion_measurement(measurement, prep$item_names)
   if (prep$n_times < 2L)
     stop("Latent transition analysis needs at least two occasions.",
          call. = FALSE)
