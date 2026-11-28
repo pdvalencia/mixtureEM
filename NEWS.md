@@ -1,5 +1,13 @@
 # mixtureEM (development version)
 
+## A residual covariance written as two column names is accepted
+
+* `fit_gmm(residual_covariances = c("DEP@T3", "DEP@T4"))`, the form
+  `?fit_gmm` shows, was refused with a message naming each column on its
+  own: the two names were read as two separate entries. They are now one
+  pair, the same model as `"DEP@T3 with DEP@T4"`. Every form that was
+  accepted before is read as it was.
+
 ## Corrected standard errors for a continuous outcome under the ML step 3
 
 * `add_outcome(correction = "ML")` with a continuous outcome, with or

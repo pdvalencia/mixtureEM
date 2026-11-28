@@ -84,7 +84,12 @@
 # are (colnames(fit$data)).
 .gmm_residual_pairs <- function(spec, columns, item_names, time_labels) {
   if (is.null(spec) || identical(spec, "none")) return(NULL)
-  if (is.character(spec)) spec <- as.list(spec)
+  # Two column names with no " with " are one pair, as the help shows it;
+  # read element by element they were two one-name entries, each refused.
+  if (is.character(spec))
+    spec <- if (length(spec) == 2L && !any(spec == "occasion") &&
+                !any(grepl(" with ", spec, fixed = TRUE))) list(spec)
+            else as.list(spec)
   if (!is.list(spec))
     stop(paste0("`residual_covariances` must be \"occasion\", pairs of column ",
                 "names such as c(\"DEP@T3\", \"DEP@T4\"), or a list of those."),

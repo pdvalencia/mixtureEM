@@ -92,6 +92,10 @@ test_that("missing answers and named random effects leave one-outcome fits alone
   # ... and takes a residual covariance across occasions.
   d <- .mp_fit(y1, residual_covariances = "dep@T2 with dep@T3")
   expect_equal(d$metrics$n_params, a$metrics$n_params + 1L)
+  # The same pair written as two column names, as ?fit_gmm shows it.
+  e <- .mp_fit(y1, residual_covariances = c("dep@T2", "dep@T3"))
+  expect_identical(e$metrics$ll, d$metrics$ll)
+  expect_identical(e$metrics$n_params, d$metrics$n_params)
 })
 
 test_that("predict() and blrt() carry the residual covariances", {
