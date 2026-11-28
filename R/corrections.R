@@ -673,7 +673,8 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   if (max_iter > 0 && cont_out)
     model_state$sm <- .attach_step3_distal_vcov(
       model_state$sm, Y_clean, A1, C_row_norm, w_s, pi_step3, se,
-      model_state$weight_type %||% "sampling")
+      model_state$weight_type %||% "sampling", model_state = model_state,
+      X = X_clean, assignment = assignment, w1 = w_clean)
 
   # ============================================================================
   # Variance estimation for structural models under ML step-3.
@@ -861,22 +862,42 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
 # and not from the M-step's weighted fit, which holds every case's class
 # weights fixed and so understates it. `se = "hessian"` gives the inverse
 # observed information; otherwise the sandwich H^-1 B H^-1 (White, 1982).
-# Step 1's estimates are treated as known. Frequency weights enter the meat as
-# sqrt(w) (.meat_weights()).
+# `se = "corrected"` adds to the sandwich the second variance component of
+# Bakk, Oberski & Vermunt (2014, eq. 17), the uncertainty carried over from
+# step 1 through the assigned-class variable and the classification table
+# (.nested_step1_term(), R/step3_joint.R); it needs `model_state` and the
+# step-1 data `X`, with `w1` the weights step 1 and the table were built
+# with. Frequency weights enter the meat as sqrt(w) (.meat_weights()).
 .attach_step3_distal_vcov <- function(sm, Y, A1, Cn, w, pk, se,
-                                      weight_type = "sampling") {
+                                      weight_type = "sampling",
+                                      model_state = NULL, X = NULL,
+                                      assignment = "proportional", w1 = w) {
   K   <- sm$n_components
   pk  <- pmax(pk, 1e-12)
   par <- c(log(pk[-K] / pk[K]), .qn_pack_sm(sm)$par)
   ia  <- seq_len(K - 1L)
-  case_ll <- function(th) {
+  # The class-weighted outcome densities at `th`, shifted by their row
+  # maximum. They do not involve step 1, so the step-1 term below, which
+  # re-evaluates the step-3 scores at every perturbed step-1 estimate, reads
+  # them from `memo` (the few points its scores are differenced at) rather
+  # than recomputing them each time.
+  memo <- NULL
+  dens_at <- function(th) {
+    key <- if (!is.null(memo)) paste(sprintf("%a", th), collapse = ",")
+    if (!is.null(key) && !is.null(hit <- memo[[key]])) return(hit)
     a  <- c(th[ia], 0)
     p  <- exp(a - max(a)); p <- p / sum(p)
     ls <- log_likelihood(.qn_unpack_sm(sm, th[-ia]), Y)
     lsh <- .row_max(ls)
-    Z  <- sweep(exp(ls - lsh), 2, p, "*") %*% Cn
-    rowSums(A1 * log(pmax(Z, 1e-300))) + as.vector(lsh)
+    out <- list(joint = sweep(exp(ls - lsh), 2, p, "*"), lsh = as.vector(lsh))
+    if (!is.null(key)) memo[[key]] <<- out
+    out
   }
+  case_ll_at <- function(th, A, Cv) {
+    d <- dens_at(th)
+    rowSums(A * log(pmax(d$joint %*% Cv, 1e-300))) + d$lsh
+  }
+  case_ll <- function(th) case_ll_at(th, A1, Cn)
   idx  <- seq_along(par)
   # Differenced scores at a tenth of the Hessian's steps, both resized where
   # a step is too coarse for its coordinate's standard error (a slope on a
@@ -894,6 +915,25 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   V  <- if (identical(se, "hessian")) Hi else Hi %*% crossprod(.meat_weights(w, weight_type) * S) %*% Hi
   V_method <- if (identical(se, "hessian"))
     "Observed information (step 3)" else "Sandwich (step 3)"
+  # Step 1's share: how the step-3 score moves when step 1's estimates move,
+  # carried through step 1's own covariance. The scores are differenced at the
+  # same steps as the meat's.
+  if (identical(se, "corrected") && !is.null(model_state) && !is.null(X)) {
+    total <- function(A, Cv) colSums(w * .qn_fd_scores(
+      function(th) case_ll_at(th, A, Cv), par, idx, h / 10))
+    memo <- list()
+    corr <- .nested_step1_term(model_state, X, A1, w1, assignment, Hi, total)
+    memo <- NULL
+    if (is.null(corr)) {
+      .warn_step1_unavailable(model_state$mm)
+    } else {
+      V <- V + corr$V
+      V_method <- sprintf(
+        "Bakk-Oberski-Vermunt corrected (robust step 3, %s step 1)%s",
+        corr$method, if (isTRUE(corr$fallback))
+          "; step-1 Hessian was not positive definite" else "")
+    }
+  }
   # With covariates the coefficients lead .qn_pack_sm()'s vector, in the
   # layout the M-step's own `ses` and `cov_theta` use.
   if (inherits(sm, c("distal_continuous_pooled",

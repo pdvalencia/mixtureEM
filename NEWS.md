@@ -1,5 +1,26 @@
 # mixtureEM (development version)
 
+## Corrected standard errors for a continuous outcome under the ML step 3
+
+* `add_outcome(correction = "ML")` with a continuous outcome, with or
+  without covariates of its own, now gives `se = "corrected"` (the default)
+  its full meaning: the step-3 sandwich plus the uncertainty carried over
+  from step 1's estimates through the classification table (Bakk, Oberski &
+  Vermunt, 2014), as BCH, class predictors and the joint models already
+  had. Before, this one route reported the step-3 sandwich alone, which
+  treats the classes as known exactly and is too narrow when they are
+  poorly separated. **These standard errors grow**: little where the
+  classes are clearly separated (under 1% at an entropy of .9, 2-3% at .8),
+  more where they are not (16-22% on a class mean of a two-class model at
+  entropy .5-.55).
+  Estimates and `se = "robust"` / `"hessian"` do not change.
+  On a latent transition model's types of change (relative entropy about
+  .36) the standard error of the difference between two types had been
+  0.42 of its sampling spread in simulation; it is now 1.05, and the
+  interval's coverage rose from 43% to 80%. The rest of the shortfall is
+  the ML step 3's own bias when classes are this poorly separated, which the
+  one-step model does not have (see `?fit_lta`, `distal_on`).
+
 ## One name for each argument across the fitting functions
 
 * `fit_lta()` and `fit_rmlca()` no longer assume binary items:
