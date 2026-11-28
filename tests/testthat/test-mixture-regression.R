@@ -143,3 +143,34 @@ test_that("print, summary and the follow-up steps work on the fit", {
   expect_output(print(f2), "step-3 model added")
   expect_equal(f2$step1_metrics$ll, fit$metrics$ll)
 })
+
+test_that("a Gaussian outcome's per-person moments give the row-wise fit", {
+  # Far from 0 (cancellation), missing values, a shared variance and a second
+  # outcome: the moment route and the row route are the same arithmetic.
+  d <- .mr_long(n = 120, T = 5, seed = 4)
+  d$y <- d$y + 30
+  d$y[c(3, 17, 40, 41, 42)] <- NA
+  d$y2 <- 2 + 0.3 * d$age + rnorm(nrow(d))
+  outs <- list(y = list(family = "gaussian", by_class = ~ age, shared = ~ w,
+                        variance = "shared"),
+               y2 = list(family = "gaussian", by_class = ~ age))
+  fit_with <- function(on) {
+    old <- options(mixtureEM.mr_moments = on)
+    on.exit(options(old))
+    .mr_q(fit_mixture_regression(d, outs, n_classes = 2, id = "id",
+      predictors = ~ z, n_init = 2, random_state = 1, n_cores = 1))
+  }
+  a <- fit_with(TRUE); b <- fit_with(FALSE)
+  expect_false(is.null(a$mm$spec$out$y$mom))
+  expect_null(b$mm$spec$out$y$mom)
+  expect_equal(a$metrics$ll, b$metrics$ll, tolerance = 1e-10)
+  ea <- measurement_estimates(a); eb <- measurement_estimates(b)
+  expect_equal(ea$estimate, eb$estimate, tolerance = 1e-8)
+  expect_equal(ea$se, eb$se, tolerance = 1e-8)
+  R <- exp(a$log_resp)
+  mb <- a$mm
+  for (o in names(mb$spec$out)) mb$spec$out[[o]]$mom <- NULL
+  expect_equal(log_likelihood(a$mm, a$data), log_likelihood(mb, a$data), tolerance = 1e-10)
+  expect_equal(.qn_mixreg_scores(a$mm, a$data, R), .qn_mixreg_scores(mb, a$data, R),
+               tolerance = 1e-10)
+})

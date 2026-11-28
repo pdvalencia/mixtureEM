@@ -347,6 +347,8 @@ mixreg_model <- function(n_components, mr_spec, ...) {
     mr_spec$out[[o]]$m  <- mean(yo)
     mr_spec$out[[o]]$s2 <- mean((yo - mean(yo))^2)
     mr_spec$out[[o]]$plan <- .mr_agg_plan(mr_spec$pid[s$obs], mr_spec$n_persons)
+    if (s$family == "gaussian")
+      mr_spec$out[[o]]$mom <- .mr_moments(mr_spec$out[[o]], mr_spec$n_persons)
   }
   state <- list(n_components = n_components, spec = mr_spec,
                 # EM hands each start to the Newton-type finish after 50
@@ -398,6 +400,126 @@ mixreg_model <- function(n_components, mr_spec, ...) {
   out
 }
 
+# A Gaussian outcome's per-person moment matrices. Everything the fit needs
+# from such an outcome -- each class's residual sum of squares, the weighted
+# least-squares cross-products and the scores -- is a quadratic form in
+# W_i = sum over person i's observed rows of z z', z = (by-class terms, shared
+# terms, y), so it is computed from the n small matrices instead of from every
+# row. This is exact, not an approximation; only the order of the arithmetic
+# changes. Columns other than the intercept are centred on their pooled means
+# first (z = T z~, T = I + mu e0'), so the residual sums of squares do not lose
+# digits by cancellation; a coefficient vector c maps as c~ = T'c. Used when
+# the matrices are no larger than the rows they replace (q at most twice the
+# mean rows per person; one row per person stays on rows) and fit in memory.
+# On the 50,000-person A41 set S7 (5 rows a person, q 4) every E- and M-step
+# and score pass falls from ~0.1 s to a few ms (RECORDS "0.8-A41 speed").
+.mr_moments <- function(s, n) {
+  if (isFALSE(getOption("mixtureEM.mr_moments", TRUE))) return(NULL)
+  ob <- s$obs
+  Z <- cbind(s$Xb[ob, , drop = FALSE], s$Xs[ob, , drop = FALSE], s$y[ob])
+  q <- ncol(Z)
+  if (!nrow(Z) || q > 2 * nrow(Z) / n || n * q * q > 5e7) return(NULL)
+  j0 <- match("(Intercept)", colnames(s$Xb))
+  mu <- numeric(q)
+  if (!is.na(j0)) {
+    mu <- colMeans(Z); mu[j0] <- 0
+    Z <- Z - rep(mu, each = nrow(Z))
+  }
+  P <- Z[, rep(seq_len(q), times = q), drop = FALSE] *
+       Z[, rep(seq_len(q), each = q), drop = FALSE]
+  list(W = .mr_agg(P, s$plan), n = .mr_agg(matrix(1, nrow(Z), 1L), s$plan)[, 1L],
+       q = q, j0 = j0, mu = mu, pb = ncol(s$Xb), ps = ncol(s$Xs))
+}
+
+# Each class's c~ = T'c, c = (-beta_k, -gamma, 1), as a q x K matrix.
+.mr_mom_coef <- function(mo, par) {
+  K <- nrow(par$beta)
+  C <- rbind(-t(par$beta), matrix(-par$gamma, mo$ps, K), rep(1, K))
+  if (!is.na(mo$j0)) C[mo$j0, ] <- C[mo$j0, ] + colSums(mo$mu * C)
+  C
+}
+
+# Each person's residual sum of squares in each class, n x K.
+.mr_mom_rss <- function(mo, Ct) {
+  CC <- vapply(seq_len(ncol(Ct)), function(k) as.vector(tcrossprod(Ct[, k])),
+               numeric(mo$q * mo$q))
+  pmax(mo$W %*% matrix(CC, ncol = ncol(Ct)), 0)
+}
+
+# Person-by-class log-densities of a Gaussian outcome from its moments.
+.mr_mom_logdens <- function(mo, par) {
+  Q <- .mr_mom_rss(mo, .mr_mom_coef(mo, par))
+  v <- rep(par$sigma2, each = nrow(Q))
+  -0.5 * (mo$n * log(2 * pi * v) + Q / v)
+}
+
+# The Gaussian M-step from the moments: the same weighted least-squares step
+# and closed-form variances as .mr_fit_outcome(), with Rp the person-level
+# class weights.
+.mr_fit_gauss_mom <- function(mm, s, par, Rp) {
+  K <- mm$n_components
+  mo <- s$mom
+  q <- mo$q; pb <- mo$pb; ps <- mo$ps
+  A <- crossprod(mo$W, Rp)                         # q^2 x K, centred coordinates
+  Tm <- diag(q)
+  if (!is.na(mo$j0)) Tm[, mo$j0] <- Tm[, mo$j0] + mo$mu
+  xb <- seq_len(pb); xs <- pb + seq_len(ps)
+  ib <- function(k) (k - 1L) * pb + seq_len(pb)
+  is <- K * pb + seq_len(ps)
+  p <- K * pb + ps
+  H <- matrix(0, p, p); rhs <- numeric(p)
+  for (k in seq_len(K)) {
+    Ak <- Tm %*% matrix(A[, k], q) %*% t(Tm) / par$sigma2[k]
+    H[ib(k), ib(k)] <- Ak[xb, xb]
+    rhs[ib(k)] <- Ak[xb, q]
+    if (ps) {
+      H[ib(k), is] <- Ak[xb, xs]
+      H[is, ib(k)] <- Ak[xs, xb]
+      H[is, is] <- H[is, is] + Ak[xs, xs]
+      rhs[is] <- rhs[is] + Ak[xs, q]
+    }
+  }
+  theta <- c(as.vector(t(par$beta)), par$gamma)
+  d <- tryCatch(solve(H + diag(1e-10 * max(1, max(abs(diag(H)))), p),
+                      rhs - H %*% theta), error = function(e) NULL)
+  if (!is.null(d) && all(is.finite(d))) theta <- theta + as.vector(d)
+  par$beta[] <- matrix(theta[seq_len(K * pb)], K, pb, byrow = TRUE)
+  if (ps) par$gamma[] <- theta[is]
+
+  a  <- .bayes_alpha(mm, "variances")
+  Ct <- .mr_mom_coef(mo, par)
+  rss <- vapply(seq_len(K), function(k)
+    max(drop(crossprod(Ct[, k], matrix(A[, k], q) %*% Ct[, k])), 0), numeric(1))
+  nk <- colSums(Rp * mo$n)
+  v <- if (s$var_shared) rep((sum(rss) + a * s$s2) / (sum(nk) + a), K)
+       else (rss + (a / K) * s$s2) / (nk + a / K)
+  par$sigma2 <- pmax(v, 1e-10 * max(s$s2, 1e-12))
+  par
+}
+
+# Per-person score sums of a Gaussian outcome from the moments, laid out as
+# .qn_mixreg_scores() aggregates them: class k's block [u Xb, u Xs, variance
+# term], u = (y - eta) / sigma2_k.
+.mr_mom_scores <- function(mo, par) {
+  K <- nrow(par$beta)
+  q <- mo$q; pb <- mo$pb; ps <- mo$ps
+  Ct <- .mr_mom_coef(mo, par)
+  wd <- pb + ps + 1L
+  out <- matrix(0, nrow(mo$W), K * wd)
+  for (k in seq_len(K)) {
+    V <- mo$W %*% kronecker(Ct[, k, drop = FALSE], diag(q))   # W~_i c~, n x q
+    Q <- pmax(as.vector(V %*% Ct[, k]), 0)
+    # W_i c = T (W~_i c~): add mu times the intercept entry
+    Wc <- if (is.na(mo$j0)) V[, seq_len(pb + ps), drop = FALSE] else
+      V[, seq_len(pb + ps), drop = FALSE] +
+        outer(V[, mo$j0], mo$mu[seq_len(pb + ps)])
+    c0 <- (k - 1L) * wd
+    out[, c0 + seq_len(pb + ps)] <- Wc / par$sigma2[k]
+    out[, c0 + wd] <- Q / par$sigma2[k] - mo$n
+  }
+  out
+}
+
 .mr_eta <- function(s, par, k)
   as.vector(s$Xb %*% par$beta[k, ]) +
     (if (ncol(s$Xs)) as.vector(s$Xs %*% par$gamma) else 0)
@@ -438,8 +560,10 @@ log_likelihood.mixreg <- function(model_state, X, ...) {
   for (o in names(sp$out)) {
     s <- sp$out[[o]]
     if (!any(s$obs)) next
-    L <- L + .mr_agg(matrix(.mr_row_logdens(s, model_state$parameters$out[[o]], K),
-                            ncol = K), s$plan)
+    L <- L + if (!is.null(s$mom))
+      .mr_mom_logdens(s$mom, model_state$parameters$out[[o]]) else
+      .mr_agg(matrix(.mr_row_logdens(s, model_state$parameters$out[[o]], K),
+                     ncol = K), s$plan)
   }
   L[as.integer(X[, 1L]), , drop = FALSE]
 }
@@ -529,7 +653,8 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
             idx[length(idx)] == sp$n_persons) Rw
         else .mr_person_sum(Rw, idx, sp$n_persons)
   for (o in names(sp$out))
-    model_state$parameters$out[[o]] <-
+    model_state$parameters$out[[o]] <- if (!is.null(sp$out[[o]]$mom))
+      .mr_fit_gauss_mom(model_state, sp$out[[o]], model_state$parameters$out[[o]], Rp) else
       .mr_fit_outcome(model_state, sp$out[[o]], model_state$parameters$out[[o]],
                       Rp[sp$pid, , drop = FALSE])
   model_state
@@ -688,18 +813,22 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
     # Every class's row scores side by side, summed per person in one pass:
     # class k's block is [u_k Xb, u_k Xs, variance term].
     wd <- pb + ps + g
-    M <- matrix(0, length(y), K * wd)
-    for (k in seq_len(K)) {
-      eta <- as.vector(Xb %*% p$beta[k, ]) +
-        if (ps) as.vector(Xs %*% p$gamma) else 0
-      u <- switch(s$family, gaussian = (y - eta) / p$sigma2[k],
-                  binomial = y - stats::plogis(eta), poisson = y - exp(eta))
-      c0 <- (k - 1L) * wd
-      M[, c0 + seq_len(pb)] <- u * Xb
-      if (ps) M[, c0 + pb + seq_len(ps)] <- u * Xs
-      if (g) M[, c0 + wd] <- (y - eta)^2 / p$sigma2[k] - 1
+    if (!is.null(s$mom)) {
+      A <- .mr_mom_scores(s$mom, p)[idx, , drop = FALSE]
+    } else {
+      M <- matrix(0, length(y), K * wd)
+      for (k in seq_len(K)) {
+        eta <- as.vector(Xb %*% p$beta[k, ]) +
+          if (ps) as.vector(Xs %*% p$gamma) else 0
+        u <- switch(s$family, gaussian = (y - eta) / p$sigma2[k],
+                    binomial = y - stats::plogis(eta), poisson = y - exp(eta))
+        c0 <- (k - 1L) * wd
+        M[, c0 + seq_len(pb)] <- u * Xb
+        if (ps) M[, c0 + pb + seq_len(ps)] <- u * Xs
+        if (g) M[, c0 + wd] <- (y - eta)^2 / p$sigma2[k] - 1
+      }
+      A <- .mr_agg(M, s$plan)[idx, , drop = FALSE]
     }
-    A <- .mr_agg(M, s$plan)[idx, , drop = FALSE]
     # beta packed as.vector(K x pb): class fastest within each term
     B <- matrix(0, length(idx), K * pb)
     for (j in seq_len(pb)) for (k in seq_len(K))

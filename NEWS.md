@@ -24,6 +24,11 @@
   mixture model, one row per person.
 * Asking for a model's standard errors a second time at the same estimates
   reuses the first computation. No number changes.
+* A continuous outcome measured several times per person is fitted from
+  each person's sums of squares and cross-products instead of from every
+  row, which gives the same estimates, likelihood and standard errors with
+  far less work: about three times faster on 50,000 people with five rows
+  each. No number changes.
 
 ## Types or a continuum? Located latent classes
 
