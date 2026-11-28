@@ -436,7 +436,7 @@ structured_normal_model <- function(n_components, design,
     cm <- colMeans(Y)
     Yc <- Y - rep(cm, each = length(rows))
     W  <- cbind(Yc[, ut[, 1L], drop = FALSE] * Yc[, ut[, 2L], drop = FALSE], Yc)
-    list(rows = rows, cols = cols, Y = Y, W = W, ut = ut, cm = cm)
+    list(rows = rows, cols = cols, Y = Y, W = W, ut = ut, cm = cm, key = k)
   })
 }
 
@@ -591,6 +591,53 @@ structured_normal_model <- function(n_components, design,
     if (!is.null(ch)) return(ch)
   }
   NULL
+}
+
+# Each (class, pattern) cell's factor of Sigma_k[cols, cols] and its inverse,
+# exactly as .sn_chol() and chol2inv() give them: `f[[k]][[j]]` is list(ch, P)
+# for pattern j of `pats`, or NULL where the pattern observes nothing or
+# .sn_chol() finds no factor. The cost on many patterns of missingness was
+# never the factorisations (a 5 x 5 one takes half a microsecond) but the
+# call overhead around each: .sn_chol()'s own tryCatch() was 7.4 of its 7.9
+# microseconds. So a class's cells are factored in one sweep under one
+# handler, and only a class where some block fails is swept again cell by
+# cell through .sn_chol(), with its ridge. The E-step, the M-step after it
+# and the finish's curvature at the same point read the same cells, so the
+# last few sweeps are kept, keyed by the classes' Sigma and the patterns'
+# observed sets. Data above 1e7 cells are not kept, as in .sn_patterns().
+.sn_factor_cache <- new.env(parent = emptyenv())
+
+.sn_factors <- function(Sig, pats, X) {
+  if (length(X) > 1e7) return(.sn_factors_build(Sig, pats))
+  keys <- vapply(pats, `[[`, "", "key")
+  hits <- .sn_factor_cache$hits
+  for (i in seq_along(hits)) {
+    h <- hits[[i]]
+    if (identical(h$Sig, Sig) && identical(h$keys, keys)) {
+      if (i > 1L) .sn_factor_cache$hits <- c(hits[i], hits[-i])
+      return(h$f)
+    }
+  }
+  f <- .sn_factors_build(Sig, pats)
+  .sn_factor_cache$hits <- c(list(list(Sig = Sig, keys = keys, f = f)),
+                             hits)[seq_len(min(length(hits) + 1L, 4L))]
+  f
+}
+
+.sn_factors_build <- function(Sig, pats) {
+  lapply(Sig, function(S) {
+    out <- tryCatch(lapply(pats, function(pt) {
+      if (!length(pt$cols)) return(NULL)
+      ch <- chol(S[pt$cols, pt$cols, drop = FALSE])
+      list(ch = ch, P = chol2inv(ch))
+    }), error = function(e) NULL)
+    if (!is.null(out)) return(out)
+    lapply(pats, function(pt) {
+      if (!length(pt$cols)) return(NULL)
+      ch <- .sn_chol(S[pt$cols, pt$cols, drop = FALSE])
+      if (is.null(ch)) NULL else list(ch = ch, P = chol2inv(ch))
+    })
+  })
 }
 
 # Where each class's p x (1 + m) coefficient block sits in the joint system,
@@ -1826,8 +1873,6 @@ log_likelihood.structured_normal <- function(model_state, X, ...) {
   # is a sum of outer products), and NaN is what makes the finish's line
   # search refuse the step, where .sn_chol()'s ridge would quietly score a
   # point that does not exist.
-  # The factor taken for that check is the one a pattern observing every
-  # occasion needs, so it is kept for it (`full`) rather than taken again.
   # `full[k] <<- list(.)`, not `full[[k]] <<- .`: assigning NULL through `[[`
   # deletes the slot, which shifted the later classes' factors down one and,
   # for the last class, left nothing to read.
@@ -1850,11 +1895,12 @@ log_likelihood.structured_normal <- function(model_state, X, ...) {
                   only.values = TRUE)$values) < 0))
   }, logical(1))
   log_eps[, !live] <- NaN
-  chol_at <- function(k, cols)
-    if (length(cols) == ncol(Sig[[k]]) && !is.null(full[[k]])) full[[k]] else
-      .sn_chol(Sig[[k]][cols, cols, drop = FALSE])
+  # Each cell's factor and inverse, kept for the M-step and the finish's
+  # curvature at the same point (.sn_factors()).
+  fac <- .sn_factors(Sig, pats, X)
 
-  for (pat in pats) {
+  for (j in seq_along(pats)) {
+    pat <- pats[[j]]
     cols <- pat$cols; rows <- pat$rows
     # A case observing nothing contributes a flat likelihood, which is what
     # keeps it in the sample with its class probabilities equal to the
@@ -1873,9 +1919,10 @@ log_likelihood.structured_normal <- function(model_state, X, ...) {
       off <- ifelse(ut[, 1L] == ut[, 2L], 1, 2)
       cf <- list(); cst <- numeric(0); ks <- integer(0)
       for (k in which(live)) {
-        ch <- chol_at(k, cols)
-        if (is.null(ch)) { log_eps[rows, k] <- -1e10; next }
-        P   <- chol2inv(ch)
+        fc <- fac[[k]][[j]]
+        if (is.null(fc)) { log_eps[rows, k] <- -1e10; next }
+        ch  <- fc$ch
+        P   <- fc$P
         d   <- mu[[k]][cols] - pat$cm
         Pd  <- as.vector(P %*% d)
         cf  <- c(cf, list(c(P[ut] * off, -2 * Pd)))
@@ -1893,7 +1940,7 @@ log_likelihood.structured_normal <- function(model_state, X, ...) {
     }
 
     for (k in which(live)) {
-      ch <- chol_at(k, cols)
+      ch <- fac[[k]][[j]]$ch
       if (is.null(ch)) { log_eps[rows, k] <- -1e10; next }
 
       R <- .sn_resid(X, mu[[k]], rows, cols, pat$Y)
@@ -2027,10 +2074,25 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
   rhs_k <- lapply(seq_len(K), function(k) numeric(p * d))
 
   # ---- Pass 1: random-effect posteriors, growth coefficients, Psi ------------
+  # Each cell's inverse is the E-step's, kept at this point (.sn_factors()).
+  fac <- .sn_factors(lapply(seq_len(K), function(k) .sn_sigma(model_state, k)),
+                     pats, X)
+  # And what each pattern's cells need that no class changes, built once per
+  # pattern rather than once per (class, pattern) cell: the design's rows, the
+  # identity, the means' outer product and where the upper triangle's
+  # cross-products land in the full matrix (`i1`, and mirrored, `i2`).
+  mpre <- lapply(pats, function(pt) {
+    cols <- pt$cols; o <- length(cols)
+    if (!o) return(NULL)
+    i1 <- (pt$ut[, 2L] - 1L) * o + pt$ut[, 1L]
+    i2 <- (pt$ut[, 1L] - 1L) * o + pt$ut[, 2L]
+    list(LP = L[cols, , drop = FALSE], LrP = if (q) Lr[cols, , drop = FALSE],
+         I = diag(o), ccm = tcrossprod(pt$cm), i1 = i1, i2 = i2,
+         nu = nrow(pt$ut), Z0 = matrix(0, o, o))
+  })
   for (k in seq_len(K)) {
     vhat[[k]] <- vector("list", length(pats))
     mu  <- .sn_mu(model_state, k)
-    Sig <- .sn_sigma(model_state, k)
     th  <- theta[k, ]
 
     for (ip in seq_along(pats)) {
@@ -2040,11 +2102,12 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
       wk <- if (!moments) resp[rows, k]
       sw <- if (moments) pm[[ip]]$sw[k] else sum(wk)
 
-      ch <- .sn_chol(Sig[cols, cols, drop = FALSE])
-      if (is.null(ch)) next
-      Sinv <- chol2inv(ch)
+      fc <- fac[[k]][[ip]]
+      if (is.null(fc)) next
+      Sinv <- fc$P
 
-      LP   <- L[cols, , drop = FALSE]
+      mp   <- mpre[[ip]]
+      LP   <- mp$LP
       Winv <- 1 / th[cols]
       LWL  <- crossprod(LP * Winv, LP)                 # p x p
 
@@ -2055,16 +2118,16 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
         # G C2 G', and sum_i w_i (y_i - Lambda_r B_i) is s1 - H c1 for
         # H = Lambda_r G. One pass over the pattern's rows, not ten.
         mo <- mu[cols]
-        ut <- pats[[ip]]$ut; cm <- pats[[ip]]$cm
-        Mk <- pm[[ip]]$M[, k]; nu <- nrow(ut)
+        cm <- pats[[ip]]$cm
+        Mk <- pm[[ip]]$M[, k]; nu <- mp$nu
         s1c <- Mk[nu + seq_along(cols)]
-        S2 <- matrix(0, length(cols), length(cols))
-        S2[ut] <- S2[ut[, 2:1, drop = FALSE]] <- Mk[seq_len(nu)]
-        S2 <- S2 + tcrossprod(cm, s1c) + tcrossprod(s1c, cm) + sw * tcrossprod(cm)
+        S2 <- mp$Z0
+        S2[mp$i1] <- S2[mp$i2] <- Mk[seq_len(nu)]
+        S2 <- S2 + tcrossprod(cm, s1c) + tcrossprod(s1c, cm) + sw * mp$ccm
         s1 <- s1c + sw * cm
         c1 <- s1 - sw * mo
         if (q) {
-          LrP <- Lr[cols, , drop = FALSE]
+          LrP <- mp$LrP
           G   <- tcrossprod(psi[[k]], LrP) %*% Sinv    # q x |cols|
           V   <- psi[[k]] - G %*% LrP %*% psi[[k]]
           C2  <- S2 - tcrossprod(s1, mo) - tcrossprod(mo, s1) + sw * tcrossprod(mo)
@@ -2086,7 +2149,7 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
       R  <- .sn_resid(X, mu, rows, cols, pats[[ip]]$Y)
 
       if (q) {
-        LrP <- Lr[cols, , drop = FALSE]
+        LrP <- mp$LrP
         G   <- tcrossprod(psi[[k]], LrP) %*% Sinv      # q x |cols|
         B   <- tcrossprod(R, G)                        # n_rows x q
         V   <- psi[[k]] - G %*% LrP %*% psi[[k]]
@@ -2161,13 +2224,13 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
         }
         # E_i = y_i - mu_new - H (y_i - mu_old) = P y_i + c with P = I - H,
         # so sum_i w_i E_i^2 is the diagonal of P S2 P' + 2 (P s1) c' + sw c c'.
-        P  <- diag(length(cols)) - mm$H
+        P  <- mpre[[ip]]$I - mm$H
         cc <- as.vector(mm$H %*% mm$mo) - mu[cols]
         Ps <- as.vector(P %*% mm$s1)
         ee <- rowSums((P %*% mm$S2) * P) + 2 * Ps * cc + mm$sw * cc^2
         V  <- if (q) vhat[[k]][[ip]]
         corr <- if (!is.null(V)) {
-          LrP <- Lr[cols, , drop = FALSE]
+          LrP <- mpre[[ip]]$LrP
           rowSums((LrP %*% V) * LrP)
         } else 0
         th_num[k, cols] <- th_num[k, cols] + ee + mm$sw * corr

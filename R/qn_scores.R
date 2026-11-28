@@ -360,8 +360,46 @@
   pats <- .sn_patterns(X)
   H  <- matrix(0, nt, nt)
   S  <- matrix(0, nrow(X), nt)
+  # The cells' factors and inverses at this point, the E-step's
+  # (.sn_factors(), R/structured_normal.R).
+  fac <- .sn_factors(lapply(seq_len(K), function(k) .sn_sigma(ms, k)), pats, X)
+  # What a pattern's cells need that no class changes, built once per pattern
+  # rather than once per (class, pattern) cell: on 29 patterns of missingness
+  # rebuilding these small matrices was much of the pass. Per pattern: the
+  # design's rows, each Psi coordinate's D_b (every coordinate; a class takes
+  # those it estimates), the unit matrices a residual variance and a residual
+  # covariance scale, and the upper triangle the quadratic forms read with its
+  # off-diagonal cells counted twice.
+  pre <- lapply(pats, function(pat) {
+    cols <- pat$cols; To <- length(cols)
+    if (!To) return(NULL)
+    Dp <- if (q) {
+      Ll <- Lr[cols, , drop = FALSE]
+      lapply(seq_len(nrow(lo$li)), function(j) {
+        a <- lo$li[j, 1L]; b <- lo$li[j, 2L]
+        lo$fl[j] * (tcrossprod(Ll[, a], Ll[, b]) + tcrossprod(Ll[, b], Ll[, a]))
+      })
+    }
+    Et <- if (!one_col) lapply(seq_len(To), function(t) {
+      E <- matrix(0, To, To); E[t, t] <- 1; E
+    })
+    cj <- integer(0); cE <- list()
+    if (!is.null(pr)) {
+      ps <- match(pr[, 1L], cols); pt <- match(pr[, 2L], cols)
+      cj <- which(!is.na(ps) & !is.na(pt))
+      cE <- lapply(cj, function(j) {
+        E <- matrix(0, To, To); E[ps[j], pt[j]] <- E[pt[j], ps[j]] <- 1; E
+      })
+    }
+    ut  <- which(upper.tri(diag(To), diag = TRUE), arr.ind = TRUE)
+    utw <- 2 - (ut[, 1L] == ut[, 2L])
+    list(To = To, Lo = L[cols, , drop = FALSE], Dp = Dp, Et = Et, cj = cj,
+         cE = cE, ut = ut, utw = utw, Z0 = matrix(0, To, To),
+         Dpm = lapply(Dp, function(Db) Db[ut] * utw),
+         cEm = lapply(cE, function(Db) Db[ut] * utw))
+  })
   for (k in seq_len(K)) {
-    Sig <- .sn_sigma(ms, k); mu <- .sn_mu(ms, k)
+    mu <- .sn_mu(ms, k)
     pc  <- if (q) lo$psi_col(k)
     tr  <- if (lo$nr == 1L) 1L else k
     th  <- ms$parameters$theta[k, ]
@@ -376,62 +414,45 @@
       im <- c(im, gb + seq_len(p * m))
     }
     if (!reg) { ek <- -weights[-K]; if (k < K) ek[k] <- ek[k] + 1 }
-    for (pat in pats) {
+    sel <- if (q) which(!is.na(pc)) else integer(0)
+    for (ip in seq_along(pats)) {
+      pat <- pats[[ip]]
       cols <- pat$cols; rows <- pat$rows
       if (!length(cols)) next
-      ch <- .sn_chol(Sig[cols, cols, drop = FALSE])
-      if (is.null(ch)) next
-      Si <- chol2inv(ch)
-      To <- length(cols)
+      fc <- fac[[k]][[ip]]
+      if (is.null(fc)) next
+      Si <- fc$P
+      pp <- pre[[ip]]
+      To <- pp$To
       rw <- rk[rows]
       N  <- sum(rw)
       A  <- .sn_resid(X, mu, rows, cols, pat$Y) %*% Si
       ab <- colSums(rw * A); Q <- crossprod(A, rw * A)
-      Lo <- L[cols, , drop = FALSE]
+      Lo <- pp$Lo
       # The covariance coordinates this class and pattern move: their place
-      # in the packing, D_b, and D_bb (zero for a Psi element).
-      id <- integer(0); D <- list(); D2 <- list()
-      if (q) {
-        Ll <- Lr[cols, , drop = FALSE]
-        for (j in which(!is.na(pc))) {
-          a <- lo$li[j, 1L]; b <- lo$li[j, 2L]
-          id <- c(id, lo$off_psi + pc[j])
-          D[[length(D) + 1L]]  <- lo$fl[j] * (tcrossprod(Ll[, a], Ll[, b]) +
-                                              tcrossprod(Ll[, b], Ll[, a]))
-          D2[[length(D)]] <- matrix(0, To, To)
-        }
-      }
-      if (one_col) {
-        id <- c(id, lo$off_th + tr)
-        D[[length(D) + 1L]] <- diag(d1[cols], To)
-        D2[[length(D)]]     <- diag(d2[cols], To)
-      } else for (t in seq_along(cols)) {
-        id <- c(id, lo$off_th + (cols[t] - 1L) * lo$nr + tr)
-        E  <- matrix(0, To, To); E[t, t] <- 1
-        D[[length(D) + 1L]] <- d1[cols[t]] * E
-        D2[[length(D)]]     <- d2[cols[t]] * E
-      }
-      # A residual covariance (s, t), packed on its own scale, moves Sigma by
+      # in the packing, D_b, and D_bb (zero for a Psi element). A residual
+      # covariance (s, t), packed on its own scale, moves Sigma by
       # e_s e_t' + e_t e_s' where both occasions are observed, and is linear.
-      if (!is.null(pr)) {
-        ps <- match(pr[, 1L], cols); pt <- match(pr[, 2L], cols)
-        for (j in which(!is.na(ps) & !is.na(pt))) {
-          id <- c(id, lo$off_pc + (j - 1L) * lo$ncr +
-                    (if (lo$ncr == 1L) 1L else k))
-          E  <- matrix(0, To, To); E[ps[j], pt[j]] <- E[pt[j], ps[j]] <- 1
-          D[[length(D) + 1L]] <- E
-          D2[[length(D)]]     <- matrix(0, To, To)
-        }
+      if (one_col) {
+        it <- lo$off_th + tr
+        Dt <- list(diag(d1[cols], To)); D2t <- list(diag(d2[cols], To))
+      } else {
+        it  <- lo$off_th + (cols - 1L) * lo$nr + tr
+        Dt  <- lapply(seq_len(To), function(t) d1[cols[t]] * pp$Et[[t]])
+        D2t <- lapply(seq_len(To), function(t) d2[cols[t]] * pp$Et[[t]])
       }
+      id <- c(lo$off_psi + pc[sel], it,
+              lo$off_pc + (pp$cj - 1L) * lo$ncr + (if (lo$ncr == 1L) 1L else k))
+      D  <- c(pp$Dp[sel], Dt, pp$cE)
+      D2 <- c(rep(list(pp$Z0), length(sel)), D2t, rep(list(pp$Z0), length(pp$cj)))
       nc  <- length(D)
       SD  <- lapply(D, function(Db) Si %*% Db)
       # Every pair at once: tr(SD_b SD_c) = vec(SD_b)' vec(SD_c'), and
       # sum((D_b SD_c) * Q) = tr(D_c Si D_b Q) = vec(D_b)' vec(SD_c Q).
-      VS  <- vapply(SD, as.vector, numeric(To * To))
-      VSt <- vapply(SD, function(M) as.vector(t(M)), numeric(To * To))
-      VD  <- vapply(D, as.vector, numeric(To * To))
-      VQ  <- vapply(SD, function(M) as.vector(M %*% Q), numeric(To * To))
-      dim(VS) <- dim(VSt) <- dim(VD) <- dim(VQ) <- c(To * To, nc)
+      VS  <- matrix(unlist(SD), To * To, nc)
+      VSt <- matrix(unlist(lapply(SD, t)), To * To, nc)
+      VD  <- matrix(unlist(D), To * To, nc)
+      VQ  <- matrix(unlist(lapply(SD, function(M) M %*% Q)), To * To, nc)
       Hcc <- N / 2 * crossprod(VS, VSt) - crossprod(VD, VQ)
       Hcc <- (Hcc + t(Hcc)) / 2
       d2v <- vapply(seq_len(nc), function(b)
@@ -445,8 +466,8 @@
                                 numeric(To)))))
         Hmm <- -kronecker(crossprod(Zp, rw * Zp), crossprod(Lo, Si %*% Lo))
       } else {
-        Hmc <- -crossprod(Lo, vapply(SD, function(M) as.vector(M %*% ab),
-                                     numeric(To)))
+        Hmc <- -crossprod(Lo, matrix(unlist(lapply(SD, function(M) M %*% ab)),
+                                     To, nc))
         Hmm <- -N * crossprod(Lo, Si %*% Lo)
       }
       H[im, im] <- H[im, im] + Hmm
@@ -460,9 +481,9 @@
       # their outer products weighted by r_ik w_i.
       # Each D_b is symmetric, so the quadratic forms need the upper triangle
       # of a a' only, an off-diagonal cell counted twice.
-      ut <- which(upper.tri(diag(To), diag = TRUE), arr.ind = TRUE)
-      Dm <- matrix(vapply(D, function(Db) Db[ut] * (2 - (ut[, 1L] == ut[, 2L])),
-                          numeric(nrow(ut))), nrow(ut))
+      ut <- pp$ut
+      Dm <- matrix(unlist(c(pp$Dpm[sel], lapply(Dt, function(Db) Db[ut] * pp$utw),
+                            pp$cEm)), nrow(ut))
       qf <- (A[, ut[, 1L], drop = FALSE] * A[, ut[, 2L], drop = FALSE]) %*% Dm
       AL <- A %*% Lo
       if (m > 0L) AL <- do.call(cbind, lapply(seq_len(d), function(c) AL * Zp[, c]))
