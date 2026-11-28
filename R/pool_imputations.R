@@ -51,14 +51,16 @@
 #' every effect towards zero (Asparouhov & Muthen, 2021, sec. 11.1). Include
 #' the other predictors and anything else related to the missing one.
 #'
-#' When the predictor is part of the class model itself (a one-step fit with
-#' `predictors`, or `predictors_items`), impute first, from the items and the
-#' predictors, then fit the class model on each completed data set and run
-#' the rest of the analysis on each (sec. 11.3). The classes must then mean
-#' the same thing in every fit: give every fit after the first
-#' `refine_from = ` the first one, which keeps the classes in the same
-#' order. `pool_imputations()` compares the fits' class assignments and stops
-#' if two of them number the classes differently.
+#' When the predictor is part of the class model itself (a one-step fit,
+#' `fit_mixture(predictors = , n_steps = 1)`), impute first, from the items,
+#' the predictors and the outcome if there is one, then fit the model on each
+#' completed data set and pool its class regression (sec. 11.3). The classes
+#' must then mean the same thing in every fit: give every fit after the first
+#' `refine_from = ` the first one, which keeps the classes in the same order.
+#' `pool_imputations()` compares the fits' class assignments and stops if two
+#' of them number the classes differently. A missing outcome can be imputed
+#' the same way and its class means pooled from [add_outcome()] fits on one
+#' class model.
 #'
 #' Full-information maximum likelihood is an alternative that needs no
 #' imputation (`missing_predictors = "fiml"` in [add_covariates()]).
