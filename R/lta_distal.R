@@ -330,6 +330,7 @@
          chain = data.frame(class = seq_len(R)),
          both  = data.frame(class  = rep(seq_len(R %/% K), each = K),
                             status = rep(seq_len(K), R %/% K)),
+         path  = data.frame(path = dist$labels %||% as.character(seq_len(R))),
          data.frame(status = seq_len(R)))
 }
 
@@ -409,4 +410,104 @@
                           theta = theta,
                           V = fit$se$vcov[cols, cols, drop = FALSE],
                           index = seq_len(K))))
+}
+
+# ------------------------------------------------------------------------------
+# The outcome under the BCH step 3
+# ------------------------------------------------------------------------------
+#
+# The BCH step 3 (R/lta_threestep.R) spreads each case over the status paths
+# by its path weights b_ig, some negative, and maximises
+#
+#   sum_i sum_g b_ig [log P(path g | z_i) + log f(y_i | cell(g))],
+#
+# where cell(g) is the path's last status (`on = "last"`) or the path itself
+# (`on = "path"`, one mean per sequence of statuses; Asparouhov & Muthen,
+# 2021, sec. 8.3). The two terms share no parameter, so the outcome's part is
+# maximised on its own: each cell's weight is the sum of the weights of the
+# paths that end in it, and the estimates are that cell's weighted moments --
+# mean and variance for a Gaussian outcome, the proportion for a binary one.
+# A case missing the outcome drops out of this term only. The weights are not
+# changed by the outcome (the classes stay where the measurement model put
+# them), which is the point of the method.
+#
+# `distal` is .lta_distal_prepare()'s list plus `on`; `case_w` the n x K^T
+# path weights; `grid` the paths, occasion 1 fastest. Returns the parameter
+# table in the form the ML outcome uses, its weighted log-likelihood, and for
+# the sandwich the per-case scores and the Hessian on the packed scale of
+# .lta_distal_layout(): K means then K log standard deviations, or K logits.
+.lta_bch_distal_fit <- function(distal, case_w, grid, Tn) {
+  on  <- distal$on %||% "last"
+  G   <- nrow(grid)
+  map <- if (on == "path") seq_len(G) else grid[, Tn]
+  R   <- max(map)
+  M   <- matrix(0, G, R)
+  M[cbind(seq_len(G), map)] <- 1
+  Wr  <- case_w %*% M
+  n   <- nrow(Wr)
+  P   <- length(distal$type)
+  mu <- v <- pr <- matrix(NA_real_, R, P, dimnames = list(NULL, distal$names))
+  S  <- list(); Hb <- list(); nm <- character(0); ll <- 0
+  lab <- if (on == "path") apply(grid, 1L, paste, collapse = "-") else
+    as.character(seq_len(R))
+  bad <- function(what)
+    stop(sprintf(paste0(
+      "The BCH-weighted outcome model has no interior maximum on these data: ",
+      "%s. Use `correction = \"ML\"`%s."), what,
+      if (on == "path") ", or `distal_on = \"last\"`" else ""), call. = FALSE)
+  for (p in seq_len(P)) {
+    y  <- distal$Y[, p]
+    ok <- !is.na(y)
+    W  <- Wr * ok
+    yo <- ifelse(ok, y, 0)
+    nk <- colSums(W)
+    if (any(nk <= 0))
+      bad(sprintf("a %s of `%s` carries no positive total weight",
+                  if (on == "path") "status path" else "status", distal$names[p]))
+    m <- as.vector(crossprod(W, yo)) / nk
+    if (distal$type[p] == "gaussian") {
+      r  <- outer(yo, m, "-") * ok
+      s2 <- colSums(W * r^2) / nk
+      if (any(s2 <= 0))
+        bad(sprintf("the weighted variance of `%s` is not positive in every cell",
+                    distal$names[p]))
+      mu[, p] <- m; v[, p] <- s2
+      z  <- sweep(r^2, 2L, s2, "/")
+      ll <- ll + sum(W * (-0.5 * log(2 * pi) - 0.5 * log(rep(s2, each = n)) -
+                            0.5 * z))
+      # d/dmu = (y - mu) / s2; d/dlog sd = (y - mu)^2 / s2 - 1.
+      S[[length(S) + 1L]] <- W * sweep(r, 2L, s2, "/")
+      S[[length(S) + 1L]] <- W * (z - 1) * ok
+      Hm <- -nk / s2
+      Hs <- -2 * colSums(W * z)
+      Hc <- -2 * colSums(W * sweep(r, 2L, s2, "/"))
+      Hb[[length(Hb) + 1L]] <- rbind(cbind(diag(Hm, R), diag(Hc, R)),
+                                     cbind(diag(Hc, R), diag(Hs, R)))
+      nm <- c(nm, paste0(distal$names[p], " mean [", lab, "]"),
+              paste0(distal$names[p], " log sd [", lab, "]"))
+    } else {
+      if (any(m <= 0 | m >= 1))
+        bad(sprintf("the weighted proportion of `%s` is outside (0, 1) in some cell",
+                    distal$names[p]))
+      pr[, p] <- m
+      ll <- ll + sum(W * (outer(yo, log(m)) + outer(1 - yo, log1p(-m))))
+      S[[length(S) + 1L]] <- W * outer(yo, m, "-") * ok
+      Hb[[length(Hb) + 1L]] <- diag(-nk * m * (1 - m), R)
+      nm <- c(nm, paste0(distal$names[p], " logit [", lab, "]"))
+    }
+  }
+  dist <- list(type = distal$type, names = distal$names, mean = mu, var = v,
+               prob = pr, on = on, bch = TRUE,
+               labels = if (on == "path") lab)
+  list(dist = dist, loglik = ll, S = do.call(cbind, S),
+       H = Reduce(.block_diag, Hb), names = nm)
+}
+
+# Two square matrices on the diagonal of one.
+.block_diag <- function(A, B) {
+  a <- nrow(A); b <- nrow(B)
+  out <- matrix(0, a + b, a + b)
+  out[seq_len(a), seq_len(a)] <- A
+  out[a + seq_len(b), a + seq_len(b)] <- B
+  out
 }

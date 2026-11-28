@@ -39,7 +39,10 @@
   # in the trailing columns and adds its factor to that occasion's emission.
   # An outcome on the chain class enters per class instead
   # (.lta_distal_terms()), so it is left out here.
-  if (!is.null(mm$distal) && (mm$distal$on %||% "last") == "last") {
+  # The BCH step 3's outcome (`bch`) is fitted on the path weights and is
+  # no part of any emission.
+  if (!is.null(mm$distal) && (mm$distal$on %||% "last") == "last" &&
+      !isTRUE(mm$distal$bch)) {
     Tn <- mm$n_times
     out[[Tn]] <- out[[Tn]] + .lta_distal_loglik(
       mm$distal, X[, .lta_distal_cols(mm), drop = FALSE])

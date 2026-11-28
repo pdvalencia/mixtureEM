@@ -465,8 +465,11 @@
 #'   initial status and the transitions to those weighted paths. Some weights
 #'   are negative and are kept. It uses modal assignment, reports the
 #'   BCH-weighted log-likelihood, and its standard errors are the
-#'   case-clustered sandwich; it does not yet support `distal`,
-#'   `predictors_items`, `strata` or `cluster`.
+#'   case-clustered sandwich; it does not yet support `predictors_items`,
+#'   `strata` or `cluster`. With a `distal` outcome, the outcome's estimates
+#'   are its weighted means, variances or proportions in each status (or
+#'   status path, `distal_on = "path"`), from the same weights, so adding the
+#'   outcome leaves the transitions exactly as they were.
 #' @param assignment Three-step only. How each occasion's posteriors become
 #'   the assigned status step 3 reads. `"proportional"` (default) spreads every
 #'   case over the statuses in proportion to its posterior; `"modal"` assigns
@@ -484,10 +487,23 @@
 #'   2010). A missing value contributes nothing to that case's likelihood.
 #'   The estimates, with standard errors that carry step 1's uncertainty, are
 #'   returned as `distal`; [outcome_contrasts()] gives the pairwise status
-#'   differences. `NULL` (the default) fits no outcome.
+#'   differences. Under `correction = "BCH"` the outcome is fitted on the
+#'   BCH weights instead, beside the transitions and without moving them; a
+#'   case missing the outcome still counts for the transitions. A status
+#'   whose weights leave the outcome no positive variance is refused with
+#'   the reason, since the method has no estimate there (it happens with
+#'   poorly separated statuses and many paths). `NULL` (the default) fits no
+#'   outcome.
 #' @param distal_on What a `distal` outcome depends on. `"last"` (the
 #'   default) is the state at the last wave, fitted by the three-step as
-#'   described under `distal`. `"chain"` is the type of change: the latent
+#'   described under `distal`. `"path"` is the whole sequence of statuses,
+#'   one mean (or proportion) per path, so the outcome can depend on where a
+#'   person started as well as where they ended (Asparouhov & Muthen, 2021,
+#'   sec. 8.3); it needs `n_steps = 3` and `correction = "BCH"`, and with
+#'   `K` statuses and `T` occasions it estimates `K^T` cells, so each path
+#'   needs enough people. The rows of `distal` are labelled by the path, as
+#'   `"1-2-2"` (status at each occasion, first occasion first). `"chain"` is
+#'   the type of change: the latent
 #'   class above the chain of statuses in a mixture model (`n_classes >= 2`,
 #'   or `mover_stayer = TRUE`, where the classes are movers and stayers), so
 #'   the outcome answers "do people who change in this way do better or worse
@@ -854,7 +870,7 @@ fit_lta <- function(indicators,
                     correction = c("ML", "BCH", "none"),
                     assignment = c("proportional", "modal"),
                     distal = NULL,
-                    distal_on = c("last", "chain", "both"),
+                    distal_on = c("last", "chain", "both", "path"),
                     missing_predictors = c("listwise", "mean"),
                     residual_associations = NULL,
                     associations_equal = TRUE,
@@ -1028,13 +1044,25 @@ fit_lta <- function(indicators,
   # and asking for the other is refused rather than overridden.
   if (correction == "BCH" && !missing(assignment) &&
       match.arg(assignment) == "proportional" &&
-      match.arg(distal_on) == "last")
+      match.arg(distal_on) %in% c("last", "path"))
     stop("`correction = \"BCH\"` needs `assignment = \"modal\"`: each case's ",
          "weights are the row of the inverted classification-error table for ",
          "the status it was assigned.", call. = FALSE)
   assignment <- if (correction == "BCH") "modal" else match.arg(assignment)
   distal_on <- match.arg(distal_on)
-  if (distal_on != "last") {
+  # One mean (or probability) per status path, S_1 .. S_T: the BCH step 3
+  # estimates it directly from the path weights (R/lta_threestep.R). The ML
+  # step 3 hangs an outcome on one occasion's emission and has no term for a
+  # whole path, so "path" is BCH's alone.
+  if (distal_on == "path") {
+    if (is.null(distal))
+      stop("`distal_on` says what a `distal` outcome depends on; give the ",
+           "outcome in `distal`.", call. = FALSE)
+    if (n_steps != 3L || correction != "BCH")
+      stop("`distal_on = \"path\"` (one mean per status path) needs ",
+           "`n_steps = 3` and `correction = \"BCH\"`.", call. = FALSE)
+  }
+  if (!distal_on %in% c("last", "path")) {
     if (is.null(distal))
       stop("`distal_on` says what a `distal` outcome depends on; give the ",
            "outcome in `distal`.", call. = FALSE)
@@ -1080,15 +1108,16 @@ fit_lta <- function(indicators,
       return(out)
     }
   }
-  if (!is.null(distal) && n_steps != 3L && distal_on == "last")
+  if (!is.null(distal) && n_steps != 3L && distal_on %in% c("last", "path"))
     stop("`distal` applies only with `n_steps = 3`: the outcome is attached ",
          "to step 3's model of the assigned statuses.", call. = FALSE)
-  if (!is.null(distal) && distal_on == "last" && assignment != "modal")
+  if (!is.null(distal) && distal_on %in% c("last", "path") &&
+      assignment != "modal")
     stop("`distal` needs `assignment = \"modal\"`. Proportional assignment ",
          "spreads each case over every status combination, so step 3's rows ",
          "are not cases and a case's outcome has no row to attach to.",
          call. = FALSE)
-  if (!is.null(distal) && distal_on == "last" &&
+  if (!is.null(distal) && distal_on %in% c("last", "path") &&
       (!is.null(strata) || !is.null(cluster)))
     stop("`distal` is not yet available with `strata` or `cluster`.",
          call. = FALSE)
@@ -1106,11 +1135,11 @@ fit_lta <- function(indicators,
   # design is refused there rather than silently half-applied.
   if (n_steps == 3L) {
     # BCH covers the initial status and the transitions, with or without
-    # covariates. A distal outcome, item-level covariate effects and a survey
-    # design are carried by the ML correction only for now.
+    # covariates, and a distal outcome on the last status or the whole path.
+    # Item-level covariate effects and a survey design are carried by the ML
+    # correction only for now.
     if (correction == "BCH") {
-      bad <- c("distal"           = !is.null(distal),
-               "predictors_items" = !is.null(predictors_items),
+      bad <- c("predictors_items" = !is.null(predictors_items),
                "strata or cluster" = !is.null(strata) || !is.null(cluster))
       if (any(bad))
         stop("`correction = \"BCH\"` does not yet support ",
@@ -1133,7 +1162,8 @@ fit_lta <- function(indicators,
            "`assignment = \"modal\"`: proportional assignment spreads each ",
            "case over every status combination, so step 3's rows are not ",
            "cases and have no cluster to belong to.", call. = FALSE)
-    return(.lta_threestep(match.call(), parent.frame(), correction, assignment))
+    return(.lta_threestep(match.call(), parent.frame(), correction, assignment,
+                         distal_on = distal_on))
   }
 
   # `latent` is the one bayes_constants name fit_lta() does not read: the

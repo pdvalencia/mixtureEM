@@ -839,13 +839,10 @@ test_that("the three-step refuses what it is not defined for, before fitting", {
                   list(predictors_random_intercept = z))
   for (a in refused)
     expect_error(do.call(fit_lta, c(base, a)), "`n_steps = 3` does not support")
-  # BCH: modal assignment only, and not yet with a distal or a design.
+  # BCH: modal assignment only, and not yet with a design.
   expect_error(do.call(fit_lta, c(base, list(correction = "BCH",
                                              assignment = "proportional"))),
                "needs `assignment = \"modal\"`")
-  expect_error(do.call(fit_lta, c(base, list(correction = "BCH",
-                                             distal = data.frame(y = z)))),
-               "does not yet support distal")
   expect_error(do.call(fit_lta, c(base, list(correction = "BCH", strata = z))),
                "does not yet support strata or cluster")
   # A design is carried under modal assignment only (W6b, below).

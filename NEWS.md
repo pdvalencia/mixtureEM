@@ -1,5 +1,31 @@
 # mixtureEM (development version)
 
+## A distal outcome on a latent transition model by BCH
+
+* `fit_lta(n_steps = 3, correction = "BCH", distal = )` now fits a distal
+  outcome, which BCH used to refuse. The outcome's means and variances (or
+  proportions, for a binary outcome) are its weighted moments in each
+  status at the last occasion, from the same weights the transitions are
+  fitted on, so adding the outcome leaves the transitions exactly as they
+  were. A case missing the outcome still counts for the transitions. The
+  standard errors are one case-clustered sandwich over the transitions and
+  the outcome together.
+* `distal_on = "path"` lets the outcome depend on the whole sequence of
+  statuses, one mean per path (`"1-2-2"` and so on), so it can tell
+  whether people who end in the same status differ by where they started.
+  It is available with the BCH three-step only.
+* When a status (or path) is so poorly separated that its weights leave the
+  outcome no positive variance, the fit is refused with the reason rather
+  than reported: the method has no estimate there. This happened on
+  simulated data with weak separation and many paths, and only for
+  `distal_on = "path"`.
+* On seven simulated sets (two and three statuses, two and three occasions,
+  weak to strong separation, a binary outcome, a covariate, missing
+  answers and missing outcomes, and 30,000 cases), every estimate equals
+  the weighted moment computed directly from the fit's own weights, and
+  the 30,000-case fit takes about 14 seconds, step 1 included. Nothing else
+  changes.
+
 ## Mediation with a different spread in every class
 
 * `add_outcome(mediators = , variances = "class_specific")` lets every

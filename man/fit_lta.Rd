@@ -56,7 +56,7 @@ fit_lta(
   correction = c("ML", "BCH", "none"),
   assignment = c("proportional", "modal"),
   distal = NULL,
-  distal_on = c("last", "chain", "both"),
+  distal_on = c("last", "chain", "both", "path"),
   missing_predictors = c("listwise", "mean"),
   residual_associations = NULL,
   associations_equal = TRUE,
@@ -536,8 +536,11 @@ error tables for the statuses it was assigned, and step 3 fits the
 initial status and the transitions to those weighted paths. Some weights
 are negative and are kept. It uses modal assignment, reports the
 BCH-weighted log-likelihood, and its standard errors are the
-case-clustered sandwich; it does not yet support \code{distal},
-\code{predictors_items}, \code{strata} or \code{cluster}.}
+case-clustered sandwich; it does not yet support \code{predictors_items},
+\code{strata} or \code{cluster}. With a \code{distal} outcome, the outcome's estimates
+are its weighted means, variances or proportions in each status (or
+status path, \code{distal_on = "path"}), from the same weights, so adding the
+outcome leaves the transitions exactly as they were.}
 
 \item{assignment}{Three-step only. How each occasion's posteriors become
 the assigned status step 3 reads. \code{"proportional"} (default) spreads every
@@ -556,11 +559,24 @@ informs the last occasion's posteriors and the transitions (Vermunt,
 2010). A missing value contributes nothing to that case's likelihood.
 The estimates, with standard errors that carry step 1's uncertainty, are
 returned as \code{distal}; \code{\link[=outcome_contrasts]{outcome_contrasts()}} gives the pairwise status
-differences. \code{NULL} (the default) fits no outcome.}
+differences. Under \code{correction = "BCH"} the outcome is fitted on the
+BCH weights instead, beside the transitions and without moving them; a
+case missing the outcome still counts for the transitions. A status
+whose weights leave the outcome no positive variance is refused with
+the reason, since the method has no estimate there (it happens with
+poorly separated statuses and many paths). \code{NULL} (the default) fits no
+outcome.}
 
 \item{distal_on}{What a \code{distal} outcome depends on. \code{"last"} (the
 default) is the state at the last wave, fitted by the three-step as
-described under \code{distal}. \code{"chain"} is the type of change: the latent
+described under \code{distal}. \code{"path"} is the whole sequence of statuses,
+one mean (or proportion) per path, so the outcome can depend on where a
+person started as well as where they ended (Asparouhov & Muthen, 2021,
+sec. 8.3); it needs \code{n_steps = 3} and \code{correction = "BCH"}, and with
+\code{K} statuses and \code{T} occasions it estimates \code{K^T} cells, so each path
+needs enough people. The rows of \code{distal} are labelled by the path, as
+\code{"1-2-2"} (status at each occasion, first occasion first). \code{"chain"} is
+the type of change: the latent
 class above the chain of statuses in a mixture model (\code{n_classes >= 2},
 or \code{mover_stayer = TRUE}, where the classes are movers and stayers), so
 the outcome answers "do people who change in this way do better or worse

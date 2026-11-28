@@ -103,6 +103,7 @@
   cl1$assignment                  <- NULL
   cl1$correction                  <- NULL
   cl1$distal                      <- NULL
+  cl1$distal_on                   <- NULL
   cl1$zero_floor                  <- NULL
   cl1$.transition_free            <- TRUE
   # Its variance is computed where it is used, on the reduced vector.
@@ -947,7 +948,7 @@
 # score is summed over all of its paths before the outer product, which counts
 # a case once however many paths it is spread over. The uncertainty in the
 # weights themselves, from step 1, is not propagated.
-.lta_threestep_bch_step3 <- function(s12, cl, env, case_w) {
+.lta_threestep_bch_step3 <- function(s12, cl, env, case_w, distal = NULL) {
   K  <- s12$step1$n_statuses
   Tn <- s12$step1$n_times
   s0 <- s12
@@ -1022,6 +1023,19 @@
   fit$loglik    <- ll(par)
   fit$converged <- TRUE
 
+  # The outcome's own estimates, closed form on the same weights; its
+  # weighted log-likelihood joins the transitions' (the objective is their
+  # sum), and its parameters the count. It is stored as the three-step's ML
+  # outcome is, so the tables and contrasts read it the same way.
+  dp <- NULL
+  if (!is.null(distal)) {
+    dp <- .lta_bch_distal_fit(distal, case_w, grid, Tn)
+    fit$mm$distal  <- dp$dist
+    fit$loglik     <- fit$loglik + dp$loglik
+    fit$n_params   <- fit$n_params + .lta_distal_n_params(dp$dist)
+    fit$loglik_parts <- c(transitions = ll(par), distal = dp$loglik)
+  }
+
   if (!is.null(fit$se) && !is.null(fit$se$vcov) &&
       identical(dim(fit$se$vcov), c(length(par), length(par)))) {
     h  <- .step1_fd_step * pmax(1, abs(par))
@@ -1038,10 +1052,22 @@
       w <- .lta_threestep_case_w(s12)
       S <- S * (.meat_weights(w, "frequency") / pmax(w, 1e-300))
     }
+    nm <- dimnames(fit$se$vcov)
+    # A distal outcome (R/lta_distal.R) is a separate term of the same
+    # weighted objective: its Hessian is a block of its own, and its case
+    # scores join the structural ones in one meat, which is what carries the
+    # covariance between the transitions and the outcome's estimates.
+    if (!is.null(dp)) {
+      if (identical(s12$step1$weight_type, "frequency"))
+        dp$S <- dp$S * (.meat_weights(w, "frequency") / pmax(w, 1e-300))
+      H <- .block_diag(H, dp$H)
+      S <- cbind(S, dp$S)
+      if (!is.null(nm)) nm <- lapply(nm, function(x) c(x, dp$names))
+    }
     Hi <- .psd_pinv(-H)
     V  <- Hi %*% crossprod(S) %*% Hi
     V  <- (V + t(V)) / 2
-    dimnames(V) <- dimnames(fit$se$vcov)
+    dimnames(V) <- nm
     fit$se$vcov    <- V
     fit$se$prob_se <- .lta_prob_se(fit$se$blocks, V)
     fit$se$method  <- paste("Case-clustered sandwich of the BCH-weighted",
@@ -1061,7 +1087,8 @@
 # returned object is the step-3 fit -- the model the user asked about -- with
 # what it was built from attached: the step-1 fit, and the error matrices step 3
 # held fixed, in the rows-assigned, columns-true orientation they were formed in.
-.lta_threestep <- function(cl, env, correction, assignment) {
+.lta_threestep <- function(cl, env, correction, assignment,
+                           distal_on = "last") {
   s12 <- .lta_threestep_step12(cl, env, assignment = assignment,
                                correction = correction)
 
@@ -1079,7 +1106,22 @@
   bch_w <- NULL
   if (identical(correction, "BCH")) {
     bch_w <- .lta_threestep_bch_weights(s12)
-    fit   <- .lta_threestep_bch_step3(s12, cl, env, bch_w)
+    # A distal outcome is fitted beside the transitions on the same weights
+    # (.lta_bch_distal_fit(), R/lta_distal.R), not inside step 3's emission,
+    # so the structural fit is run without it.
+    dist_in <- NULL
+    cl_s    <- cl
+    if (!is.null(cl$distal)) {
+      d  <- as.data.frame(eval(cl$distal, env))
+      md <- s12$step1$missing_data
+      if (!is.null(md) && length(md$empty_rows) && nrow(d) == md$n_input_rows)
+        d <- d[-md$empty_rows, , drop = FALSE]
+      dist_in    <- .lta_distal_prepare(d, nrow(s12$modal))
+      dist_in$on <- distal_on
+      cl_s$distal <- NULL
+      cl_s$distal_on <- NULL
+    }
+    fit   <- .lta_threestep_bch_step3(s12, cl_s, env, bch_w, dist_in)
   } else {
     fit <- .lta_threestep_step3(s12, cl, env)
     fit <- .lta_threestep_attach_vcov(fit, s12,
