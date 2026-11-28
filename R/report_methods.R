@@ -16,6 +16,11 @@
     "Dempster, A. P., Laird, N. M., & Rubin, D. B. (1977). Maximum likelihood ",
     "from incomplete data via the EM algorithm. Journal of the Royal ",
     "Statistical Society: Series B, 39(1), 1-38."),
+  mccutcheon2002 = paste0(
+    "McCutcheon, A. L. (2002). Basic concepts and procedures in single- and ",
+    "multiple-group latent class analysis. In J. A. Hagenaars & A. L. ",
+    "McCutcheon (Eds.), Applied Latent Class Analysis (pp. 56-85). ",
+    "Cambridge University Press."),
   galindo2006 = paste0(
     "Galindo Garre, F., & Vermunt, J. K. (2006). Avoiding boundary estimates ",
     "in latent class analysis by Bayesian posterior mode estimation. ",
@@ -92,6 +97,10 @@
   if (inherits(x, c("gmm", "lcga"))) {
     if (identical(x$growth$family, "gaussian")) "continuous"
     else .indicator_word(x$growth$family)
+  } else if (inherits(x$mm, "located")) {
+    # Located classes (R/located.R) carry every item in one emission.
+    unique(vapply(c(binary = "binary", ordinal = "ordinal", nominal = "categorical",
+                    continuous = "continuous")[x$mm$loc_type], .indicator_word, ""))
   } else if (!is.null(x$longitudinal$measurement)) {
     .indicator_word(x$longitudinal$measurement)
   } else {
@@ -219,6 +228,10 @@
     growth      = x$growth,
     within      = x$residual_covariances,
     factor_mixture = x$factor_mixture,
+    located        = if (inherits(x$mm, "located"))
+                       list(scores = drop(x$mm$parameters$class_scores),
+                            tied = any(!is.na(x$mm$map$label)),
+                            fixed = any(!is.na(x$mm$map$fixed))),
     lta         = if (lta) list(
                     invariance = x$longitudinal$time_invariance,
                     homogeneous = isTRUE(x$tau_homogeneous),
@@ -285,6 +298,7 @@
               else if (all(f$types == "continuous")) "latent profile model"
               else if (any(f$types == "continuous")) "mixture model"
               else "latent class model"
+      if (!is.null(f$located)) what <- paste("located", what)
       sprintf("%d-class %s", f$k, what)
     })
 }
@@ -312,13 +326,24 @@
     sprintf("Classes were defined by %d %s indicators.", f$n_items,
             paste(f$types, collapse = " and "))
   s <- paste0(s, ind)
+  refs_loc <- character()
+  if (!is.null(f$located)) {
+    s <- paste0(s, sprintf(paste0(
+      " Each class sat at a fixed score on one latent dimension (%s), and each ",
+      "indicator had one intercept and %s on that score instead of a free ",
+      "profile per class (McCutcheon, 2002)."),
+      paste(format(round(f$located$scores, 3)), collapse = ", "),
+      if (f$located$tied) "a slope, some slopes held equal across indicators,"
+      else "one slope"))
+    refs_loc <- "mccutcheon2002"
+  }
   if (f$frequency)
     s <- paste0(s, " Rows were weighted by frequency counts.")
   else if (f$weighted || f$survey)
     s <- paste0(s, " Estimation used sampling weights",
                 if (f$survey) " and the survey design (strata and clusters)" else "",
                 ".")
-  list(text = s, refs = character())
+  list(text = s, refs = refs_loc)
 }
 
 .para_estimation <- function(f) {

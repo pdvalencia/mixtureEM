@@ -61,6 +61,16 @@
     return(Map(function(p, l) list(probs = p, categories = codes(l)),
                .ca_item_probs(mm), mm$ca_levels))
   }
+  # Located classes (R/located.R): each item's class probabilities from its
+  # intercepts and slopes; no table once an item is continuous.
+  if (inherits(mm, "located")) {
+    if (length(mm$cont_items)) return(NULL)
+    return(lapply(mm$cat_items, function(j) {
+      P <- exp(.loc_logp(.loc_eta(mm, j)))
+      list(probs = P, categories = if (mm$loc_type[j] == "binary") c(0, 1)
+                                   else seq_len(ncol(P)))
+    }))
+  }
   pis <- mm$parameters$pis
   if (is.null(pis)) return(NULL)      # gaussian, poisson, structured normal, ...
 

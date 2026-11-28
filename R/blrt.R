@@ -10,6 +10,8 @@ generate_synthetic_data <- function(mm, classes, N) {
   # Linked categorical items (R/categorical_associations.R): each component
   # drawn from its class's joint table.
   if (inherits(mm, "cat_assoc")) return(.ca_draw(mm, classes[seq_len(N)]))
+  # Located classes (R/located.R).
+  if (inherits(mm, "located")) return(.loc_draw(mm, classes[seq_len(N)]))
   # A time-block model is a column-partitioned model just like `nested`: each
   # occasion's sub-model generates its own block and the blocks are laid out
   # time-major, which reproduces the original column order exactly.

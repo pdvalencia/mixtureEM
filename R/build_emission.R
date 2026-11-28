@@ -142,6 +142,9 @@ build_emission <- function(descriptor, n_components = 2, ...) {
       # Categorical items with residual associations
       # (R/categorical_associations.R).
       return(.construct_emission(cat_assoc_model, args_list))
+    } else if (descriptor == "located") {
+      # Located (ordered) latent classes (R/located.R).
+      return(.construct_emission(located_model, args_list))
     } else if (descriptor %in% c("structured_normal", "gmm")) {
       return(.construct_emission(structured_normal_model, args_list))
 

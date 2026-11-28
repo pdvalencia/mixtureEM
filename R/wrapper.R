@@ -8,10 +8,20 @@ sort_model_classes <- function(model_state) {
   # A constraint table names its classes, so a constrained fit keeps the
   # numbering the table gives them (R/constraints.R).
   if (!is.null(model_state$mm$constraints)) return(model_state)
+  # Located classes are numbered by their score, lowest first (R/located.R):
+  # estimated scores can cross, and user scores can come in any order.
+  loc_order <- NULL
+  if (inherits(model_state$mm, "located")) {
+    loc_order <- order(model_state$mm$parameters$class_scores[, 1L])
+    if (identical(loc_order, seq_len(K))) return(model_state)
+    model_state$mm$parameters$class_scores <-
+      model_state$mm$parameters$class_scores[loc_order, , drop = FALSE]
+  }
 
   # Classes tied across occasions for some cells only keep their numbers as a
   # set: sizes are sorted within the tied and the free classes, never across.
-  new_order <- if (inherits(model_state$mm, "blocks") &&
+  new_order <- if (!is.null(loc_order)) loc_order
+  else if (inherits(model_state$mm, "blocks") &&
                    length(model_state$mm$status_groups))
     .order_within_sets(model_state$weights, .blocks_exchangeable(model_state$mm, K))
   else order(model_state$weights, decreasing = TRUE)
@@ -354,6 +364,8 @@ measurement_summary.default <- function(object,
                                                   "effect"),
                                         ...) {
   scale <- match.arg(scale)
+  # Located classes report intercepts and slopes (R/located.R).
+  if (inherits(object$mm, "located")) return(.loc_measurement_summary(object))
   if (identical(scale, "effect")) {
     poly <- .polytomous_block_names(object$mm)
     if (length(poly))
@@ -4056,6 +4068,36 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   model rather than a labelling (each class's means differ from the
 #'   reference's along its own loadings), so the reference stays the class
 #'   the search found it in and \code{print()} names it.
+#' @param located Logical. `TRUE` fits a located (ordered) latent class
+#'   model: the classes sit at fixed scores on one latent dimension, and each
+#'   indicator has one intercept and one slope on that score instead of a
+#'   free profile per class (McCutcheon 2002; Formann 1992; Heinen 1996). A
+#'   binary item's log-odds of a 1 is `a + b * score`; an ordinal item's
+#'   log-odds of each category against the one below is `a_c + b * score`
+#'   (one slope per item); a categorical item's log-odds of each category
+#'   against the first is `a_c + b_c * score`; a continuous item's class mean
+#'   is `a + b * score`, with one residual variance per item. Classes are
+#'   numbered by their score, lowest first. With the same number of classes
+#'   the unrestricted model contains the located one, so the two are compared
+#'   by a likelihood-ratio test: \code{\link{types_or_continuum}} does it.
+#'   With two classes and one slope per item the two are the same model.
+#'   The model's `constraints` table names `parameter = "intercept"` or
+#'   `"slope"` and `item` (and `category` for a polytomous item's
+#'   intercepts), with a `value` to fix or a `label` to hold equal: rows
+#'   sharing a slope label give a one-parameter (Rasch-type) model, and in a
+#'   two-class model with scores -1 and 1 a binary item's intercept fixed at
+#'   0 makes its two error rates equal.
+#' @param class_scores With `located = TRUE`, the class scores: `NULL` (the
+#'   default) spaces them equally on \[-1, 1\] (-1, 0, 1 for three classes),
+#'   or give one number per class. Fit statistics do not depend on the
+#'   choice of equally spaced scores; intercepts and slopes do.
+#'   `"estimated"` (three or more classes) estimates where the classes sit:
+#'   the lowest and highest stay at -1 and 1, which only fixes where the
+#'   dimension starts and how long it is, and the others are free between
+#'   them (a semi-parametric latent trait model; Lindsay, Clogg & Grego
+#'   1991; Heinen 1996). Each estimated score adds one parameter. A class
+#'   that answers every item the same way can drift towards an end, its
+#'   slopes growing; such a fit approaches its maximum without reaching it.
 #' @param constraints Optional data frame of fixed values and equalities on the
 #'   item parameters, one row per constrained parameter, named the way
 #'   \code{\link{measurement_estimates}} reports it: \code{parameter}
@@ -4570,7 +4612,9 @@ fit_mixture <- function(indicators = NULL,
                         factors = NULL,
                         intercepts_equal = TRUE,
                         factor_variances_equal = TRUE,
-                        loadings_equal = TRUE) {
+                        loadings_equal = TRUE,
+                        located = FALSE,
+                        class_scores = NULL) {
 
   se            <- match.arg(se)
   missing_predictors <- match.arg(missing_predictors)
@@ -4815,6 +4859,29 @@ fit_mixture <- function(indicators = NULL,
              n_columns = mm$descriptor[[ca$block]]$n_columns), ca$args)
       measurement_engine <- mm$descriptor
     }
+  }
+  # Located (ordered) latent classes: one emission carries every item, the
+  # classes at fixed scores on one dimension (R/located.R). Its constraint
+  # table names intercepts and slopes, so it is read there, not by
+  # R/constraints.R.
+  if (!is.null(class_scores) && !isTRUE(located))
+    stop("`class_scores` places the classes of a located model; add ",
+         "`located = TRUE`.", call. = FALSE)
+  if (isTRUE(located)) {
+    loc <- .loc_setup(
+      measurement, X_use, mm, n_classes, class_scores, constraints,
+      list(`the legacy X/n_components interface` = legacy,
+           `\`group\`` = !is.null(group),
+           `\`residual_associations\`` = !is.null(residual_associations),
+           `\`residual_covariances\`` = !is.null(residual_covariances),
+           `\`factors\`` = !is.null(factors),
+           `\`predictors_items\`` = !is.null(predictors_items),
+           `\`start_from\`` = !is.null(start_from),
+           `\`refine_from\`` = !is.null(refine_from),
+           `\`target_class\`` = !is.null(target_class)))
+    measurement_engine <- "located"
+    cat_args    <- loc$args
+    constraints <- NULL
   }
   group_measurement  <- !is.null(group) &&
     group_effects %in% c("both", "measurement")

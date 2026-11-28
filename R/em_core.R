@@ -188,7 +188,11 @@ e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
     length(model_state$mm$models) > 0L &&
     all(vapply(model_state$mm$models, function(m) class(m)[1] %in% categorical,
                logical(1)))
-  if (!lcga_discrete && !rm_discrete && !class(model_state$mm)[1] %in%
+  # Located classes (R/located.R) with categorical items only: a likelihood
+  # that is a function of the pattern and an M-step on weighted class tables.
+  loc_discrete <- inherits(model_state$mm, "located") &&
+    !length(model_state$mm$cont_items)
+  if (!lcga_discrete && !rm_discrete && !loc_discrete && !class(model_state$mm)[1] %in%
       c(categorical, "bernoulli_dif", "ordinal_dif", "binary_growth"))
     return(NULL)
   # A binary growth mixture with growth covariates holds them row by row and
@@ -419,9 +423,9 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                          "gaussian_diag", "gaussian_diag_nan",
                          "gaussian_unit", "gaussian_unit_nan",
                          "structured_normal", "lcga", "binary_growth",
-                         "cat_assoc")
+                         "cat_assoc", "located")
 .em_prior_flat_only <- c("structured_normal", "lcga", "binary_growth",
-                         "cat_assoc")
+                         "cat_assoc", "located")
 
 # The marginals every measurement prior is centred on. They are functions of the
 # data and the case weights and never of the parameters, so they are computed
@@ -477,6 +481,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     structured_normal = if (isTRUE(mm$theta_prior))
       list(s2 = .marginal_var(X, wt)) else list(),
     cat_assoc = list(centre = .ca_prior_centre(mm, X, wt)),
+    located   = .loc_prior_centre(mm, X, wt),
     NULL)
 }
 
@@ -697,6 +702,10 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     # Linked categorical items (R/categorical_associations.R): the Dirichlet
     # prior on each component's cells.
     val <- val + .ca_log_prior(mm, K, marginals$centre)
+  } else if (fam == "located") {
+    # Located classes (R/located.R): the categorical prior on the derived
+    # class probabilities and the variance prior on the shared variances.
+    val <- val + .loc_log_prior(mm, marginals)
   }
   val
 }
@@ -1000,7 +1009,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                              "negbin", "negbin_nan",
                              "gaussian_diag", "gaussian_diag_nan",
                              "gaussian_unit", "gaussian_unit_nan",
-                             "cat_assoc")
+                             "cat_assoc", "located")
 #
 # Each family's term reads one constant, and only that one
 # (.em_flat_family_log_prior()), so a constant no family of the model reads
@@ -1017,6 +1026,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   if (fam %in% c("poisson", "poisson_nan", "zip", "zip_nan",
                  "negbin", "negbin_nan")) return("poisson")
   if (fam %in% c("gaussian_diag", "gaussian_diag_nan")) return("variances")
+  if (fam == "located") return(c("categorical", "variances"))
   character(0)
 }
 .em_prior_is_zero <- function(model_state) {

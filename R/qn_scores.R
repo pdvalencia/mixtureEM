@@ -56,6 +56,9 @@
   # map's order; never a block of a multiple-group composite.
   if (fam == "cat_assoc")
     return(list(S = .ca_scores(emis, X, R), item = NA_integer_, part = "p"))
+  # Located classes (R/located.R), in .qn_pack_located()'s order.
+  if (fam == "located")
+    return(list(S = .loc_scores(emis, X, R), item = NA_integer_, part = "p"))
   if (fam == "lcga")
     return(if (identical(emis$fam$name, "zip"))
       list(S = .qn_lcga_zip_scores(emis, X, R), item = NA_integer_, part = "p"))
@@ -973,6 +976,7 @@
                 part = c(out$part, rep("var", length(vj)))))
   }
   if (fam == "ordinal_dif") return(.qn_ordinal_dif_prior_gh(sub, mg$m, scale))
+  if (fam == "located") return(.loc_prior_gh(sub, mg, scale))
   if (fam == "cat_assoc") {
     if (is.null(mg$centre)) return(NULL)
     out <- .ca_prior_gh(sub, mg$centre, scale)

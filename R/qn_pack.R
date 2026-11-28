@@ -127,6 +127,7 @@
   if (!is.null(items)) return(NULL)
   switch(fam,
     cat_assoc         = .qn_pack_cat_assoc(emis),
+    located           = .qn_pack_located(emis),
     structured_normal = .qn_pack_sn(emis),
     lcga              = .qn_pack_lcga(emis),
     binary_growth     = .qn_pack_binary_growth(emis),
@@ -141,6 +142,7 @@
   if (fam %in% .step1_families) return(.step1_unpack_sub(emis, par, items))
   switch(fam,
     cat_assoc         = .qn_unpack_cat_assoc(emis, par),
+    located           = .qn_unpack_located(emis, par),
     ordinal           = .qn_unpack_ordinal(emis, par, items),
     structured_normal = .qn_unpack_sn(emis, par),
     lcga              = .qn_unpack_lcga(emis, par),

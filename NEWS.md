@@ -1,5 +1,34 @@
 # mixtureEM (development version)
 
+## Types or a continuum? Located latent classes
+
+* `fit_mixture(located = TRUE)` fits a located (ordered) latent class
+  model: the classes sit at fixed scores on one latent dimension (equally
+  spaced on [-1, 1] by default, or `class_scores =`), and each indicator
+  has one intercept and one slope on that score instead of a free profile
+  per class (McCutcheon 2002; Formann 1992; Heinen 1996). Binary, ordinal
+  (adjacent categories, one slope per item), categorical (one slope per
+  category) and continuous indicators (one residual variance per item) are
+  all accepted, mixed in one model, with missing values. Classes are
+  numbered by their score, lowest first. `class_scores = "estimated"`
+  lets the data place the classes between the two ends (-1 and 1), one
+  parameter per class in between (Lindsay, Clogg & Grego 1991). The
+  `constraints` table names
+  intercepts and slopes: shared slope labels give a one-parameter
+  (Rasch-type) model, and in a two-class model with scores -1 and 1 a
+  binary item's intercept fixed at 0 makes its two error rates equal.
+* `types_or_continuum(fit)` refits an unrestricted model as a located one
+  with the same number of classes and prints the likelihood-ratio test, both
+  BICs, where the located classes sit and one sentence of verdict: types,
+  a continuum, or mixed evidence. With two classes and one slope per item
+  the two models are the same model, and it says so.
+* `measurement_summary()`, `measurement_estimates()` (intercepts and
+  slopes with standard errors, then the class probabilities or means they
+  imply), `absolute_fit()`, `bivariate_residuals()`, `blrt()`,
+  `compare_mixtures()`, `predict()`, `report_methods()` and the three-step
+  class predictors all take a located fit. Nothing changes for any other
+  model.
+
 ## A residual covariance written as two column names is accepted
 
 * `fit_gmm(residual_covariances = c("DEP@T3", "DEP@T4"))`, the form

@@ -80,6 +80,9 @@
                                         measurement = list(binary = 1:3, continuous = 4:5))),
   cat_assoc         = function() list(fit = .cov_fm(.cov_bin(), measurement = "binary",
                                                     residual_associations = "u1 with u2")),
+  located           = function() list(fit = .cov_fm(cbind(.cov_bin(J = 3), .cov_cont(J = 2)),
+                                        measurement = list(binary = 1:3, continuous = 4:5),
+                                        located = TRUE)),
   group_blocks      = function() {
     X <- .cov_cont(); g <- factor(rep(1:2, length.out = nrow(X)))
     list(fit = .cov_fm(X, measurement = "continuous", group = g,
@@ -176,7 +179,8 @@
   zip = "zip", zip_nan = "zip_nan", negbin = "negbin", negbin_nan = "negbin_nan",
   ordinal = "lta:ordinal", ordinal_nan = "lta:ordinal",
   time_blocks = "lta:time_blocks", group_blocks = "group_blocks",
-  lcga = "lcga", cat_assoc = "cat_assoc", structured_normal = "structured_normal",
+  lcga = "lcga", cat_assoc = "cat_assoc", located = "located",
+  structured_normal = "structured_normal",
   gmm = "structured_normal", binary_growth = "binary_growth",
   covariate = "covariate", predict_class = "covariate",
   distal_regression = "distal_regression",

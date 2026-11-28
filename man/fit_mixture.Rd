@@ -55,7 +55,9 @@ fit_mixture(
   factors = NULL,
   intercepts_equal = TRUE,
   factor_variances_equal = TRUE,
-  loadings_equal = TRUE
+  loadings_equal = TRUE,
+  located = FALSE,
+  class_scores = NULL
 )
 }
 \arguments{
@@ -938,6 +940,38 @@ intercepts, which class holds its factor means at zero is part of the
 model rather than a labelling (each class's means differ from the
 reference's along its own loadings), so the reference stays the class
 the search found it in and \code{print()} names it.}
+
+\item{located}{Logical. \code{TRUE} fits a located (ordered) latent class
+model: the classes sit at fixed scores on one latent dimension, and each
+indicator has one intercept and one slope on that score instead of a
+free profile per class (McCutcheon 2002; Formann 1992; Heinen 1996). A
+binary item's log-odds of a 1 is \code{a + b * score}; an ordinal item's
+log-odds of each category against the one below is \code{a_c + b * score}
+(one slope per item); a categorical item's log-odds of each category
+against the first is \code{a_c + b_c * score}; a continuous item's class mean
+is \code{a + b * score}, with one residual variance per item. Classes are
+numbered by their score, lowest first. With the same number of classes
+the unrestricted model contains the located one, so the two are compared
+by a likelihood-ratio test: \code{\link{types_or_continuum}} does it.
+With two classes and one slope per item the two are the same model.
+The model's \code{constraints} table names \code{parameter = "intercept"} or
+\code{"slope"} and \code{item} (and \code{category} for a polytomous item's
+intercepts), with a \code{value} to fix or a \code{label} to hold equal: rows
+sharing a slope label give a one-parameter (Rasch-type) model, and in a
+two-class model with scores -1 and 1 a binary item's intercept fixed at
+0 makes its two error rates equal.}
+
+\item{class_scores}{With \code{located = TRUE}, the class scores: \code{NULL} (the
+default) spaces them equally on [-1, 1] (-1, 0, 1 for three classes),
+or give one number per class. Fit statistics do not depend on the
+choice of equally spaced scores; intercepts and slopes do.
+\code{"estimated"} (three or more classes) estimates where the classes sit:
+the lowest and highest stay at -1 and 1, which only fixes where the
+dimension starts and how long it is, and the others are free between
+them (a semi-parametric latent trait model; Lindsay, Clogg & Grego
+1991; Heinen 1996). Each estimated score adds one parameter. A class
+that answers every item the same way can drift towards an end, its
+slopes growing; such a fit approaches its maximum without reaching it.}
 }
 \value{
 A fitted \code{mixture_model} object.

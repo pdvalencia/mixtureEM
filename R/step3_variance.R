@@ -572,9 +572,10 @@ NULL
 # corrected variance. The Psi unit that packing divides by is read from the
 # state an unpack starts from, which here is always the fitted step 1.
 # Categorical items with residual associations (`cat_assoc`) take the same
-# route: each linked set's loglinear terms are already unconstrained there.
+# route: each linked set's loglinear terms are already unconstrained there,
+# and so do located classes (R/located.R): intercepts, slopes, log sds.
 .step1_growth_families <- c("structured_normal", "lcga", "binary_growth",
-                            "cat_assoc")
+                            "cat_assoc", "located")
 
 # Pack an emission (measurement model) — NULL when the family is unsupported.
 .step1_pack_mm <- function(mm) {
