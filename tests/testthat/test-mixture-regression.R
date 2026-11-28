@@ -1,0 +1,145 @@
+# fit_mixture_regression() (R/mixture_regression.R): mixture regression on
+# long data. Oracles: stats::glm() at one class, flexmix's mixture of linear
+# regressions, the package's own self-consistency (missing outcome rows and
+# dropped rows give one fit; the finish's scores are derivatives of the
+# objective it climbs).
+
+.mr_q <- function(e) suppressMessages(suppressWarnings(e))
+.mr_off <- list(latent = 0, categorical = 0, poisson = 0, variances = 0)
+
+.mr_long <- function(n = 200, T = 4, seed = 1) {
+  set.seed(seed)
+  d <- data.frame(id = rep(seq_len(n), each = T), age = rep(seq_len(T) - 1, n),
+                  w = rnorm(n * T))
+  z <- rnorm(n)
+  cl <- ifelse(runif(n) < plogis(0.3 + 0.8 * z), 1L, 2L)
+  d$z <- z[d$id]
+  k <- cl[d$id]
+  d$y <- c(0, 2)[k] + c(0.4, -0.3)[k] * d$age + 0.5 * d$w + rnorm(n * T, 0, c(1, 0.6)[k])
+  d$b <- rbinom(n * T, 1, plogis(c(-1, 1)[k] + c(0.3, -0.4)[k] * d$age))
+  d$u <- rpois(n * T, exp(c(0.2, 1.1)[k] + 0.1 * d$age))
+  d
+}
+
+test_that("one class is the generalised linear model", {
+  d <- .mr_long()
+  for (f in list(list("y", "gaussian"), list("b", "binomial"), list("u", "poisson"))) {
+    out <- stats::setNames(list(list(family = f[[2]], by_class = ~ age + w)), f[[1]])
+    fit <- .mr_q(fit_mixture_regression(d, out, n_classes = 1, id = "id", n_init = 1,
+                                        bayes_constants = .mr_off, n_cores = 1))
+    g <- stats::glm(stats::reformulate(c("age", "w"), f[[1]]), data = d,
+                    family = f[[2]])
+    b <- fit$mm$parameters$out[[f[[1]]]]$beta[1, ]
+    expect_equal(unname(b), unname(stats::coef(g)), tolerance = 1e-6, label = f[[2]])
+    # glm's gaussian log-likelihood uses the ML variance, as the mixture does
+    expect_equal(fit$metrics$ll, as.numeric(stats::logLik(g)), tolerance = 1e-6,
+                 label = f[[2]])
+    se <- measurement_estimates(fit, se = "hessian")
+    se <- se$se[se$parameter == "coefficient"]
+    expect_equal(se, unname(sqrt(diag(stats::vcov(g)))),
+                 tolerance = if (f[[2]] == "gaussian") 2e-2 else 1e-4, label = f[[2]])
+  }
+})
+
+test_that("a two-class mixture of linear regressions matches flexmix", {
+  skip_if_not_installed("flexmix")
+  set.seed(3)
+  n <- 400
+  x <- rnorm(n)
+  cl <- sample(1:2, n, TRUE)
+  d <- data.frame(x = x, y = c(1, -1)[cl] + c(2, -1)[cl] * x + rnorm(n, 0, 0.5))
+  fit <- .mr_q(fit_mixture_regression(d, list(y = list(family = "gaussian",
+    by_class = ~ x)), n_classes = 2, n_init = 10, random_state = 1,
+    bayes_constants = .mr_off, n_cores = 1))
+  fm <- flexmix::flexmix(y ~ x, data = d, k = 2,
+                         control = list(tolerance = 1e-12, iter.max = 2000),
+                         cluster = ifelse(fit$log_resp[, 1] > log(0.5), 1L, 2L))
+  # flexmix's Gaussian standard deviation divides by the residual degrees of
+  # freedom, not the class's weight, so its fit is not the maximum and sits
+  # slightly below it; the coefficients agree closely.
+  expect_gte(fit$metrics$ll, fm@logLik - 1e-8)
+  expect_lt(fit$metrics$ll - fm@logLik, 0.01)
+  b <- fit$mm$parameters$out$y$beta
+  pf <- flexmix::parameters(fm)
+  expect_equal(unname(b), unname(t(pf[c("coef.(Intercept)", "coef.x"), ])),
+               tolerance = 1e-3)
+})
+
+test_that("a missing outcome value drops that value only", {
+  d <- .mr_long(n = 150)
+  set.seed(5)
+  d$y[sample(nrow(d), 60)] <- NA
+  out <- list(y = list(family = "gaussian", by_class = ~ age, shared = ~ w),
+              b = list(family = "binomial", by_class = ~ age))
+  f1 <- .mr_q(fit_mixture_regression(d, out, n_classes = 2, id = "id", n_init = 5,
+                                     random_state = 2, n_cores = 1))
+  # The same likelihood from the outcomes on separate rows: y's rows and b's
+  # rows stacked, each carrying NA for the other outcome.
+  d2 <- rbind(transform(d, b = NA), transform(d, y = NA))
+  d2 <- d2[order(d2$id), ]
+  f2 <- .mr_q(fit_mixture_regression(d2, out, n_classes = 2, id = "id", n_init = 5,
+                                     random_state = 2, n_cores = 1))
+  expect_equal(f1$metrics$ll, f2$metrics$ll, tolerance = 1e-8)
+  expect_equal(f1$metrics$n_params, 2 * 2 + 1 + 2 + 2 * 2 + 1)
+  # A row with a missing predictor is dropped with a message.
+  d3 <- d; d3$age[1:3] <- NA
+  expect_message(fit_mixture_regression(d3, out, n_classes = 2, id = "id",
+                                        n_init = 1, n_cores = 1),
+                 "3 row\\(s\\) dropped")
+})
+
+test_that("the finish's scores are derivatives of the case log-likelihood", {
+  d <- .mr_long(n = 120)
+  d$y[c(2, 9, 30)] <- NA
+  d$y2 <- d$y + rnorm(nrow(d))
+  fit <- .mr_q(fit_mixture_regression(d, list(
+    y = list(family = "gaussian", by_class = ~ age, shared = ~ w),
+    b = list(family = "binomial", by_class = ~ age),
+    u = list(family = "poisson", by_class = ~ 1, shared = ~ age),
+    y2 = list(family = "gaussian", by_class = ~ 1, variance = "shared")),
+    n_classes = 2, id = "id", predictors = ~ z, n_init = 3, random_state = 1,
+    n_cores = 1))
+  pr <- .qn_mixture_problem(fit, fit$data, fit$Y)
+  expect_false(is.null(pr))
+  set.seed(11)
+  for (par in list(pr$par, pr$par + rnorm(length(pr$par), sd = 0.05))) {
+    an <- .qn_mixture_scores(pr$unpack(par), pr$lay, fit$data, pr$Yp)
+    expect_false(is.null(an))
+    fd <- .qn_fd_scores(pr$case_ll, par, seq_along(par))
+    expect_lt(max(abs(an$S - fd)), 1e-5)
+  }
+  # The fit reproduces its own log-likelihood from the packed point.
+  expect_equal(sum(pr$case_ll(pr$par)), fit$metrics$ll, tolerance = 1e-8)
+})
+
+test_that("inputs are checked with one-line messages", {
+  d <- .mr_long(n = 50)
+  expect_error(fit_mixture_regression(d, list(y = list(family = "gamma")), id = "id"),
+               "`family` must be one of")
+  expect_error(fit_mixture_regression(d, list(y = list(family = "binomial")), id = "id"),
+               "needs 0/1")
+  expect_error(fit_mixture_regression(d, list(y = list(family = "gaussian",
+    by_class = ~ age, shared = ~ age)), id = "id"), "in both")
+  expect_error(fit_mixture_regression(d, list(y = list(family = "gaussian")),
+                                      id = "id", predictors = ~ age),
+               "same on all of a person's rows")
+  expect_error(fit_mixture_regression(d, list(y = list(family = "gaussian",
+    by_clas = ~ age)), id = "id"), "unknown entry")
+  expect_error(fit_mixture_regression(d, list(nope = list(family = "gaussian")),
+                                      id = "id"), "not found")
+})
+
+test_that("print, summary and the follow-up steps work on the fit", {
+  d <- .mr_long(n = 100)
+  fit <- .mr_q(fit_mixture_regression(d, list(y = list(family = "gaussian",
+    by_class = ~ age)), n_classes = 2, id = "id", n_init = 3, random_state = 1,
+    n_cores = 1))
+  expect_output(print(fit), "Mixture regression: 2 classes, 100 people, 400 rows")
+  expect_s3_class(measurement_summary(fit), "data.frame")
+  expect_error(plot(fit), "not available yet")
+  expect_length(class_assignments(fit), 100)
+  P <- d[!duplicated(d$id), ]
+  f2 <- .mr_q(add_covariates(fit, P["z"]))
+  expect_output(print(f2), "step-3 model added")
+  expect_equal(f2$step1_metrics$ll, fit$metrics$ll)
+})

@@ -1,0 +1,880 @@
+# Mixture regression on long data: latent classes of people that differ in
+# how predictors relate to one or more outcomes, with any number of rows per
+# person (repeated measures, person-period rows, individually varying ages).
+#
+# The emission (`mixreg`) sees one row of `X` per person -- the person's index
+# -- and keeps the long rows itself. Within a class, a person's rows and
+# outcomes are independent given the predictors, so a person's class-specific
+# log-likelihood is the sum of the row log-densities of every observed outcome
+# value. Each outcome is a generalised linear model whose coefficients are
+# either class-specific (`by_class`) or shared by all classes (`shared`).
+
+# ------------------------------------------------------------------------------
+# User-facing function
+# ------------------------------------------------------------------------------
+
+#' Fit a Mixture Regression Model on Long Data
+#'
+#' @description
+#' Finds latent classes of people who differ in how predictors relate to an
+#' outcome: "for whom does the treatment work?", "which groups age along
+#' different curves?". Each person can contribute any number of rows (repeated
+#' measures, one row per period at risk, measurements at each person's own
+#' ages), and each row can carry its own predictor values. Several outcomes
+#' can be modelled at once on the same rows, each with its own family.
+#'
+#' @details
+#' **The model.** Every person belongs to one of `n_classes` unobserved
+#' classes. Within class \eqn{k}, each outcome follows a generalised linear
+#' model whose linear predictor is
+#' \deqn{\eta_{k} = x_{b}^\top \beta_{k} + x_{s}^\top \gamma,}
+#' where \eqn{x_b} are the terms of `by_class` (their coefficients differ
+#' between classes) and \eqn{x_s} the terms of `shared` (one coefficient for
+#' everyone). Given the class, a person's rows and outcomes are independent,
+#' so all the dependence between a person's rows is carried by the class
+#' (DeSarbo & Cron, 1988; Wedel & DeSarbo, 1995). Class membership can depend
+#' on person-level `predictors` through a multinomial logistic regression.
+#'
+#' **Specifying an outcome.** `outcomes` is a named list with one entry per
+#' outcome column of `data`. Each entry is a list with
+#' * `family`: `"gaussian"` (continuous), `"binomial"` (0/1) or `"poisson"`
+#'   (counts);
+#' * `by_class`: a one-sided formula of the terms whose effects differ between
+#'   classes. It includes a class-specific intercept unless written
+#'   `~ 0 + ...`. Default `~ 1`: the classes differ in level only;
+#' * `shared`: a one-sided formula of the terms whose effect is the same in
+#'   every class (default none);
+#' * `variance` (gaussian only): `"by_class"` (default), one residual
+#'   variance per class, or `"shared"`.
+#'
+#' Formula terms are ordinary R model terms, so `I(age^2)`, factors and
+#' `splines::bs(age, df = 4)` work as they do in [stats::glm()].
+#'
+#' **Two common recipes.** A discrete-time survival model with latent classes
+#' (Muthén & Masyn, 2005) is a `"binomial"` outcome on person-period rows: one
+#' row per period a person is at risk, the event indicator 0 until the period
+#' it happens (1), and no rows after it. Growth at individually varying ages
+#' is a `by_class` formula in age on rows that carry each person's own age.
+#'
+#' **Missing data.** A missing outcome value drops that value only; the
+#' person's other rows and outcomes stay. Rows with a missing predictor are
+#' dropped, and people with no observed outcome value at all are dropped, each
+#' with a count in a message. Class `predictors` and `weights` must be the
+#' same on all of a person's rows.
+#'
+#' **Priors.** As in [fit_mixture()], the default estimates are penalised by
+#' weak priors that keep a class from collapsing onto a single value
+#' (`bayes_constants`): a residual variance is kept away from zero
+#' (`variances`), a class-specific probability or rate is shrunk slightly
+#' towards the pooled one (`categorical` for binomial outcomes, `poisson` for
+#' counts), and class sizes away from zero (`latent`).
+#' `bayes_constants = list(latent = 0, categorical = 0, poisson = 0,
+#' variances = 0)` gives plain maximum likelihood.
+#'
+#' @param data A data frame in long format: one row per person and occasion.
+#' @param outcomes A named list, one entry per outcome column; see Details.
+#' @param n_classes Number of latent classes.
+#' @param id Name of the column identifying people. `NULL` means one row per
+#'   person.
+#' @param predictors Optional one-sided formula, or character vector of column
+#'   names, of person-level predictors of class membership.
+#' @param weights Optional name of a column of case weights (constant within
+#'   a person).
+#' @param n_init Number of random starts.
+#' @param max_iter Maximum EM iterations per start.
+#' @param random_state Seed for the random starts.
+#' @param bayes_constants Prior strengths; see Details and [fit_mixture()].
+#' @param n_cores Number of cores for the random starts.
+#' @param ... Further arguments passed to [fit_mixture()] (for example
+#'   `weight_type`, `strata`, `cluster`).
+#'
+#' @return A fitted model of class `c("mixture_regression", "mixture_model")`.
+#'   [measurement_estimates()] gives every coefficient with its standard
+#'   error; [class_sizes()], [class_assignments()], [add_outcome()] and
+#'   [add_covariates()] work as on any mixture model fit, with one row per
+#'   person.
+#'
+#' @references
+#' DeSarbo, W. S., & Cron, W. L. (1988). A maximum likelihood methodology for
+#' clusterwise linear regression. \emph{Journal of Classification}, \emph{5},
+#' 249-282. \doi{10.1007/BF01897167}
+#'
+#' Muthén, B., & Masyn, K. (2005). Discrete-time survival mixture analysis.
+#' \emph{Journal of Educational and Behavioral Statistics}, \emph{30}(1),
+#' 27-58. \doi{10.3102/10769986030001027}
+#'
+#' Wedel, M., & DeSarbo, W. S. (1995). A mixture likelihood approach for
+#' generalized linear models. \emph{Journal of Classification}, \emph{12},
+#' 21-55. \doi{10.1007/BF01202266}
+#'
+#' @examples
+#' set.seed(1)
+#' n <- 300
+#' d <- data.frame(id = rep(1:n, each = 4), age = rep(0:3, n))
+#' cl <- rep(sample(1:2, n, TRUE), each = 4)
+#' d$y <- c(0, 2)[cl] + c(0.2, -0.5)[cl] * d$age + rnorm(nrow(d), 0, 0.7)
+#' fit <- fit_mixture_regression(
+#'   d, id = "id", n_classes = 2, n_init = 5,
+#'   outcomes = list(y = list(family = "gaussian", by_class = ~ age)))
+#' fit
+#' measurement_estimates(fit)
+#' @export
+fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
+                                   predictors = NULL, weights = NULL,
+                                   n_init = 20, max_iter = 1000,
+                                   random_state = NULL,
+                                   bayes_constants = NULL,
+                                   n_cores = .default_n_cores(), ...) {
+  .refuse_wrapper_dots("fit_mixture_regression",
+                       names(match.call(expand.dots = FALSE)$...))
+  if (!is.data.frame(data))
+    stop("`data` must be a data frame in long format (one row per person ",
+         "and occasion).", call. = FALSE)
+  prep <- .mr_prepare(data, outcomes, id, predictors, weights)
+
+  fit <- fit_mixture(
+    indicators      = prep$X,
+    n_classes       = n_classes,
+    measurement     = "mixreg",
+    predictors      = prep$Z,
+    # Class predictors enter the model itself (one step), as a class
+    # regression in a mixture regression always has; the stepwise estimators
+    # are add_covariates() on a fit without them.
+    n_steps         = 1L,
+    weights         = prep$w,
+    n_init          = n_init,
+    max_iter        = max_iter,
+    random_state    = random_state,
+    bayes_constants = bayes_constants,
+    n_cores         = n_cores,
+    mr_spec         = prep$spec,
+    ...
+  )
+  fit$regression <- list(outcomes = names(prep$spec$out),
+                         families = vapply(prep$spec$out, `[[`, "", "family"),
+                         n_rows = prep$n_rows, n_persons = prep$n_persons,
+                         dropped = prep$dropped, id = id)
+  class(fit) <- c("mixture_regression", class(fit))
+  fit$call <- match.call()
+  ra <- .mr_runaway(fit$mm, exp(fit$log_resp))
+  fit$regression$runaway <- ra
+  if (nrow(ra))
+    warning(sprintf(paste0(
+      "Class %s's coefficients for `%s` are not all finite: the class's ",
+      "probability or rate is near 0 on most of its rows (for a hazard, no ",
+      "events in early periods). %d of them get no standard error; fewer ",
+      "classes or fewer terms usually removes this."),
+      ra$class[1], ra$outcome[1], ra$n_lost[1]), call. = FALSE)
+  fit
+}
+
+# ------------------------------------------------------------------------------
+# Input preparation
+# ------------------------------------------------------------------------------
+
+.mr_families <- c("gaussian", "binomial", "poisson")
+
+.mr_prepare <- function(data, outcomes, id, predictors, weights) {
+  if (!is.list(outcomes) || !length(outcomes) || is.null(names(outcomes)) ||
+      any(!nzchar(names(outcomes))))
+    stop("`outcomes` must be a named list, one entry per outcome column, e.g. ",
+         "list(y = list(family = \"gaussian\", by_class = ~ age)).",
+         call. = FALSE)
+  miss <- setdiff(names(outcomes), names(data))
+  if (length(miss))
+    stop(sprintf("Outcome column(s) not found in `data`: %s.",
+                 paste(miss, collapse = ", ")), call. = FALSE)
+  if (!is.null(id) && !(is.character(id) && length(id) == 1L && id %in% names(data)))
+    stop("`id` must be the name of the column identifying people.", call. = FALSE)
+
+  N0 <- nrow(data)
+  # Each outcome's design matrices, on every row; rows with a missing
+  # predictor in any outcome's formulas are dropped below.
+  specs <- lapply(names(outcomes), function(o) .mr_outcome_spec(o, outcomes[[o]], data))
+  names(specs) <- names(outcomes)
+  bad_x <- Reduce(`|`, lapply(specs, function(s) !s$x_ok))
+  pid_all <- if (is.null(id)) seq_len(N0) else match(data[[id]], unique(data[[id]]))
+  if (anyNA(pid_all))
+    stop("`id` has missing values.", call. = FALSE)
+  keep <- !bad_x
+  any_y <- Reduce(`|`, lapply(specs, function(s) !is.na(s$y)))
+  # A person with no observed outcome value contributes nothing.
+  has_y <- tapply(any_y & keep, pid_all, any)
+  keep <- keep & has_y[pid_all]
+  dropped <- c(rows_missing_predictor = sum(bad_x),
+               persons_no_outcome = sum(!has_y))
+
+  pid_kept <- pid_all[keep]
+  persons  <- unique(pid_kept)
+  pid      <- match(pid_kept, persons)
+  n        <- length(persons)
+  if (n < 2L) stop("Fewer than two people have observed outcomes.", call. = FALSE)
+  first <- match(seq_len(n), pid)       # each person's first kept row
+  dk <- data[keep, , drop = FALSE]
+
+  # Person-level class predictors and weights: one value per person.
+  person_col <- function(v, what) {
+    v <- v[keep]
+    vf <- v[first]
+    differs <- !is.na(v) & (is.na(vf[pid]) | v != vf[pid])
+    if (any(differs))
+      stop(sprintf(paste0("%s must be the same on all of a person's rows; ",
+                          "it varies within %d people."), what,
+                   length(unique(pid[differs]))), call. = FALSE)
+    vf
+  }
+  Z <- NULL
+  if (!is.null(predictors)) {
+    pn <- if (inherits(predictors, "formula")) all.vars(predictors) else predictors
+    if (!is.character(pn) || !all(pn %in% names(data)))
+      stop("`predictors` must be a one-sided formula or column names of `data`.",
+           call. = FALSE)
+    Z <- as.data.frame(lapply(stats::setNames(pn, pn), function(v)
+      person_col(data[[v]], sprintf("Class predictor `%s`", v))),
+      check.names = FALSE)
+    if (inherits(predictors, "formula")) {
+      mf <- stats::model.frame(predictors, Z, na.action = stats::na.pass)
+      Z  <- stats::model.matrix(predictors, mf)
+      Z  <- as.data.frame(Z[, colnames(Z) != "(Intercept)", drop = FALSE],
+                          check.names = FALSE)
+    }
+  }
+  w <- NULL
+  if (!is.null(weights)) {
+    if (!(is.character(weights) && length(weights) == 1L && weights %in% names(data)))
+      stop("`weights` must be the name of a column of case weights.", call. = FALSE)
+    w <- person_col(data[[weights]], "The weight")
+  }
+
+  out <- lapply(specs, function(s) {
+    s$y  <- s$y[keep]
+    s$Xb <- s$Xb[keep, , drop = FALSE]
+    s$Xs <- s$Xs[keep, , drop = FALSE]
+    s$obs <- !is.na(s$y)
+    s$x_ok <- NULL
+    s
+  })
+  if (any(dropped > 0))
+    message(sprintf(paste0("%d row(s) dropped for a missing predictor; ",
+                           "%d person(s) dropped with no observed outcome."),
+                    dropped[1], dropped[2]))
+  spec <- list(out = out, pid = pid, n_persons = n, n_rows = sum(keep))
+  X <- matrix(as.numeric(seq_len(n)), ncol = 1L, dimnames = list(NULL, "person"))
+  list(X = X, Z = Z, w = w, spec = spec, n_rows = sum(keep), n_persons = n,
+       dropped = dropped)
+}
+
+.mr_outcome_spec <- function(o, s, data) {
+  if (!is.list(s) || is.null(s$family))
+    stop(sprintf(paste0("Outcome `%s`: give a list with at least `family`, e.g. ",
+                        "list(family = \"gaussian\", by_class = ~ age)."), o),
+         call. = FALSE)
+  fam <- s$family
+  if (!(is.character(fam) && length(fam) == 1L && fam %in% .mr_families))
+    stop(sprintf("Outcome `%s`: `family` must be one of %s.", o,
+                 paste0("\"", .mr_families, "\"", collapse = ", ")), call. = FALSE)
+  extra <- setdiff(names(s), c("family", "by_class", "shared", "variance"))
+  if (length(extra))
+    stop(sprintf(paste0("Outcome `%s`: unknown entr%s %s; the entries are ",
+                        "family, by_class, shared and variance."), o,
+                 if (length(extra) > 1L) "ies" else "y",
+                 paste0("`", extra, "`", collapse = ", ")), call. = FALSE)
+  bc <- s$by_class %||% ~ 1
+  sh <- s$shared %||% ~ 0
+  for (f in list(bc, sh))
+    if (!inherits(f, "formula") || length(f) != 2L)
+      stop(sprintf("Outcome `%s`: `by_class` and `shared` must be one-sided formulas.", o),
+           call. = FALSE)
+  if (o %in% c(all.vars(bc), all.vars(sh)))
+    stop(sprintf("Outcome `%s` appears on the right-hand side of its own formula.", o),
+         call. = FALSE)
+  mm_of <- function(f) {
+    mf <- stats::model.frame(f, data, na.action = stats::na.pass)
+    stats::model.matrix(f, mf)
+  }
+  Xb <- mm_of(bc)
+  Xs <- mm_of(sh)
+  if ("(Intercept)" %in% colnames(Xb))
+    Xs <- Xs[, colnames(Xs) != "(Intercept)", drop = FALSE]
+  both <- intersect(colnames(Xb), colnames(Xs))
+  if (length(both))
+    stop(sprintf("Outcome `%s`: `%s` is in both `by_class` and `shared`.", o, both[1]),
+         call. = FALSE)
+  if (!ncol(Xb))
+    stop(sprintf(paste0("Outcome `%s` has no class-specific term, so the classes ",
+                        "would not differ on it. Keep the intercept in `by_class`."), o),
+         call. = FALSE)
+  y <- data[[o]]
+  if (is.logical(y)) y <- as.numeric(y)
+  if (!is.numeric(y))
+    stop(sprintf("Outcome `%s` must be numeric.", o), call. = FALSE)
+  yo <- y[!is.na(y)]
+  if (fam == "binomial" && !all(yo %in% c(0, 1)))
+    stop(sprintf("Outcome `%s`: family \"binomial\" needs 0/1 values.", o), call. = FALSE)
+  if (fam == "poisson" && any(yo < 0 | abs(yo - round(yo)) > 1e-8))
+    stop(sprintf("Outcome `%s`: family \"poisson\" needs non-negative whole numbers.", o),
+         call. = FALSE)
+  variance <- s$variance %||% "by_class"
+  if (!variance %in% c("by_class", "shared"))
+    stop(sprintf("Outcome `%s`: `variance` must be \"by_class\" or \"shared\".", o),
+         call. = FALSE)
+  x_ok <- stats::complete.cases(Xb) & stats::complete.cases(Xs)
+  list(family = fam, y = as.numeric(y), Xb = Xb, Xs = Xs,
+       var_shared = fam == "gaussian" && identical(variance, "shared"),
+       x_ok = x_ok)
+}
+
+# ------------------------------------------------------------------------------
+# The emission
+# ------------------------------------------------------------------------------
+
+#' Mixture Regression Emission
+#'
+#' The measurement model behind [fit_mixture_regression()]. Not normally
+#' called directly.
+#'
+#' @param n_components Number of classes.
+#' @param mr_spec The prepared long data (internal).
+#' @param ... Ignored.
+#' @return A list of class `c("mixreg", "emission")`.
+#' @keywords internal
+#' @export
+mixreg_model <- function(n_components, mr_spec, ...) {
+  # Pooled moments of each outcome, which the priors are centred on.
+  for (o in names(mr_spec$out)) {
+    s <- mr_spec$out[[o]]
+    yo <- s$y[s$obs]
+    mr_spec$out[[o]]$m  <- mean(yo)
+    mr_spec$out[[o]]$s2 <- mean((yo - mean(yo))^2)
+    mr_spec$out[[o]]$plan <- .mr_agg_plan(mr_spec$pid[s$obs], mr_spec$n_persons)
+  }
+  state <- list(n_components = n_components, spec = mr_spec,
+                # EM hands each start to the Newton-type finish after 50
+                # iterations; the scores are analytic (.qn_mixreg_scores()).
+                # On the weakly separated A41 set S6, 132 s -> 13 s at the
+                # same maximum and more starts replicated (RECORDS "0.8-A41
+                # slice 1").
+                em_finish_after = 50L,
+                # The two-stage search (every start 20 iterations, the best
+                # fifth, at least four, run on): on A41 sets S1-S6 the same
+                # maximum everywhere, S3 64 s -> 19 s and S6 31 s -> 10 s.
+                # SQUAREM was measured too and is off: it helped S1 and S4
+                # a little and cost 15% on the 50,000-person S7, where EM
+                # needs 14 iterations (RECORDS "0.8-A41 answer sheet and
+                # slice 1 graded").
+                em_stage1 = list(iter = 20L, frac = 0.2, min_keep = 4L),
+                parameters = list())
+  class(state) <- c("mixreg", "emission")
+  state
+}
+
+# A person-by-column matrix of sums over each person's rows.
+.mr_person_sum <- function(M, pid, n) {
+  out <- matrix(0, n, ncol(M))
+  s <- rowsum(M, pid, reorder = TRUE)
+  out[as.integer(rownames(s)), ] <- s
+  out
+}
+
+# The same sum through a plan built once per outcome: a person's rows are
+# numbered 1, 2, ... in order, and slot s holds every person's s-th row, so
+# the sum is one indexed addition per slot rather than a grouping pass. Five
+# times faster than rowsum() on 250,000 rows of five per person (A41 set S7:
+# 4 ms against 21 ms a call). A person with very many rows would make the
+# slots many, so past 64 slots the plan falls back to rowsum().
+.mr_agg_plan <- function(pid, n) {
+  slot <- stats::ave(pid, pid, FUN = seq_along)
+  if (!length(slot) || max(slot) > 64L) return(list(pid = pid, n = n))
+  list(n = n, slots = lapply(seq_len(max(slot)), function(j) {
+    r <- which(slot == j)
+    list(p = pid[r], r = r)
+  }))
+}
+.mr_agg <- function(M, plan) {
+  if (is.null(plan$slots)) return(.mr_person_sum(M, plan$pid, plan$n))
+  out <- matrix(0, plan$n, ncol(M))
+  for (sl in plan$slots)
+    out[sl$p, ] <- out[sl$p, ] + M[sl$r, , drop = FALSE]
+  out
+}
+
+.mr_eta <- function(s, par, k)
+  as.vector(s$Xb %*% par$beta[k, ]) +
+    (if (ncol(s$Xs)) as.vector(s$Xs %*% par$gamma) else 0)
+
+# Every class's linear predictor on the observed rows, N_obs x K, from one
+# matrix product per design.
+.mr_eta_obs <- function(s, par) {
+  E <- s$Xb[s$obs, , drop = FALSE] %*% t(par$beta)
+  if (ncol(s$Xs)) E <- E + as.vector(s$Xs[s$obs, , drop = FALSE] %*% par$gamma)
+  E
+}
+
+# Row log-densities of one outcome, observed rows only, N_obs x K.
+.mr_row_logdens <- function(s, par, K) {
+  y <- s$y[s$obs]
+  E <- .mr_eta_obs(s, par)
+  switch(s$family,
+    gaussian = {
+      v <- rep(par$sigma2, each = length(y))
+      -0.5 * (log(2 * pi * v) + (y - E)^2 / v)
+    },
+    binomial = y * E - .log1pexp(E),
+    poisson  = y * E - exp(E) - lgamma(y + 1))
+}
+
+.log1pexp <- function(x) {
+  out <- log1p(exp(pmin(x, 35)))
+  big <- x > 35
+  out[big] <- x[big]
+  out
+}
+
+#' @exportS3Method
+log_likelihood.mixreg <- function(model_state, X, ...) {
+  sp <- model_state$spec
+  K  <- model_state$n_components
+  L  <- matrix(0, sp$n_persons, K)
+  for (o in names(sp$out)) {
+    s <- sp$out[[o]]
+    if (!any(s$obs)) next
+    L <- L + .mr_agg(matrix(.mr_row_logdens(s, model_state$parameters$out[[o]], K),
+                            ncol = K), s$plan)
+  }
+  L[as.integer(X[, 1L]), , drop = FALSE]
+}
+
+#' @exportS3Method
+n_parameters.mixreg <- function(model_state) {
+  K <- model_state$n_components
+  sum(vapply(model_state$spec$out, function(s)
+    K * ncol(s$Xb) + ncol(s$Xs) +
+      (if (s$family == "gaussian") (if (s$var_shared) 1L else K) else 0L),
+    numeric(1)))
+}
+
+# Each class's prior pseudo-observation weight on every observed row of a
+# binomial or count outcome: alpha / (K U) of the pooled mean m, so that a
+# class gains alpha / K pseudo-cases in all (the latent class growth prior,
+# .lcga_prior_rows(), with the observed rows as the design points). A count's
+# weight is further divided by m (the gamma prior adding alpha / K events at
+# the pooled rate).
+.mr_prior_weight <- function(mm, s) {
+  a <- switch(s$family, binomial = .bayes_alpha(mm, "categorical"),
+              poisson = .bayes_alpha(mm, "poisson"), 0)
+  U <- sum(s$obs)
+  if (a <= 0 || U == 0L || (s$family == "poisson" && s$m <= 0)) return(0)
+  c0 <- a / (mm$n_components * U)
+  if (s$family == "poisson") c0 / s$m else c0
+}
+
+# The log-prior of the measurement part (class sizes are priced by the core).
+.mr_log_prior <- function(mm) {
+  K <- mm$n_components
+  val <- 0
+  for (o in names(mm$spec$out)) {
+    s <- mm$spec$out[[o]]
+    par <- mm$parameters$out[[o]]
+    if (s$family == "gaussian") {
+      a <- .bayes_alpha(mm, "variances")
+      if (a > 0) {
+        v <- rep_len(par$sigma2, K)
+        val <- val - 0.5 * (a / K) * sum(log(v) + s$s2 / v)
+      }
+      next
+    }
+    cp <- .mr_prior_weight(mm, s)
+    if (cp == 0) next
+    for (k in seq_len(K)) {
+      eta <- .mr_eta(s, par, k)[s$obs]
+      val <- val + cp * if (s$family == "binomial")
+        sum(s$m * eta - .log1pexp(eta)) else sum(s$m * eta - exp(eta))
+    }
+  }
+  val
+}
+
+#' @exportS3Method
+init_params.mixreg <- function(model_state, X, resp, random_state = NULL, ...) {
+  if (!is.null(random_state)) set.seed(random_state)
+  K  <- model_state$n_components
+  n  <- nrow(X)
+  sp <- model_state$spec
+  # Starting point for the M-step's Newton iterations: the pooled level on the
+  # link scale, nothing else.
+  model_state$parameters$out <- lapply(sp$out, function(s) {
+    link0 <- switch(s$family, gaussian = s$m,
+                    binomial = stats::qlogis(min(max(s$m, 0.01), 0.99)),
+                    poisson = log(max(s$m, 0.01)))
+    beta <- matrix(0, K, ncol(s$Xb), dimnames = list(NULL, colnames(s$Xb)))
+    if ("(Intercept)" %in% colnames(s$Xb)) beta[, "(Intercept)"] <- link0
+    list(beta = beta, gamma = stats::setNames(numeric(ncol(s$Xs)), colnames(s$Xs)),
+         sigma2 = if (s$family == "gaussian") rep(max(s$s2, 1e-6), K))
+  })
+  # A random hard partition of the people, then one M-step from it.
+  cl <- sample.int(K, n, replace = TRUE)
+  R  <- matrix(0, n, K)
+  R[cbind(seq_len(n), cl)] <- 1
+  model_state <- m_step(model_state, X, R)
+  model_state
+}
+
+#' @exportS3Method
+m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
+  sp <- model_state$spec
+  K  <- model_state$n_components
+  Rw <- if (is.null(weights)) resp else resp * weights
+  idx <- as.integer(X[, 1L])
+  Rp <- if (length(idx) == sp$n_persons && !is.unsorted(idx) && idx[1L] == 1L &&
+            idx[length(idx)] == sp$n_persons) Rw
+        else .mr_person_sum(Rw, idx, sp$n_persons)
+  for (o in names(sp$out))
+    model_state$parameters$out[[o]] <-
+      .mr_fit_outcome(model_state, sp$out[[o]], model_state$parameters$out[[o]],
+                      Rp[sp$pid, , drop = FALSE])
+  model_state
+}
+
+# One outcome's M-step: Newton on the class-weighted GLM with class-specific
+# and shared coefficients solved jointly, then the residual variances in
+# closed form. For a Gaussian outcome the coefficient step is exact at the
+# current variances (one weighted least-squares solve), so this is an ECM
+# step; for the binomial and Poisson outcomes Newton is iterated to
+# convergence.
+.mr_fit_outcome <- function(mm, s, par, Rr) {
+  K  <- mm$n_components
+  ob <- s$obs
+  y  <- s$y[ob]
+  Xb <- s$Xb[ob, , drop = FALSE]
+  Xs <- s$Xs[ob, , drop = FALSE]
+  R  <- Rr[ob, , drop = FALSE]
+  pb <- ncol(Xb); ps <- ncol(Xs)
+  cp <- .mr_prior_weight(mm, s)
+  gauss <- s$family == "gaussian"
+  theta <- c(as.vector(t(par$beta)), par$gamma)    # class blocks, then shared
+  ib <- function(k) (k - 1L) * pb + seq_len(pb)
+  is <- K * pb + seq_len(ps)
+
+  obj <- function(th) {
+    v <- 0
+    for (k in seq_len(K)) {
+      eta <- as.vector(Xb %*% th[ib(k)]) + if (ps) as.vector(Xs %*% th[is]) else 0
+      v <- v + switch(s$family,
+        gaussian = -0.5 * sum(R[, k] * (y - eta)^2) / par$sigma2[k],
+        binomial = sum(R[, k] * (y * eta - .log1pexp(eta))) +
+          cp * sum(s$m * eta - .log1pexp(eta)),
+        poisson  = sum(R[, k] * (y * eta - exp(eta))) +
+          cp * sum(s$m * eta - exp(eta)))
+    }
+    v
+  }
+  for (it in seq_len(if (gauss) 1L else 50L)) {
+    p <- length(theta)
+    g <- numeric(p); H <- matrix(0, p, p)
+    for (k in seq_len(K)) {
+      eta <- as.vector(Xb %*% theta[ib(k)]) + if (ps) as.vector(Xs %*% theta[is]) else 0
+      if (gauss) {
+        u <- R[, k] * (y - eta) / par$sigma2[k]
+        v <- R[, k] / par$sigma2[k]
+      } else {
+        mu <- if (s$family == "binomial") stats::plogis(eta) else exp(eta)
+        vm <- if (s$family == "binomial") mu * (1 - mu) else mu
+        u <- R[, k] * (y - mu) + cp * (s$m - mu)
+        v <- (R[, k] + cp) * vm
+      }
+      g[ib(k)] <- crossprod(Xb, u)
+      H[ib(k), ib(k)] <- crossprod(Xb, v * Xb)
+      if (ps) {
+        g[is] <- g[is] + crossprod(Xs, u)
+        Hbs <- crossprod(Xb, v * Xs)
+        H[ib(k), is] <- Hbs
+        H[is, ib(k)] <- t(Hbs)
+        H[is, is] <- H[is, is] + crossprod(Xs, v * Xs)
+      }
+    }
+    # A tiny ridge keeps an emptied class (no weight left) solvable; it moves
+    # nothing where the information is positive.
+    d <- tryCatch(solve(H + diag(1e-10 * max(1, max(abs(diag(H)))), p), g),
+                  error = function(e) NULL)
+    if (is.null(d) || any(!is.finite(d))) break
+    if (gauss) { theta <- theta + d; break }
+    f0 <- obj(theta); step <- 1
+    repeat {
+      cand <- theta + step * d
+      f1 <- obj(cand)
+      if (is.finite(f1) && f1 >= f0 - 1e-12) break
+      step <- step / 2
+      if (step < 1e-8) { cand <- theta; break }
+    }
+    theta <- cand
+    if (max(abs(step * d)) < 1e-9) break
+  }
+  par$beta[] <- matrix(theta[seq_len(K * pb)], K, pb, byrow = TRUE)
+  if (ps) par$gamma[] <- theta[is]
+
+  if (gauss) {
+    a  <- .bayes_alpha(mm, "variances")
+    rss <- nk <- numeric(K)
+    for (k in seq_len(K)) {
+      eta <- as.vector(Xb %*% par$beta[k, ]) + if (ps) as.vector(Xs %*% par$gamma) else 0
+      rss[k] <- sum(R[, k] * (y - eta)^2)
+      nk[k]  <- sum(R[, k])
+    }
+    v <- if (s$var_shared) rep((sum(rss) + a * s$s2) / (sum(nk) + a), K)
+         else (rss + (a / K) * s$s2) / (nk + a / K)
+    par$sigma2 <- pmax(v, 1e-10 * max(s$s2, 1e-12))
+  }
+  par
+}
+
+# Class re-ordering (sort_model_classes()).
+.mr_permute <- function(mm, ord) {
+  for (o in names(mm$parameters$out)) {
+    p <- mm$parameters$out[[o]]
+    p$beta <- p$beta[ord, , drop = FALSE]
+    if (!is.null(p$sigma2)) p$sigma2 <- p$sigma2[ord]
+    mm$parameters$out[[o]] <- p
+  }
+  mm
+}
+
+# ------------------------------------------------------------------------------
+# Packing for the Newton-type finish and the standard errors
+# ------------------------------------------------------------------------------
+# Per outcome: the class-specific coefficients (class fastest), the shared
+# coefficients, then the residual standard deviations as logs (one per class,
+# or one when shared).
+
+.qn_pack_mixreg <- function(ms) {
+  parts <- list()
+  for (o in names(ms$spec$out)) {
+    s <- ms$spec$out[[o]]; p <- ms$parameters$out[[o]]
+    parts <- c(parts, list(.qn_part(as.vector(p$beta), "free")))
+    if (ncol(s$Xs)) parts <- c(parts, list(.qn_part(p$gamma, "free")))
+    if (s$family == "gaussian")
+      parts <- c(parts, list(.qn_part(0.5 * log(if (s$var_shared) p$sigma2[1L]
+                                                else p$sigma2), "scale")))
+  }
+  .qn_join(parts)
+}
+
+.qn_unpack_mixreg <- function(ms, par) {
+  K <- ms$n_components
+  pos <- 0L
+  take <- function(n) { v <- par[pos + seq_len(n)]; pos <<- pos + n; v }
+  for (o in names(ms$spec$out)) {
+    s <- ms$spec$out[[o]]; p <- ms$parameters$out[[o]]
+    p$beta[] <- take(length(p$beta))
+    if (ncol(s$Xs)) p$gamma[] <- take(ncol(s$Xs))
+    if (s$family == "gaussian")
+      p$sigma2 <- rep_len(exp(2 * take(if (s$var_shared) 1L else K)), K)
+    ms$parameters$out[[o]] <- p
+  }
+  ms
+}
+
+# Case scores in the packing's order: for each coordinate, the posterior-
+# weighted sum over the person's rows of the row score in each class.
+.qn_mixreg_scores <- function(ms, X, R) {
+  sp <- ms$spec
+  K  <- ms$n_components
+  idx <- as.integer(X[, 1L])
+  cols <- list()
+  for (o in names(sp$out)) {
+    s <- sp$out[[o]]; p <- ms$parameters$out[[o]]
+    ob <- s$obs
+    y <- s$y[ob]; Xb <- s$Xb[ob, , drop = FALSE]; Xs <- s$Xs[ob, , drop = FALSE]
+    pb <- ncol(Xb); ps <- ncol(Xs); g <- s$family == "gaussian"
+    # Every class's row scores side by side, summed per person in one pass:
+    # class k's block is [u_k Xb, u_k Xs, variance term].
+    wd <- pb + ps + g
+    M <- matrix(0, length(y), K * wd)
+    for (k in seq_len(K)) {
+      eta <- as.vector(Xb %*% p$beta[k, ]) +
+        if (ps) as.vector(Xs %*% p$gamma) else 0
+      u <- switch(s$family, gaussian = (y - eta) / p$sigma2[k],
+                  binomial = y - stats::plogis(eta), poisson = y - exp(eta))
+      c0 <- (k - 1L) * wd
+      M[, c0 + seq_len(pb)] <- u * Xb
+      if (ps) M[, c0 + pb + seq_len(ps)] <- u * Xs
+      if (g) M[, c0 + wd] <- (y - eta)^2 / p$sigma2[k] - 1
+    }
+    A <- .mr_agg(M, s$plan)[idx, , drop = FALSE]
+    # beta packed as.vector(K x pb): class fastest within each term
+    B <- matrix(0, length(idx), K * pb)
+    for (j in seq_len(pb)) for (k in seq_len(K))
+      B[, (j - 1L) * K + k] <- R[, k] * A[, (k - 1L) * wd + j]
+    cols <- c(cols, list(B))
+    if (ps) {
+      Ss <- 0
+      for (k in seq_len(K))
+        Ss <- Ss + R[, k] * A[, (k - 1L) * wd + pb + seq_len(ps), drop = FALSE]
+      cols <- c(cols, list(Ss))
+    }
+    if (g) {
+      Sv <- R * A[, (seq_len(K) - 1L) * wd + wd, drop = FALSE]
+      cols <- c(cols, list(if (s$var_shared) matrix(rowSums(Sv)) else Sv))
+    }
+  }
+  do.call(cbind, cols)
+}
+
+# A class whose binomial or count coefficients have no finite maximum: the
+# class puts its probability (or rate) at 0 on most of its rows -- a hazard
+# class with no events in the early periods -- so the coefficients run off
+# along a direction the data cannot pin down. Detected on the class's own
+# information for that outcome, X' diag(r mu (1 - mu)) X (r mu for a count),
+# scaled to a unit diagonal: a runaway class has a smallest eigenvalue near
+# 1e-9, a well-estimated one far above 1e-6 even with correlated terms
+# (A41 stress set S3: 6e-9 against 0.30). Returns one row per flagged
+# (outcome, class), with `n_lost`, the number of such directions.
+.mr_runaway <- function(mm, R) {
+  sp <- mm$spec
+  K <- mm$n_components
+  out <- data.frame(outcome = character(), class = integer(), n_lost = integer())
+  Rr <- R[sp$pid, , drop = FALSE]
+  for (o in names(sp$out)) {
+    s <- sp$out[[o]]
+    if (s$family == "gaussian") next
+    p <- mm$parameters$out[[o]]
+    Xb <- s$Xb[s$obs, , drop = FALSE]
+    for (k in seq_len(K)) {
+      eta <- .mr_eta(s, p, k)[s$obs]
+      mu <- if (s$family == "binomial") stats::plogis(eta) else exp(eta)
+      v <- Rr[s$obs, k] * (if (s$family == "binomial") mu * (1 - mu) else mu)
+      I <- crossprod(Xb, v * Xb)
+      d <- sqrt(diag(I))
+      nd <- if (any(!is.finite(d) | d <= 0)) ncol(Xb) else
+        sum(eigen(I / outer(d, d), symmetric = TRUE, only.values = TRUE)$values < 1e-6)
+      if (nd > 0L) out[nrow(out) + 1L, ] <- list(o, k, nd)
+    }
+  }
+  out
+}
+
+# The same, as a mask over the finish's packed coordinates (.qn_pack_mixreg()
+# order): the last `n_lost` of a flagged class's class-specific coefficients
+# for that outcome are held where the fit stopped and get no standard error,
+# the rule latent class growth uses (.lcga_runaway()). Holding the whole
+# block instead also holds the directions the data do identify (a hazard
+# class's late periods), and the other classes' standard errors then come
+# out too small: on S3, 0.19 against 0.25-0.26 for the intercept.
+.mr_runaway_mask <- function(pr, fit) {
+  out <- rep(FALSE, length(pr$par))
+  mm <- pr$unpack(pr$par)$mm
+  if (!inherits(mm, "mixreg") || is.null(fit$log_resp)) return(out)
+  ra <- .mr_runaway(mm, exp(fit$log_resp))
+  if (!nrow(ra)) return(out)
+  K <- mm$n_components
+  pos <- 0L
+  for (o in names(mm$spec$out)) {
+    s <- mm$spec$out[[o]]
+    pb <- ncol(s$Xb)
+    for (r in which(ra$outcome == o)) {
+      j <- seq.int(pb - ra$n_lost[r] + 1L, pb)
+      out[pr$lay$idx$mm[pos + (j - 1L) * K + ra$class[r]]] <- TRUE
+    }
+    pos <- pos + K * pb + ncol(s$Xs) +
+      (if (s$family == "gaussian") (if (s$var_shared) 1L else K) else 0L)
+  }
+  out
+}
+
+# ------------------------------------------------------------------------------
+# Reporting
+# ------------------------------------------------------------------------------
+
+# Every reported parameter, in one table: coefficients per class (a shared
+# coefficient repeated across the classes), residual variances, then the class
+# sizes as logits and a one-step class regression.
+.mr_reported <- function(fit, st, logits) {
+  mm <- st$mm
+  K  <- fit$n_components
+  rows <- list()
+  for (o in names(mm$spec$out)) {
+    s <- mm$spec$out[[o]]; p <- mm$parameters$out[[o]]
+    B <- p$beta
+    rows[[length(rows) + 1L]] <- data.frame(
+      parameter = "coefficient", item = paste0(o, ": ", rep(colnames(s$Xb), each = K)),
+      class = rep(seq_len(K), ncol(B)), estimate = as.vector(B),
+      stringsAsFactors = FALSE)
+    if (ncol(s$Xs))
+      rows[[length(rows) + 1L]] <- data.frame(
+        parameter = "coefficient", item = paste0(o, ": ", rep(colnames(s$Xs), each = K)),
+        class = rep(seq_len(K), ncol(s$Xs)), estimate = rep(p$gamma, each = K),
+        stringsAsFactors = FALSE)
+    if (s$family == "gaussian")
+      rows[[length(rows) + 1L]] <- data.frame(
+        parameter = "residual_variance", item = o, class = seq_len(K),
+        estimate = p$sigma2, stringsAsFactors = FALSE)
+  }
+  tab <- do.call(rbind, rows)
+  if (logits && K > 1L) {
+    w <- pmax(st$weights, 1e-300)
+    tab <- rbind(tab, data.frame(parameter = "class_logit",
+                                 item = sprintf("log(p%d/p%d)", seq_len(K - 1L), K),
+                                 class = seq_len(K - 1L),
+                                 estimate = log(w[-K] / w[K]),
+                                 stringsAsFactors = FALSE))
+  }
+  rbind(tab, .gmm_outcome_rows(fit, st))
+}
+
+.mr_estimates <- function(fit, se) {
+  se <- .route_design_se(se, .fit_has_design(fit))
+  v <- .reported_vcov(fit, .mr_reported, "mixture regression",
+                      drop_walls = TRUE, prior = TRUE)
+  V <- v[[se]]
+  out <- v$table
+  est <- out$estimate
+  s <- if (is.null(V)) rep(NA_real_, length(est)) else sqrt(pmax(diag(V), 0))
+  s[!is.na(s) & s < 1e-12 * pmax(1, abs(est))] <- NA_real_
+  out$se <- s
+  out$z <- est / s
+  out$p_value <- 2 * stats::pnorm(-abs(out$z))
+  rownames(out) <- NULL
+  attr(out, "vcov") <- V
+  out
+}
+
+#' @export
+print.mixture_regression <- function(x, ...) {
+  K <- x$n_components
+  r <- x$regression
+  cat(sprintf("Mixture regression: %d classes, %d people, %d rows\n", K,
+              r$n_persons, r$n_rows))
+  cat(sprintf("Outcomes: %s\n", paste(sprintf("%s (%s)", r$outcomes, r$families),
+                                       collapse = ", ")))
+  # After add_covariates()/add_outcome() the fit's metrics are the step-3
+  # model's; the mixture regression's own are kept as step 1's.
+  m <- x$step1_metrics %||% x$metrics
+  cat(sprintf("Log-likelihood %.3f, %d parameters, BIC %.2f\n",
+              m$ll, as.integer(m$n_params), m$bic))
+  cat("Class sizes:", paste(sprintf("%.3f", x$weights), collapse = " "), "\n\n")
+  for (o in names(x$mm$spec$out)) {
+    s <- x$mm$spec$out[[o]]; p <- x$mm$parameters$out[[o]]
+    B <- t(p$beta)
+    if (ncol(s$Xs)) B <- rbind(B, matrix(p$gamma, ncol(s$Xs), K,
+                                         dimnames = list(paste(colnames(s$Xs), "(shared)"), NULL)))
+    if (s$family == "gaussian") B <- rbind(B, `residual variance` = p$sigma2)
+    colnames(B) <- paste0("class ", seq_len(K))
+    cat(sprintf("%s (%s%s):\n", o, s$family,
+                switch(s$family, binomial = ", log-odds", poisson = ", log rate", "")))
+    print(round(B, 4))
+    cat("\n")
+  }
+  cat("Standard errors: measurement_estimates(fit).\n")
+  if (!is.null(x$sm) && !identical(as.integer(x$n_steps), 1L))
+    cat("The step-3 model added on the classes: summary(fit).\n")
+  invisible(x)
+}
+
+#' @export
+measurement_summary.mixture_regression <- function(object, ...)
+  measurement_estimates(object, ...)
+
+#' @export
+plot.mixture_regression <- function(x, ...)
+  stop(paste0("Plots of a mixture regression's class curves are not available ",
+              "yet. measurement_estimates(fit) gives each class's coefficients ",
+              "with standard errors."), call. = FALSE)

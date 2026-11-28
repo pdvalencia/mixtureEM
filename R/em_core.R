@@ -423,9 +423,9 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                          "gaussian_diag", "gaussian_diag_nan",
                          "gaussian_unit", "gaussian_unit_nan",
                          "structured_normal", "lcga", "binary_growth",
-                         "cat_assoc", "located")
+                         "cat_assoc", "located", "mixreg")
 .em_prior_flat_only <- c("structured_normal", "lcga", "binary_growth",
-                         "cat_assoc", "located")
+                         "cat_assoc", "located", "mixreg")
 
 # The marginals every measurement prior is centred on. They are functions of the
 # data and the case weights and never of the parameters, so they are computed
@@ -942,6 +942,9 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   if (inherits(mm, "lta_frozen")) return(mm$prior)
   if (inherits(mm, "nested")) return(.em_nested_family_log_prior(mm, X, K, wt))
   if (inherits(mm, "blocks")) return(.em_blocks_family_log_prior(mm, X, K, wt))
+  # Mixture regression (R/mixture_regression.R) prices its own priors from
+  # the long rows it carries, centred on moments fixed when it was built.
+  if (inherits(mm, "mixreg")) return(.mr_log_prior(mm))
 
   fam <- class(mm)[1]
   if (!fam %in% .em_prior_supported) return(NA_real_)

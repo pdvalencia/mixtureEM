@@ -276,6 +276,54 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   w   <- if (is.null(pr$w)) rep(1, n) else pr$w
   idx <- seq_len(p)
 
+  # The covariance pieces in the packed coordinates are kept for the last
+  # point asked about, so the second request for the same fit -- a one-step
+  # class regression's standard errors are built while fitting, and
+  # measurement_estimates() asks for the whole set again -- costs one
+  # E-step instead of 2p score passes (A41 set S7: 6.3 s a request). The key
+  # is everything the pieces depend on, the log-likelihood at the point
+  # included, so a different fit never matches.
+  # A FIML one-step problem (R/fiml_predictors.R) has no case
+  # log-likelihood to key on and is not kept.
+  key <- if (!is.function(pr$case_ll)) NULL else
+    list(par = par, kind = pr$kind, w = w, prior = prior,
+              drop = drop_walls, fiml = fiml, mm = class(st$mm),
+              sm = class(st$sm), n = n, ll = sum(w * pr$case_ll(par)),
+              design = isTRUE(fit$has_survey_design), strata = fit$strata,
+              cluster = fit$cluster)
+  pc <- if (!is.null(key) && identical(.rv_cache$key, key)) .rv_cache$val else {
+    v <- .reported_vcov_core(fit, st, pr, par, p, n, w, idx, fiml, prior,
+                             drop_walls, what)
+    .rv_cache$key <- key
+    .rv_cache$val <- v
+    v
+  }
+  h <- pc$h; Hi <- pc$Hi; Bi <- pc$Bi; meat <- pc$meat
+
+  logits <- !is.null(pr$lay$idx$weights)
+  rep_at <- function(x) reported(fit, pr$unpack(x), logits)$estimate
+  tab <- reported(fit, pr$unpack(par), logits)
+  J <- vapply(idx, function(j) {
+    a <- par; a[j] <- a[j] + h[j]
+    b <- par; b[j] <- b[j] - h[j]
+    (rep_at(a) - rep_at(b)) / (2 * h[j])
+  }, numeric(nrow(tab)))
+  J <- matrix(J, nrow(tab))
+  map <- function(V) if (is.null(V)) NULL else J %*% V %*% t(J)
+
+  list(table   = tab,
+       hessian = map(Hi),
+       opg     = map(Bi),
+       robust  = if (is.null(Hi)) NULL else map(Hi %*% meat %*% Hi))
+}
+
+.rv_cache <- new.env(parent = emptyenv())
+
+# The packed-coordinate covariance pieces of .reported_vcov(): the step sizes
+# `h`, the inverse information `Hi`, the inverse outer-product `Bi` and the
+# sandwich's meat.
+.reported_vcov_core <- function(fit, st, pr, par, p, n, w, idx, fiml, prior,
+                                drop_walls, what) {
   h <- 1e-4 * pmax(1, abs(par))
   # A growth mixture with nothing estimated alongside has its scores and
   # observed information in closed form (.qn_sn_hessian(), R/qn_scores.R), one
@@ -384,7 +432,8 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # flat along it, so leaving it in makes the whole information singular and
   # takes every other standard error down with it. It gets a zero row and
   # column, i.e. no sampling variance.
-  keep <- if (drop_walls) !.qn_wall_hit(par, pr$kind) & !.lcga_runaway(pr, sum(w))
+  keep <- if (drop_walls) !.qn_wall_hit(par, pr$kind) & !.lcga_runaway(pr, sum(w)) &
+            !.mr_runaway_mask(pr, fit)
           else rep(TRUE, p)
   # Judged and inverted on a unit diagonal and scaled back, so that whether
   # the information counts as singular does not depend on a covariate's units
@@ -408,21 +457,7 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
       "reported as NA. A class with almost no cases, or a variance at the ",
       "edge of what the model allows, is the usual reason."), call. = FALSE)
 
-  logits <- !is.null(pr$lay$idx$weights)
-  rep_at <- function(x) reported(fit, pr$unpack(x), logits)$estimate
-  tab <- reported(fit, pr$unpack(par), logits)
-  J <- vapply(idx, function(j) {
-    a <- par; a[j] <- a[j] + h[j]
-    b <- par; b[j] <- b[j] - h[j]
-    (rep_at(a) - rep_at(b)) / (2 * h[j])
-  }, numeric(nrow(tab)))
-  J <- matrix(J, nrow(tab))
-  map <- function(V) if (is.null(V)) NULL else J %*% V %*% t(J)
-
-  list(table   = tab,
-       hessian = map(Hi),
-       opg     = map(Bi),
-       robust  = if (is.null(Hi)) NULL else map(Hi %*% meat %*% Hi))
+  list(h = h, Hi = Hi, Bi = Bi, meat = meat)
 }
 
 # The log-prior's curvature at `par` by central differences of its analytic

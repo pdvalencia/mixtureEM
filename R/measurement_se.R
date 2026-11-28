@@ -117,6 +117,8 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   se <- match.arg(se)
   if (inherits(fit, "lta_model"))
     return(.lta_measurement_estimates(fit, se))
+  if (inherits(fit, "mixture_regression"))
+    return(.mr_estimates(fit, se))
   if (inherits(fit, c("gmm", "lcga")))
     stop("This is a growth model; its parameters and standard errors are ",
          "reported by growth_estimates().", call. = FALSE)

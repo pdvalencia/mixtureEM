@@ -1259,10 +1259,11 @@ NULL
 .warn_step1_unavailable <- function(mm, reported = "the step-3 sandwich",
                                      instead = "robust") {
   warning(sprintf(paste(
-    "The corrected standard errors are not available for a `%s` measurement",
+    "The corrected standard errors are not available for a %s measurement",
     "model: the covariate standard errors reported are %s, which omits the",
     "uncertainty in step 1's estimates and so is too narrow when the classes",
     "are poorly separated. Set `se = \"%s\"` to request that estimator",
     "explicitly. See ?covariate_se."),
-    class(mm)[1], reported, instead), call. = FALSE)
+    if (inherits(mm, "mixreg")) "mixture regression" else
+      sprintf("`%s`", class(mm)[1]), reported, instead), call. = FALSE)
 }

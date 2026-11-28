@@ -131,6 +131,11 @@ build_emission <- function(descriptor, n_components = 2, ...) {
     } else if (descriptor == "lcga") {
       return(.construct_emission(lcga_model, args_list))
 
+      # Mixture regression on long data (R/mixture_regression.R); the long
+      # rows arrive as `mr_spec` from fit_mixture_regression().
+    } else if (descriptor == "mixreg") {
+      return(.construct_emission(mixreg_model, args_list))
+
       # ------------------------------------------------------------------
       # Growth mixture model: one continuous outcome at T occasions, each
       # class following its own polynomial in time, with cases varying about

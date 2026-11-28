@@ -59,6 +59,9 @@
   # Located classes (R/located.R), in .qn_pack_located()'s order.
   if (fam == "located")
     return(list(S = .loc_scores(emis, X, R), item = NA_integer_, part = "p"))
+  # Mixture regression (R/mixture_regression.R), in .qn_pack_mixreg()'s order.
+  if (fam == "mixreg")
+    return(list(S = .qn_mixreg_scores(emis, X, R), item = NA_integer_, part = "p"))
   if (fam == "lcga")
     return(if (identical(emis$fam$name, "zip"))
       list(S = .qn_lcga_zip_scores(emis, X, R), item = NA_integer_, part = "p"))

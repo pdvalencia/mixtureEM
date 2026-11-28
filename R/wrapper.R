@@ -28,6 +28,10 @@ sort_model_classes <- function(model_state) {
   model_state$weights <- model_state$weights[new_order]
 
   # --- Sort flat measurement model parameters ---
+  # Mixture regression keeps one coefficient set per outcome
+  # (R/mixture_regression.R).
+  if (inherits(model_state$mm, "mixreg"))
+    model_state$mm <- .mr_permute(model_state$mm, new_order)
   # Linked categorical items (R/categorical_associations.R).
   if (inherits(model_state$mm, "cat_assoc"))
     model_state$mm <- .ca_reorder(model_state$mm, new_order)

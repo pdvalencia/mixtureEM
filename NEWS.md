@@ -1,5 +1,30 @@
 # mixtureEM (development version)
 
+## Mixture regression on long data
+
+* `fit_mixture_regression()` finds latent classes of people who differ in
+  how predictors relate to an outcome ("for whom does the treatment
+  work?"). Data are long: one row per person and occasion, any number of
+  rows per person, each row with its own predictor values, so person-period
+  data and measurements at each person's own ages fit directly. Each
+  outcome is a named entry of `outcomes` with a `family` (`"gaussian"`,
+  `"binomial"` or `"poisson"`), a `by_class` formula (effects that differ
+  between classes, class-specific intercept included) and an optional
+  `shared` formula (effects equal in every class); several outcomes can be
+  modelled on the same rows. Class membership can depend on person-level
+  `predictors`, estimated in the same model. A missing outcome value drops
+  that value only. A discrete-time survival model with latent classes is a
+  binomial outcome on the rows at risk.
+* `measurement_estimates()` reports every coefficient, residual variance
+  and class-regression coefficient with its standard error. When a class's
+  probability or rate sits near 0 on most of its rows, the coefficients
+  that have no finite value are reported without a standard error, with a
+  warning, and the rest keep theirs. `add_covariates()`, `add_outcome()`,
+  `class_assignments()` and `class_sizes()` work on the fit as on any
+  mixture model, one row per person.
+* Asking for a model's standard errors a second time at the same estimates
+  reuses the first computation. No number changes.
+
 ## Types or a continuum? Located latent classes
 
 * `fit_mixture(located = TRUE)` fits a located (ordered) latent class

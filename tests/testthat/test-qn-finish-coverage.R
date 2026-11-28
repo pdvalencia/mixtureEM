@@ -93,6 +93,17 @@
     list(fit = .cov_q(fit_lcga(Y, times = 4, n_classes = 2, family = "binomial",
                                n_init = 2, random_state = 1)))
   },
+  mixreg            = function() {
+    set.seed(8); d <- data.frame(id = rep(1:120, each = 3), x = rnorm(360))
+    k <- rep(sample(1:2, 120, TRUE), each = 3)
+    d$y <- c(0, 2)[k] + c(1, -1)[k] * d$x + rnorm(360, 0, .5)
+    d$b <- rbinom(360, 1, plogis(c(-1, 1)[k]))
+    d$y[c(4, 20)] <- NA
+    list(fit = .cov_q(fit_mixture_regression(d, list(
+      y = list(family = "gaussian", by_class = ~ x),
+      b = list(family = "binomial", by_class = ~ 1, shared = ~ x)),
+      n_classes = 2, id = "id", n_init = 2, random_state = 1, n_cores = 1)))
+  },
   structured_normal = function() {
     set.seed(6); Y <- outer(rnorm(200, rep(c(0, 3), each = 100)), 0:3 * .5, "+") +
       matrix(rnorm(800, sd = .5), 200)
@@ -179,7 +190,7 @@
   zip = "zip", zip_nan = "zip_nan", negbin = "negbin", negbin_nan = "negbin_nan",
   ordinal = "lta:ordinal", ordinal_nan = "lta:ordinal",
   time_blocks = "lta:time_blocks", group_blocks = "group_blocks",
-  lcga = "lcga", cat_assoc = "cat_assoc", located = "located",
+  lcga = "lcga", cat_assoc = "cat_assoc", located = "located", mixreg = "mixreg",
   structured_normal = "structured_normal",
   gmm = "structured_normal", binary_growth = "binary_growth",
   covariate = "covariate", predict_class = "covariate",
