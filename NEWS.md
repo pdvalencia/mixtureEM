@@ -15,6 +15,17 @@
   `predictors`, estimated in the same model. A missing outcome value drops
   that value only. A discrete-time survival model with latent classes is a
   binomial outcome on the rows at risk.
+* Four more outcome families. `"nominal"` fits unordered categories, each
+  category's log-odds against the first with its own coefficients.
+  `"ordinal"` fits ordered categories by the cumulative (proportional-odds)
+  logit, one slope per term and a threshold between each pair of
+  neighbouring categories; `"ordinal_adjacent"` fits them by the
+  adjacent-category logit, where each slope moves the log-odds of every
+  category against the one below it. For both ordinal families the
+  intercept becomes the thresholds (or steps), class-specific when it is in
+  `by_class`. `"negbin"` fits counts whose variance exceeds their mean, with
+  the overdispersion by class or shared (`dispersion =`). Categorical
+  outcomes accept whole-number codes or a factor.
 * `measurement_estimates()` reports every coefficient, residual variance
   and class-regression coefficient with its standard error. When a class's
   probability or rate sits near 0 on most of its rows, the coefficients

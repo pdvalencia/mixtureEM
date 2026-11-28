@@ -78,15 +78,25 @@ on person-level \code{predictors} through a multinomial logistic regression.
 \strong{Specifying an outcome.} \code{outcomes} is a named list with one entry per
 outcome column of \code{data}. Each entry is a list with
 \itemize{
-\item \code{family}: \code{"gaussian"} (continuous), \code{"binomial"} (0/1) or \code{"poisson"}
-(counts);
+\item \code{family}: \code{"gaussian"} (continuous), \code{"binomial"} (0/1), \code{"poisson"}
+or \code{"negbin"} (counts; the negative binomial lets the variance exceed the
+mean), \code{"nominal"} (unordered categories; each category's log-odds
+against the first has its own coefficients), \code{"ordinal"} (ordered
+categories, cumulative logit: \eqn{P(y \le j) = \mathrm{logit}^{-1}(\tau_j
+  - \eta)}, one slope per term and \eqn{J - 1} thresholds) or
+\code{"ordinal_adjacent"} (ordered categories, adjacent-category logit:
+\eqn{\log P(y = j + 1) / P(y = j) = \alpha_j + \eta}). For the two
+ordinal families the intercept becomes the thresholds (or steps), class
+specific when it is in \code{by_class};
 \item \code{by_class}: a one-sided formula of the terms whose effects differ between
 classes. It includes a class-specific intercept unless written
 \code{~ 0 + ...}. Default \code{~ 1}: the classes differ in level only;
 \item \code{shared}: a one-sided formula of the terms whose effect is the same in
 every class (default none);
 \item \code{variance} (gaussian only): \code{"by_class"} (default), one residual
-variance per class, or \code{"shared"}.
+variance per class, or \code{"shared"};
+\item \code{dispersion} (negbin only): \code{"by_class"} (default) or \code{"shared"}, the
+overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2}.
 }
 
 Formula terms are ordinary R model terms, so \code{I(age^2)}, factors and
@@ -108,8 +118,8 @@ same on all of a person's rows.
 weak priors that keep a class from collapsing onto a single value
 (\code{bayes_constants}): a residual variance is kept away from zero
 (\code{variances}), a class-specific probability or rate is shrunk slightly
-towards the pooled one (\code{categorical} for binomial outcomes, \code{poisson} for
-counts), and class sizes away from zero (\code{latent}).
+towards the pooled one (\code{categorical} for binary and categorical
+outcomes, \code{poisson} for counts), and class sizes away from zero (\code{latent}).
 \code{bayes_constants = list(latent = 0, categorical = 0, poisson = 0, variances = 0)} gives plain maximum likelihood.
 }
 \examples{

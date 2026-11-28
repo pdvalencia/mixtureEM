@@ -174,3 +174,78 @@ test_that("a Gaussian outcome's per-person moments give the row-wise fit", {
   expect_equal(.qn_mixreg_scores(a$mm, a$data, R), .qn_mixreg_scores(mb, a$data, R),
                tolerance = 1e-10)
 })
+
+# Categorical and overdispersed outcomes on the .mr_long() rows.
+.mr_long_cat <- function(n = 150, seed = 2) {
+  d <- .mr_long(n = n, seed = seed)
+  set.seed(seed + 10)
+  k <- ifelse(d$b == 1, 1, 0) + 1
+  d$o <- cut(d$y + rnorm(nrow(d)), c(-Inf, 0, 1.5, 3, Inf), labels = FALSE)
+  d$v <- stats::rnbinom(nrow(d), size = 2, mu = exp(0.5 + 0.2 * d$age))
+  d
+}
+
+test_that("one class of the new families is the single-group model", {
+  skip_if_not_installed("MASS")
+  d <- .mr_long_cat()
+  one <- function(out) .mr_q(fit_mixture_regression(d, out, n_classes = 1, id = "id",
+    n_init = 1, bayes_constants = .mr_off, n_cores = 1))
+  # cumulative logit = proportional odds, logit P(y <= j) = zeta_j - x'b
+  f <- one(list(o = list(family = "ordinal", by_class = ~ age + w)))
+  po <- MASS::polr(factor(o) ~ age + w, data = d, method = "logistic",
+                   control = list(reltol = 1e-14, maxit = 1000))
+  p <- f$mm$parameters$out$o$beta[1, ]
+  expect_equal(unname(p[1:3]), unname(po$zeta), tolerance = 1e-5)
+  expect_equal(unname(p[4:5]), unname(stats::coef(po)), tolerance = 1e-5)
+  expect_equal(f$metrics$ll, as.numeric(stats::logLik(po)), tolerance = 1e-7)
+  # negative binomial: alpha = 1 / theta
+  f <- one(list(v = list(family = "negbin", by_class = ~ age)))
+  nb <- MASS::glm.nb(v ~ age, data = d)
+  expect_equal(unname(f$mm$parameters$out$v$beta[1, ]), unname(stats::coef(nb)),
+               tolerance = 1e-5)
+  expect_equal(f$mm$parameters$out$v$alpha, 1 / nb$theta, tolerance = 1e-4)
+  expect_equal(f$metrics$ll, as.numeric(stats::logLik(nb)), tolerance = 1e-7)
+  # nominal: multinomial logit against the first category
+  skip_if_not_installed("nnet")
+  f <- one(list(o = list(family = "nominal", by_class = ~ age)))
+  mn <- nnet::multinom(factor(o) ~ age, data = d, trace = FALSE, reltol = 1e-12,
+                       maxit = 1000)
+  expect_equal(f$metrics$ll, as.numeric(stats::logLik(mn)), tolerance = 1e-6)
+  b <- f$mm$parameters$out$o$beta[1, ]
+  expect_equal(unname(b), as.vector(t(stats::coef(mn))), tolerance = 1e-3)
+})
+
+test_that("two categories reduce every categorical family to the binary model", {
+  d <- .mr_long_cat()
+  fit_one <- function(fam) .mr_q(fit_mixture_regression(d, stats::setNames(list(
+    list(family = fam, by_class = ~ age)), "b"), n_classes = 2, id = "id",
+    n_init = 4, random_state = 3, bayes_constants = .mr_off, n_cores = 1))
+  ll <- vapply(c("binomial", "nominal", "ordinal", "ordinal_adjacent"),
+               function(f) fit_one(f)$metrics$ll, numeric(1))
+  expect_equal(unname(ll[-1]), rep(unname(ll[1]), 3), tolerance = 1e-8)
+})
+
+test_that("the new families' scores are derivatives of the case log-likelihood", {
+  d <- .mr_long_cat(n = 100)
+  d$o[c(3, 8, 40)] <- NA
+  d$o2 <- d$o
+  fit <- .mr_q(fit_mixture_regression(d, list(
+    o = list(family = "ordinal", by_class = ~ age, shared = ~ w),
+    o2 = list(family = "ordinal_adjacent", by_class = ~ 0 + age, shared = ~ 1),
+    b = list(family = "nominal", by_class = ~ age),
+    v = list(family = "negbin", by_class = ~ age)),
+    n_classes = 2, id = "id", predictors = ~ z, n_init = 2, random_state = 1,
+    n_cores = 1))
+  expect_output(print(fit), "cumulative logit")
+  pr <- .qn_mixture_problem(fit, fit$data, fit$Y)
+  set.seed(12)
+  for (par in list(pr$par, pr$par + rnorm(length(pr$par), sd = 0.03))) {
+    an <- .qn_mixture_scores(pr$unpack(par), pr$lay, fit$data, pr$Yp)
+    fd <- .qn_fd_scores(pr$case_ll, par, seq_along(par))
+    expect_lt(max(abs(an$S - fd)), 1e-5)
+  }
+  expect_equal(sum(pr$case_ll(pr$par)), fit$metrics$ll, tolerance = 1e-8)
+  e <- measurement_estimates(fit)
+  expect_true(all(c("o: threshold 1", "o2: step 1", "b: age [1]") %in% e$item))
+  expect_equal(sum(e$parameter == "dispersion"), 2L)
+})

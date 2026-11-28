@@ -37,15 +37,25 @@
 #'
 #' **Specifying an outcome.** `outcomes` is a named list with one entry per
 #' outcome column of `data`. Each entry is a list with
-#' * `family`: `"gaussian"` (continuous), `"binomial"` (0/1) or `"poisson"`
-#'   (counts);
+#' * `family`: `"gaussian"` (continuous), `"binomial"` (0/1), `"poisson"`
+#'   or `"negbin"` (counts; the negative binomial lets the variance exceed the
+#'   mean), `"nominal"` (unordered categories; each category's log-odds
+#'   against the first has its own coefficients), `"ordinal"` (ordered
+#'   categories, cumulative logit: \eqn{P(y \le j) = \mathrm{logit}^{-1}(\tau_j
+#'   - \eta)}, one slope per term and \eqn{J - 1} thresholds) or
+#'   `"ordinal_adjacent"` (ordered categories, adjacent-category logit:
+#'   \eqn{\log P(y = j + 1) / P(y = j) = \alpha_j + \eta}). For the two
+#'   ordinal families the intercept becomes the thresholds (or steps), class
+#'   specific when it is in `by_class`;
 #' * `by_class`: a one-sided formula of the terms whose effects differ between
 #'   classes. It includes a class-specific intercept unless written
 #'   `~ 0 + ...`. Default `~ 1`: the classes differ in level only;
 #' * `shared`: a one-sided formula of the terms whose effect is the same in
 #'   every class (default none);
 #' * `variance` (gaussian only): `"by_class"` (default), one residual
-#'   variance per class, or `"shared"`.
+#'   variance per class, or `"shared"`;
+#' * `dispersion` (negbin only): `"by_class"` (default) or `"shared"`, the
+#'   overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2}.
 #'
 #' Formula terms are ordinary R model terms, so `I(age^2)`, factors and
 #' `splines::bs(age, df = 4)` work as they do in [stats::glm()].
@@ -66,8 +76,8 @@
 #' weak priors that keep a class from collapsing onto a single value
 #' (`bayes_constants`): a residual variance is kept away from zero
 #' (`variances`), a class-specific probability or rate is shrunk slightly
-#' towards the pooled one (`categorical` for binomial outcomes, `poisson` for
-#' counts), and class sizes away from zero (`latent`).
+#' towards the pooled one (`categorical` for binary and categorical
+#' outcomes, `poisson` for counts), and class sizes away from zero (`latent`).
 #' `bayes_constants = list(latent = 0, categorical = 0, poisson = 0,
 #' variances = 0)` gives plain maximum likelihood.
 #'
@@ -172,7 +182,8 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
 # Input preparation
 # ------------------------------------------------------------------------------
 
-.mr_families <- c("gaussian", "binomial", "poisson")
+.mr_families <- c("gaussian", "binomial", "poisson", "negbin", "nominal",
+                  "ordinal", "ordinal_adjacent")
 
 .mr_prepare <- function(data, outcomes, id, predictors, weights) {
   if (!is.list(outcomes) || !length(outcomes) || is.null(names(outcomes)) ||
@@ -273,10 +284,11 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
   if (!(is.character(fam) && length(fam) == 1L && fam %in% .mr_families))
     stop(sprintf("Outcome `%s`: `family` must be one of %s.", o,
                  paste0("\"", .mr_families, "\"", collapse = ", ")), call. = FALSE)
-  extra <- setdiff(names(s), c("family", "by_class", "shared", "variance"))
+  extra <- setdiff(names(s), c("family", "by_class", "shared", "variance",
+                               "dispersion"))
   if (length(extra))
     stop(sprintf(paste0("Outcome `%s`: unknown entr%s %s; the entries are ",
-                        "family, by_class, shared and variance."), o,
+                        "family, by_class, shared, variance and dispersion."), o,
                  if (length(extra) > 1L) "ies" else "y",
                  paste0("`", extra, "`", collapse = ", ")), call. = FALSE)
   bc <- s$by_class %||% ~ 1
@@ -306,21 +318,52 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
          call. = FALSE)
   y <- data[[o]]
   if (is.logical(y)) y <- as.numeric(y)
+  catf <- fam %in% c("nominal", "ordinal", "ordinal_adjacent")
+  levels <- labels <- NULL
+  if (catf && (is.factor(y) || is.character(y))) {
+    f <- if (is.factor(y)) y else factor(y)
+    levels <- levels(f)[levels(f) %in% as.character(f)]
+    y <- match(as.character(f), levels)
+    labels <- levels
+    levels <- seq_along(levels)
+  }
   if (!is.numeric(y))
     stop(sprintf("Outcome `%s` must be numeric.", o), call. = FALSE)
   yo <- y[!is.na(y)]
+  if (catf) {
+    if (is.null(levels)) {
+      if (any(abs(yo - round(yo)) > 1e-8))
+        stop(sprintf(paste0("Outcome `%s`: family \"%s\" needs whole-number ",
+                            "category codes or a factor."), o, fam), call. = FALSE)
+      levels <- sort(unique(yo))
+    }
+    if (length(levels) < 2L)
+      stop(sprintf("Outcome `%s` has fewer than two observed categories.", o),
+           call. = FALSE)
+  }
   if (fam == "binomial" && !all(yo %in% c(0, 1)))
     stop(sprintf("Outcome `%s`: family \"binomial\" needs 0/1 values.", o), call. = FALSE)
-  if (fam == "poisson" && any(yo < 0 | abs(yo - round(yo)) > 1e-8))
-    stop(sprintf("Outcome `%s`: family \"poisson\" needs non-negative whole numbers.", o),
+  if (fam %in% c("poisson", "negbin") && any(yo < 0 | abs(yo - round(yo)) > 1e-8))
+    stop(sprintf("Outcome `%s`: family \"%s\" needs non-negative whole numbers.", o, fam),
          call. = FALSE)
   variance <- s$variance %||% "by_class"
   if (!variance %in% c("by_class", "shared"))
     stop(sprintf("Outcome `%s`: `variance` must be \"by_class\" or \"shared\".", o),
          call. = FALSE)
+  dispersion <- s$dispersion %||% "by_class"
+  if (!dispersion %in% c("by_class", "shared"))
+    stop(sprintf("Outcome `%s`: `dispersion` must be \"by_class\" or \"shared\".", o),
+         call. = FALSE)
+  if (fam %in% c("ordinal", "ordinal_adjacent") &&
+      !"(Intercept)" %in% c(colnames(Xb), colnames(Xs)))
+    stop(sprintf(paste0("Outcome `%s`: an ordinal outcome needs an intercept ",
+                        "(its thresholds) in `by_class` or `shared`."), o),
+         call. = FALSE)
   x_ok <- stats::complete.cases(Xb) & stats::complete.cases(Xs)
-  list(family = fam, y = as.numeric(y), Xb = Xb, Xs = Xs,
+  list(family = fam, y = as.numeric(y), Xb = Xb, Xs = Xs, levels = levels,
+       labels = labels,
        var_shared = fam == "gaussian" && identical(variance, "shared"),
+       disp_shared = fam == "negbin" && identical(dispersion, "shared"),
        x_ok = x_ok)
 }
 
@@ -347,6 +390,15 @@ mixreg_model <- function(n_components, mr_spec, ...) {
     mr_spec$out[[o]]$m  <- mean(yo)
     mr_spec$out[[o]]$s2 <- mean((yo - mean(yo))^2)
     mr_spec$out[[o]]$plan <- .mr_agg_plan(mr_spec$pid[s$obs], mr_spec$n_persons)
+    if (s$family %in% .mr_cat_families) {
+      mr_spec$out[[o]] <- .mr_cat_layout(mr_spec$out[[o]])
+      # pooled category shares, which the prior and the starts are centred on
+      mr_spec$out[[o]]$m <- tabulate(mr_spec$out[[o]]$yi, mr_spec$out[[o]]$J) /
+        length(yo)
+    } else {
+      mr_spec$out[[o]]$bnames <- colnames(s$Xb)
+      mr_spec$out[[o]]$gnames <- colnames(s$Xs)
+    }
     if (s$family == "gaussian")
       mr_spec$out[[o]]$mom <- .mr_moments(mr_spec$out[[o]], mr_spec$n_persons)
   }
@@ -542,7 +594,9 @@ mixreg_model <- function(n_components, mr_spec, ...) {
       -0.5 * (log(2 * pi * v) + (y - E)^2 / v)
     },
     binomial = y * E - .log1pexp(E),
-    poisson  = y * E - exp(E) - lgamma(y + 1))
+    poisson  = y * E - exp(E) - lgamma(y + 1),
+    negbin   = vapply(seq_len(K), function(k)
+      .nb_log_dens(y, exp(E[, k]), par$alpha[k]), numeric(length(y))))
 }
 
 .log1pexp <- function(x) {
@@ -562,19 +616,26 @@ log_likelihood.mixreg <- function(model_state, X, ...) {
     if (!any(s$obs)) next
     L <- L + if (!is.null(s$mom))
       .mr_mom_logdens(s$mom, model_state$parameters$out[[o]]) else
+      if (s$family %in% .mr_cat_families)
+      .mr_agg(.mr_cat_logdens(s, model_state$parameters$out[[o]], K), s$plan) else
       .mr_agg(matrix(.mr_row_logdens(s, model_state$parameters$out[[o]], K),
                      ncol = K), s$plan)
   }
   L[as.integer(X[, 1L]), , drop = FALSE]
 }
 
+# The residual variances (gaussian) or dispersions (negbin) an outcome has.
+.mr_n_extra <- function(s, K)
+  switch(s$family,
+         gaussian = if (s$var_shared) 1L else K,
+         negbin   = if (s$disp_shared) 1L else K,
+         0L)
+
 #' @exportS3Method
 n_parameters.mixreg <- function(model_state) {
   K <- model_state$n_components
   sum(vapply(model_state$spec$out, function(s)
-    K * ncol(s$Xb) + ncol(s$Xs) +
-      (if (s$family == "gaussian") (if (s$var_shared) 1L else K) else 0L),
-    numeric(1)))
+    K * length(s$bnames) + length(s$gnames) + .mr_n_extra(s, K), numeric(1)))
 }
 
 # Each class's prior pseudo-observation weight on every observed row of a
@@ -584,12 +645,13 @@ n_parameters.mixreg <- function(model_state) {
 # weight is further divided by m (the gamma prior adding alpha / K events at
 # the pooled rate).
 .mr_prior_weight <- function(mm, s) {
-  a <- switch(s$family, binomial = .bayes_alpha(mm, "categorical"),
-              poisson = .bayes_alpha(mm, "poisson"), 0)
+  cnt <- s$family %in% c("poisson", "negbin")
+  a <- if (s$family == "gaussian") 0 else if (cnt) .bayes_alpha(mm, "poisson")
+       else .bayes_alpha(mm, "categorical")
   U <- sum(s$obs)
-  if (a <= 0 || U == 0L || (s$family == "poisson" && s$m <= 0)) return(0)
+  if (a <= 0 || U == 0L || (cnt && s$m[1L] <= 0)) return(0)
   c0 <- a / (mm$n_components * U)
-  if (s$family == "poisson") c0 / s$m else c0
+  if (cnt) c0 / s$m else c0
 }
 
 # The log-prior of the measurement part (class sizes are priced by the core).
@@ -609,6 +671,12 @@ n_parameters.mixreg <- function(model_state) {
     }
     cp <- .mr_prior_weight(mm, s)
     if (cp == 0) next
+    if (s$family %in% .mr_cat_families) {
+      for (k in seq_len(K))
+        val <- val + cp * sum(.mr_cat_prior_eval(s$family, .mr_cat_E(s, par, k),
+                                                 s$m, 0L)$ll)
+      next
+    }
     for (k in seq_len(K)) {
       eta <- .mr_eta(s, par, k)[s$obs]
       val <- val + cp * if (s$family == "binomial")
@@ -627,13 +695,17 @@ init_params.mixreg <- function(model_state, X, resp, random_state = NULL, ...) {
   # Starting point for the M-step's Newton iterations: the pooled level on the
   # link scale, nothing else.
   model_state$parameters$out <- lapply(sp$out, function(s) {
-    link0 <- switch(s$family, gaussian = s$m,
+    if (s$family %in% .mr_cat_families) return(.mr_cat_start(s, K))
+    link0 <- switch(s$family, gaussian = s$m, negbin = log(max(s$m, 0.01)),
                     binomial = stats::qlogis(min(max(s$m, 0.01), 0.99)),
                     poisson = log(max(s$m, 0.01)))
     beta <- matrix(0, K, ncol(s$Xb), dimnames = list(NULL, colnames(s$Xb)))
     if ("(Intercept)" %in% colnames(s$Xb)) beta[, "(Intercept)"] <- link0
     list(beta = beta, gamma = stats::setNames(numeric(ncol(s$Xs)), colnames(s$Xs)),
-         sigma2 = if (s$family == "gaussian") rep(max(s$s2, 1e-6), K))
+         sigma2 = if (s$family == "gaussian") rep(max(s$s2, 1e-6), K),
+         # moment start for the dispersion: Var = m + alpha m^2
+         alpha = if (s$family == "negbin")
+           rep(min(max((s$s2 - s$m) / max(s$m, 0.01)^2, 0.05), 10), K))
   })
   # A random hard partition of the people, then one M-step from it.
   cl <- sample.int(K, n, replace = TRUE)
@@ -655,6 +727,9 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
   for (o in names(sp$out))
     model_state$parameters$out[[o]] <- if (!is.null(sp$out[[o]]$mom))
       .mr_fit_gauss_mom(model_state, sp$out[[o]], model_state$parameters$out[[o]], Rp) else
+      if (sp$out[[o]]$family %in% .mr_cat_families)
+      .mr_fit_cat(model_state, sp$out[[o]], model_state$parameters$out[[o]],
+                  Rp[sp$pid, , drop = FALSE]) else
       .mr_fit_outcome(model_state, sp$out[[o]], model_state$parameters$out[[o]],
                       Rp[sp$pid, , drop = FALSE])
   model_state
@@ -689,7 +764,13 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
         binomial = sum(R[, k] * (y * eta - .log1pexp(eta))) +
           cp * sum(s$m * eta - .log1pexp(eta)),
         poisson  = sum(R[, k] * (y * eta - exp(eta))) +
-          cp * sum(s$m * eta - exp(eta)))
+          cp * sum(s$m * eta - exp(eta)),
+        negbin   = {
+          a <- par$alpha[k]
+          sum(R[, k] * (if (a > 1e-12) y * eta - (y + 1 / a) * log1p(a * exp(eta))
+                        else y * eta - exp(eta))) +
+            cp * sum(s$m * eta - exp(eta))
+        })
     }
     v
   }
@@ -704,8 +785,14 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
       } else {
         mu <- if (s$family == "binomial") stats::plogis(eta) else exp(eta)
         vm <- if (s$family == "binomial") mu * (1 - mu) else mu
-        u <- R[, k] * (y - mu) + cp * (s$m - mu)
-        v <- (R[, k] + cp) * vm
+        if (s$family == "negbin") {
+          dn <- 1 + par$alpha[k] * mu
+          u <- R[, k] * (y - mu) / dn + cp * (s$m - mu)
+          v <- R[, k] * mu / dn + cp * mu
+        } else {
+          u <- R[, k] * (y - mu) + cp * (s$m - mu)
+          v <- (R[, k] + cp) * vm
+        }
       }
       g[ib(k)] <- crossprod(Xb, u)
       H[ib(k), ib(k)] <- crossprod(Xb, v * Xb)
@@ -749,6 +836,15 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
          else (rss + (a / K) * s$s2) / (nk + a / K)
     par$sigma2 <- pmax(v, 1e-10 * max(s$s2, 1e-12))
   }
+  if (s$family == "negbin") {
+    # the dispersion by a one-dimensional search at the new rates
+    Mu <- vapply(seq_len(K), function(k) exp(as.vector(Xb %*% par$beta[k, ]) +
+      if (ps) as.vector(Xs %*% par$gamma) else 0), numeric(length(y)))
+    Mu <- matrix(Mu, ncol = K)
+    par$alpha <- if (s$disp_shared)
+      rep(.nb_alpha_fit(rep(y, K), as.vector(Mu), as.vector(R)), K)
+    else vapply(seq_len(K), function(k) .nb_alpha_fit(y, Mu[, k], R[, k]), numeric(1))
+  }
   par
 }
 
@@ -758,6 +854,7 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
     p <- mm$parameters$out[[o]]
     p$beta <- p$beta[ord, , drop = FALSE]
     if (!is.null(p$sigma2)) p$sigma2 <- p$sigma2[ord]
+    if (!is.null(p$alpha)) p$alpha <- p$alpha[ord]
     mm$parameters$out[[o]] <- p
   }
   mm
@@ -768,17 +865,22 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
 # ------------------------------------------------------------------------------
 # Per outcome: the class-specific coefficients (class fastest), the shared
 # coefficients, then the residual standard deviations as logs (one per class,
-# or one when shared).
+# or one when shared), or a negative binomial's dispersions as logs.
 
 .qn_pack_mixreg <- function(ms) {
   parts <- list()
   for (o in names(ms$spec$out)) {
     s <- ms$spec$out[[o]]; p <- ms$parameters$out[[o]]
     parts <- c(parts, list(.qn_part(as.vector(p$beta), "free")))
-    if (ncol(s$Xs)) parts <- c(parts, list(.qn_part(p$gamma, "free")))
+    if (length(p$gamma)) parts <- c(parts, list(.qn_part(p$gamma, "free")))
     if (s$family == "gaussian")
       parts <- c(parts, list(.qn_part(0.5 * log(if (s$var_shared) p$sigma2[1L]
                                                 else p$sigma2), "scale")))
+    # A dispersion may go to the Poisson boundary, which is not a collapse,
+    # so it is not a `scale` coordinate.
+    if (s$family == "negbin")
+      parts <- c(parts, list(.qn_part(log(pmax(if (s$disp_shared) p$alpha[1L]
+                                               else p$alpha, 1e-10)), "free")))
   }
   .qn_join(parts)
 }
@@ -790,9 +892,11 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
   for (o in names(ms$spec$out)) {
     s <- ms$spec$out[[o]]; p <- ms$parameters$out[[o]]
     p$beta[] <- take(length(p$beta))
-    if (ncol(s$Xs)) p$gamma[] <- take(ncol(s$Xs))
+    if (length(p$gamma)) p$gamma[] <- take(length(p$gamma))
     if (s$family == "gaussian")
       p$sigma2 <- rep_len(exp(2 * take(if (s$var_shared) 1L else K)), K)
+    if (s$family == "negbin")
+      p$alpha <- rep_len(exp(take(if (s$disp_shared) 1L else K)), K)
     ms$parameters$out[[o]] <- p
   }
   ms
@@ -809,23 +913,31 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
     s <- sp$out[[o]]; p <- ms$parameters$out[[o]]
     ob <- s$obs
     y <- s$y[ob]; Xb <- s$Xb[ob, , drop = FALSE]; Xs <- s$Xs[ob, , drop = FALSE]
-    pb <- ncol(Xb); ps <- ncol(Xs); g <- s$family == "gaussian"
+    pb <- length(s$bnames); ps <- length(s$gnames)
+    g <- s$family %in% c("gaussian", "negbin")   # a variance or dispersion term
     # Every class's row scores side by side, summed per person in one pass:
-    # class k's block is [u_k Xb, u_k Xs, variance term].
+    # class k's block is [u_k Xb, u_k Xs, variance or dispersion term].
     wd <- pb + ps + g
     if (!is.null(s$mom)) {
       A <- .mr_mom_scores(s$mom, p)[idx, , drop = FALSE]
     } else {
       M <- matrix(0, length(y), K * wd)
       for (k in seq_len(K)) {
+        c0 <- (k - 1L) * wd
+        if (s$family %in% .mr_cat_families) {
+          M[, c0 + seq_len(pb + ps)] <- .mr_cat_row_scores(s, p, k)
+          next
+        }
         eta <- as.vector(Xb %*% p$beta[k, ]) +
           if (ps) as.vector(Xs %*% p$gamma) else 0
         u <- switch(s$family, gaussian = (y - eta) / p$sigma2[k],
-                    binomial = y - stats::plogis(eta), poisson = y - exp(eta))
-        c0 <- (k - 1L) * wd
+                    binomial = y - stats::plogis(eta), poisson = y - exp(eta),
+                    negbin = (y - exp(eta)) / (1 + p$alpha[k] * exp(eta)))
         M[, c0 + seq_len(pb)] <- u * Xb
         if (ps) M[, c0 + pb + seq_len(ps)] <- u * Xs
-        if (g) M[, c0 + wd] <- (y - eta)^2 / p$sigma2[k] - 1
+        if (s$family == "gaussian") M[, c0 + wd] <- (y - eta)^2 / p$sigma2[k] - 1
+        if (s$family == "negbin")
+          M[, c0 + wd] <- .mr_nb_dlogalpha(y, exp(eta), p$alpha[k])
       }
       A <- .mr_agg(M, s$plan)[idx, , drop = FALSE]
     }
@@ -842,7 +954,8 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
     }
     if (g) {
       Sv <- R * A[, (seq_len(K) - 1L) * wd + wd, drop = FALSE]
-      cols <- c(cols, list(if (s$var_shared) matrix(rowSums(Sv)) else Sv))
+      shared <- if (s$family == "gaussian") s$var_shared else s$disp_shared
+      cols <- c(cols, list(if (shared) matrix(rowSums(Sv)) else Sv))
     }
   }
   do.call(cbind, cols)
@@ -864,13 +977,14 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
   Rr <- R[sp$pid, , drop = FALSE]
   for (o in names(sp$out)) {
     s <- sp$out[[o]]
-    if (s$family == "gaussian") next
+    if (!s$family %in% c("binomial", "poisson", "negbin")) next
     p <- mm$parameters$out[[o]]
     Xb <- s$Xb[s$obs, , drop = FALSE]
     for (k in seq_len(K)) {
       eta <- .mr_eta(s, p, k)[s$obs]
       mu <- if (s$family == "binomial") stats::plogis(eta) else exp(eta)
-      v <- Rr[s$obs, k] * (if (s$family == "binomial") mu * (1 - mu) else mu)
+      v <- Rr[s$obs, k] * switch(s$family, binomial = mu * (1 - mu),
+                                 negbin = mu / (1 + p$alpha[k] * mu), mu)
       I <- crossprod(Xb, v * Xb)
       d <- sqrt(diag(I))
       nd <- if (any(!is.finite(d) | d <= 0)) ncol(Xb) else
@@ -898,13 +1012,12 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
   pos <- 0L
   for (o in names(mm$spec$out)) {
     s <- mm$spec$out[[o]]
-    pb <- ncol(s$Xb)
+    pb <- length(s$bnames)
     for (r in which(ra$outcome == o)) {
       j <- seq.int(pb - ra$n_lost[r] + 1L, pb)
       out[pr$lay$idx$mm[pos + (j - 1L) * K + ra$class[r]]] <- TRUE
     }
-    pos <- pos + K * pb + ncol(s$Xs) +
-      (if (s$family == "gaussian") (if (s$var_shared) 1L else K) else 0L)
+    pos <- pos + K * length(s$bnames) + length(s$gnames) + .mr_n_extra(s, K)
   }
   out
 }
@@ -924,14 +1037,18 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
     s <- mm$spec$out[[o]]; p <- mm$parameters$out[[o]]
     B <- p$beta
     rows[[length(rows) + 1L]] <- data.frame(
-      parameter = "coefficient", item = paste0(o, ": ", rep(colnames(s$Xb), each = K)),
+      parameter = "coefficient", item = paste0(o, ": ", rep(s$bnames, each = K)),
       class = rep(seq_len(K), ncol(B)), estimate = as.vector(B),
       stringsAsFactors = FALSE)
-    if (ncol(s$Xs))
+    if (length(p$gamma))
       rows[[length(rows) + 1L]] <- data.frame(
-        parameter = "coefficient", item = paste0(o, ": ", rep(colnames(s$Xs), each = K)),
-        class = rep(seq_len(K), ncol(s$Xs)), estimate = rep(p$gamma, each = K),
+        parameter = "coefficient", item = paste0(o, ": ", rep(s$gnames, each = K)),
+        class = rep(seq_len(K), length(p$gamma)), estimate = rep(p$gamma, each = K),
         stringsAsFactors = FALSE)
+    if (s$family == "negbin")
+      rows[[length(rows) + 1L]] <- data.frame(
+        parameter = "dispersion", item = o, class = seq_len(K),
+        estimate = p$alpha, stringsAsFactors = FALSE)
     if (s$family == "gaussian")
       rows[[length(rows) + 1L]] <- data.frame(
         parameter = "residual_variance", item = o, class = seq_len(K),
@@ -983,12 +1100,17 @@ print.mixture_regression <- function(x, ...) {
   for (o in names(x$mm$spec$out)) {
     s <- x$mm$spec$out[[o]]; p <- x$mm$parameters$out[[o]]
     B <- t(p$beta)
-    if (ncol(s$Xs)) B <- rbind(B, matrix(p$gamma, ncol(s$Xs), K,
-                                         dimnames = list(paste(colnames(s$Xs), "(shared)"), NULL)))
+    rownames(B) <- s$bnames
+    if (length(p$gamma)) B <- rbind(B, matrix(p$gamma, length(p$gamma), K,
+                                         dimnames = list(paste(s$gnames, "(shared)"), NULL)))
     if (s$family == "gaussian") B <- rbind(B, `residual variance` = p$sigma2)
+    if (s$family == "negbin") B <- rbind(B, dispersion = p$alpha)
     colnames(B) <- paste0("class ", seq_len(K))
     cat(sprintf("%s (%s%s):\n", o, s$family,
-                switch(s$family, binomial = ", log-odds", poisson = ", log rate", "")))
+                switch(s$family, binomial = ", log-odds", poisson = , negbin = ", log rate",
+                       nominal = ", log-odds against the first category",
+                       ordinal = ", cumulative logit: P(y <= j) = plogis(threshold j - x'b)",
+                       ordinal_adjacent = ", adjacent-category logit", "")))
     print(round(B, 4))
     cat("\n")
   }
