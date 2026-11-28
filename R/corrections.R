@@ -583,7 +583,13 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   # (.step3_collapsed_classes()): a variance shrinking onto one value raises
   # the likelihood without limit, so "higher" means nothing there. Only when
   # every start collapses is a collapsed solution reported, with a warning.
-  if (max_iter > 0 && inherits(model_state$sm, "distal_continuous")) {
+  # An outcome with covariates of its own (`distal_continuous_pooled`) has the
+  # same maxima and takes the same search: a random start draws the class
+  # intercepts, shifted by what the covariates add on average at the default
+  # start's slopes, and keeps those slopes.
+  if (max_iter > 0 && inherits(model_state$sm, c("distal_continuous",
+                                                 "distal_continuous_pooled"))) {
+    reg_out <- inherits(model_state$sm, "distal_continuous_pooled")
     cs <- identical(model_state$sm$variances, "class_specific")
     collapsed <- function(sm) cs && length(.step3_collapsed_classes(sm, Y_clean, w_s)) > 0
     polish <- function(sm, maxit = .qn_maxit) {
@@ -618,9 +624,14 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
       sample(unique(y_obs), K, replace = length(unique(y_obs)) < K))
     if (is.null(old_seed)) rm(".Random.seed", envir = globalenv()) else
       assign(".Random.seed", old_seed, envir = globalenv())
+    # The covariates' average contribution at the default start: the class
+    # means of the outcome less the intercepts, size-weighted.
+    shift <- if (reg_out) mean(y_obs) -
+      sum(pi_step3 * first$sm$parameters$beta_pooled[1, seq_len(K)]) else 0
     stage1 <- lapply(draws, function(mu) {
       sm <- first$sm
-      sm$parameters$means[, 1] <- mu
+      if (reg_out) sm$parameters$beta_pooled[1, seq_len(K)] <- mu - shift
+      else sm$parameters$means[, 1] <- mu
       sm$parameters$covariances[, 1] <- v_obs
       pi_step3 <<- pi0
       point(climb(sm, abs_tol, .step3_cont_stage1))

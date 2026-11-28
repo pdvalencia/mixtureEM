@@ -21,6 +21,17 @@
   the ML step 3's own bias when classes are this poorly separated, which the
   one-step model does not have (see `?fit_lta`, `distal_on`).
 
+## A continuous outcome with covariates is searched from several starts
+
+* `add_outcome(correction = "ML")` with a continuous outcome and
+  `covariates` now searches the step-3 likelihood from several starts, as
+  the same outcome without covariates already was. On an outcome far from
+  normal within the classes (a floor of zeros, a long tail) the single start
+  it used before could stop well below the maximum, with two classes nearly
+  alike: on simulated floored outcomes it fell 1 to 84 log-likelihood units
+  short. **Estimates change wherever the old fit had stopped short**; where
+  it had not, nothing moves.
+
 ## Equal variances and mixed item blocks in the longitudinal models
 
 * `fit_rmlca(measurement = "continuous", variances_equal = TRUE)` now fits
