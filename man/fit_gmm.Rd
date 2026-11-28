@@ -331,10 +331,18 @@ both trajectories are then reported at the covariates' sample means.
 
 A class whose cases answer exactly as its curve predicts, every one of them
 (all 1 early and all 0 late, say), has no finite maximum: its curve keeps
-steepening towards a step. Its log-odds are then held once they pass 15 in
-absolute value, as a response probability run to 0 or 1 is held in a latent
-class model, and such a class's estimates describe a near-deterministic
-group rather than a precise curve.
+steepening towards a step. Its log-odds are then held within 37 in absolute
+value at the curve's anchor occasions (the first and last for a straight
+line), where the probability is already 1 to machine precision, as a
+response probability run to 0 or 1 is held in a latent class model, and
+such a class's estimates describe a near-deterministic group rather than a
+precise curve. Because the hold is on the curve's ends, a class that jumps
+from all 0 to all 1 between two occasions cannot jump sharply: with time
+scores 0 to 6 and the jump right after the first occasion, its probability
+one occasion after the jump stops near .985 where the data say 1. That stop
+is a boundary of the model, not a failure to converge: the likelihood keeps
+rising, by ever smaller amounts, as the curve steepens without limit, and
+the slope of such a class has no finite standard error.
 
 \eqn{\Gamma_k} is present only when \code{growth_predictors} are supplied, and is
 the within-class growth-factor regression: covariates shift a case's own growth factors \emph{within} its

@@ -789,6 +789,21 @@ add_covariates <- function(fit, predictors,
 #' agree (Little, 1992). For class predictors see "Missing predictors" in
 #' [add_covariates()].
 #'
+#' @section Missing outcomes:
+#' A case missing the outcome stays in step 1 and in the classification-error
+#' table, and adds nothing to the outcome's estimates (under `correction =
+#' "ML"` it still informs the class sizes). When whether the outcome is missing
+#' is unrelated to anything, or depends only on the class, every route is
+#' unbiased. When it depends on the indicators themselves (people who gave
+#' certain answers tend to skip the outcome), the stepwise routes drift once
+#' the classes are poorly separated, BCH and ML in opposite directions: in
+#' simulations with two weakly separated classes and 40% of the outcome
+#' missing that way, BCH moved both class means down by about 0.12 standard
+#' deviations and ML moved them up by 0.04-0.08. The one-step model (`n_steps
+#' = 1`) uses the indicators and the outcome together, stays unbiased there,
+#' and is the route to use, or to compare with, when that kind of missingness
+#' is plausible.
+#'
 #' @section The class as a mediator:
 #' Naming one variable, say a treatment `x`, both in `predictors` and in
 #' `covariates`, with `slopes = "class_specific"` (or `slopes = "x"`), fits
