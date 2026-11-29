@@ -147,6 +147,13 @@ test_that("a padded fit's standard errors are not wiped out by its padding", {
                unname(fit$se$prob_se$class), tolerance = 1e-12)
   expect_output(summary(fit), "Profile sizes with standard errors")
   expect_error(vcov(fit), "profile_table")
+  # measurement_estimates() in this model's words, padding left out: each
+  # dimension's own items and types, with standard errors.
+  me <- suppressMessages(measurement_estimates(fit, se = "hessian"))
+  expect_equal(nrow(me), 2 * 4 + 3 * 5 + 2 * 4)
+  expect_equal(unique(me$dimension), c("a", "b", "c"))
+  expect_equal(max(me$type[me$dimension == "b"]), 3)
+  expect_true(all(is.finite(me$se) & me$se > 0))
 })
 
 test_that("add_covariates() predicts the profiles", {

@@ -115,6 +115,8 @@
 #' @export
 measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   se <- match.arg(se)
+  if (inherits(fit, "higher_order"))
+    return(.ho_measurement_estimates(fit, se))
   if (inherits(fit, "lta_model"))
     return(.lta_measurement_estimates(fit, se))
   if (inherits(fit, "mixture_regression"))

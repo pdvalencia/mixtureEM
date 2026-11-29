@@ -72,7 +72,12 @@
   tab <- rows_at(fit)
   est <- tab$estimate
 
-  packable <- .lta_par_packable(fit) && !isTRUE(fit$se$conditional)
+  # A transition-free fit packs on the ordinary layout with its tie off: the
+  # layout its standard errors are expanded onto (.qn_lta_reduction()).
+  pk <- fit
+  if (isTRUE(fit$tau_independent) && is.null(fit$tau_beta))
+    pk$tau_independent <- FALSE
+  packable <- .lta_par_packable(pk) && !isTRUE(fit$se$conditional)
   if (!packable) {
     # No packing (count items, or a nominal fit made before nominal items
     # were packed): the estimates alone, and rows that are exactly the same
@@ -90,10 +95,10 @@
                                   "class")], list(sprintf("%.17g", est))))
     G <- NULL; V <- NULL; method <- NA_character_
   } else {
-    layout <- .lta_par_layout(fit)
-    par    <- .lta_par_pack(fit, layout)
+    layout <- .lta_par_layout(pk)
+    par    <- .lta_par_pack(pk, layout)
     mcols  <- .lta_par_split(layout)$measurement
-    unpack <- function(p) .lta_par_unpack(p, fit, layout, average = FALSE)
+    unpack <- function(p) .lta_par_unpack(p, pk, layout, average = FALSE)
     # The tie signature: every measurement coordinate at a distinct interior
     # value (deterministic, so the table is reproducible).
     pr <- par
@@ -198,7 +203,16 @@
            "version.", call. = FALSE)
     alpha <- 1
   }
-  v <- .lta_standard_errors(fit, X, robust = identical(se, "robust"),
+  # A transition-free fit (fit_higher_order(), fit_joint_classes()) has its
+  # variance on the reduced vector, expanded onto the ordinary packing.
+  shared <- isTRUE(fit$tau_independent) && is.null(fit$tau_beta)
+  if (shared && identical(se, "opg"))
+    stop("`se = \"opg\"` is not available for this model; use \"robust\" or ",
+         "\"hessian\".", call. = FALSE)
+  v <- if (shared)
+    .lta_shared_standard_errors(fit, X, robust = identical(se, "robust"),
+                                alpha = alpha)
+  else .lta_standard_errors(fit, X, robust = identical(se, "robust"),
                             opg = identical(se, "opg"), alpha = alpha,
                             n_cores = 1L)
   if (is.null(v) || is.null(v$vcov) || ncol(v$vcov) != p)

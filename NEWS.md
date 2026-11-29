@@ -21,7 +21,9 @@
   no Markov chain; the waves are linked only through the pathway.
 * `profile_table()` gives the probability of each type given each profile,
   in long form, with its standard error; `summary()` adds the profile
-  sizes' standard errors.
+  sizes' standard errors. `measurement_estimates()` reports each
+  dimension's items by type, with standard errors (the same now reach
+  `fit_joint_classes(association = "none")`, which had none).
 * `add_outcome()` relates a distal outcome to the profiles and
   `add_covariates()` predicts them, three-step or two-step, with the
   fitted model held fixed. `add_covariates()` takes the types of change of

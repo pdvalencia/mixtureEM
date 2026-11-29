@@ -223,8 +223,17 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   # With one profile there is no structural model: the two-step is the
   # one-step fit, the separate latent class analyses.
   two <- n_steps == 2L && C > 1L
+  # One name per column of an occasion, unique, so every reported row can be
+  # traced to its column: a stacked occasion's columns are the items
+  # themselves; a paired column position carries a different item in each
+  # dimension (the same item at each wave under equal measurement).
+  own <- function(e) colnames(B[[e]]) %||%
+    sprintf("%s item %d", dim_names[perm[e]], seq_len(J[e]))
+  inm <- if (stacked) make.unique(unlist(lapply(seq_len(D), own)))
+         else if (isTRUE(equal_measurement)) make.unique(own(1L))
+         else sprintf("item %d", seq_len(Jm))
   run <- function(...)
-    fit_lta(X, n_statuses = K, times = D, n_classes = C,
+    fit_lta(X, n_statuses = K, times = D, n_classes = C, item_names = inm,
             measurement = meas,
             measurement_invariance = if (stacked || isTRUE(equal_measurement))
               "full" else "none",
@@ -338,6 +347,50 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
     ref$metrics[[nm]] <- fit$metrics[[nm]]
   for (nm in c("refined_from", "call", "random_state")) ref[[nm]] <- fit[[nm]]
   ref
+}
+
+# measurement_estimates() on a higher-order fit: the transition model's table
+# in this model's words. Occasions are dimensions (in the fit's order, put
+# back in the user's), statuses are types, the item columns are each
+# dimension's own items, and the padding -- a shorter block's empty columns,
+# a smaller dimension's extra types -- is dropped. Stacked and waves fits
+# hold the items equal across occasions, so their rows read "all"; a
+# stacked item belongs to the dimension whose columns it sits in.
+.ho_measurement_estimates <- function(fit, se) {
+  tab <- .lta_measurement_estimates(fit, se)
+  V   <- attr(tab, "vcov"); method <- attr(tab, "method")
+  ho  <- fit$higher_order
+  D   <- length(ho$dimensions)
+  ord <- order(ho$occasion)               # fit occasion o is user dimension ord[o]
+  Ks  <- fit$n_types[ord]; J <- ho$n_items[ord]
+  inames <- lapply(seq_len(D), function(u)
+    ho$item_names[[u]] %||% sprintf("item %d", seq_len(ho$n_items[u])))[ord]
+  col <- match(tab$item, fit$longitudinal$item_names)
+  if (anyNA(col)) col <- suppressWarnings(as.integer(tab$item))
+  o <- suppressWarnings(as.integer(sub("^T", "", tab$occasion)))
+  if (isTRUE(ho$stacked)) {
+    # Every occasion carries every column; column j is dimension d's when it
+    # falls in that dimension's run.
+    o <- findInterval(col - 1L, cumsum(c(0L, J))[-(D + 1L)])
+    j <- col - cumsum(c(0L, J))[o]
+  } else j <- col
+  waves <- isTRUE(ho$equal_measurement)
+  if (waves) o <- rep(1L, nrow(tab))
+  keep <- !is.na(o) & !is.na(j) & j <= J[pmax(o, 1L)] &
+    tab$status <= Ks[pmax(o, 1L)]
+  out <- tab[keep, , drop = FALSE]
+  ok  <- o[keep]; jk <- j[keep]
+  out$occasion <- if (waves) "all" else ho$dimensions[ord][ok]
+  out$item <- vapply(seq_along(ok), function(i) inames[[ok[i]]][jk[i]], "")
+  names(out)[names(out) == "occasion"] <- "dimension"
+  names(out)[names(out) == "status"] <- "type"
+  # The user's order of dimensions (order() is stable within one).
+  by <- order(match(out$dimension, ho$dimensions))
+  out <- out[by, , drop = FALSE]
+  rownames(out) <- NULL
+  attr(out, "vcov") <- if (!is.null(V)) V[keep, keep, drop = FALSE][by, by, drop = FALSE]
+  attr(out, "method") <- method
+  out
 }
 
 # The parameters of the padding: a shorter block's empty columns, and the
