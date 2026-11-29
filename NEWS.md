@@ -84,6 +84,17 @@
   too many. Its estimates and likelihood were right; its parameter count,
   and so its BIC, AIC and the degrees of freedom of a test, were one too
   large.
+* The default prior of a binomial, count or categorical outcome now gives
+  each distinct combination of predictor values an equal share of its
+  pseudo-cases, instead of each row. When every row has its own predictor
+  values (a continuous age, say) nothing changes. When rows repeat the same
+  values in unequal numbers, as with missing occasions or a discrete-time
+  hazard whose risk set shrinks after each event, estimates move slightly
+  (in the fifth or sixth digit on most data, more on a class whose
+  coefficients sit on a flat ridge). This is the latent class growth
+  model's own prior, so `fit_lcga()` and `fit_mixture_regression()` now give
+  the same answer for the same growth model with missing occasions, as they
+  already did with complete data or with the priors off.
 
 ## Types or a continuum? Located latent classes
 

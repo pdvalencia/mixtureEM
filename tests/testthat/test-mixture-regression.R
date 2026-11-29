@@ -389,3 +389,33 @@ test_that("blrt() bootstraps a mixture regression on its own rows", {
     predictors = ~ z, n_cores = 1, outcomes = list(y = list(family = "gaussian"))))
   expect_error(blrt(from_fit = g, k_small = 1, k_large = 2), "class predictors")
 })
+
+test_that("a latent class growth model gets one answer through both doors", {
+  # The default priors sit on the outcome's distinct design points, as the
+  # latent class growth model's sit on its occasions, so with missing cells
+  # fit_lcga() and fit_mixture_regression() reach the same maximum.
+  set.seed(77)
+  n <- 200; T <- 4; tt <- 0:(T - 1)
+  cl <- sample(1:2, n, TRUE, prob = c(.6, .4))
+  Wb <- t(sapply(cl, function(k) rbinom(T, 1, plogis(c(-1, 1)[k] + c(0.5, -0.4)[k] * tt))))
+  Wp <- t(sapply(cl, function(k) rpois(T, exp(c(0.2, 1)[k] + c(0.15, -0.1)[k] * tt))))
+  miss <- matrix(runif(n * T) < 0.15, n, T)
+  Wb[miss] <- NA; Wp[miss] <- NA
+  for (fam in c("binomial", "poisson")) {
+    W <- if (fam == "binomial") Wb else Wp
+    a <- .mr_q(fit_lcga(W, n_classes = 2, times = T, family = fam, degree = 1,
+                        n_init = 5, random_state = 1, n_cores = 1))
+    d <- data.frame(id = rep(seq_len(n), each = T), t = rep(tt, n), y = as.vector(t(W)))
+    b <- .mr_q(fit_mixture_regression(d, id = "id", n_classes = 2, n_init = 5,
+      random_state = 1, n_cores = 1,
+      outcomes = list(y = list(family = fam, by_class = ~ t))))
+    expect_lt(abs(a$metrics$ll - b$metrics$ll), 1e-7)
+    ca <- a$mm$parameters$coefs; cb <- unname(b$mm$parameters$out$y$beta)
+    expect_lt(max(abs(ca[order(ca[, 1]), ] - cb[order(cb[, 1]), ])), 1e-4)
+  }
+  # each observed row's share of the design points: 1 / (points x rows on it)
+  s <- b$mm$spec$out$y
+  to <- s$Xb[s$obs, "t"]
+  expect_equal(sum(s$pshare), 1)
+  expect_equal(s$pshare, as.vector(1 / (T * table(to)[as.character(to)])))
+})

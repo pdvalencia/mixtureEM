@@ -458,7 +458,8 @@
   R  <- Rr[s$obs, , drop = FALSE]
   nb <- length(s$bnames); ng <- length(s$gnames)
   np <- nb + ng
-  cp <- .mr_prior_weight(mm, s)
+  cp <- .mr_prior_weight(mm, s)      # one weight per observed row, or 0
+  on <- any(cp > 0)
   fam <- s$family
   theta <- c(as.vector(t(par$beta)), par$gamma)
   ib <- function(k) (k - 1L) * nb + seq_len(nb)
@@ -474,10 +475,10 @@
   eval_at <- function(th) {
     pp <- put(th)
     lapply(seq_len(K), function(k) {
-      E <- if (cp > 0 || fam != "ordinal") .mr_cat_E(s, pp, k)
-      lg <- if (cp > 0 && fam == "ordinal") .mr_logistic2(E)
+      E <- if (on || fam != "ordinal") .mr_cat_E(s, pp, k)
+      lg <- if (on && fam == "ordinal") .mr_logistic2(E)
       d <- .mr_cat_eval_k(s, pp, k, 2L, E, lg)
-      list(d = d, p = if (cp > 0) {
+      list(d = d, p = if (on) {
         if (fam == "ordinal") .mr_cat_prior_eval(fam, E, s$m, 2L, lg)
         # the multinomial forms' prior rows share the data rows' P and
         # Hessian (.mr_cat_prior_eval(): its Hessian does not depend on the
@@ -491,7 +492,7 @@
     v <- 0
     for (k in seq_len(K)) {
       v <- v + sum(R[, k] * ev[[k]]$d$ll)
-      if (cp > 0) v <- v + cp * sum(ev[[k]]$p$ll)
+      if (on) v <- v + sum(cp * ev[[k]]$p$ll)
     }
     v
   }
@@ -508,16 +509,16 @@
       e <- ev[[k]]$d
       if (tri) {
         gh <- .mr_ord_gh(s, e, R[, k], np)
-        if (cp > 0) {
+        if (on) {
           e0 <- ev[[k]]$p
-          g0 <- .mr_cat_gh_tri(s, cp * e0$G, cp * e0$Hd, cp * e0$Ho, np)
+          g0 <-.mr_cat_gh_tri(s, cp * e0$G, cp * e0$Hd, cp * e0$Ho, np)
           gh$g <- gh$g + g0$g; gh$H <- gh$H + g0$H
         }
       } else {
         Gw <- R[, k] * e$G
-        if (cp > 0) {
+        if (on) {
           e0 <- ev[[k]]$p
-          Gw <- Gw + cp * e0$G
+          Gw <-Gw + cp * e0$G
           Hw <- if (isTRUE(e0$H_shared)) (R[, k] + cp) * e$H else R[, k] * e$H + cp * e0$H
         } else Hw <- R[, k] * e$H
         gh <- .mr_cat_gh(s, Gw, Hw, np)
@@ -559,7 +560,7 @@
   K <- length(ev)
   ll <- vapply(ev, function(e) e$d$ll, numeric(length(s$yi)))
   lp <- 0
-  if (cp > 0) for (k in seq_len(K)) lp <- lp + cp * sum(ev[[k]]$p$ll)
+  if (any(cp > 0)) for (k in seq_len(K)) lp <- lp + sum(cp * ev[[k]]$p$ll)
   assign(o, list(beta = par$beta, gamma = par$gamma, cp = cp, yi = s$yi, Z = s$Z,
                  ev = ev, ll = matrix(ll, ncol = K), lp = lp), envir = .mr_cache)
 }

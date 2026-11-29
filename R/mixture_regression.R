@@ -508,6 +508,7 @@ mixreg_model <- function(n_components, mr_spec, ...) {
     mr_spec$out[[o]]$m  <- mean(yo)
     mr_spec$out[[o]]$s2 <- mean((yo - mean(yo))^2)
     mr_spec$out[[o]]$plan <- .mr_agg_plan(mr_spec$pid[s$obs], mr_spec$n_persons)
+    mr_spec$out[[o]]$pshare <- .mr_point_share(s)
     if (s$family %in% .mr_cat_families) {
       mr_spec$out[[o]] <- .mr_cat_layout(mr_spec$out[[o]])
       # pooled category shares, which the prior and the starts are centred on
@@ -757,20 +758,44 @@ n_parameters.mixreg <- function(model_state) {
     K * length(s$bnames) + length(s$gnames) + .mr_n_extra(s, K), numeric(1)))
 }
 
-# Each class's prior pseudo-observation weight on every observed row of a
-# binomial or count outcome: alpha / (K U) of the pooled mean m, so that a
-# class gains alpha / K pseudo-cases in all (the latent class growth prior,
-# .lcga_prior_rows(), with the observed rows as the design points). A count's
-# weight is further divided by m (the gamma prior adding alpha / K events at
-# the pooled rate).
+# Each class's prior pseudo-observation weight on the observed rows of a
+# binomial, count or categorical outcome, one value per observed row (or 0
+# when the prior is off). A class gains alpha / K pseudo-cases at the pooled
+# mean m, spread evenly over the outcome's distinct design points (the
+# distinct rows of its design among the observed rows), each point's share
+# split evenly over the rows on it. This is the latent class growth prior of
+# .lcga_prior_rows(), whose design points are the occasions observed at
+# least once, so the two fit one model to one answer. With a continuous
+# predictor every row is its own point and carries alpha / (K N); where rows
+# share a point in unequal numbers (missing occasions, a hazard's risk set
+# thinning after each event) a point is not weighted by how many rows happen
+# to fall on it, so the prior does not lean towards the ages or periods
+# that happen to be observed most often (RECORDS "A15: the prior sits on
+# design points"). A count's weight is further divided by m (the gamma prior
+# adding alpha / K events at the pooled rate).
 .mr_prior_weight <- function(mm, s) {
   cnt <- s$family %in% c("poisson", "negbin")
   a <- if (s$family == "gaussian") 0 else if (cnt) .bayes_alpha(mm, "poisson")
        else .bayes_alpha(mm, "categorical")
   U <- sum(s$obs)
   if (a <= 0 || U == 0L || (cnt && s$m[1L] <= 0)) return(0)
-  c0 <- a / (mm$n_components * U)
+  sh <- s$pshare
+  if (length(sh) != U) sh <- .mr_point_share(s)
+  c0 <- (a / mm$n_components) * sh
   if (cnt) c0 / s$m else c0
+}
+
+# Each observed row's share of its outcome's design points, 1 / (P r): P the
+# number of distinct design rows among the observed rows, r the number of
+# observed rows on this row's point. The shares sum to one.
+.mr_point_share <- function(s) {
+  D <- cbind(s$Xb[s$obs, , drop = FALSE], s$Xs[s$obs, , drop = FALSE])
+  if (!nrow(D)) return(numeric(0))
+  key <- if (ncol(D)) do.call(paste, c(lapply(seq_len(ncol(D)), function(j)
+    sprintf("%.15g", D[, j])), sep = "|")) else rep("", nrow(D))
+  g <- match(key, key)
+  r <- tabulate(g, nrow(D))[g]
+  1 / (sum(!duplicated(g)) * r)
 }
 
 # The log-prior of the measurement part (class sizes are priced by the core).
@@ -789,19 +814,19 @@ n_parameters.mixreg <- function(model_state) {
       next
     }
     cp <- .mr_prior_weight(mm, s)
-    if (cp == 0) next
+    if (!any(cp > 0)) next
     if (s$family %in% .mr_cat_families) {
       ch <- .mr_cache_get(mm, o)
       if (!is.null(ch)) { val <- val + ch$lp; next }
       for (k in seq_len(K))
-        val <- val + cp * sum(.mr_cat_prior_eval(s$family, .mr_cat_E(s, par, k),
+        val <- val + sum(cp * .mr_cat_prior_eval(s$family, .mr_cat_E(s, par, k),
                                                  s$m, 0L)$ll)
       next
     }
     for (k in seq_len(K)) {
       eta <- .mr_eta(s, par, k)[s$obs]
-      val <- val + cp * if (s$family == "binomial")
-        sum(s$m * eta - .log1pexp(eta)) else sum(s$m * eta - exp(eta))
+      val <- val + sum(cp * if (s$family == "binomial")
+        s$m * eta - .log1pexp(eta) else s$m * eta - exp(eta))
     }
   }
   val
@@ -822,7 +847,7 @@ n_parameters.mixreg <- function(model_state) {
     nb <- length(s$bnames); ng <- length(s$gnames)
     gb <- hb <- matrix(0, K, nb); gs <- hs <- numeric(ng)
     cp <- .mr_prior_weight(mm, s)
-    if (cp > 0) for (k in seq_len(K)) {
+    if (any(cp > 0)) for (k in seq_len(K)) {
       if (s$family %in% .mr_cat_families) {
         e <- .mr_cat_prior_eval(s$family, .mr_cat_E(s, par, k), s$m, 2L)
         gh <- if (s$family == "ordinal")
@@ -933,14 +958,14 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
       v <- v + switch(s$family,
         gaussian = -0.5 * sum(R[, k] * (y - eta)^2) / par$sigma2[k],
         binomial = sum(R[, k] * (y * eta - .log1pexp(eta))) +
-          cp * sum(s$m * eta - .log1pexp(eta)),
+          sum(cp * (s$m * eta - .log1pexp(eta))),
         poisson  = sum(R[, k] * (y * eta - exp(eta))) +
-          cp * sum(s$m * eta - exp(eta)),
+          sum(cp * (s$m * eta - exp(eta))),
         negbin   = {
           a <- par$alpha[k]
           sum(R[, k] * (if (a > 1e-12) y * eta - (y + 1 / a) * log1p(a * exp(eta))
                         else y * eta - exp(eta))) +
-            cp * sum(s$m * eta - exp(eta))
+            sum(cp * (s$m * eta - exp(eta)))
         })
     }
     v
@@ -1309,7 +1334,7 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
     s <- mm$spec$out[[o]]; prm <- mm$parameters$out[[o]]
     nb <- length(s$bnames); ng <- length(s$gnames); np <- nb + ng
     cp <- .mr_prior_weight(mm, s)
-    if (cp > 0) for (k in seq_len(K)) {
+    if (any(cp > 0)) for (k in seq_len(K)) {
       cols <- off + c((seq_len(nb) - 1L) * K + k, K * nb + seq_len(ng))
       if (s$family %in% .mr_cat_families) {
         e <- .mr_cat_prior_eval(s$family, .mr_cat_E(s, prm, k), s$m, 2L)
