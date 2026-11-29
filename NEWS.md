@@ -40,6 +40,13 @@
   row, which gives the same estimates, likelihood and standard errors with
   far less work: about three times faster on 50,000 people with five rows
   each. No number changes.
+* Nominal, ordinal and negative binomial outcomes fit three to four times
+  faster on large data, and their standard errors come from the observed
+  information in closed form rather than from differenced scores. On
+  50,000 people with five ordinal rows each, a fit with standard errors
+  takes about a minute instead of four, and about three minutes instead of
+  twelve with the default priors. Estimates and likelihoods do not change;
+  standard errors move only in the ninth digit or beyond.
 
 ## Types or a continuum? Located latent classes
 

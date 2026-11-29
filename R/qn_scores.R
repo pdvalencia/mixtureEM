@@ -1136,6 +1136,9 @@
 # equal across blocks one pooled term on block one's parameters, or, under
 # `invariant_params`, every block's full term with the shared parts summed.
 .qn_mm_prior_builder <- function(mm, X, wt, marginals) {
+  # Mixture regression prices its prior from the long rows it carries
+  # (.mr_prior_gh(), R/mixture_regression.R).
+  if (inherits(mm, "mixreg")) return(.mr_prior_gh)
   if (inherits(mm, "blocks")) {
     J  <- mm$n_items
     Bn <- mm$n_blocks

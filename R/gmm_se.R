@@ -329,7 +329,10 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # observed information in closed form (.qn_sn_hessian(), R/qn_scores.R), one
   # pass over the data; differencing the differenced scores below costs 4p^2
   # passes, minutes on a model of several outcomes.
-  cf <- if (fiml) NULL else .gmm_closed_information(pr, fit$data, w)
+  # A mixture regression on categorical outcomes likewise
+  # (.mr_closed_information(), R/mixture_regression.R).
+  cf <- if (fiml) NULL else
+    .gmm_closed_information(pr, fit$data, w) %||% .mr_closed_information(pr, fit$data, w)
   if (!is.null(cf)) {
     S <- cf$S
     info <- cf$info
@@ -404,7 +407,9 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     # differenced over those, the rest of the prior over everything (p^2
     # evaluations of a cheap term instead of an expensive one; the sum is the
     # same matrix).
-    ph <- if (fiml) NULL else .reported_prior_hessian(st, pr, fit$data, par)
+    ph <- if (fiml) NULL else
+      .mr_reported_prior_hessian(st, pr, fit$data, par) %||%
+      .reported_prior_hessian(st, pr, fit$data, par)
     is <- pr$lay$idx$sm
     Ipo <- if (!is.null(ph)) -ph$H
     else if (!is.null(pr$prior_sm) && length(is)) {

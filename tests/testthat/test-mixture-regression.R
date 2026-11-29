@@ -248,4 +248,36 @@ test_that("the new families' scores are derivatives of the case log-likelihood",
   e <- measurement_estimates(fit)
   expect_true(all(c("o: threshold 1", "o2: step 1", "b: age [1]") %in% e$item))
   expect_equal(sum(e$parameter == "dispersion"), 2L)
+  # the log-prior's curvature in closed form is the differenced gradient's
+  ph <- .mr_reported_prior_hessian(fit, pr, fit$data, pr$par)
+  ref <- .reported_prior_hessian(fit, pr, fit$data, pr$par)
+  expect_lt(max(abs(ph$H - ref$H)), 1e-7)
+  expect_lt(max(abs(ph$fd - ref$fd)), 1e-6)
+})
+
+test_that("the categorical families' observed information is the differenced scores'", {
+  d <- .mr_long_cat(n = 100)
+  d$o[c(3, 8, 40)] <- NA
+  d$o2 <- d$o
+  outs <- list(o = list(family = "ordinal", by_class = ~ age, shared = ~ w),
+               o2 = list(family = "ordinal_adjacent", by_class = ~ 0 + age, shared = ~ 1),
+               b = list(family = "nominal", by_class = ~ age))
+  # with a class regression, and with class sizes alone
+  for (z in list(~ z, NULL)) {
+    fit <- .mr_q(fit_mixture_regression(d, outs, n_classes = 2, id = "id",
+      predictors = z, n_init = 2, random_state = 1, n_cores = 1))
+    pr <- .qn_mixture_problem(fit, fit$data, fit$Y)
+    w <- rep(1, nrow(fit$data))
+    cf <- .mr_closed_information(pr, fit$data, w)
+    expect_false(is.null(cf))
+    gr <- function(x) colSums(.qn_mixture_scores(pr$unpack(x), pr$lay, fit$data, pr$Yp)$S)
+    h <- 1e-4 * pmax(1, abs(pr$par))
+    H <- vapply(seq_along(pr$par), function(j) {
+      a <- b <- pr$par; a[j] <- a[j] + h[j]; b[j] <- b[j] - h[j]
+      (gr(a) - gr(b)) / (2 * h[j])
+    }, numeric(length(pr$par)))
+    expect_lt(max(abs(cf$info + (H + t(H)) / 2)) / max(abs(cf$info)), 1e-6)
+    expect_lt(max(abs(cf$S - .qn_mixture_scores(pr$unpack(pr$par), pr$lay,
+                                                fit$data, pr$Yp)$S)), 1e-10)
+  }
 })

@@ -141,6 +141,8 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
     stop("`data` must be a data frame in long format (one row per person ",
          "and occasion).", call. = FALSE)
   prep <- .mr_prepare(data, outcomes, id, predictors, weights)
+  # the evaluation cache (.mr_cache_put()) holds the rows it was taken on
+  on.exit(rm(list = ls(.mr_cache, all.names = TRUE), envir = .mr_cache), add = TRUE)
 
   fit <- fit_mixture(
     indicators      = prep$X,
@@ -617,7 +619,8 @@ log_likelihood.mixreg <- function(model_state, X, ...) {
     L <- L + if (!is.null(s$mom))
       .mr_mom_logdens(s$mom, model_state$parameters$out[[o]]) else
       if (s$family %in% .mr_cat_families)
-      .mr_agg(.mr_cat_logdens(s, model_state$parameters$out[[o]], K), s$plan) else
+      .mr_agg(.mr_cache_get(model_state, o)$ll %||%
+                .mr_cat_logdens(s, model_state$parameters$out[[o]], K), s$plan) else
       .mr_agg(matrix(.mr_row_logdens(s, model_state$parameters$out[[o]], K),
                      ncol = K), s$plan)
   }
@@ -672,6 +675,8 @@ n_parameters.mixreg <- function(model_state) {
     cp <- .mr_prior_weight(mm, s)
     if (cp == 0) next
     if (s$family %in% .mr_cat_families) {
+      ch <- .mr_cache_get(mm, o)
+      if (!is.null(ch)) { val <- val + ch$lp; next }
       for (k in seq_len(K))
         val <- val + cp * sum(.mr_cat_prior_eval(s$family, .mr_cat_E(s, par, k),
                                                  s$m, 0L)$ll)
@@ -684,6 +689,56 @@ n_parameters.mixreg <- function(model_state) {
     }
   }
   val
+}
+
+# The measurement prior's gradient and the diagonal of its curvature in
+# .qn_pack_mixreg()'s order (the analytic gradient the finish climbs with and
+# the standard errors difference, .qn_mm_prior_builder(), R/qn_scores.R).
+# Per class, the pseudo-rows' terms are those of .mr_log_prior(): a
+# categorical outcome's through the same maps as its M-step, a binomial or
+# count outcome's cp (m - mu) on its design, and a Gaussian outcome's
+# variance prior on the log-sd scale. A dispersion has no prior.
+.mr_prior_gh <- function(mm) {
+  K <- mm$n_components
+  g <- h <- list()
+  for (o in names(mm$spec$out)) {
+    s <- mm$spec$out[[o]]; par <- mm$parameters$out[[o]]
+    nb <- length(s$bnames); ng <- length(s$gnames)
+    gb <- hb <- matrix(0, K, nb); gs <- hs <- numeric(ng)
+    cp <- .mr_prior_weight(mm, s)
+    if (cp > 0) for (k in seq_len(K)) {
+      if (s$family %in% .mr_cat_families) {
+        e <- .mr_cat_prior_eval(s$family, .mr_cat_E(s, par, k), s$m, 2L)
+        gh <- if (s$family == "ordinal")
+          .mr_cat_gh_tri(s, cp * e$G, cp * e$Hd, cp * e$Ho, nb + ng)
+        else .mr_cat_gh(s, cp * e$G, cp * e$H, nb + ng)
+        gk <- gh$g; hk <- diag(gh$H)
+      } else {
+        ob <- s$obs
+        eta <- .mr_eta(s, par, k)[ob]
+        mu <- if (s$family == "binomial") stats::plogis(eta) else exp(eta)
+        u <- cp * (s$m - mu)
+        v <- cp * if (s$family == "binomial") mu * (1 - mu) else mu
+        Xb <- s$Xb[ob, , drop = FALSE]; Xs <- s$Xs[ob, , drop = FALSE]
+        gk <- c(crossprod(Xb, u), crossprod(Xs, u))
+        hk <- -c(colSums(v * Xb^2), colSums(v * Xs^2))
+      }
+      gb[k, ] <- gk[seq_len(nb)]; hb[k, ] <- hk[seq_len(nb)]
+      gs <- gs + gk[nb + seq_len(ng)]; hs <- hs + hk[nb + seq_len(ng)]
+    }
+    g <- c(g, list(as.vector(gb), gs)); h <- c(h, list(as.vector(hb), hs))
+    if (s$family == "gaussian") {
+      a <- .bayes_alpha(mm, "variances")
+      v <- if (s$var_shared) par$sigma2[1L] else rep_len(par$sigma2, K)
+      wt <- if (s$var_shared) a else a / K
+      g <- c(g, list(-wt * (1 - s$s2 / v))); h <- c(h, list(-2 * wt * s$s2 / v))
+    }
+    if (s$family == "negbin") {
+      n0 <- if (s$disp_shared) 1L else K
+      g <- c(g, list(numeric(n0))); h <- c(h, list(numeric(n0)))
+    }
+  }
+  list(g = unlist(g), h = unlist(h))
 }
 
 #' @exportS3Method
@@ -729,7 +784,7 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
       .mr_fit_gauss_mom(model_state, sp$out[[o]], model_state$parameters$out[[o]], Rp) else
       if (sp$out[[o]]$family %in% .mr_cat_families)
       .mr_fit_cat(model_state, sp$out[[o]], model_state$parameters$out[[o]],
-                  Rp[sp$pid, , drop = FALSE]) else
+                  Rp[sp$pid, , drop = FALSE], o) else
       .mr_fit_outcome(model_state, sp$out[[o]], model_state$parameters$out[[o]],
                       Rp[sp$pid, , drop = FALSE])
   model_state
@@ -740,7 +795,7 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
 # closed form. For a Gaussian outcome the coefficient step is exact at the
 # current variances (one weighted least-squares solve), so this is an ECM
 # step; for the binomial and Poisson outcomes Newton is iterated to
-# convergence.
+# convergence, and a negative binomial one takes one step.
 .mr_fit_outcome <- function(mm, s, par, Rr) {
   K  <- mm$n_components
   ob <- s$obs
@@ -774,7 +829,12 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
     }
     v
   }
-  for (it in seq_len(if (gauss) 1L else 50L)) {
+  # A negative binomial outcome takes one Newton step per EM iteration, a
+  # generalised EM step as .mr_fit_cat()'s: on A41 set S11 the same maximum
+  # in half the time of iterating to convergence (its dispersion is updated
+  # below at the new rates either way).
+  n_newton <- if (gauss || s$family == "negbin") 1L else 50L
+  for (it in seq_len(n_newton)) {
     p <- length(theta)
     g <- numeric(p); H <- matrix(0, p, p)
     for (k in seq_len(K)) {
@@ -842,8 +902,8 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
       if (ps) as.vector(Xs %*% par$gamma) else 0), numeric(length(y)))
     Mu <- matrix(Mu, ncol = K)
     par$alpha <- if (s$disp_shared)
-      rep(.nb_alpha_fit(rep(y, K), as.vector(Mu), as.vector(R)), K)
-    else vapply(seq_len(K), function(k) .nb_alpha_fit(y, Mu[, k], R[, k]), numeric(1))
+      rep(.mr_nb_alpha_fit(rep(y, K), as.vector(Mu), as.vector(R)), K)
+    else vapply(seq_len(K), function(k) .mr_nb_alpha_fit(y, Mu[, k], R[, k]), numeric(1))
   }
   par
 }
@@ -959,6 +1019,185 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
     }
   }
   do.call(cbind, cols)
+}
+
+# The case scores and observed information of a mixture regression whose
+# outcomes are all categorical, in closed form at the packed point: one
+# evaluation per class instead of the 2p score passes of differencing the
+# gradient (A41 set S12: 50,000 people, 17 parameters). NULL where it does not
+# apply, and the caller differences.
+#
+# The observed information of sum_i log sum_k pi_ik f_ik is
+#
+#   - sum_i sum_k r_ik H_ik - sum_i (sum_k r_ik u_ik u_ik' - ubar_i ubar_i'),
+#
+# with u_ik the score of log(pi_ik f_ik) in every parameter, H_ik its Hessian
+# and ubar_i = sum_k r_ik u_ik the case score. The class-k parts of u and H
+# in the outcome's coefficients are those of the M-step (.mr_cat_gh(),
+# .mr_cat_gh_tri()) at the posterior weights; for the class sizes or the
+# class regression, u_ik is the score at a posterior putting the case in
+# class k (as .gmm_closed_information() does) and the curvature is the
+# multinomial logit's, which does not depend on the posteriors.
+.mr_closed_information <- function(pr, X, w) {
+  st <- pr$unpack(pr$par)
+  mm <- st$mm
+  if (!inherits(mm, "mixreg") || length(st$frozen) ||
+      !all(vapply(mm$spec$out, function(s) s$family %in% .mr_cat_families, logical(1))))
+    return(NULL)
+  lay <- pr$lay
+  K <- st$n_components
+  reg <- isTRUE(lay$has_sm)
+  if (reg && (!isTRUE(lay$sm_probs) || !inherits(st$sm, "covariate") ||
+              !is.null(lay$idx$weights)))
+    return(NULL)
+  if (!reg && is.null(lay$idx$weights)) return(NULL)
+  im <- lay$idx$mm
+  io <- if (reg) lay$idx$sm else lay$idx$weights
+  p <- length(pr$par)
+  if (!identical(c(im, io), seq_len(p))) return(NULL)
+  e <- .qn_mixture_estep(st, lay, X, if (reg) pr$Yp)
+  R <- e$R; n <- nrow(R)
+  sp <- mm$spec
+  idx <- as.integer(X[, 1L])
+  Wp <- .mr_person_sum(w * R, idx, sp$n_persons)   # each person's w r_ik
+  pm <- length(im)
+  U <- rep(list(matrix(0, n, pm)), K)
+  Hm <- matrix(0, pm, pm)
+  off <- 0L
+  for (o in names(sp$out)) {
+    s <- sp$out[[o]]; par <- st$mm$parameters$out[[o]]
+    nb <- length(s$bnames); ng <- length(s$gnames); np <- nb + ng
+    Wr <- Wp[sp$pid[s$obs], , drop = FALSE]
+    for (k in seq_len(K)) {
+      ev <- .mr_cat_eval_k(s, par, k, 2L)
+      if (s$family == "ordinal") ev <- .mr_ord_dense(ev, s$ix)
+      cols <- off + c((seq_len(nb) - 1L) * K + k, K * nb + seq_len(ng))
+      U[[k]][, cols] <- .mr_agg(.mr_cat_scores_G(s, ev$G, np), s$plan)[idx, , drop = FALSE]
+      gh <- if (s$family == "ordinal")
+        .mr_cat_gh_tri(s, Wr[, k] * ev$G, Wr[, k] * ev$Hd, Wr[, k] * ev$Ho, np)
+      else .mr_cat_gh(s, Wr[, k] * ev$G, Wr[, k] * ev$H, np)
+      Hm[cols, cols] <- Hm[cols, cols] + gh$H
+    }
+    off <- off + K * nb + ng
+  }
+  if (off != pm) return(NULL)
+  if (reg) {
+    Uo <- lapply(seq_len(K), function(k) {
+      Rk <- matrix(0, n, K); Rk[, k] <- 1
+      .qn_sm_scores(st$sm, pr$Yp, Rk)
+    })
+    if (ncol(Uo[[1L]]) != length(io)) return(NULL)
+    gs <- function(x) colSums(w * .qn_sm_scores(pr$unpack(x)$sm, pr$Yp, R))
+    h  <- 1e-4 * pmax(1, abs(pr$par[io]))
+    Ho <- vapply(seq_along(io), function(j) {
+      a <- pr$par; a[io[j]] <- a[io[j]] + h[j]
+      b <- pr$par; b[io[j]] <- b[io[j]] - h[j]
+      (gs(a) - gs(b)) / (2 * h[j])
+    }, numeric(length(io)))
+    Ho <- matrix(Ho, length(io))
+  } else {
+    q <- st$weights[-K]
+    Uo <- lapply(seq_len(K), function(k)
+      matrix(rep(as.numeric(seq_len(K - 1L) == k) - q, each = n), n))
+    Ho <- -sum(w) * (diag(q, K - 1L) - tcrossprod(q))
+  }
+  S <- 0; V <- 0
+  for (k in seq_len(K)) {
+    Uk <- cbind(U[[k]], Uo[[k]])
+    S <- S + R[, k] * Uk
+    V <- V + crossprod(sqrt(w * R[, k]) * Uk)
+  }
+  Hc <- matrix(0, p, p)
+  Hc[im, im] <- Hm
+  Hc[io, io] <- (Ho + t(Ho)) / 2
+  info <- -(Hc + V - crossprod(sqrt(w) * S))
+  dimnames(S) <- NULL
+  list(S = S, info = (info + t(info)) / 2)
+}
+
+# The log-prior's curvature at `par` in closed form, in the shape
+# .reported_prior_hessian() (R/gmm_se.R) returns: the full matrix `H` and the
+# gradient `fd` the meat's variance term reads. Differencing the analytic
+# gradient costs 2p prior passes over every row in every class (A41 set S12:
+# 28 s of a 40 s standard-error step). The measurement part is block by
+# block in .qn_pack_mixreg()'s order (the pseudo-rows' Hessian through the
+# M-step's maps, a Gaussian variance prior on the log-sd scale, none on a
+# dispersion); the class sizes' Dirichlet term is -a (diag(q) - q q') in the
+# logits; the class regression's term is differenced over its own
+# coordinates, a sum over the covariate rows only. NULL where it does not
+# apply, and the caller differences.
+.mr_reported_prior_hessian <- function(st, pr, X, par) {
+  if (!inherits(st$mm, "mixreg")) return(NULL)
+  cur <- pr$unpack(par)
+  mm <- cur$mm
+  lay <- pr$lay
+  K <- cur$n_components
+  p <- length(par)
+  pg <- tryCatch(.qn_mixture_prior_grad(st, lay, X, pr$Yp, pr$wt), error = function(e) NULL)
+  if (is.null(pg)) return(NULL)
+  g0 <- tryCatch(pg(cur, par)$g, error = function(e) NULL)
+  if (length(g0) != p || !all(is.finite(g0))) return(NULL)
+  H <- matrix(0, p, p)
+  im <- lay$idx$mm
+  Hm <- matrix(0, length(im), length(im))
+  off <- 0L
+  for (o in names(mm$spec$out)) {
+    s <- mm$spec$out[[o]]; prm <- mm$parameters$out[[o]]
+    nb <- length(s$bnames); ng <- length(s$gnames); np <- nb + ng
+    cp <- .mr_prior_weight(mm, s)
+    if (cp > 0) for (k in seq_len(K)) {
+      cols <- off + c((seq_len(nb) - 1L) * K + k, K * nb + seq_len(ng))
+      if (s$family %in% .mr_cat_families) {
+        e <- .mr_cat_prior_eval(s$family, .mr_cat_E(s, prm, k), s$m, 2L)
+        Hk <- if (s$family == "ordinal")
+          .mr_cat_gh_tri(s, cp * e$G, cp * e$Hd, cp * e$Ho, np)$H
+        else .mr_cat_gh(s, cp * e$G, cp * e$H, np)$H
+      } else {
+        ob <- s$obs
+        eta <- .mr_eta(s, prm, k)[ob]
+        mu <- if (s$family == "binomial") stats::plogis(eta) else exp(eta)
+        v <- cp * if (s$family == "binomial") mu * (1 - mu) else mu
+        D <- cbind(s$Xb[ob, , drop = FALSE], s$Xs[ob, , drop = FALSE])
+        Hk <- -crossprod(D, v * D)
+      }
+      Hm[cols, cols] <- Hm[cols, cols] + Hk
+    }
+    off <- off + K * nb + ng
+    if (s$family == "gaussian") {
+      a <- .bayes_alpha(mm, "variances")
+      v <- if (s$var_shared) prm$sigma2[1L] else rep_len(prm$sigma2, K)
+      wt <- if (s$var_shared) a else a / K
+      nv <- length(v)
+      Hm[off + seq_len(nv), off + seq_len(nv)] <- diag(-2 * wt * s$s2 / v, nv)
+      off <- off + nv
+    }
+    if (s$family == "negbin") off <- off + if (s$disp_shared) 1L else K
+  }
+  if (off != length(im)) return(NULL)
+  H[im, im] <- Hm
+  iw <- lay$idx$weights
+  if (!is.null(iw)) {
+    a <- .bayes_alpha(mm, "latent")
+    q <- cur$weights[-K]
+    if (length(iw) != K - 1L) return(NULL)
+    H[iw, iw] <- if (a > 0) -a * (diag(q, K - 1L) - tcrossprod(q)) else 0
+  }
+  if (isTRUE(lay$has_sm)) {
+    is <- lay$idx$sm
+    smf <- .qn_sm_prior_builder(cur$sm, pr$Yp, pr$wt)
+    gs <- function(x) smf(pr$unpack(x)$sm)$g
+    if (length(gs(par)) != length(is)) return(NULL)
+    h <- 1e-5 * pmax(1, abs(par[is]))
+    Hs <- vapply(seq_along(is), function(j) {
+      a <- par; a[is[j]] <- a[is[j]] + h[j]
+      b <- par; b[is[j]] <- b[is[j]] - h[j]
+      (gs(a) - gs(b)) / (2 * h[j])
+    }, numeric(length(is)))
+    H[is, is] <- (Hs + t(Hs)) / 2
+  }
+  covered <- c(im, iw, if (isTRUE(lay$has_sm)) lay$idx$sm)
+  if (!identical(sort(covered), seq_len(p))) return(NULL)
+  list(H = H, fd = g0)
 }
 
 # A class whose binomial or count coefficients have no finite maximum: the
