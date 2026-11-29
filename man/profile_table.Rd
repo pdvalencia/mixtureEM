@@ -11,7 +11,8 @@ profile_table(fit)
 }
 \value{
 A data frame with columns \code{dimension}, \code{type}, \code{profile} and
-\code{probability}, plus \code{profile_size}.
+\code{probability}, plus \code{profile_size}. When the fit has standard errors
+(\code{se = TRUE}, the default), \code{se} and \code{profile_size_se} give them.
 }
 \description{
 The probability of each type of each dimension given each profile, the

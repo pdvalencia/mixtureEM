@@ -334,6 +334,8 @@ print.mixture_confint <- function(x, ...) {
 # the parameters it does have are reported.
 .stop_no_covariates <- function(fn, object) {
   where <- if (inherits(object, c("gmm", "lcga"))) "growth_estimates()" else
+    if (inherits(object, "higher_order"))
+      "profile_table() (the profiles) and measurement_estimates() (the items)" else
     if (inherits(object, "lta_model"))
       "summary() (the statuses) and measurement_estimates() (the items)" else
     "measurement_estimates()"

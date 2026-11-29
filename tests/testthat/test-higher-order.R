@@ -139,6 +139,14 @@ test_that("a padded fit's standard errors are not wiped out by its padding", {
   expect_gt(min(fit$se$prob_se$class), 0.005)
   # Profiles are numbered largest first.
   expect_false(is.unsorted(-fit$profile_sizes))
+  # profile_table() carries the standard errors, the padded types left out.
+  pt <- profile_table(fit)
+  expect_equal(nrow(pt), 2 * (2 + 3 + 2))
+  expect_true(all(is.finite(pt$se) & pt$se > 0 & pt$se < 0.5))
+  expect_equal(unname(fit$profile_sizes_se),
+               unname(fit$se$prob_se$class), tolerance = 1e-12)
+  expect_output(summary(fit), "Profile sizes with standard errors")
+  expect_error(vcov(fit), "profile_table")
 })
 
 test_that("add_covariates() predicts the profiles", {

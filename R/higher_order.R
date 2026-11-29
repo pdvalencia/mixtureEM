@@ -269,6 +269,30 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   names(prof) <- dim_names
   sizes <- if (C > 1L) as.vector(fit$class_weights) else 1
   names(sizes) <- sprintf("Profile %d", seq_len(C))
+  # Their standard errors, read off the fit's own: occasion 1 is the initial
+  # status, occasion d the transition into it (every origin row the same).
+  pse <- fit$se$prob_se
+  prof_se <- NULL; sizes_se <- NULL
+  if (!is.null(pse)) {
+    blk <- function(d, c) {
+      cl <- if (C > 1L) sprintf("class %d", c)
+      nm <- if (d == 1L) { if (is.null(cl)) "delta" else sprintf("delta[%s]", cl) }
+            else sprintf("tau(%d)[from 1%s]", d - 1L,
+                         if (is.null(cl)) "" else paste0(", ", cl))
+      v <- pse[[nm]]
+      if (length(v) >= Ks[d]) v[seq_len(Ks[d])] else rep(NA_real_, Ks[d])
+    }
+    prof_se <- lapply(seq_len(D), function(d) {
+      S <- matrix(t(vapply(seq_len(C), function(c) blk(d, c), numeric(Ks[d]))),
+                  C, Ks[d])
+      dimnames(S) <- dimnames(prof[[match(d, occasion)]])
+      S
+    })[occasion]
+    names(prof_se) <- dim_names
+    sizes_se <- if (C > 1L && length(pse$class) == C) pse$class else
+      if (C == 1L) 0
+    if (!is.null(sizes_se)) names(sizes_se) <- names(sizes)
+  }
 
   fit$higher_order <- list(dimensions = dim_names, n_items = J[occasion],
                            measurement = ms[occasion], stacked = stacked,
@@ -280,6 +304,8 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   fit$n_profiles <- C
   fit$profile_sizes <- sizes
   fit$profiles <- prof
+  fit$profile_sizes_se <- sizes_se
+  fit$profiles_se <- prof_se
   fit$missing_dimensions <- stats::setNames(
     vapply(B, function(M) sum(rowSums(!is.na(M)) == 0L), 1L)[occasion],
     dim_names)
@@ -361,7 +387,8 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
 #'
 #' @param fit A [fit_higher_order()] fit.
 #' @return A data frame with columns `dimension`, `type`, `profile` and
-#'   `probability`, plus `profile_size`.
+#'   `probability`, plus `profile_size`. When the fit has standard errors
+#'   (`se = TRUE`, the default), `se` and `profile_size_se` give them.
 #' @export
 profile_table <- function(fit) {
   stopifnot(inherits(fit, "higher_order"))
@@ -370,9 +397,15 @@ profile_table <- function(fit) {
     data.frame(dimension = names(fit$profiles)[d],
                type = rep(seq_len(ncol(P)), each = nrow(P)),
                profile = rep(seq_len(nrow(P)), ncol(P)),
-               probability = as.vector(P), stringsAsFactors = FALSE)
+               probability = as.vector(P),
+               se = if (is.null(fit$profiles_se)) NA_real_
+                    else as.vector(fit$profiles_se[[d]]),
+               stringsAsFactors = FALSE)
   }))
-  out$profile_size <- fit$profile_sizes[out$profile]
+  out$profile_size <- unname(fit$profile_sizes[out$profile])
+  out$profile_size_se <- if (is.null(fit$profile_sizes_se)) NA_real_
+                         else unname(fit$profile_sizes_se[out$profile])
+  if (is.null(fit$profiles_se)) out$se <- out$profile_size_se <- NULL
   rownames(out) <- NULL
   out
 }
@@ -410,4 +443,11 @@ print.higher_order <- function(x, digits = 3, ...) {
 #' @export
 summary.higher_order <- function(object, digits = 3, ...) {
   print.higher_order(object, digits = digits, ...)
+  if (!is.null(object$profile_sizes_se) && object$n_profiles > 1L) {
+    cat("\nProfile sizes with standard errors\n")
+    print(data.frame(size = round(object$profile_sizes, digits),
+                     se = round(object$profile_sizes_se, digits)))
+    cat("profile_table() has every P(type | profile) with its standard error.\n")
+  }
+  invisible(object)
 }
