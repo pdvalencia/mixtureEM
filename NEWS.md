@@ -1,5 +1,27 @@
 # mixtureEM (development version)
 
+## Profiles of profiles: higher-order latent class analysis
+
+* `fit_higher_order()` fits types within each of several dimensions and,
+  above them, overall profiles: which combinations of types go together.
+  Each dimension is a block of binary or ordinal items with its own number
+  of types; given the profile the dimensions are independent. Everything is
+  estimated in one step, so the uncertainty in each person's types is
+  carried into the profiles instead of being ignored, as it is when modal
+  classes are saved and analysed again. Cases missing single items or a
+  whole dimension stay in the fit (missing at random), and the printout
+  counts them. `n_profiles = 1` is the dimensions' separate latent class
+  analyses, the baseline for `lr_test()`. The profiles need at least three
+  dimensions, and a number of profiles that the table of types cannot
+  identify is refused.
+* With one block per wave, the same items in each, and
+  `equal_measurement = TRUE`, the same model is the latent class profile
+  model: each type means the same at every wave, and the profiles are
+  pathways through the waves. Unlike a latent transition analysis there is
+  no Markov chain; the waves are linked only through the pathway.
+* `profile_table()` gives the probability of each type given each profile,
+  in long form.
+
 ## Ordinal items held equal in part are estimated correctly
 
 * In a longitudinal or multiple-group model, an ordinal item held equal

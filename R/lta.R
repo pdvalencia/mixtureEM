@@ -904,11 +904,13 @@ fit_lta <- function(indicators,
   # The transition-free measurement model: every transition row within an
   # occasion is the same vector, so the statuses are independent across
   # occasions and each occasion carries its own free prevalences. It is the
-  # step-1 model of the bias-adjusted three-step estimator and exists for that
-  # one caller, so it rides `...` rather than the signature -- an argument on
-  # the signature is a promise to a user, and the only combinations this model
-  # has been reasoned about in are the ones .lta_threestep_step12() asks for.
-  # Everything else is refused below rather than silently accepted.
+  # step-1 model of the bias-adjusted three-step estimator, the joint model
+  # with no association (fit_joint_classes()) and, with latent classes above
+  # the chain, the higher-order model (fit_higher_order()), so it rides `...`
+  # rather than the signature -- an argument on the signature is a promise to
+  # a user, and the only combinations this model has been reasoned about in
+  # are the ones those callers ask for. Everything else is refused below
+  # rather than silently accepted.
   tau_independent <- isTRUE(list(...)[[".transition_free"]])
   # Only the first `.initial_statuses` statuses can be occupied at occasion 1;
   # the rest start with probability exactly zero. The joint model's padded
@@ -1700,7 +1702,6 @@ fit_lta <- function(indicators,
       "predictors_random_intercept" = !is.null(Z_ri),
       "random_intercept"            = random_intercept != "none",
       "group"                       = !is.null(group),
-      "n_classes > 1"               = C > 1L,
       "mover_stayer"                = isTRUE(mover_stayer),
       "forbidden_transitions"       = !whole_cols,
       "tie_initial_status"          = isTRUE(tie_initial_status))
@@ -1839,6 +1840,7 @@ fit_lta <- function(indicators,
   # its step 2 is still taken to the maximum over the structural blocks.
   finish_on <- isTRUE(refine)
   twostep_keep <- NULL
+  twostep_mm <- NULL
   twostep_counts <- NULL
   # `.twostep_independent` is the joint model's step 1 (fit_joint_classes()):
   # the measurement is fitted with the occasions independent, which is the two
@@ -1886,6 +1888,10 @@ fit_lta <- function(indicators,
     if (twostep_indep) {
       cl$.twostep_independent <- NULL
       cl$.transition_free     <- TRUE
+      # One chain: step 1 is the occasions' separate LCAs. The higher-order
+      # model (fit_higher_order()) puts its profiles above the chain, and
+      # they are step 2's to estimate; the joint model has one class anyway.
+      cl$n_classes            <- 1L
       # Step 1's own variance is computed where it is used
       # (.lta_twostep_vcov()), on the reduced vector.
       cl$standard_errors      <- NULL
@@ -1944,9 +1950,16 @@ fit_lta <- function(indicators,
         sum(twostep_keep)
     }
 
-    refine_from    <- step1
-    n_init         <- 1L
-    n_init_default <- TRUE
+    if (twostep_indep && C > 1L) {
+      # The higher-order model's step 2 is the profiles, a latent class
+      # search of its own: every random start carries step 1's measurement
+      # model, held there by `frozen`, and keeps its draw of the rest.
+      twostep_mm <- step1$mm
+    } else {
+      refine_from    <- step1
+      n_init         <- 1L
+      n_init_default <- TRUE
+    }
     refine         <- FALSE
     state$frozen   <- "mm"
   }
@@ -2247,6 +2260,9 @@ fit_lta <- function(indicators,
       # classification error. Delta and tau keep their draw, so the structural
       # search is a real search.
       if (!is.null(fixed_mm)) s$mm <- state$mm
+      # The higher-order two-step's step 2: the same, with step 1's
+      # measurement model.
+      if (!is.null(twostep_mm)) s$mm <- twostep_mm
       s
     })
   }

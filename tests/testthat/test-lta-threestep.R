@@ -240,8 +240,8 @@ test_that("the transition-free model refuses what it has not been graded in", {
                                 .transition_free = TRUE, ...)
   # Covariates are accepted since Part 52 Phase E: a step 1 with
   # `predictors_items` regresses each occasion's status on them
-  # (test-lta-dif-items.R).
-  expect_error(base(n_classes = 2), "does not accept")
+  # (test-lta-dif-items.R). Latent classes above the chain are accepted
+  # since 0.8-A42: that is the higher-order model (test-higher-order.R).
   expect_error(base(random_intercept = "continuous"), "does not accept")
   expect_error(base(forbidden_transitions = matrix(c(0, 0, 0, 1, 0, 0, 0, 0, 0), 3, 3, byrow = TRUE)), "does not accept")
 })

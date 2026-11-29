@@ -57,15 +57,28 @@
   if (any(bad))
     stop(sprintf("`add_outcome()` on a latent transition model is not yet available with %s.",
                  paste(names(bad)[bad], collapse = ", ")), call. = FALSE)
-  if (!.lta_par_packable(fit))
+  # A transition-free fit (the higher-order model, fit_higher_order()) ties
+  # every origin row of an occasion to one vector: it is packed on the
+  # reduced vector, one free vector per occasion and class, which the shared
+  # standard errors use too (.qn_lta_reduction(), R/qn_finish.R). `lta`
+  # then holds the state the ordinary layout packs, the flag off.
+  red <- NULL
+  if (isTRUE(fit$tau_independent) && is.null(fit$tau_beta)) {
+    red <- .qn_lta_reduction(fit)
+    if (is.null(red))
+      stop("`add_outcome()` cannot use this latent transition model: its ",
+           "parameters cannot be packed.", call. = FALSE)
+  }
+  base <- if (is.null(red)) fit else red$state
+  if (!.lta_par_packable(base))
     stop("`add_outcome()` cannot use this latent transition model: its ",
          "parameters cannot be packed.", call. = FALSE)
 
   X      <- fit$data
-  layout <- .lta_par_layout(fit)
-  par    <- .lta_par_pack(fit, layout)
+  layout <- if (is.null(red)) .lta_par_layout(fit) else red$layout
+  par    <- if (is.null(red)) .lta_par_pack(fit, layout) else red$r0
   mm <- structure(list(
-    lta = fit, X = X, layout = layout, on = on,
+    lta = base, red = red, se = fit$se, X = X, layout = layout, on = on,
     alpha = fit$prior_smoothing %||% 0,
     marg  = tryCatch(.lta_prior_marginals(fit, X), error = function(e) NULL),
     n_lta_params = fit$n_params,
@@ -176,7 +189,11 @@ init_params.lta_frozen <- function(model_state, X, resp, ...) model_state
 # .step1_unpack(), R/step3_variance.R).
 .lta_frozen_unpack <- function(model_state, par) {
   mm <- model_state$mm
-  st <- .lta_par_unpack(par, mm$lta, mm$layout)
+  full <- if (is.null(mm$red)) par else par[mm$red$src]
+  st <- .lta_par_unpack(full, mm$lta, mm$layout)
+  # The reduced vector's rows are equal by construction; the flag puts back
+  # the model's own prior on them.
+  if (!is.null(mm$red)) st$tau_independent <- TRUE
   pc <- .lta_frozen_pieces(mm, st)
   mm$L <- pc$L; mm$prior <- pc$prior; mm$par <- par
   model_state$mm      <- mm
@@ -190,6 +207,7 @@ init_params.lta_frozen <- function(model_state, X, resp, ...) model_state
   lta <- fit$lta; C <- lta$n_classes; K <- lta$n_statuses
   if (identical(fit$distal_on, "last")) return(paste("Last status", seq_len(K)))
   cl <- if (isTRUE(lta$mover_stayer)) c("Movers", "Stayers")[seq_len(C)]
+        else if (inherits(lta, "higher_order")) paste("Profile", seq_len(C))
         else paste("Class", seq_len(C))
   if (identical(fit$distal_on, "both"))
     paste0(rep(cl, each = K), ", last status ", rep(seq_len(K), C))
@@ -200,6 +218,20 @@ init_params.lta_frozen <- function(model_state, X, resp, ...) model_state
 print.lta_outcome <- function(x, ...) {
   lta <- x$lta
   C <- lta$n_classes %||% 1L
+  if (inherits(lta, "higher_order")) {
+    cat(sprintf("Distal outcome by profile of a higher-order latent class model
+  %d profiles over %d dimensions; %s
+",
+                C, lta$n_times,
+                if (x$n_steps == 2L) "two-step, profiles held at the fitted model"
+                else sprintf("three-step, %s correction, %s assignment",
+                             x$correction, x$assignment)))
+    tab <- tryCatch(.lta_outcome_table(x), error = function(e) NULL)
+    if (!is.null(tab)) print(tab, row.names = FALSE, digits = 4)
+    cat("summary() for the tests, outcome_contrasts() for profile differences.
+")
+    return(invisible(x))
+  }
   cat(sprintf("Distal outcome by %s of a latent transition model\n",
               switch(x$distal_on %||% "chain",
                      both = "type of change and state at the last wave",
@@ -260,8 +292,13 @@ print.lta_outcome <- function(x, ...) {
 .lta_frozen_vcov <- function(model_state, par) {
   mm <- model_state$mm
   if (!inherits(mm, "lta_frozen")) return(NULL)
-  se <- mm$lta$se
+  se <- mm$se %||% mm$lta$se
   V  <- se$vcov
+  # The shared standard errors are the reduced vector's expanded onto the
+  # ordinary packing (V[src, src]); read back the reduced block.
+  if (!is.null(mm$red) && !is.null(V) && nrow(V) == length(mm$red$src))
+    V <- V[match(seq_along(mm$red$r0), mm$red$src),
+           match(seq_along(mm$red$r0), mm$red$src), drop = FALSE]
   if (is.null(V) || !identical(dim(V), rep(length(par), 2L)) ||
       !identical(se$method, "Observed information") || isTRUE(se$robust) ||
       isTRUE(se$design_based) || isTRUE(se$twostep) ||

@@ -1,0 +1,383 @@
+# ==============================================================================
+# Higher-order latent class analysis: profiles of profiles
+# ==============================================================================
+#
+# D first-order class variables X_1..X_D ("types" within each dimension),
+# each measured by its own block of items, and a second-order class variable
+# C ("profiles") above them, the X_d independent given C. Written as a
+# mixture over chains (fit_lta(n_classes = C)) whose chain has no transition
+# structure: the type at dimension d does not depend on the type at d - 1
+# given the profile, which is the transition-free model (`.transition_free`)
+# inside each latent class. Occasion d carries dimension d's items. A
+# smaller dimension is padded the way fit_joint_classes() pads its smaller
+# variable: types past K_d are statuses no case can be in (closed as a
+# destination, or not started in at occasion 1), their item parameters are
+# taken out of the count, and the measurement prior is spread over the real
+# types only. The report speaks of dimensions, types and profiles, never of
+# occasions or transitions.
+
+#' Fit a higher-order latent class model (profiles of profiles)
+#'
+#' A construct has several dimensions, and each dimension has its own types
+#' (the classes of a latent class analysis of that dimension's items). This
+#' model asks which combinations of types go together: a second layer of
+#' latent classes, the overall **profiles**, sits above the types of every
+#' dimension. Given the profile, the types of the different dimensions are
+#' independent; given its type, each dimension's items are independent. The
+#' model is fitted in one step, so classification error in the types is
+#' carried into the profiles rather than ignored, as it is when each
+#' dimension's modal classes are saved and analysed again.
+#'
+#' The same model describes sequences of types across waves (the latent class
+#' profile model, Chung, Anthony & Schafer, 2011): give one block per wave,
+#' the same items in each, and set `equal_measurement = TRUE` so a type means
+#' the same thing at every wave. The profiles are then pathways. Unlike a
+#' latent transition analysis there is no Markov chain: the waves are linked
+#' only through the pathway, not through the type held at the wave before.
+#'
+#' @section Identification:
+#' The profiles are a latent class model of the table of types, so they need
+#' at least three dimensions, as a latent class analysis needs at least three
+#' items, and the profiles may not have more free parameters than that table
+#' has cells. A request past that bound is refused.
+#'
+#' @section Missing data:
+#' A case may miss single items or whole dimensions; those are summed out
+#' under the assumption that they are missing at random. The printout counts
+#' the cases missing each dimension.
+#'
+#' @param blocks A list of at least three matrices or data frames, one per
+#'   dimension (or wave), the same cases in the same rows. Names, if given,
+#'   label the dimensions.
+#' @param n_types Integer vector, the number of types in each dimension (one
+#'   number is recycled).
+#' @param n_profiles Integer, the number of profiles. `1` fits the
+#'   dimensions as separate latent class analyses, the baseline that
+#'   [lr_test()] compares a profile model against.
+#' @param measurement `"binary"` (items coded 0/1) or `"ordinal"` (ordered
+#'   categories coded from 0 or from 1), one value or one per block. Binary
+#'   and ordinal blocks may be mixed.
+#' @param equal_measurement `FALSE` (the default) estimates each dimension's
+#'   items on their own. `TRUE` holds the item probabilities of each type
+#'   equal across blocks, which needs the same items, item types and number
+#'   of types in every block: the waves form described above.
+#' @param n_steps `1` (the default) fits everything at once. `2` is the
+#'   two-step estimator (Bakk & Kuha, 2018): step 1 fits each dimension's
+#'   types on its own, as separate latent class analyses; step 2 holds those
+#'   item probabilities fixed and estimates the profiles, so the types mean
+#'   the same thing whatever number of profiles is fitted. The fit keeps
+#'   step 1 as `step1`.
+#' @param smoothing,bayes_constants,n_init,random_state,n_cores,se As in
+#'   [fit_lta()].
+#' @param ... Further arguments for [fit_lta()]: `weights`, `weight_type`,
+#'   `strata`, `cluster`, `max_iter`, `tol`, `refine`.
+#'
+#' @return An object of class `higher_order` (inheriting from `lta_model`, so
+#'   [lr_test()] and the information criteria apply), with `n_types`,
+#'   `n_profiles`, `profile_sizes`, `profiles` (one matrix per dimension, the
+#'   probability of each type given each profile; see [profile_table()]) and
+#'   `missing_dimensions`.
+#'
+#' @references
+#' Bakk, Z., & Kuha, J. (2018). Two-step estimation of models between latent
+#' classes and external variables. *Psychometrika*, 83(4), 871-892.
+#' \doi{10.1007/s11336-017-9592-7}
+#'
+#' Chung, H., Anthony, J. C., & Schafer, J. L. (2011). Latent class profile
+#' analysis: An application to stage sequential processes in early onset
+#' drinking behaviours. *Journal of the Royal Statistical Society: Series A*,
+#' 174(3), 689-712. \doi{10.1111/j.1467-985X.2010.00674.x}
+#'
+#' @examples
+#' \donttest{
+#' set.seed(1)
+#' n <- 900
+#' prof <- sample(1:2, n, TRUE)
+#' blk <- lapply(1:3, function(d) {
+#'   type <- ifelse(runif(n) < ifelse(prof == 1, 0.85, 0.15), 1, 2)
+#'   sapply(1:4, function(j) rbinom(n, 1, ifelse(type == 1, 0.8, 0.2)))
+#' })
+#' names(blk) <- c("work", "family", "health")
+#' fit <- fit_higher_order(blk, n_types = 2, n_profiles = 2, n_init = 5,
+#'                         random_state = 1)
+#' fit
+#' }
+#' @export
+fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
+                             measurement = c("binary", "ordinal"),
+                             equal_measurement = FALSE,
+                             n_steps = 1,
+                             smoothing = 1.0,
+                             bayes_constants = NULL,
+                             n_init = 20,
+                             random_state = NULL,
+                             n_cores = .default_n_cores(),
+                             se = TRUE,
+                             ...) {
+  .ho_check_dots(...names(), ...length())
+  n_steps <- as.integer(n_steps)[1L]
+  if (is.na(n_steps) || !(n_steps %in% 1:2))
+    stop("`n_steps` must be 1 or 2.", call. = FALSE)
+  if (!is.list(blocks) || is.data.frame(blocks) || length(blocks) < 3L)
+    stop("`blocks` must be a list of at least three item blocks, one per ",
+         "dimension: the profiles are a latent class model of the dimensions' ",
+         "types, and like any latent class model they need three indicators.",
+         call. = FALSE)
+  D <- length(blocks)
+  B <- lapply(blocks, as.matrix)
+  n <- nrow(B[[1L]])
+  if (any(vapply(B, nrow, 1L) != n))
+    stop("Every block in `blocks` must have the same number of rows (cases).",
+         call. = FALSE)
+  dim_names <- names(blocks)
+  if (is.null(dim_names) || any(!nzchar(dim_names)))
+    dim_names <- sprintf("dimension %d", seq_len(D))
+  Ks <- as.integer(rep_len(n_types, D))
+  if (anyNA(Ks) || any(Ks < 2L))
+    stop("`n_types` must be whole numbers of at least 2, one per block.",
+         call. = FALSE)
+  C <- as.integer(n_profiles)[1L]
+  if (is.na(C) || C < 1L)
+    stop("`n_profiles` must be a whole number of at least 1.", call. = FALSE)
+  # The profiles are an LCA of the D-way table of types: no more free
+  # parameters than that table has cells.
+  top_free <- (C - 1L) + C * sum(Ks - 1L)
+  if (top_free > prod(Ks) - 1L)
+    stop(sprintf(paste0(
+      "%d profiles over these dimensions are not identified: they have %d ",
+      "free probabilities, and the table of types they describe has only %d ",
+      "cells to fit. Use fewer profiles, or more types or dimensions."),
+      C, top_free, prod(Ks) - 1L), call. = FALSE)
+
+  ms <- if (missing(measurement)) rep("binary", D) else rep_len(measurement, D)
+  bad_m <- setdiff(ms, c("binary", "ordinal"))
+  if (length(bad_m))
+    stop("`measurement` must be \"binary\" or \"ordinal\" for every block.",
+         call. = FALSE)
+  J <- vapply(B, ncol, 1L)
+  if (isTRUE(equal_measurement)) {
+    if (length(unique(Ks)) > 1L || length(unique(J)) > 1L ||
+        length(unique(ms)) > 1L)
+      stop("`equal_measurement = TRUE` holds each type's item probabilities ",
+           "equal across blocks, so every block needs the same number of ",
+           "items, the same item type and the same number of types.",
+           call. = FALSE)
+  }
+  # The dimensions are exchangeable given the profile, so they are fitted
+  # with the one with the most types first: occasion 1 then needs no padded
+  # statuses, only the later occasions' closed destinations. Everything
+  # reported is put back in the user's order; `occasion[d]` is where user
+  # dimension d sits in the fit.
+  perm <- order(-Ks)
+  occasion <- match(seq_len(D), perm)
+  B <- B[perm]; Ks <- Ks[perm]; ms <- ms[perm]; J <- J[perm]
+
+  # One emission family for the whole fit: binary and ordinal blocks
+  # together are fitted as ordinal items, a binary item being the
+  # two-category case. The ordinal emission reads categories from 1.
+  ordinal <- "ordinal" %in% ms
+  meas <- if (ordinal) "ordinal" else "binary"
+  up <- function(M) apply(M, 2, function(x)
+    if (isTRUE(min(x, na.rm = TRUE) == 0)) x + 1 else x)
+  if (ordinal) B <- lapply(B, up)
+  n_cat <- function(M) apply(M, 2, function(x)
+    if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE))
+
+  # Paired: occasion d carries block d, padded with empty columns to the
+  # longest block. Stacked: every item its own column, every occasion
+  # carrying every column with the other blocks' all missing, measurement
+  # held equal across occasions (each item is observed at one occasion only,
+  # so the equality restricts nothing). Stacked whenever paired would put
+  # items with different numbers of categories in one column position.
+  Jm <- max(J)
+  stacked <- FALSE
+  if (ordinal && !isTRUE(equal_measurement)) {
+    cats <- lapply(B, function(M) c(n_cat(M), rep(NA, Jm - ncol(M))))
+    cm <- do.call(rbind, cats)
+    stacked <- any(apply(cm, 2, function(v) length(unique(v[!is.na(v)])) > 1L))
+  }
+  if (stacked) {
+    X <- do.call(cbind, lapply(seq_len(D), function(d)
+      do.call(cbind, lapply(seq_len(D), function(e)
+        if (e == d) B[[e]] else matrix(NA_real_, n, J[e])))))
+  } else {
+    X <- do.call(cbind, lapply(B, function(M)
+      cbind(M, matrix(NA_real_, n, Jm - ncol(M)))))
+  }
+  K <- max(Ks)
+
+  # Padding: types past K_d at dimension d, destinations closed from every
+  # origin (occasion 1 has the most types, so it has none).
+  forb <- NULL
+  if (any(Ks[-1L] < K)) {
+    forb <- lapply(Ks[-1L], function(k) {
+      m <- matrix(FALSE, K, K)
+      if (k < K) m[, (k + 1L):K] <- TRUE
+      m
+    })
+  }
+  padded <- any(Ks < K) || stacked || any(J < Jm)
+
+  # With one profile there is no structural model: the two-step is the
+  # one-step fit, the separate latent class analyses.
+  two <- n_steps == 2L && C > 1L
+  fit <- fit_lta(X, n_statuses = K, times = D, n_classes = C,
+                 measurement = meas,
+                 measurement_invariance = if (stacked || isTRUE(equal_measurement))
+                   "full" else "none",
+                 forbidden_transitions = forb,
+                 .transition_free = TRUE,
+                 n_steps = if (two) 2L else 1L,
+                 .twostep_independent = two,
+                 .prior_statuses = if (padded) Ks,
+                 smoothing = smoothing, bayes_constants = bayes_constants,
+                 n_init = n_init, random_state = random_state,
+                 n_cores = n_cores, se = se, ...)
+
+  # The padding's parameters touch no data: out of the count and every
+  # criterion built on it, on the fit and on a two-step's step 1 alike.
+  uncount <- function(f) {
+    pad <- .ho_padding_n_params(f, Ks, J, Jm, K, D, stacked,
+                                isTRUE(equal_measurement), ncol(X))
+    if (pad > 0L) {
+      f$n_params <- f$n_params - as.integer(pad)
+      f$metrics$n_params <- f$n_params
+      fresh <- .lta_metrics(f)
+      for (nm in intersect(c("aic", "bic", "caic", "awe", "aic3", "icl", "sabic"),
+                           names(fresh)))
+        f$metrics[[nm]] <- fresh[[nm]]
+    }
+    f
+  }
+  fit <- uncount(fit)
+  if (inherits(fit$step1, "lta_model")) fit$step1 <- uncount(fit$step1)
+
+  # P(type | profile), one matrix per dimension, profiles in rows.
+  prof <- lapply(seq_len(D), function(d) {
+    P <- t(vapply(seq_len(C), function(c)
+      if (d == 1L) fit$delta_c[[c]][seq_len(Ks[1L])]
+      else fit$tau_c[[c]][[d - 1L]][1L, seq_len(Ks[d])], numeric(Ks[d])))
+    if (Ks[d] == 1L) P <- t(P)
+    dimnames(P) <- list(sprintf("Profile %d", seq_len(C)),
+                        sprintf("Type %d", seq_len(Ks[d])))
+    P
+  })
+  prof <- prof[occasion]
+  names(prof) <- dim_names
+  sizes <- if (C > 1L) as.vector(fit$class_weights) else 1
+  names(sizes) <- sprintf("Profile %d", seq_len(C))
+
+  fit$higher_order <- list(dimensions = dim_names, n_items = J[occasion],
+                           measurement = ms[occasion], stacked = stacked,
+                           equal_measurement = isTRUE(equal_measurement),
+                           occasion = occasion,
+                           item_names = lapply(blocks, function(b)
+                             colnames(as.matrix(b))))
+  fit$n_types <- Ks[occasion]
+  fit$n_profiles <- C
+  fit$profile_sizes <- sizes
+  fit$profiles <- prof
+  fit$missing_dimensions <- stats::setNames(
+    vapply(B, function(M) sum(rowSums(!is.na(M)) == 0L), 1L)[occasion],
+    dim_names)
+  class(fit) <- c("higher_order", class(fit))
+  fit
+}
+
+# The parameters of the padding: a shorter block's empty columns, and the
+# types past K_d at dimension d (in the fit's occasion order). Under equal
+# measurement every occasion reads one parameter set and nothing is padded.
+.ho_padding_n_params <- function(f, Ks, J, Jm, K, D, stacked, equal, n_col) {
+  if (equal) return(0L)
+  per_col <- function(t) {
+    m <- f$mm$models[[t]]
+    if (is.null(m$cats)) rep(1L, n_col / D) else as.integer(m$cats) - 1L
+  }
+  pad <- 0L
+  for (d in seq_len(D)) {
+    pc <- per_col(d)
+    if (stacked) {
+      cols <- sum(J[seq_len(d - 1L)]) + seq_len(J[d])
+      pad <- pad + (K - Ks[d]) * sum(pc[cols])
+    } else {
+      if (J[d] < Jm) pad <- pad + K * sum(pc[(J[d] + 1L):Jm])
+      pad <- pad + (K - Ks[d]) * sum(pc[seq_len(J[d])])
+    }
+  }
+  as.integer(pad)
+}
+
+# `...` goes to fit_lta(); only the arguments that mean something for this
+# model are let through.
+.ho_check_dots <- function(nms, n) {
+  if (n == 0L) return(invisible(NULL))
+  if (is.null(nms) || any(!nzchar(nms)))
+    stop("Every argument passed on through `...` must be named.", call. = FALSE)
+  takes <- c("weights", "weight_type", "strata", "cluster", "max_iter", "tol",
+             "refine")
+  bad <- setdiff(nms[!startsWith(nms, ".")], takes)
+  if (length(bad))
+    stop(sprintf(paste0("fit_higher_order() does not take %s. It passes on ",
+                        "only %s; see ?fit_higher_order."),
+                 paste0("`", bad, "`", collapse = ", "),
+                 paste0("`", takes, "`", collapse = ", ")), call. = FALSE)
+  invisible(NULL)
+}
+
+#' Profile-of-profiles table of a higher-order latent class model
+#'
+#' The probability of each type of each dimension given each profile, the
+#' table that says what a profile is made of, in long form.
+#'
+#' @param fit A [fit_higher_order()] fit.
+#' @return A data frame with columns `dimension`, `type`, `profile` and
+#'   `probability`, plus `profile_size`.
+#' @export
+profile_table <- function(fit) {
+  stopifnot(inherits(fit, "higher_order"))
+  out <- do.call(rbind, lapply(seq_along(fit$profiles), function(d) {
+    P <- fit$profiles[[d]]
+    data.frame(dimension = names(fit$profiles)[d],
+               type = rep(seq_len(ncol(P)), each = nrow(P)),
+               profile = rep(seq_len(nrow(P)), ncol(P)),
+               probability = as.vector(P), stringsAsFactors = FALSE)
+  }))
+  out$profile_size <- fit$profile_sizes[out$profile]
+  rownames(out) <- NULL
+  out
+}
+
+#' @export
+print.higher_order <- function(x, digits = 3, ...) {
+  ho <- x$higher_order
+  D <- length(ho$dimensions)
+  cat(sprintf("Higher-order latent class model: %d profiles over %d dimensions\n",
+              x$n_profiles, D))
+  cat(sprintf("  %s: %d types, %d items\n", ho$dimensions, x$n_types, ho$n_items),
+      sep = "")
+  if (ho$equal_measurement)
+    cat("  Items held equal across blocks: a type means the same in each\n")
+  if (identical(x$n_steps, 2L))
+    cat("  Two-step: item probabilities fixed at each dimension's own analysis\n")
+  cat(sprintf("Log-likelihood %.3f, %d free parameters, BIC %.3f\n",
+              x$metrics$ll, as.integer(x$n_params), x$metrics$bic))
+  miss <- x$missing_dimensions[x$missing_dimensions > 0L]
+  if (length(miss))
+    cat(sprintf("Cases missing a whole dimension: %s\n",
+                paste(sprintf("%s %d", names(miss), miss), collapse = ", ")))
+  cat("\nProfile sizes\n")
+  print(round(x$profile_sizes, digits))
+  cat("\nWhat each profile is made of: P(type | profile)\n")
+  for (d in seq_len(D)) {
+    cat(sprintf("%s\n", ho$dimensions[d]))
+    print(round(x$profiles[[d]], digits))
+  }
+  invisible(x)
+}
+
+# The inherited LTA summary speaks of occasions and transitions; this model
+# has neither.
+#' @export
+summary.higher_order <- function(object, digits = 3, ...) {
+  print.higher_order(object, digits = digits, ...)
+}

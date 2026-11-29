@@ -1074,7 +1074,10 @@
   for (i in seq_along(lay)) {
     b    <- lay[[i]]
     cols <- beg[i] + seq_len(len[i])
-    key  <- if (shared && identical(b$kind, "tau")) paste0("tau", b$i_mat)
+    # One shared vector per occasion within each latent class above the
+    # chain (the higher-order model, fit_higher_order()); never across them.
+    key  <- if (shared && identical(b$kind, "tau"))
+      paste0("tau", b$c %||% 1L, "_", b$i_mat)
     if (!is.null(key) && !is.null(first[[key]])) {
       src[cols] <- first[[key]]
     } else {

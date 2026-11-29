@@ -1,0 +1,137 @@
+# fit_higher_order(): a profile above the types of several dimensions.
+
+.ho_sim <- function(n = 600, seed = 11, J = c(4, 4, 4), K = c(2, 2, 2),
+                    miss = 0) {
+  set.seed(seed)
+  prof <- sample(1:2, n, TRUE, c(.6, .4))
+  blk <- lapply(seq_along(J), function(d) {
+    type <- vapply(prof, function(p) {
+      pr <- rep(.1 / (K[d] - 1), K[d]); pr[if (p == 1) 1 else K[d]] <- .9
+      sample(K[d], 1, prob = pr)
+    }, 1L)
+    hi <- seq(.85, .15, length.out = K[d])
+    M <- sapply(seq_len(J[d]), function(j) rbinom(n, 1, hi[type]))
+    if (miss > 0 && d == 2) M[runif(n) < miss, ] <- NA
+    M
+  })
+  names(blk) <- c("a", "b", "c")[seq_along(J)]
+  blk
+}
+
+# The log-likelihood summed by hand over the tree: profiles, then each
+# dimension's types, then its items, missing items skipped.
+.ho_tree_ll <- function(fit, blocks) {
+  C <- fit$n_profiles
+  w <- unname(fit$profile_sizes)
+  ll <- 0
+  for (i in seq_len(nrow(blocks[[1]]))) {
+    tot <- 0
+    for (c in seq_len(C)) {
+      p <- w[c]
+      for (d in seq_along(blocks)) {
+        pis <- fit$mm$models[[fit$higher_order$occasion[d]]]$parameters$pis
+        y <- blocks[[d]][i, ]
+        s <- 0
+        for (k in seq_len(fit$n_types[d])) {
+          pk <- pis[k, seq_along(y)]
+          o <- !is.na(y)
+          s <- s + fit$profiles[[d]][c, k] *
+            prod(ifelse(y[o] == 1, pk[o], 1 - pk[o]))
+        }
+        p <- p * s
+      }
+      tot <- tot + p
+    }
+    ll <- ll + log(tot)
+  }
+  ll
+}
+
+test_that("the fit's log-likelihood is the tree sum at its own parameters", {
+  blk <- .ho_sim(miss = 0.3)
+  fit <- fit_higher_order(blk, n_types = 2, n_profiles = 2, n_init = 5,
+                          random_state = 1, n_cores = 1, se = FALSE)
+  expect_s3_class(fit, "higher_order")
+  expect_equal(fit$loglik, .ho_tree_ll(fit, blk), tolerance = 1e-8)
+  # 1 profile share + 2 x 3 type shares + 3 x 2 x 4 item probabilities.
+  expect_equal(fit$n_params, 1 + 6 + 24)
+  expect_equal(unname(rowSums(fit$profiles$b)), c(1, 1), tolerance = 1e-10)
+  expect_equal(unname(fit$missing_dimensions[["b"]]),
+               sum(rowSums(!is.na(blk$b)) == 0))
+  tab <- profile_table(fit)
+  expect_equal(nrow(tab), 2 * 2 * 3)
+  expect_output(print(fit), "P\\(type \\| profile\\)")
+})
+
+test_that("one profile is the separate latent class analyses", {
+  blk <- .ho_sim(seed = 12)
+  fit <- fit_higher_order(blk, n_types = 2, n_profiles = 1, n_init = 5,
+                          random_state = 1, n_cores = 1, se = FALSE,
+                          smoothing = 0, bayes_constants = list(categorical = 0))
+  sep <- sum(vapply(blk, function(M)
+    fit_mixture(M, n_classes = 2, measurement = "binary", n_init = 5,
+                random_state = 1, n_cores = 1,
+                bayes_constants = list(categorical = 0, latent = 0))$metrics$ll, 1))
+  expect_equal(fit$loglik, sep, tolerance = 1e-5)
+})
+
+test_that("a smaller dimension's padding is out of the count", {
+  blk <- .ho_sim(seed = 13, J = c(4, 5, 4), K = c(2, 3, 2))
+  fit <- fit_higher_order(blk, n_types = c(2, 3, 2), n_profiles = 2,
+                          n_init = 5, random_state = 1, n_cores = 1, se = FALSE)
+  # 1 + 2 x (1 + 2 + 1) type shares + (2 x 4 + 3 x 5 + 2 x 4) items.
+  expect_equal(fit$n_params, 1 + 8 + 31)
+  expect_equal(fit$loglik, .ho_tree_ll(fit, blk), tolerance = 1e-8)
+  expect_equal(dim(fit$profiles$b), c(2L, 3L))
+})
+
+test_that("the two-step holds each dimension's own analysis fixed", {
+  blk <- .ho_sim(seed = 15, miss = 0.2)
+  args <- list(blk, n_types = 2, n_profiles = 2, n_init = 5, random_state = 1,
+               n_cores = 1, smoothing = 0, bayes_constants = list(categorical = 0))
+  two <- do.call(fit_higher_order, c(args, n_steps = 2))
+  one <- do.call(fit_higher_order, c(args, se = FALSE))
+  sep <- do.call(fit_higher_order, c(args[-3], n_profiles = 1, se = FALSE))
+  expect_equal(two$step1$loglik, sep$loglik, tolerance = 1e-8)
+  for (d in 1:3)
+    expect_equal(two$mm$models[[d]]$parameters$pis,
+                 two$step1$mm$models[[d]]$parameters$pis)
+  expect_lte(two$loglik, one$loglik + 1e-6)
+  expect_gt(two$loglik, sep$loglik)
+  expect_equal(two$loglik, .ho_tree_ll(two, blk), tolerance = 1e-8)
+  expect_false(is.null(two$se))
+  expect_output(print(two), "Two-step")
+})
+
+test_that("add_outcome() relates an outcome to the profiles", {
+  blk <- .ho_sim(seed = 16, n = 800)
+  fit <- fit_higher_order(blk, n_types = 2, n_profiles = 2, n_init = 5,
+                          random_state = 1, n_cores = 1)
+  # The outcome follows the modal profile, 2 units apart; BCH corrects for
+  # the misclassification, so the profiles come out about 2 apart.
+  modal <- max.col(fit$class_posterior)
+  set.seed(3); y <- rnorm(length(modal), c(0, 2)[modal])
+  o <- suppressMessages(add_outcome(fit, y, correction = "BCH"))
+  expect_output(print(o), "Profile 1")
+  tab <- .lta_outcome_table(o)
+  expect_lt(abs(diff(tab$estimate) - 2), 0.3)
+  expect_true(all(is.finite(tab$se) & tab$se > 0))
+})
+
+test_that("standard errors exist for the profile model", {
+  blk <- .ho_sim(seed = 14)
+  fit <- fit_higher_order(blk, n_types = 2, n_profiles = 2, n_init = 5,
+                          random_state = 1, n_cores = 1)
+  expect_false(is.null(fit$se))
+  expect_true(all(is.finite(sqrt(diag(fit$se$vcov)))))
+})
+
+test_that("unidentified and malformed requests are refused", {
+  blk <- .ho_sim()
+  expect_error(fit_higher_order(blk[1:2], n_types = 2), "at least three")
+  expect_error(fit_higher_order(blk, n_types = 2, n_profiles = 3),
+               "not identified")
+  expect_error(fit_higher_order(blk, n_types = c(2, 3, 2), n_profiles = 2,
+                                equal_measurement = TRUE), "same number")
+  expect_error(fit_higher_order(blk, n_types = 2, group = 1), "does not take")
+})
