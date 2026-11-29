@@ -61,6 +61,18 @@
 * `equal_knots(x, n)` gives `n` spline knots at equal distances across the
   observed range, for `splines::bs(age, knots = equal_knots(age, 1))`, and
   the printout states every spline's degree and knots.
+* `lr_test()` compares two mixture regressions that differ in whether an
+  effect is shared by every class or differs between them, with the robust
+  (scaled) form under `scaled = "yes"` or sampling weights. Two fits are
+  tested only when they modelled the same outcome values on the same rows;
+  a pair that differs in an outcome, a row or a single missing value is
+  refused, since their likelihoods do not nest.
+* `add_covariates(se = "corrected")` on a mixture regression now carries
+  step 1's uncertainty into the class-regression standard errors, as on
+  the other models, instead of warning and falling back to the step-3
+  sandwich. When the classes are poorly separated the corrected standard
+  errors can be several times the uncorrected ones. The estimates do not
+  change.
 * A nominal outcome with no `shared` terms no longer counts one parameter
   too many. Its estimates and likelihood were right; its parameter count,
   and so its BIC, AIC and the degrees of freedom of a test, were one too

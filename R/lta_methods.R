@@ -522,6 +522,27 @@ lta_g2 <- function(object) {
   stop("Unsupported model object.", call. = FALSE)
 }
 
+# Two mixture regressions are nested only when they modelled the same values:
+# the same outcomes, observed on the same rows. A person count alone does not
+# say so, since a row or a single outcome value can differ between two fits
+# of the same people (a predictor missing from one model's formulas only).
+.check_mixreg_pair <- function(restricted, full) {
+  mr <- c(inherits(restricted, "mixture_regression"), inherits(full, "mixture_regression"))
+  if (!any(mr)) return(invisible(NULL))
+  if (!all(mr))
+    stop(paste("One model is a mixture regression and the other is not; their",
+               "log-likelihoods are of different data."), call. = FALSE)
+  cells <- function(f) vapply(f$mm$spec$out, function(s) sum(s$obs), numeric(1))
+  a <- cells(restricted); b <- cells(full)
+  if (!identical(sort(names(a)), sort(names(b))) ||
+      !identical(restricted$regression$n_rows, full$regression$n_rows) ||
+      !identical(unname(a[sort(names(a))]), unname(b[sort(names(b))])))
+    stop(paste("The two mixture regressions were not fitted to the same outcome",
+               "values (different outcomes, rows or missing values), so their",
+               "log-likelihoods do not nest. Fit both on the same rows."), call. = FALSE)
+  invisible(NULL)
+}
+
 # Two link_models() fits are nested only when their step 3s modelled the same
 # data: the same assigned classes, the same error tables and the same weights
 # and design. A link beside any other kind of fit is a step-3 likelihood of
@@ -1084,6 +1105,7 @@ lr_test <- function(restricted, full, scaled = c("auto", "yes", "no")) {
   # parameters, so a mixed pair in the right order would otherwise be refused
   # as "reversed", which names the wrong problem.
   .check_linked_pair(restricted, full)
+  .check_mixreg_pair(restricted, full)
   .check_threestep_pair(restricted, full)
   .check_twostep_pair(restricted, full)
 

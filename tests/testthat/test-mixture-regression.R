@@ -327,3 +327,39 @@ test_that("a nominal outcome without shared terms counts its own parameters only
   expect_equal(as.integer(fit$metrics$n_params), 13L)
   expect_error(predict(fit, transform(d, o = 9)), "never saw")
 })
+
+test_that("lr_test() compares shared and class-specific effects on the same rows only", {
+  d <- .mr_long(n = 150)
+  f <- function(dd, bc, sh = ~ 0) .mr_q(fit_mixture_regression(dd, id = "id",
+    n_classes = 2, n_init = 3, random_state = 1, bayes_constants = .mr_off, n_cores = 1,
+    outcomes = list(y = list(family = "gaussian", by_class = bc, shared = sh))))
+  full <- f(d, ~ age + w)
+  res  <- f(d, ~ age, ~ w)
+  t <- lr_test(res, full)
+  expect_equal(t$df, 1)
+  expect_equal(t$statistic, 2 * (full$metrics$ll - res$metrics$ll))
+  # the robust (scaled) form reaches a mixture regression's packing
+  ts <- lr_test(res, full, scaled = "yes")
+  expect_true(is.finite(ts$scaling_factor) && ts$scaling_factor > 0)
+  expect_equal(ts$statistic_raw, t$statistic)
+  d2 <- d; d2$y[1] <- NA
+  expect_error(lr_test(f(d2, ~ age, ~ w), full), "same outcome")
+})
+
+test_that("corrected step-3 standard errors carry step 1's uncertainty", {
+  d <- .mr_long(n = 150)
+  fit <- .mr_q(fit_mixture_regression(d, id = "id", n_classes = 2, n_init = 3,
+    random_state = 1, n_cores = 1,
+    outcomes = list(y = list(family = "gaussian", by_class = ~ age),
+                    b = list(family = "binomial", by_class = ~ 1))))
+  Z <- data.frame(z = d$z[match(fit$regression$ids, d$id)])
+  st3 <- function(se) .mr_q(add_covariates(fit, Z, correction = "ML",
+                                           assignment = "modal", se = se))
+  ro <- st3("robust"); co <- st3("corrected")
+  expect_equal(co$sm$parameters$beta, ro$sm$parameters$beta)
+  expect_match(co$sm$parameters$V_method, "corrected")
+  vr <- diag(ro$sm$parameters$V_robust); vc <- diag(co$sm$parameters$V_robust)
+  free <- vr > 0
+  expect_true(all(vc[free] >= vr[free] - 1e-12))
+  expect_true(any(vc[free] > vr[free] * (1 + 1e-6)))
+})
