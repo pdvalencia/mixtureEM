@@ -137,8 +137,12 @@ test_that("a padded fit's standard errors are not wiped out by its padding", {
   expect_gt(se_size, 0.01)
   expect_lt(se_size, 1)
   expect_gt(min(fit$se$prob_se$class), 0.005)
-  # Profiles are numbered largest first.
+  # Profiles are numbered largest first, each dimension's types most
+  # common first.
   expect_false(is.unsorted(-fit$profile_sizes))
+  for (d in 1:3)
+    expect_false(is.unsorted(-colSums(fit$profile_sizes * fit$profiles[[d]])))
+  expect_equal(fit$loglik, .ho_tree_ll(fit, blk), tolerance = 1e-8)
   # profile_table() carries the standard errors, the padded types left out.
   pt <- profile_table(fit)
   expect_equal(nrow(pt), 2 * (2 + 3 + 2))

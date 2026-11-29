@@ -244,7 +244,9 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
             n_cores = n_cores, se = se, ...)
   fit <- run(n_steps = if (two) 2L else 1L, .twostep_independent = two,
              n_init = n_init, random_state = random_state, ...)
-  if (!two) fit <- .ho_order_profiles(fit, run, ...)
+  if (!two)
+    fit <- .ho_order_labels(fit, run, Ks,
+                            types = !stacked && !isTRUE(equal_measurement), ...)
 
   # The padding's parameters touch no data: out of the count and every
   # criterion built on it, on the fit and on a two-step's step 1 alike.
@@ -323,22 +325,48 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
 }
 
 # Profiles numbered by size, largest first, as the classes of every other
-# model are. The profile-level pieces of the fitted state are permuted and
-# handed back to the engine as the start of one more run (`refine_from`), so
-# the posteriors, standard errors and criteria are rebuilt by the code that
-# built them rather than permuted piece by piece; the run starts at the
-# maximum, and a log-likelihood that moves means the permutation missed a
-# piece, in which case the fit is returned as it was. The search report is
-# the original search's. A two-step fit keeps its labels: its variance reads
-# step 2 against step 1 in one order (fit_lta(), "keep_labels").
-.ho_order_profiles <- function(fit, run, ...) {
+# model are, and each dimension's types by prevalence, the most common
+# first. The pieces of the fitted state are permuted and handed back to the
+# engine as the start of one more run (`refine_from`), so the posteriors,
+# standard errors and criteria are rebuilt by the code that built them
+# rather than permuted piece by piece; the run starts at the maximum, and a
+# log-likelihood that moves means the permutation missed a piece, in which
+# case the fit is returned as it was. The search report is the original
+# search's. A two-step fit keeps its labels: its variance reads step 2
+# against step 1 in one order (fit_lta(), "keep_labels"). Types are sorted
+# only where each dimension has item parameters of its own (`types`): under
+# equal measurement or the stacked layout a type's items are shared across
+# dimensions, and one dimension's order would move the others'. `Ks` is the
+# number of types at each occasion, in the fit's order.
+.ho_order_labels <- function(fit, run, Ks, types, ...) {
   w <- fit$class_weights
-  if (length(w) < 2L) return(fit)
+  C <- length(w)
+  if (C < 2L) return(fit)
   o <- order(-w)
-  if (identical(o, seq_along(w))) return(fit)
+  D <- length(Ks); K <- fit$n_statuses
+  share <- function(t, c) if (t == 1L) fit$delta_c[[c]] else fit$tau_c[[c]][[t - 1L]][1L, ]
+  pt <- lapply(seq_len(D), function(t) {
+    if (!types) return(seq_len(K))
+    prev <- Reduce(`+`, lapply(seq_len(C), function(c) w[c] * share(t, c)))
+    c(order(-prev[seq_len(Ks[t])]), seq_len(K)[-seq_len(Ks[t])])
+  })
+  same <- function(v) identical(v, seq_along(v))
+  if (same(o) && all(vapply(pt, same, TRUE))) return(fit)
   don <- fit
   don$class_weights <- w[o]
   for (nm in c("delta_c", "tau_c", "tau_allowed_c")) don[[nm]] <- fit[[nm]][o]
+  for (c in seq_len(C)) {
+    don$delta_c[[c]] <- don$delta_c[[c]][pt[[1L]]]
+    for (i in seq_len(D - 1L)) {
+      don$tau_c[[c]][[i]] <- don$tau_c[[c]][[i]][pt[[i]], pt[[i + 1L]], drop = FALSE]
+      don$tau_allowed_c[[c]][[i]] <-
+        don$tau_allowed_c[[c]][[i]][pt[[i]], pt[[i + 1L]], drop = FALSE]
+    }
+  }
+  if (types) for (t in seq_len(D)) {
+    pis <- don$mm$models[[t]]$parameters$pis
+    don$mm$models[[t]]$parameters$pis <- pis[pt[[t]], , drop = FALSE]
+  }
   ref <- tryCatch(suppressMessages(run(refine_from = don, ...)),
                   error = function(e) NULL)
   if (is.null(ref) || abs(ref$loglik - fit$loglik) > 1e-6 * max(1, abs(fit$loglik)))

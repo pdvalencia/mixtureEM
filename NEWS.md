@@ -32,9 +32,10 @@
   fitted model held fixed. `add_covariates()` takes the types of change of
   a mixture `fit_lta()` the same way. Its printout, `summary()`, `coef()`,
   `confint()` and `vcov()` speak of profiles.
-* Profiles of a one-step fit are numbered by size, the largest first. A
-  two-step fit keeps the order its search found, which its standard errors
-  rely on.
+* Profiles of a one-step fit are numbered by size, the largest first, and
+  each dimension's types by prevalence, the most common first (types held
+  equal across blocks keep their fitted order). A two-step fit keeps the
+  order its search found, which its standard errors rely on.
 
 ## Ordinal items held equal in part are estimated correctly
 
