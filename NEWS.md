@@ -101,7 +101,11 @@
 * `vignette("mixture_regression")` rebuilds a published analysis of
   fertility expectations and first births on simulated data: a nominal
   outcome and a discrete-time hazard on an age spline, the class curves,
-  and a personality score as a BCH distal outcome.
+  and a personality score as a BCH distal outcome. A second example asks
+  "for whom does a treatment work?" of a simulated randomized trial with
+  dropout: classes whose treatment effect differs, a likelihood-ratio test
+  of a shared against a class-specific effect, class predictors, and a
+  balance check across the arms.
 
 ## Types or a continuum? Located latent classes
 

@@ -268,7 +268,212 @@ The standard errors carry the uncertainty of the classes themselves (the
 default `se = "corrected"`); see `?add_outcome` for the other choices and for
 outcomes that are categorical.
 
+## For whom does a treatment work?
+
+A randomized trial answers "does the treatment work on average?". The
+average can hide a mix: people the treatment helps a lot and people it does
+not help at all. A mixture regression asks the next question directly: are
+there classes of people whose *treatment effect* differs, and who is in
+them?
+
+The data below are simulated, so the answer is known. Six hundred people
+are assigned to treatment or control by a coin flip and have their symptoms
+measured at four visits (visit 0 is before treatment starts). Behind the
+data are two classes: *responders*, whose symptoms fall by about two points
+a visit when treated, and *non-responders*, whom the treatment does not
+change. People with more social support (`support`, a standardized score)
+are more often responders. About one person in twelve still in the study
+drops out after each visit; their later visits are missing.
+
+
+``` r
+set.seed(20261129)
+n <- 600
+people <- data.frame(id      = 1:n,
+                     treat   = rbinom(n, 1, 0.5),
+                     support = round(rnorm(n), 2),
+                     female  = rbinom(n, 1, 0.5))
+responder <- rbinom(n, 1, plogis(-0.4 + 1.0 * people$support + 0.5 * people$female))
+trial <- merge(people, data.frame(id = rep(1:n, each = 4), visit = rep(0:3, n)))
+trial <- trial[order(trial$id, trial$visit), ]
+r <- responder[trial$id]
+trial$symptoms <- round(ifelse(r == 1, 22, 24) - 0.3 * trial$visit -
+                        ifelse(r == 1, 2, 0) * trial$treat * trial$visit +
+                        rnorm(nrow(trial), 0, 2.5), 1)
+# about 8% of those still in the study drop out after each visit
+dropped <- tapply(trial$visit, trial$id, function(v)
+  cumsum(c(0, rbinom(3, 1, 0.08))) > 0)
+trial$symptoms[unlist(dropped)] <- NA
+rownames(trial) <- NULL
+head(trial)
+#>   id treat support female visit symptoms
+#> 1  1     0   -0.13      1     0     21.0
+#> 2  1     0   -0.13      1     1     23.8
+#> 3  1     0   -0.13      1     2     21.5
+#> 4  1     0   -0.13      1     3     19.9
+#> 5  2     1    1.50      1     0     19.4
+#> 6  2     1    1.50      1     1     19.2
+```
+
+The missing visits need nothing special: a missing `symptoms` value drops
+that value only, and each person keeps the visits they came to.
+
+Each class gets its own symptom level, its own change per visit without
+treatment (`visit`), and its own extra change per visit under treatment
+(`visit:treat`). There is no separate `treat` term: thanks to the coin
+flip, the two arms start out the same at visit 0, and the treatment can only
+show up as a difference in change.
+
+
+``` r
+treatment_by_class <- list(symptoms = list(family = "gaussian",
+                                           by_class = ~ visit + visit:treat))
+trial_fits <- lapply(1:3, function(k)
+  fit_mixture_regression(trial, id = "id", n_classes = k,
+                         outcomes = treatment_by_class, random_state = 1))
+data.frame(classes = 1:3,
+           LL  = sapply(trial_fits, function(f) round(f$metrics$ll, 2)),
+           BIC = sapply(trial_fits, function(f) round(f$metrics$bic, 2)))
+#>   classes       LL      BIC
+#> 1       1 -5574.86 11175.31
+#> 2       2 -5275.72 10609.02
+#> 3       3 -5271.34 10632.24
+```
+
+The BIC is lowest at two classes.
+
+
+``` r
+trial_fits[[2]]
+#> Mixture regression: 2 classes, 600 people, 2400 rows
+#> Outcomes: symptoms (gaussian)
+#> Log-likelihood -5275.725, 9 parameters, BIC 10609.02
+#> Class sizes: 0.562 0.438 
+#> 
+#> symptoms (gaussian):
+#>                   class 1 class 2
+#> (Intercept)       23.8835 21.8136
+#> visit             -0.2500 -0.3033
+#> visit:treat       -0.0165 -1.9048
+#> residual variance  6.6523  5.9135
+#> 
+#> Standard errors: measurement_estimates(fit).
+```
+
+One class's symptoms barely move under treatment (`visit:treat` near 0);
+the other's fall by almost two points a visit, the effect the data were
+made with. The average effect over everyone, about -0.9 a visit in the
+one-class model, describes nobody in particular.
+
+### Is the difference real?
+
+The one-class model is not the right comparison for "does the effect
+differ?", because it also forces everyone to share a level. The right one
+keeps the two classes and makes only the treatment effect the same for both:
+`visit:treat` moves from `by_class` to `shared`. The two models are nested,
+so a likelihood-ratio test compares them.
+
+
+``` r
+same_effect <- fit_mixture_regression(trial, id = "id", n_classes = 2,
+  outcomes = list(symptoms = list(family = "gaussian", by_class = ~ visit,
+                                  shared = ~ visit:treat)),
+  random_state = 1)
+lr_test(same_effect, trial_fits[[2]])
+#> 
+#> Likelihood-ratio test for nested models
+#> ---------------------------------------------------------
+#>   Restricted : LL =   -5364.2464   parameters = 8
+#>   Full       : LL =   -5275.7246   parameters = 9
+#>   -2 x diff  : 177.0435   df = 1   p = < 1e-16
+#>   The restriction is rejected: the full model fits significantly better.
+```
+
+Giving each class its own treatment effect improves the fit by far more
+than chance would: the effect does differ between the classes.
+
+### Who is in the class the treatment helps?
+
+Person-level variables that may predict class membership go in
+`predictors`. They enter the model itself, as a multinomial logistic
+regression of the class on them.
+
+
+``` r
+who <- fit_mixture_regression(trial, id = "id", n_classes = 2,
+                              outcomes = treatment_by_class,
+                              predictors = ~ support + female, random_state = 1)
+est <- measurement_estimates(who)
+est[est$parameter == "class_regression", c("item", "class", "estimate", "se", "p_value")]
+#>         item class    estimate        se      p_value
+#> 9  Intercept     1  0.21273260 0.1641293 1.949314e-01
+#> 10   support     1 -0.89635267 0.1301548 5.705327e-12
+#> 11    female     1  0.09298714 0.2223975 6.758650e-01
+```
+
+The class regression is written against the last class (here the
+responders): each coefficient is the change in the log-odds of being in
+class 1, the non-responders, rather than class 2. One standard deviation
+more social support lowers those log-odds by about 0.9, so it multiplies
+the odds of being a responder by about exp(0.9) = 2.5. Gender shows no
+clear effect. The data were made with an effect of 0.5 for `female`, but
+that is too small to pick out reliably from 600 people.
+
+Finally, a check that costs one line. Classes are kinds of people who
+existed before the coin was flipped, so the arms should hold them in
+about equal shares.
+
+
+``` r
+arm <- people$treat[match(who$regression$ids, people$id)]
+round(prop.table(table(arm, class = class_assignments(who)), 1), 2)
+#>    class
+#> arm    1    2
+#>   0 0.57 0.43
+#>   1 0.56 0.44
+```
+
+If one arm held far more responders, the classes would be picking up the
+treatment itself rather than the people, and their meaning would need a
+second look.
+
+### The two curves
+
+Each class's expected symptoms over the visits, without and with
+treatment (`at` fixes the other predictors):
+
+
+``` r
+op <- par(mfrow = c(1, 2))
+plot(who, x_var = "visit", at = list(treat = 0), main = "Control", ylim = c(14, 29))
+plot(who, x_var = "visit", at = list(treat = 1), main = "Treated", ylim = c(14, 29))
+```
+
+![plot of chunk plot-trial](mixture_regression-plot-trial-1.png)
+
+``` r
+par(op)
+```
+
+In the control arm the two classes differ only by about two points in level
+and change little. In the treated arm they part ways. This is also why a
+person's class is less certain in the control arm: there, the only clues
+are their symptom level and their social support.
+
+The repeated visits are what make this model trustworthy. With a single
+measurement per person, classes can also come from the *shape* of the
+outcome's distribution: a skewed score splits neatly into a "low and
+steady" and a "high and spread out" class whether or not two kinds of
+people exist (Bauer & Curran, 2003). Four visits per person, and a
+treatment effect that is read off the change between them, leave much less
+room for that.
+
 ## References
+
+Bauer, D. J., & Curran, P. J. (2003). Distributional assumptions of growth
+mixture models: Implications for overextraction of latent trajectory
+classes. *Psychological Methods*, *8*(3), 338-363.
+https://doi.org/10.1037/1082-989X.8.3.338
 
 Bolck, A., Croon, M., & Hagenaars, J. (2004). Estimating latent structure
 models with categorical variables: One-step versus three-step estimators.
