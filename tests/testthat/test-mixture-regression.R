@@ -136,7 +136,7 @@ test_that("print, summary and the follow-up steps work on the fit", {
     n_cores = 1))
   expect_output(print(fit), "Mixture regression: 2 classes, 100 people, 400 rows")
   expect_s3_class(measurement_summary(fit), "data.frame")
-  expect_error(plot(fit), "not available yet")
+  pdf(NULL); expect_silent(plot(fit)); grDevices::dev.off()
   expect_length(class_assignments(fit), 100)
   P <- d[!duplicated(d$id), ]
   f2 <- .mr_q(add_covariates(fit, P["z"]))
@@ -280,4 +280,50 @@ test_that("the categorical families' observed information is the differenced sco
     expect_lt(max(abs(cf$S - .qn_mixture_scores(pr$unpack(pr$par), pr$lay,
                                                 fit$data, pr$Yp)$S)), 1e-10)
   }
+})
+
+test_that("splines keep their knots and predict() reproduces the fit's posteriors", {
+  d <- .mr_long(n = 150, T = 5)
+  d$age <- d$age + runif(nrow(d), -0.3, 0.3)
+  d$y[sample(nrow(d), 40)] <- NA
+  fit <- .mr_q(fit_mixture_regression(d, id = "id", n_classes = 2, n_init = 3,
+    random_state = 1, predictors = ~ z, n_cores = 1,
+    outcomes = list(y = list(family = "gaussian",
+                             by_class = ~ splines::bs(age, knots = equal_knots(age, 1))),
+                    b = list(family = "binomial", by_class = ~ age))))
+  sp <- fit$regression$splines
+  expect_equal(nrow(sp), 1L)
+  expect_equal(as.numeric(sp$knots), signif(equal_knots(d$age, 1), 6))
+  expect_output(print(fit), "inner knots")
+  # On the estimation data predict() is the fit's own E-step.
+  P <- predict(fit, d, type = "posterior")
+  expect_equal(unname(P), unname(exp(fit$log_resp)), tolerance = 1e-12)
+  # The spline is the fitted one on new data: scoring three people alone
+  # gives what they got in the full data (their knots are not re-placed).
+  sub <- d[d$id %in% c(2, 7, 9), ]
+  expect_equal(unname(predict(fit, sub, type = "posterior")),
+               unname(P[c("2", "7", "9"), ]), tolerance = 1e-12)
+  # A person with no outcome values gets the class-predictor prior.
+  sub$y <- NA; sub$b <- NA
+  pr <- predict(fit, sub, type = "posterior")
+  eta <- fit$sm$parameters$beta
+  expect_true(all(abs(rowSums(pr) - 1) < 1e-12))
+  r <- predict(fit, d[d$id == 2, ], type = "response")
+  expect_named(r, c("y", "b"))
+  expect_true(all(r$b[, c("class 1", "class 2")] > 0 & r$b[, c("class 1", "class 2")] < 1))
+  expect_equal(r$y$expected, as.vector(as.matrix(r$y[, 2:3]) %*% P["2", ]))
+  pdf(NULL); on.exit(grDevices::dev.off())
+  pl <- plot(fit, x_var = "age")
+  expect_equal(dim(pl), c(101L, 3L))
+  expect_error(predict(fit, d[, setdiff(names(d), "age")]), "age")
+})
+
+test_that("a nominal outcome without shared terms counts its own parameters only", {
+  d <- .mr_long_cat()
+  fit <- .mr_q(fit_mixture_regression(d, id = "id", n_classes = 2, n_init = 2,
+    random_state = 1, n_cores = 1,
+    outcomes = list(o = list(family = "nominal", by_class = ~ age))))
+  # 3 log-odds x (intercept, age) x 2 classes + 1 class logit
+  expect_equal(as.integer(fit$metrics$n_params), 13L)
+  expect_error(predict(fit, transform(d, o = 9)), "never saw")
 })

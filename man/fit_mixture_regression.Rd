@@ -53,7 +53,9 @@ A fitted model of class \code{c("mixture_regression", "mixture_model")}.
 \code{\link[=measurement_estimates]{measurement_estimates()}} gives every coefficient with its standard
 error; \code{\link[=class_sizes]{class_sizes()}}, \code{\link[=class_assignments]{class_assignments()}}, \code{\link[=add_outcome]{add_outcome()}} and
 \code{\link[=add_covariates]{add_covariates()}} work as on any mixture model fit, with one row per
-person.
+person. \code{\link[=predict.mixture_regression]{predict.mixture_regression()}} classifies new people or gives
+each class's predicted outcome on new rows, and
+\code{\link[=plot.mixture_regression]{plot.mixture_regression()}} draws each class's curve.
 }
 \description{
 Finds latent classes of people who differ in how predictors relate to an
@@ -101,6 +103,14 @@ overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2}.
 
 Formula terms are ordinary R model terms, so \code{I(age^2)}, factors and
 \code{splines::bs(age, df = 4)} work as they do in \code{\link[stats:glm]{stats::glm()}}.
+
+\strong{Splines.} A B-spline in age, \code{splines::bs(age, ...)}, lets each class
+follow a smooth curve of any shape. \code{bs(age, df = 4)} places its inner
+knots (where the pieces of the curve join) at quantiles of \code{age};
+\code{bs(age, knots = equal_knots(age, 1))} places them at equal distances
+between the youngest and the oldest age observed, the outer knots. The
+printout states every spline's degree and knots, and the knots are kept
+with the fit, so \code{\link[=predict]{predict()}} on new data and \code{\link[=plot]{plot()}} use the same curve.
 
 \strong{Two common recipes.} A discrete-time survival model with latent classes
 (Muthén & Masyn, 2005) is a \code{"binomial"} outcome on person-period rows: one

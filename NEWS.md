@@ -47,6 +47,24 @@
   takes about a minute instead of four, and about three minutes instead of
   twelve with the default priors. Estimates and likelihoods do not change;
   standard errors move only in the ninth digit or beyond.
+* `predict()` on a mixture regression classifies new people from their own
+  rows (`type = "modal"`, `"posterior"`, `"both"`), with every parameter
+  held fixed, or gives each class's predicted outcome on every new row and
+  its average over the person's posterior (`type = "response"`; category
+  probabilities for a categorical outcome). The formulas are re-applied
+  with the fit's own spline knots and factor levels, a category the fit
+  never saw is an error, and a person with no observed outcome gets the
+  class sizes (or the class-predictor regression) as their probabilities.
+  On the estimation data the posteriors are the fit's own. `plot()` draws
+  each class's predicted curve against one predictor, the others held at
+  their means.
+* `equal_knots(x, n)` gives `n` spline knots at equal distances across the
+  observed range, for `splines::bs(age, knots = equal_knots(age, 1))`, and
+  the printout states every spline's degree and knots.
+* A nominal outcome with no `shared` terms no longer counts one parameter
+  too many. Its estimates and likelihood were right; its parameter count,
+  and so its BIC, AIC and the degrees of freedom of a test, were one too
+  large.
 
 ## Types or a continuum? Located latent classes
 

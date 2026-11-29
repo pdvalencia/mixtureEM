@@ -60,6 +60,14 @@
 #' Formula terms are ordinary R model terms, so `I(age^2)`, factors and
 #' `splines::bs(age, df = 4)` work as they do in [stats::glm()].
 #'
+#' **Splines.** A B-spline in age, `splines::bs(age, ...)`, lets each class
+#' follow a smooth curve of any shape. `bs(age, df = 4)` places its inner
+#' knots (where the pieces of the curve join) at quantiles of `age`;
+#' `bs(age, knots = equal_knots(age, 1))` places them at equal distances
+#' between the youngest and the oldest age observed, the outer knots. The
+#' printout states every spline's degree and knots, and the knots are kept
+#' with the fit, so [predict()] on new data and [plot()] use the same curve.
+#'
 #' **Two common recipes.** A discrete-time survival model with latent classes
 #' (Muthén & Masyn, 2005) is a `"binomial"` outcome on person-period rows: one
 #' row per period a person is at risk, the event indicator 0 until the period
@@ -102,7 +110,9 @@
 #'   [measurement_estimates()] gives every coefficient with its standard
 #'   error; [class_sizes()], [class_assignments()], [add_outcome()] and
 #'   [add_covariates()] work as on any mixture model fit, with one row per
-#'   person.
+#'   person. [predict.mixture_regression()] classifies new people or gives
+#'   each class's predicted outcome on new rows, and
+#'   [plot.mixture_regression()] draws each class's curve.
 #'
 #' @references
 #' DeSarbo, W. S., & Cron, W. L. (1988). A maximum likelihood methodology for
@@ -165,7 +175,10 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
   fit$regression <- list(outcomes = names(prep$spec$out),
                          families = vapply(prep$spec$out, `[[`, "", "family"),
                          n_rows = prep$n_rows, n_persons = prep$n_persons,
-                         dropped = prep$dropped, id = id)
+                         dropped = prep$dropped, id = id, ids = prep$ids,
+                         zdesign = prep$zdesign, designs = prep$designs,
+                         predictor_summary = prep$predictor_summary,
+                         splines = .mr_splines(prep$designs))
   class(fit) <- c("mixture_regression", class(fit))
   fit$call <- match.call()
   ra <- .mr_runaway(fit$mm, exp(fit$log_resp))
@@ -178,6 +191,32 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
       "classes or fewer terms usually removes this."),
       ra$class[1], ra$outcome[1], ra$n_lost[1]), call. = FALSE)
   fit
+}
+
+#' Equally Spaced Spline Knots
+#'
+#' The `n` inner knots that divide the observed range of `x` into `n + 1`
+#' equal parts, for [splines::bs()]'s `knots` argument. `bs(age, df = )`
+#' places its knots at quantiles of `age` instead; with equally spaced knots
+#' each piece of the curve covers the same span of ages, which is easier to
+#' report. The knots are computed once, on the fitted data, and kept with the
+#' fit, so [predict()] on new data uses the same curve.
+#'
+#' @param x A numeric vector (missing values are ignored).
+#' @param n Number of inner knots.
+#' @return A numeric vector of length `n`.
+#' @examples
+#' equal_knots(c(18, 20, 36), 2)   # 24, 30
+#' # in a formula:
+#' # by_class = ~ splines::bs(age, knots = equal_knots(age, 1))
+#' @export
+equal_knots <- function(x, n = 1) {
+  if (!is.numeric(x)) stop("`x` must be numeric.", call. = FALSE)
+  if (!is.numeric(n) || length(n) != 1L || n < 0 || n != round(n))
+    stop("`n` must be a whole number of knots.", call. = FALSE)
+  r <- range(x, na.rm = TRUE)
+  if (n == 0) return(numeric(0))
+  r[1L] + (r[2L] - r[1L]) * seq_len(n) / (n + 1)
 }
 
 # ------------------------------------------------------------------------------
@@ -237,6 +276,7 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
     vf
   }
   Z <- NULL
+  zdesign <- NULL
   if (!is.null(predictors)) {
     pn <- if (inherits(predictors, "formula")) all.vars(predictors) else predictors
     if (!is.character(pn) || !all(pn %in% names(data)))
@@ -245,11 +285,13 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
     Z <- as.data.frame(lapply(stats::setNames(pn, pn), function(v)
       person_col(data[[v]], sprintf("Class predictor `%s`", v))),
       check.names = FALSE)
+    zdesign <- list(vars = pn)
     if (inherits(predictors, "formula")) {
       mf <- stats::model.frame(predictors, Z, na.action = stats::na.pass)
-      Z  <- stats::model.matrix(predictors, mf)
-      Z  <- as.data.frame(Z[, colnames(Z) != "(Intercept)", drop = FALSE],
-                          check.names = FALSE)
+      tt <- attr(mf, "terms")
+      zdesign$terms <- tt
+      zdesign$xlev  <- stats::.getXlevels(tt, mf)
+      Z  <- .mr_z_matrix(zdesign, mf)
     }
   }
   w <- NULL
@@ -259,7 +301,13 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
     w <- person_col(data[[weights]], "The weight")
   }
 
+  # The formulas' terms stay on the fit (fit$regression$designs), not in the
+  # emission's spec, which travels to every worker: a formula's environment
+  # can hold anything.
+  designs <- lapply(specs, function(s)
+    c(s$design, list(family = s$family, levels = s$levels, labels = s$labels)))
   out <- lapply(specs, function(s) {
+    s$design <- NULL
     s$y  <- s$y[keep]
     s$Xb <- s$Xb[keep, , drop = FALSE]
     s$Xs <- s$Xs[keep, , drop = FALSE]
@@ -273,8 +321,26 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
                     dropped[1], dropped[2]))
   spec <- list(out = out, pid = pid, n_persons = n, n_rows = sum(keep))
   X <- matrix(as.numeric(seq_len(n)), ncol = 1L, dimnames = list(NULL, "person"))
+  # What the class-curve plot needs of each predictor: a numeric one's range
+  # and mean over the fitted rows, a factor's levels.
+  pv <- unique(unlist(lapply(designs, function(dz)
+    c(all.vars(stats::delete.response(dz$by_class$terms)),
+      all.vars(stats::delete.response(dz$shared$terms))))))
+  pv <- intersect(pv, names(dk))
+  psum <- lapply(stats::setNames(pv, pv), function(v) {
+    x <- dk[[v]]
+    if (is.numeric(x)) list(range = range(x, na.rm = TRUE), mean = mean(x, na.rm = TRUE))
+    else list(levels = if (is.factor(x)) levels(x) else sort(unique(as.character(x))))
+  })
   list(X = X, Z = Z, w = w, spec = spec, n_rows = sum(keep), n_persons = n,
-       dropped = dropped)
+       dropped = dropped, designs = designs, zdesign = zdesign, predictor_summary = psum,
+       ids = if (is.null(id)) persons else unique(data[[id]])[persons])
+}
+
+# The class predictors' design from a person-level model frame.
+.mr_z_matrix <- function(zd, mf) {
+  Z <- stats::model.matrix(zd$terms, mf)
+  as.data.frame(Z[, colnames(Z) != "(Intercept)", drop = FALSE], check.names = FALSE)
 }
 
 .mr_outcome_spec <- function(o, s, data) {
@@ -302,12 +368,19 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
   if (o %in% c(all.vars(bc), all.vars(sh)))
     stop(sprintf("Outcome `%s` appears on the right-hand side of its own formula.", o),
          call. = FALSE)
+  # Each formula's terms keep their data-dependent pieces (a spline's knots,
+  # a polynomial's coefficients, a factor's levels; `predvars`), so new data
+  # are coded exactly as the fitted data were (.mr_new_design(), predict()).
   mm_of <- function(f) {
     mf <- stats::model.frame(f, data, na.action = stats::na.pass)
-    stats::model.matrix(f, mf)
+    tt <- attr(mf, "terms")
+    list(X = stats::model.matrix(tt, mf), terms = tt,
+         xlev = stats::.getXlevels(tt, mf))
   }
-  Xb <- mm_of(bc)
-  Xs <- mm_of(sh)
+  db <- mm_of(bc)
+  ds <- mm_of(sh)
+  Xb <- db$X
+  Xs <- ds$X
   if ("(Intercept)" %in% colnames(Xb))
     Xs <- Xs[, colnames(Xs) != "(Intercept)", drop = FALSE]
   both <- intersect(colnames(Xb), colnames(Xs))
@@ -366,7 +439,50 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
        labels = labels,
        var_shared = fam == "gaussian" && identical(variance, "shared"),
        disp_shared = fam == "negbin" && identical(dispersion, "shared"),
-       x_ok = x_ok)
+       x_ok = x_ok,
+       design = list(by_class = db[c("terms", "xlev")], shared = ds[c("terms", "xlev")],
+                     drop_shared_intercept = "(Intercept)" %in% colnames(Xb)))
+}
+
+# One outcome's design on new data, from the terms the fit recorded: the same
+# columns, spline knots and factor levels. A level the fit never saw is an
+# error (model.frame()'s), not a silent re-coding.
+.mr_new_design <- function(dz, data) {
+  mk <- function(p) {
+    mf <- stats::model.frame(p$terms, data, xlev = p$xlev, na.action = stats::na.pass)
+    stats::model.matrix(p$terms, mf)
+  }
+  Xb <- mk(dz$by_class)
+  Xs <- mk(dz$shared)
+  if (dz$drop_shared_intercept) Xs <- Xs[, colnames(Xs) != "(Intercept)", drop = FALSE]
+  list(Xb = Xb, Xs = Xs,
+       x_ok = stats::complete.cases(Xb) & stats::complete.cases(Xs))
+}
+
+# The B-spline terms of a fit's formulas, with their degree and knots, read
+# off the recorded terms: one row per spline term.
+.mr_splines <- function(designs) {
+  rows <- list()
+  for (o in names(designs)) for (part in c("by_class", "shared")) {
+    tt <- designs[[o]][[part]]$terms
+    pv <- attr(tt, "predvars")
+    if (is.null(pv)) next
+    for (cl in as.list(pv)[-1L]) {
+      if (!is.call(cl)) next
+      fn <- cl[[1L]]
+      fname <- if (is.call(fn)) as.character(fn[[3L]]) else as.character(fn)
+      if (!fname %in% c("bs", "ns")) next
+      a <- as.list(cl)
+      rows[[length(rows) + 1L]] <- data.frame(
+        outcome = o, part = part, term = paste(deparse(cl[[2L]]), collapse = ""),
+        type = fname, degree = if (fname == "bs") as.integer(a$degree %||% 3L) else 3L,
+        knots = paste(signif(eval(a$knots %||% numeric(0)), 6), collapse = ", "),
+        boundary = paste(signif(eval(a$Boundary.knots), 6), collapse = ", "),
+        stringsAsFactors = FALSE)
+    }
+  }
+  if (!length(rows)) return(NULL)
+  do.call(rbind, rows)
 }
 
 # ------------------------------------------------------------------------------
@@ -1335,7 +1451,13 @@ print.mixture_regression <- function(x, ...) {
   m <- x$step1_metrics %||% x$metrics
   cat(sprintf("Log-likelihood %.3f, %d parameters, BIC %.2f\n",
               m$ll, as.integer(m$n_params), m$bic))
-  cat("Class sizes:", paste(sprintf("%.3f", x$weights), collapse = " "), "\n\n")
+  cat("Class sizes:", paste(sprintf("%.3f", x$weights), collapse = " "), "\n")
+  sp <- r$splines
+  if (!is.null(sp)) for (i in seq_len(nrow(sp)))
+    cat(sprintf("Spline %s(%s) for %s: degree %d, inner knots %s; boundary %s\n",
+                sp$type[i], sp$term[i], sp$outcome[i], sp$degree[i],
+                if (nzchar(sp$knots[i])) sp$knots[i] else "none", sp$boundary[i]))
+  cat("\n")
   for (o in names(x$mm$spec$out)) {
     s <- x$mm$spec$out[[o]]; p <- x$mm$parameters$out[[o]]
     B <- t(p$beta)
@@ -1363,8 +1485,296 @@ print.mixture_regression <- function(x, ...) {
 measurement_summary.mixture_regression <- function(object, ...)
   measurement_estimates(object, ...)
 
+# ------------------------------------------------------------------------------
+# New data: predict() and the class curves
+# ------------------------------------------------------------------------------
+
+# New long data laid out as the fitted emission reads them: the people (in
+# order of first appearance), each outcome's rows coded by the fit's terms
+# and categories, and the person-level class predictors. Rows with a missing
+# predictor and missing outcome values drop out of a person's likelihood; a
+# person with no observed outcome value keeps the prior.
+.mr_new_cases <- function(object, newdata) {
+  r <- object$regression
+  if (is.null(r$designs))
+    stop("This fit predates predict() for mixture regressions; refit it.", call. = FALSE)
+  newdata <- as.data.frame(newdata)
+  id <- r$id
+  if (!is.null(id) && !id %in% names(newdata))
+    stop(sprintf("`newdata` needs the id column `%s`.", id), call. = FALSE)
+  ids <- if (is.null(id)) seq_len(nrow(newdata)) else newdata[[id]]
+  if (anyNA(ids)) stop("The id column of `newdata` has missing values.", call. = FALSE)
+  persons <- unique(ids)
+  pid <- match(ids, persons)
+  n <- length(persons)
+  out <- list()
+  for (o in names(r$designs)) {
+    dz <- r$designs[[o]]
+    nd <- .mr_new_design(dz, newdata)
+    y <- if (o %in% names(newdata)) newdata[[o]] else rep(NA_real_, nrow(newdata))
+    if (is.logical(y)) y <- as.numeric(y)
+    if (dz$family %in% .mr_cat_families) {
+      key <- if (!is.null(dz$labels)) dz$labels else as.character(dz$levels)
+      yy <- as.character(y)
+      bad <- !is.na(yy) & !yy %in% key
+      if (any(bad))
+        stop(sprintf("Outcome `%s` in `newdata` has categor%s the fit never saw: %s.", o,
+                     if (length(unique(yy[bad])) > 1L) "ies" else "y",
+                     paste(utils::head(unique(yy[bad]), 3), collapse = ", ")), call. = FALSE)
+      y <- if (!is.null(dz$labels)) match(yy, key) else as.numeric(yy)
+    } else if (!is.numeric(y)) {
+      stop(sprintf("Outcome `%s` in `newdata` must be numeric.", o), call. = FALSE)
+    }
+    s <- object$mm$spec$out[[o]]
+    Xb <- nd$Xb; Xs <- nd$Xs
+    Xb[!nd$x_ok, ] <- 0; Xs[!nd$x_ok, ] <- 0
+    s$y <- as.numeric(y); s$Xb <- Xb; s$Xs <- Xs
+    s$obs <- !is.na(s$y) & nd$x_ok
+    s$x_ok <- nd$x_ok
+    s$mom <- NULL
+    s$plan <- .mr_agg_plan(pid[s$obs], n)
+    if (dz$family %in% .mr_cat_families) {
+      m <- s$m
+      s <- .mr_cat_layout(s)
+      s$m <- m
+    }
+    out[[o]] <- s
+  }
+  first <- match(seq_len(n), pid)
+  list(spec = list(out = out, pid = pid, n_persons = n, n_rows = nrow(newdata)),
+       persons = persons, pid = pid, first = first, newdata = newdata)
+}
+
+# The class-membership regression's design for the new people, or NULL.
+.mr_new_Y <- function(object, nc) {
+  if (!inherits(object$sm, "covariate")) return(NULL)
+  zd <- object$regression$zdesign
+  pf <- nc$newdata[nc$first, , drop = FALSE]
+  if (is.null(zd)) return(.predict_covariates(object, pf))
+  miss <- setdiff(zd$vars, names(pf))
+  if (length(miss))
+    stop(sprintf("`newdata` needs the class predictor%s %s.", if (length(miss) > 1L) "s" else "",
+                 paste0("`", miss, "`", collapse = ", ")), call. = FALSE)
+  Z <- if (is.null(zd$terms)) pf[zd$vars] else
+    .mr_z_matrix(zd, stats::model.frame(zd$terms, pf, xlev = zd$xlev,
+                                        na.action = stats::na.pass))
+  as.matrix(Z)
+}
+
+# Each person's posterior class probabilities on new data (n x K), NA where a
+# class predictor is missing.
+.mr_new_posterior <- function(object, nc) {
+  K <- object$n_components
+  ms <- object
+  ms$mm$spec <- nc$spec
+  Y <- .mr_new_Y(object, nc)
+  if (is.null(Y)) ms$sm <- NULL
+  n <- nc$spec$n_persons
+  ok <- if (is.null(Y)) rep(TRUE, n) else stats::complete.cases(Y)
+  P <- matrix(NA_real_, n, K, dimnames = list(NULL, paste("Class", seq_len(K))))
+  if (any(ok)) {
+    X <- matrix(as.numeric(which(ok)), ncol = 1L)
+    P[ok, ] <- exp(e_step(ms, X, if (is.null(Y)) NULL else Y[ok, , drop = FALSE])$log_resp)
+  }
+  if (any(!ok))
+    warning(sprintf("%d person%s with a missing class predictor cannot be scored and %s NA.",
+                    sum(!ok), if (sum(!ok) == 1L) "" else "s",
+                    if (sum(!ok) == 1L) "gets" else "get"), call. = FALSE)
+  P
+}
+
+# Each class's predicted value on every row of one outcome: the mean on the
+# outcome's scale (a probability for a binomial outcome), or for a
+# categorical outcome the probability of each category (a list of N x J
+# matrices, one per class). NA on rows with a missing predictor.
+.mr_class_means <- function(s, par, K) {
+  ok <- s$x_ok %||% rep(TRUE, nrow(s$Xb))
+  N <- nrow(s$Xb)
+  if (s$family %in% .mr_cat_families) {
+    t <- s
+    t$obs <- ok; t$y <- rep(s$levels[1L], N)
+    t <- .mr_cat_layout(t)
+    return(lapply(seq_len(K), function(k) {
+      E <- .mr_cat_E(t, par, k)
+      P <- if (s$family == "ordinal") {
+        Fm <- cbind(stats::plogis(E), 1)
+        Fm - cbind(0, Fm[, -ncol(Fm), drop = FALSE])
+      } else {
+        Ee <- cbind(0, E); Ee <- exp(Ee - apply(Ee, 1L, max)); Ee / rowSums(Ee)
+      }
+      out <- matrix(NA_real_, N, s$J, dimnames = list(NULL, s$labels %||% as.character(s$levels)))
+      out[ok, ] <- P
+      out
+    }))
+  }
+  M <- vapply(seq_len(K), function(k) {
+    eta <- .mr_eta(s, par, k)
+    v <- switch(s$family, gaussian = eta, binomial = stats::plogis(eta), exp(eta))
+    v[!ok] <- NA_real_
+    v
+  }, numeric(N))
+  matrix(M, N, K, dimnames = list(NULL, paste("Class", seq_len(K))))
+}
+
+#' Predict from a Mixture Regression on New Long Data
+#'
+#' Classifies new people from their own rows, or gives each class's predicted
+#' outcome on every row, with every parameter of the fit held fixed.
+#'
+#' @details
+#' `newdata` is long data in the fit's layout: the id column, the outcome
+#' columns (any of them may be missing or absent) and every predictor the
+#' formulas use. The formulas are re-applied with the knots, polynomial
+#' coefficients and factor levels of the fit, so a spline means the same curve
+#' on new data; a category or factor level the fit never saw is an error.
+#'
+#' A person's posterior is their class-specific likelihood over their own
+#' observed outcome values times their prior class probability (the class
+#' sizes, or the class-membership regression at their class predictors),
+#' normalised over classes. Missing outcome values and rows with a missing
+#' predictor drop out of that likelihood; a person with none observed gets the
+#' prior. On the estimation data the posterior is [class_assignments()]'s.
+#'
+#' @param object A [fit_mixture_regression()] fit.
+#' @param newdata Long data frame, as described in Details.
+#' @param type `"modal"` (each person's most probable class), `"posterior"`
+#'   (one row per person, one column per class), `"both"` (a data frame with
+#'   the id, the modal class, its probability and the posteriors), or
+#'   `"response"`: for every row of `newdata` and every outcome, each class's
+#'   predicted value (the mean, or a binomial outcome's probability of 1) and
+#'   their average over the person's posterior. For a categorical outcome the
+#'   values are the probabilities of each category, one column per class and
+#'   category.
+#' @param ... Unused.
+#'
+#' @return For `"modal"` and `"posterior"`, one entry or row per person in the
+#'   order they first appear in `newdata`, named by id. For `"response"`, a
+#'   named list with one data frame per outcome, one row per row of `newdata`.
+#' @examples
+#' set.seed(1)
+#' n <- 300
+#' d <- data.frame(id = rep(1:n, each = 4), age = rep(0:3, n))
+#' cl <- rep(sample(1:2, n, TRUE), each = 4)
+#' d$y <- c(0, 2)[cl] + c(0.2, -0.5)[cl] * d$age + rnorm(nrow(d), 0, 0.7)
+#' fit <- fit_mixture_regression(
+#'   d[d$id <= 250, ], id = "id", n_classes = 2, n_init = 5,
+#'   outcomes = list(y = list(family = "gaussian", by_class = ~ age)))
+#' head(predict(fit, d[d$id > 250, ], type = "both"))
+#' head(predict(fit, d[d$id > 250, ], type = "response")$y)
 #' @export
-plot.mixture_regression <- function(x, ...)
-  stop(paste0("Plots of a mixture regression's class curves are not available ",
-              "yet. measurement_estimates(fit) gives each class's coefficients ",
-              "with standard errors."), call. = FALSE)
+predict.mixture_regression <- function(object, newdata,
+                                       type = c("modal", "posterior", "both", "response"),
+                                       ...) {
+  type <- match.arg(type)
+  if (missing(newdata) || is.null(newdata))
+    stop("`newdata` is required; for the estimation sample use class_assignments().",
+         call. = FALSE)
+  nc <- .mr_new_cases(object, newdata)
+  P <- .mr_new_posterior(object, nc)
+  rownames(P) <- as.character(nc$persons)
+  if (type == "posterior") return(P)
+  ok <- stats::complete.cases(P)
+  modal <- rep(NA_integer_, nrow(P))
+  modal[ok] <- max.col(P[ok, , drop = FALSE], ties.method = "first")
+  if (type == "modal") return(stats::setNames(modal, rownames(P)))
+  if (type == "both")
+    return(data.frame(id = nc$persons, class = modal,
+                      probability = P[cbind(seq_len(nrow(P)), modal)],
+                      P, row.names = NULL, check.names = FALSE))
+  K <- object$n_components
+  Pr <- P[nc$pid, , drop = FALSE]
+  idv <- nc$persons[nc$pid]
+  lapply(stats::setNames(names(nc$spec$out), names(nc$spec$out)), function(o) {
+    s <- nc$spec$out[[o]]
+    M <- .mr_class_means(s, object$mm$parameters$out[[o]], K)
+    if (is.list(M)) {
+      avg <- Reduce(`+`, lapply(seq_len(K), function(k) Pr[, k] * M[[k]]))
+      cols <- do.call(cbind, lapply(seq_len(K), function(k) {
+        x <- M[[k]]; colnames(x) <- paste0("class ", k, ": ", colnames(x)); x }))
+      colnames(avg) <- paste0("expected: ", colnames(avg))
+      return(data.frame(id = idv, cols, avg, check.names = FALSE))
+    }
+    colnames(M) <- paste("class", seq_len(K))
+    data.frame(id = idv, M, expected = rowSums(Pr * M), check.names = FALSE)
+  })
+}
+
+#' Plot a Mixture Regression's Class Curves
+#'
+#' Draws each class's predicted outcome against one predictor, the figure a
+#' mixture regression is usually read from.
+#'
+#' @param x A [fit_mixture_regression()] fit.
+#' @param x_var The predictor on the horizontal axis (a column the formulas
+#'   use). Default: the first predictor of the first outcome's `by_class`.
+#' @param outcome Which outcome to draw (default the first).
+#' @param category For a categorical outcome, the category whose probability
+#'   is drawn (default the last).
+#' @param at A named list of values for the other predictors; those not given
+#'   are held at their mean over the fitted rows (a factor at its first
+#'   level).
+#' @param n_points Points along the curve.
+#' @param main,xlab,ylab,col,lwd,... Passed to the base graphics calls.
+#' @return Invisibly, the data frame of plotted values (the predictor and one
+#'   column per class).
+#' @export
+plot.mixture_regression <- function(x, x_var = NULL, outcome = NULL, category = NULL,
+                                    at = list(), n_points = 101, main = NULL,
+                                    xlab = NULL, ylab = NULL, col = NULL, lwd = 2, ...) {
+  r <- x$regression
+  if (is.null(r$designs))
+    stop("This fit predates the class-curve plot; refit it.", call. = FALSE)
+  outcome <- outcome %||% names(r$designs)[1L]
+  if (!outcome %in% names(r$designs))
+    stop(sprintf("`outcome` must be one of %s.", paste(names(r$designs), collapse = ", ")),
+         call. = FALSE)
+  dz <- r$designs[[outcome]]
+  vars <- unique(c(all.vars(stats::delete.response(dz$by_class$terms)),
+                   all.vars(stats::delete.response(dz$shared$terms))))
+  if (!length(vars))
+    stop(sprintf("Outcome `%s` has no predictors to draw a curve over.", outcome), call. = FALSE)
+  x_var <- x_var %||% vars[1L]
+  if (!x_var %in% vars)
+    stop(sprintf("`x_var` must be a predictor of `%s`: %s.", outcome,
+                 paste(vars, collapse = ", ")), call. = FALSE)
+  src <- r$predictor_summary
+  if (is.null(src) || !all(vars %in% names(src)))
+    stop("The fit does not carry its predictors' values; refit it.", call. = FALSE)
+  if (is.null(src[[x_var]]$range))
+    stop(sprintf("`x_var` must be a numeric predictor; `%s` is not.", x_var), call. = FALSE)
+  rng <- src[[x_var]]$range
+  g <- data.frame(seq(rng[1L], rng[2L], length.out = n_points))
+  names(g) <- x_var
+  for (v in setdiff(vars, x_var)) {
+    sv <- src[[v]]
+    val <- at[[v]] %||% (if (!is.null(sv$mean)) sv$mean else sv$levels[1L])
+    g[[v]] <- if (!is.null(sv$levels)) factor(val, levels = sv$levels) else val
+  }
+  K <- x$n_components
+  s <- x$mm$spec$out[[outcome]]
+  nd <- .mr_new_design(dz, g)
+  s$Xb <- nd$Xb; s$Xs <- nd$Xs; s$x_ok <- nd$x_ok
+  M <- .mr_class_means(s, x$mm$parameters$out[[outcome]], K)
+  if (is.list(M)) {
+    labs <- colnames(M[[1L]])
+    category <- category %||% labs[length(labs)]
+    j <- match(as.character(category), labs)
+    if (is.na(j)) stop(sprintf("`category` must be one of %s.", paste(labs, collapse = ", ")),
+                       call. = FALSE)
+    M <- vapply(M, function(m) m[, j], numeric(n_points))
+    ylab <- ylab %||% sprintf("P(%s = %s)", outcome, labs[j])
+  }
+  M <- matrix(M, n_points, K)
+  col <- col %||% grDevices::hcl.colors(max(K, 2L), "Dark 3")[seq_len(K)]
+  ylab <- ylab %||% switch(s$family, binomial = sprintf("P(%s = 1)", outcome),
+                           poisson = , negbin = sprintf("Expected %s", outcome), outcome)
+  graphics::matplot(g[[x_var]], M, type = "l", lty = 1, lwd = lwd, col = col,
+                    xlab = xlab %||% x_var, ylab = ylab,
+                    main = main %||% sprintf("%s by class", outcome), ...)
+  graphics::legend("topleft", legend = sprintf("Class %d (%.0f%%)", seq_len(K),
+                                               100 * x$weights),
+                   col = col, lwd = lwd, bty = "n")
+  out <- data.frame(g[[x_var]], M)
+  names(out) <- c(x_var, paste("class", seq_len(K)))
+  invisible(out)
+}

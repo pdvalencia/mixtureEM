@@ -46,8 +46,12 @@
   lab <- s$labels %||% as.character(lev)
   if (s$family == "nominal") {
     pb <- ncol(Xb); ps <- ncol(Xs)
-    s$bnames <- paste0(rep(colnames(Xb), L), " [", rep(lab[-1L], each = pb), "]")
-    s$gnames <- paste0(rep(colnames(Xs), L), " [", rep(lab[-1L], each = ps), "]")
+    # paste0() of a zero-length vector still returns one string, so an outcome
+    # without shared terms would gain a phantom name (and a parameter count).
+    nm <- function(cn, p) if (!p) character(0) else
+      paste0(rep(cn, L), " [", rep(lab[-1L], each = p), "]")
+    s$bnames <- nm(colnames(Xb), pb)
+    s$gnames <- nm(colnames(Xs), ps)
     s$Z <- cbind(Xb, Xs)
     nb <- pb * L
     s$zix <- lapply(seq_len(L), function(l)
