@@ -1,5 +1,17 @@
 # mixtureEM (development version)
 
+## Ordinal items held equal in part are estimated correctly
+
+* In a longitudinal or multiple-group model, an ordinal item held equal
+  across occasions or groups while other items stayed free had its
+  updated probabilities copied into the wrong columns, so part of it kept
+  its previous values. Fits of ordinal items with partial measurement
+  invariance, and `fit_joint_classes()` fits whose two sides' items differ
+  in their number of categories (a binary side beside an ordinal one
+  included), can reach a different (higher) maximum. Starting values of ordinal items
+  held equal everywhere are now equal across occasions too; their
+  estimates do not change.
+
 ## Mixture regression on long data
 
 * `fit_mixture_regression()` finds latent classes of people who differ in

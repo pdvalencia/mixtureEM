@@ -528,8 +528,8 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 # Parameter-matrix columns belonging to `items` on a flat (non-composite)
 # sub-model -- one column per item for Bernoulli/Gaussian/Poisson, `max_val`
 # columns per item for multinoulli, and the ragged `offsets`-based span for
-# ordinal (`.item_param_cols()` in R/time_blocks.R only handles the shared-
-# width multinoulli case and is not reused here for that reason).
+# ordinal (`.item_param_cols()` in R/time_blocks.R gives the same spans;
+# this predates its ordinal branch).
 .em_item_cols <- function(sub, items) {
   fam <- class(sub)[1]
   if (fam %in% c("ordinal", "ordinal_nan", "ordinal_dif"))

@@ -112,9 +112,15 @@ time_blocks_model <- function(n_components, n_items, n_times,
 
 # Columns of a sub-model's parameter matrix that belong to the given items.
 # One column per item for Bernoulli/Gaussian; max_val columns per item for the
-# one-hot layout used by multinoulli. Not meaningful for a `nested` sub-model,
-# which has no single flat parameter matrix -- see .item_submodel_map() below.
+# one-hot layout used by multinoulli; `cats[j]` columns for item j of an
+# ordinal model, which lays its items out at `offsets` (R/ordinal.R). Not
+# meaningful for a `nested` sub-model, which has no single flat parameter
+# matrix -- see .item_submodel_map() below.
 .item_param_cols <- function(sub, items) {
+  off <- sub$offsets
+  if (!is.null(off))
+    return(as.integer(unlist(lapply(items, function(j)
+      seq.int(off[j] + 1L, length.out = off[j + 1L] - off[j])))))
   M <- sub$max_val
   if (is.null(M)) return(as.integer(items))
   as.integer(unlist(lapply(items, function(j) ((j - 1L) * M + 1L):(j * M))))
