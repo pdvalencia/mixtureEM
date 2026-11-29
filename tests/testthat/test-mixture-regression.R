@@ -418,4 +418,9 @@ test_that("a latent class growth model gets one answer through both doors", {
   to <- s$Xb[s$obs, "t"]
   expect_equal(sum(s$pshare), 1)
   expect_equal(s$pshare, as.vector(1 / (T * table(to)[as.character(to)])))
+  # people with a missing value are counted as incomplete, not "complete"
+  expect_equal(b$missing_data$n_incomplete,
+               length(unique(d$id[is.na(d$y) & d$id %in% b$regression$ids])))
+  expect_equal(.step1_counts(b)$incomplete, b$missing_data$n_incomplete)
+  expect_gt(b$missing_data$n_incomplete, 0)
 })

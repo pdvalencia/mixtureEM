@@ -1,0 +1,212 @@
+---
+title: "Mixture Regression on Long Data: Expectations, Events and Distal Outcomes"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Mixture Regression on Long Data: Expectations, Events and Distal Outcomes}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 6,
+  fig.height = 4
+)
+```
+
+```{r setup}
+library(mixtureEM)
+library(splines)
+```
+
+Some questions about change are about people who are seen at different
+ages, for different numbers of years, and who stop being at risk of an
+event once it has happened. Do young adults fall into groups that differ in
+how their wish to have children develops with age, and in when they become
+parents? Do those groups differ in personality? Özoruç, Vermunt, Ivanova and
+van Scheppingen (2026) asked exactly this of a Dutch household panel. Their
+model has one latent class variable and two outcomes measured on the same
+person-year rows: whether the person expects to have children (no, unsure,
+yes), and whether a first child was born that year. Both depend on age
+through a curve that differs between classes. The Big Five traits then
+enter as distal outcomes of the classes.
+
+`fit_mixture_regression()` fits this kind of model: latent classes of people
+whose regression of an outcome on its predictors differs, on long data with
+any number of rows per person. This vignette rebuilds the analysis on
+simulated data with the same structure (the panel's data are available only
+under a user agreement), and shows how a discrete-time survival model with
+latent classes is written along the way.
+
+## The data
+
+Each of 1,500 simulated people enters the study at an age between 18 and 32
+and is seen once a year for up to ten years, at their own exact age. Each
+year they say whether they expect to have children (`wants`: 1 no, 2 unsure,
+3 yes; one answer in ten is skipped) and whether a first child was born
+(`birth`). A person's rows stop after the first birth: from then on they are
+no longer at risk of a *first* birth. Behind the data are three classes:
+early parents, later parents and a mostly child-free group, which also
+differ in a person-level personality score, `openness`.
+
+```{r data}
+set.seed(2025)
+n <- 1500
+entry <- sample(18:32, n, replace = TRUE)          # each person's age at entry
+cls <- sample(1:3, n, replace = TRUE, prob = c(0.40, 0.35, 0.25))
+openness <- rnorm(n, mean = c(0.3, 0, -0.5)[cls])
+rows <- vector("list", n)
+for (i in seq_len(n)) {
+  k <- cls[i]
+  age <- entry[i] + 0:9 + runif(10, -0.3, 0.3)      # up to ten yearly waves
+  a <- (age - 27) / 5
+  # first birth: early parents, later parents, mostly child-free
+  hazard <- plogis(switch(k, -1.8 + 0.8 * a - 0.5 * a^2, -3.2 + 1.2 * a, -4.5 + 0 * a))
+  birth <- rbinom(10, 1, hazard)
+  last <- if (any(birth == 1)) which(birth == 1)[1] else 10  # no rows after a birth
+  # wants children: 1 no, 2 unsure, 3 yes (log-odds against "no")
+  e2 <- switch(k, 0.5 + 0 * a, 1.5 - 0.5 * a, -0.5 + 0 * a)
+  e3 <- switch(k, 3.0 + 0 * a, 0.5 + 1.0 * a, -2.0 - 0.5 * a)
+  p <- exp(cbind(0, e2, e3)); p <- p / rowSums(p)
+  wants <- apply(p, 1, function(pp) sample(1:3, 1, prob = pp))
+  wants[runif(10) < 0.10] <- NA                     # 10% of answers skipped
+  rows[[i]] <- data.frame(id = i, age = age, wants = wants, birth = birth)[seq_len(last), ]
+}
+person_years <- do.call(rbind, rows)
+people <- data.frame(id = seq_len(n), openness = openness)
+head(person_years)
+```
+
+That is the whole data preparation. There is no wide table with one column
+per age, because nobody shares an age grid: each row carries its own age.
+
+## Discrete-time survival is a binary outcome on the rows at risk
+
+The `birth` column is a discrete-time survival outcome (Muthén & Masyn,
+2005). Written one row per person and year *at risk*, with a 1 in the year
+the event happens and no rows after it, the probability of a 1 on a row is
+the *hazard*: the chance the event happens this year, given that it has not
+happened yet. A logistic regression of `birth` on age over these rows is a
+discrete-time survival model, and with class-specific coefficients it is a
+survival model with latent classes. The recipe has two steps:
+
+1. Keep a row for every year a person is observed and still at risk, and
+   drop the rows after the event (above, `[seq_len(last), ]`). A person who
+   never has the event keeps all their rows and simply ends: that is
+   censoring, and it needs nothing else.
+2. Fit `birth` as a `"binomial"` outcome. Its curve in age is the hazard.
+
+Nothing in the model treats `birth` differently from any other binary
+outcome; the meaning comes from the rows.
+
+## Fitting the model
+
+Each outcome is an entry of `outcomes` with its family and its formula.
+Effects that differ between classes go in `by_class`; the class-specific
+intercept is included. Age enters through a cubic B-spline with one knot,
+placed in the middle of the observed ages by `equal_knots()`, so the curves
+can bend without a chosen shape. The priors are the package defaults: weak
+pseudo-observations that keep a class from collapsing onto a probability of
+exactly 0 or 1, as in the published analysis.
+
+```{r fits}
+spline_age <- ~ bs(age, knots = equal_knots(age, 1))
+fits <- lapply(1:4, function(k)
+  fit_mixture_regression(person_years, id = "id", n_classes = k,
+    outcomes = list(wants = list(family = "nominal", by_class = spline_age),
+                    birth = list(family = "binomial", by_class = spline_age)),
+    random_state = 1))
+data.frame(classes = 1:4,
+           LL  = sapply(fits, function(f) round(f$metrics$ll, 2)),
+           BIC = sapply(fits, function(f) round(f$metrics$bic, 2)))
+```
+
+How to choose the number of classes, and why the BIC is only one of the
+signals, is the subject of `vignette("class_enumeration")`. Here the BIC is
+lowest at three classes, the number the data were made with.
+
+```{r three}
+fit <- fits[[3]]
+fit
+```
+
+The class numbers carry no meaning of their own (classes are ordered by
+size); what each class is gets read from its curves.
+
+## Reading the classes from their curves
+
+The coefficients of a B-spline mean little one by one; the curves are what
+a reader takes away. `plot()` draws each class's predicted curve against a
+predictor: for `wants`, the probability of one chosen category; for
+`birth`, the hazard.
+
+```{r plot-wants}
+plot(fit, x_var = "age", outcome = "wants", category = 3)
+```
+
+```{r plot-birth}
+plot(fit, x_var = "age", outcome = "birth")
+```
+
+One class has its first births around 30, one later and later still, and
+one hardly at all. The steep climb of the late class past 38 rests on few
+rows: only people who entered at 29 or later are seen at those ages, and a
+spline bends freely where the data are thin. Read the ends of a curve with
+that in mind.
+
+`predict()` gives the same curves as numbers, for any ages, and a new
+person's class probabilities from their own rows.
+
+```{r predict}
+grid <- data.frame(id = 1, age = c(20, 25, 30, 35), wants = NA, birth = NA)
+hazard <- predict(fit, grid, type = "response")$birth
+cbind(age = grid$age, round(hazard[, paste("class", 1:3)], 3))
+```
+
+Each column is one class's chance of a first birth in a year at that age,
+for someone still childless.
+
+## Personality as a distal outcome
+
+The traits are measured once per person and are thought to differ between
+the classes. Putting them into the class model itself would let them move
+the classes; the bias-adjusted three-step method (BCH; Bolck, Croon &
+Hagenaars, 2004; Vermunt, 2010) keeps the classes found from the
+expectations and births, and estimates each class's mean trait from the
+posterior class probabilities, corrected for classification error. That is
+`add_outcome()`, with one value per person in the order of the fit's people.
+
+```{r bch}
+open_by_person <- people$openness[match(fit$regression$ids, people$id)]
+summary(add_outcome(fit, open_by_person, outcome_type = "continuous"))
+```
+
+Read with the curves above: the class whose first births come earliest
+scores highest on openness, and the mostly child-free class scores lowest,
+about 0.8 standard deviations below it. The data were made with means of
+0.3, 0 and -0.5.
+
+The standard errors carry the uncertainty of the classes themselves (the
+default `se = "corrected"`); see `?add_outcome` for the other choices and for
+outcomes that are categorical.
+
+## References
+
+Bolck, A., Croon, M., & Hagenaars, J. (2004). Estimating latent structure
+models with categorical variables: One-step versus three-step estimators.
+*Political Analysis*, *12*(1), 3-27. https://doi.org/10.1093/pan/mph001
+
+Muthén, B., & Masyn, K. (2005). Discrete-time survival mixture analysis.
+*Journal of Educational and Behavioral Statistics*, *30*(1), 27-58.
+https://doi.org/10.3102/10769986030001027
+
+Özoruç, İ., Vermunt, J. K., Ivanova, K., & van Scheppingen, M. (2026). Big
+Five personality traits and trajectories of fertility expectations across
+the reproductive age period. *Journal of Personality*, *94*, 547-562.
+https://doi.org/10.1111/jopy.70021
+
+Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
+three-step approaches. *Political Analysis*, *18*(4), 450-469.
+https://doi.org/10.1093/pan/mpq025

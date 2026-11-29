@@ -45,6 +45,7 @@ Suggests:
     haven,
     flexmix,
     poLCA,
+    splines,
     withr
 VignetteBuilder: knitr
 Config/testthat/edition: 3

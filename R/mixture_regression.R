@@ -179,6 +179,12 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
                          zdesign = prep$zdesign, designs = prep$designs,
                          predictor_summary = prep$predictor_summary,
                          splines = .mr_splines(prep$designs))
+  # A person with a missing outcome value on any of their rows is incomplete
+  # (that value alone is left out of the likelihood). The engine's data
+  # matrix holds one row number per person and no gaps, so the count the
+  # printouts report is set here.
+  fit$missing_data$n_incomplete <- length(unique(unlist(lapply(prep$spec$out,
+    function(s) prep$spec$pid[!s$obs]))))
   class(fit) <- c("mixture_regression", class(fit))
   fit$call <- match.call()
   ra <- .mr_runaway(fit$mm, exp(fit$log_resp))

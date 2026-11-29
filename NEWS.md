@@ -95,6 +95,13 @@
   model's own prior, so `fit_lcga()` and `fit_mixture_regression()` now give
   the same answer for the same growth model with missing occasions, as they
   already did with complete data or with the priors off.
+* The printout of a mixture regression now counts the people with a
+  missing outcome value on any row as incomplete ("1500 (767 incomplete,
+  FIML)") instead of calling every fit complete. No estimate changes.
+* `vignette("mixture_regression")` rebuilds a published analysis of
+  fertility expectations and first births on simulated data: a nominal
+  outcome and a discrete-time hazard on an age spline, the class curves,
+  and a personality score as a BCH distal outcome.
 
 ## Types or a continuum? Located latent classes
 
