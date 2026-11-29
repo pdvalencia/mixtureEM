@@ -147,6 +147,9 @@ fit_mixture_regression <- function(data, outcomes, n_classes = 2, id = NULL,
                                    n_cores = .default_n_cores(), ...) {
   .refuse_wrapper_dots("fit_mixture_regression",
                        names(match.call(expand.dots = FALSE)$...))
+  .warn_unknown_wrapper_dots("fit_mixture_regression",
+                             names(match.call(expand.dots = FALSE)$...),
+                             names(formals(sys.function())))
   if (!is.data.frame(data))
     stop("`data` must be a data frame in long format (one row per person ",
          "and occasion).", call. = FALSE)

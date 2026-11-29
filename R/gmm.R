@@ -688,6 +688,8 @@ fit_gmm <- function(indicators,
 
   growth_predictors_expr <- substitute(growth_predictors)
   .refuse_wrapper_dots("fit_gmm", names(match.call(expand.dots = FALSE)$...))
+  .warn_unknown_wrapper_dots("fit_gmm", names(match.call(expand.dots = FALSE)$...),
+                             names(formals(sys.function())))
   residual_given <-!missing(residual) || !missing(residual_equal) ||
     !is.null(residual_covariances) || !is.null(covariances_equal)
   # As in fit_lcga(): the outcome's distribution is never assumed.

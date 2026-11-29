@@ -111,3 +111,18 @@ test_that("fit_lta() and fit_rmlca() need `measurement`", {
                                     times = 2),
                "`measurement` is required in fit_rmlca\\(\\)")
 })
+
+test_that("a misspelled argument to a wrapper is named, not silently dropped", {
+  X <- .alias_lta()
+  f <- function(...) fit_rmlca(X, n_classes = 2, times = 2, measurement = "binary",
+                               n_init = 2, random_state = 1, n_cores = 1, ...)
+  expect_warning(f(time_invariance = "full"),
+                 "no argument `time_invariance`.*Did you mean `measurement_invariance`")
+  expect_warning(f(n_inti = 5), "Did you mean `n_init`")
+  # names the layers below read from `...` pass quietly
+  w <- character()
+  withCallingHandlers(suppressMessages(f(weight_type = "frequency")),
+                      warning = function(c) {
+                        w <<- c(w, conditionMessage(c)); invokeRestart("muffleWarning") })
+  expect_false(any(grepl("no argument", w)))
+})

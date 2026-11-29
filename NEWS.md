@@ -214,6 +214,12 @@
     `link_models()` `se = FALSE` joins `"corrected"` and `"hessian"`.
   Giving both the old and the new name with different values is an error.
   No estimate, standard error or test changes.
+* `fit_rmlca()`, `fit_lcga()`, `fit_gmm()` and `fit_mixture_regression()`
+  now warn about an argument nothing in the package reads, instead of
+  dropping it silently, and suggest the name that was probably meant:
+  `fit_rmlca(time_invariance = "full")` used to fit the default
+  `measurement_invariance = "none"` model without a word. It is a warning
+  rather than an error, and fits are unchanged.
 
 ## An outcome on the last status of any latent transition model
 

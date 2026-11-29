@@ -765,6 +765,8 @@ fit_lcga <- function(indicators,
                           "indicators", "indicator")
 
   .refuse_wrapper_dots("fit_lcga", names(match.call(expand.dots = FALSE)$...))
+  .warn_unknown_wrapper_dots("fit_lcga", names(match.call(expand.dots = FALSE)$...),
+                             names(formals(sys.function())))
   # The outcome's distribution is the model's most consequential choice and
   # no default is right for most data, so it is never assumed.
   if (missing(family))

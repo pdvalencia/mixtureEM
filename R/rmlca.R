@@ -126,6 +126,8 @@ fit_rmlca <- function(indicators,
                       ...) {
 
   .refuse_wrapper_dots("fit_rmlca", names(match.call(expand.dots = FALSE)$...))
+  .warn_unknown_wrapper_dots("fit_rmlca", names(match.call(expand.dots = FALSE)$...),
+                             names(formals(sys.function())))
   if (missing(measurement))
     .require_occasion_measurement("fit_rmlca", indicators, is.null(id),
                                   c("binary", "categorical", "continuous"))

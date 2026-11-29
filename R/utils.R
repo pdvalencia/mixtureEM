@@ -905,6 +905,58 @@ prepare_covariates <- function(Y, min_level_n = 5L) {
   invisible(NULL)
 }
 
+# A wrapper's `...` travels down to fit_mixture(), then to the fitting engine
+# and the emission constructors, and each layer keeps the names it knows and
+# drops the rest, so a misspelled argument (`time_invariance` for
+# `measurement_invariance`) used to fit the default model without a word.
+# The names are consumed several layers down, so the check is generous: a
+# name is known if the wrapper, fit_mixture() or the engine takes it, or if
+# any function of the package reads it from its `...`. Anything else draws a
+# warning, not an error, so a name this scan misses costs a note, never a fit.
+# Free for the usual call: the package scan runs only when a name is left
+# over, once a session.
+.warn_unknown_wrapper_dots <- function(fn, nms, own) {
+  if (!length(nms)) return(invisible(NULL))
+  nms <- nms[nzchar(nms) & !startsWith(nms, ".")]
+  if (!length(nms)) return(invisible(NULL))
+  bad <- setdiff(nms, c(own, names(formals(fit_mixture)),
+                        names(formals(fit_mixture_internal))))
+  if (length(bad)) bad <- setdiff(bad, .names_read_from_dots())
+  if (!length(bad)) return(invisible(NULL))
+  own  <- setdiff(own, "...")
+  pool <- unique(c(own, setdiff(names(formals(fit_mixture)), "...")))
+  tail <- sub("^[^_]*", "", bad[1])
+  d    <- utils::adist(bad[1], pool)[1, ]
+  near <- pool[d == min(d) & d <= min(3, max(1, nchar(bad[1]) %/% 3))]
+  if (!length(near) && nzchar(tail)) near <- own[endsWith(own, tail)]
+  hint <- if (length(near)) sprintf(" Did you mean `%s`?", near[1]) else ""
+  warning(sprintf("%s() has no argument %s, so it was ignored.%s See ?%s.", fn,
+                  paste0("`", bad, "`", collapse = ", "), hint, fn), call. = FALSE)
+  invisible(NULL)
+}
+
+.dots_cache <- new.env(parent = emptyenv())
+
+# Every argument name an emission constructor takes, or any function of the
+# package reads from `...` (`list(...)$x`, `list(...)[["x"]]`, `dots$x`).
+.names_read_from_dots <- function() {
+  if (!is.null(.dots_cache$names)) return(.dots_cache$names)
+  ns <- asNamespace("mixtureEM")
+  out <- character()
+  for (f in ls(ns, all.names = TRUE)) {
+    g <- get(f, ns)
+    if (!is.function(g) || is.primitive(g)) next
+    fm <- names(formals(g))
+    if (endsWith(f, "_model") && "n_components" %in% fm) out <- c(out, fm)
+    b <- paste(deparse(body(g)), collapse = " ")
+    if (!grepl("...", b, fixed = TRUE) && !grepl("dots", b, fixed = TRUE)) next
+    m <- regmatches(b, gregexpr(paste0(
+      "(list\\(\\.\\.\\.\\)|dots)(\\$|\\[\\[\")[A-Za-z_][A-Za-z_.0-9]*"), b))[[1]]
+    out <- c(out, sub(".*(\\$|\\[\\[\")", "", m))
+  }
+  .dots_cache$names <- unique(setdiff(out, "..."))
+}
+
 # Does a fit, or a call's survey arguments, carry a survey design: strata,
 # clusters, or sampling weights that are not all equal? Frequency weights are
 # not a design: they say how many cases a row stands for.
