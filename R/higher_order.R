@@ -349,6 +349,51 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   ref
 }
 
+#' Plot what each profile of a higher-order model is made of
+#'
+#' One panel per dimension. Each profile is a bar, as wide as the profile is
+#' large, split into the shares of that dimension's types: the picture of
+#' which types go together in which profile.
+#'
+#' @param x A [fit_higher_order()] fit.
+#' @param main Overall title.
+#' @param type_labels Optional labels for the types, a character vector
+#'   (used for every dimension) or a list with one vector per dimension.
+#' @param colors Optional colours, recycled across types.
+#' @param ... Ignored.
+#' @return `x`, invisibly.
+#' @importFrom graphics barplot par legend mtext
+#' @export
+plot.higher_order <- function(x, main = NULL, type_labels = NULL,
+                              colors = NULL, ...) {
+  P  <- x$profiles
+  D  <- length(P)
+  w  <- x$profile_sizes
+  Km <- max(vapply(P, ncol, 1L))
+  cols <- if (is.null(colors)) rep(.okabe_ito, length.out = Km)
+          else rep(colors, length.out = Km)
+  labs <- function(d) {
+    l <- if (is.list(type_labels)) type_labels[[d]] else type_labels
+    l %||% colnames(P[[d]])
+  }
+  old_par <- par(no.readonly = TRUE)
+  on.exit(par(old_par))
+  nr <- if (D <= 3L) 1L else 2L
+  par(mfrow = c(nr, ceiling(D / nr)), mar = c(4, 4, 3, 1),
+      oma = c(0, 0, if (is.null(main)) 0 else 2, 0))
+  for (d in seq_len(D)) {
+    Kd <- ncol(P[[d]])
+    barplot(t(P[[d]]), width = w, space = 0.1, col = cols[seq_len(Kd)],
+            names.arg = sprintf("%s\n%.0f%%", rownames(P[[d]]), 100 * w),
+            ylim = c(0, 1.25), las = 1, ylab = "P(type | profile)",
+            main = names(P)[d], cex.names = 0.8, border = NA)
+    legend("top", legend = labs(d), fill = cols[seq_len(Kd)], horiz = TRUE,
+           bty = "n", cex = 0.8, border = NA)
+  }
+  if (!is.null(main)) mtext(main, outer = TRUE, cex = 1.1, font = 2)
+  invisible(x)
+}
+
 # measurement_estimates() on a higher-order fit: the transition model's table
 # in this model's words. Occasions are dimensions (in the fit's order, put
 # back in the user's), statuses are types, the item columns are each

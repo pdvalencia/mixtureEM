@@ -24,6 +24,9 @@
   sizes' standard errors. `measurement_estimates()` reports each
   dimension's items by type, with standard errors (the same now reach
   `fit_joint_classes(association = "none")`, which had none).
+* `plot()` draws what each profile is made of: one panel per dimension,
+  each profile a bar as wide as the profile is large, split into its
+  types.
 * `add_outcome()` relates a distal outcome to the profiles and
   `add_covariates()` predicts them, three-step or two-step, with the
   fitted model held fixed. `add_covariates()` takes the types of change of

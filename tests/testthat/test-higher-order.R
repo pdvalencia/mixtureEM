@@ -154,6 +154,10 @@ test_that("a padded fit's standard errors are not wiped out by its padding", {
   expect_equal(unique(me$dimension), c("a", "b", "c"))
   expect_equal(max(me$type[me$dimension == "b"]), 3)
   expect_true(all(is.finite(me$se) & me$se > 0))
+  # The stacked-bar picture draws without complaint.
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_identical(plot(fit, type_labels = list(c("lo", "hi"), NULL, NULL)), fit)
 })
 
 test_that("add_covariates() predicts the profiles", {
