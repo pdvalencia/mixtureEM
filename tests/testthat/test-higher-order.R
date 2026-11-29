@@ -126,6 +126,19 @@ test_that("standard errors exist for the profile model", {
   expect_true(all(is.finite(sqrt(diag(fit$se$vcov)))))
 })
 
+test_that("a padded fit's standard errors are not wiped out by its padding", {
+  # Unequal types per dimension pad the smaller ones with types no case
+  # reaches; their parameters' curvature (~1e-300) once swamped the inverse
+  # and every standard error came out near 1e-72.
+  blk <- .ho_sim(seed = 13, J = c(4, 5, 4), K = c(2, 3, 2))
+  fit <- fit_higher_order(blk, n_types = c(2, 3, 2), n_profiles = 2,
+                          n_init = 5, random_state = 1, n_cores = 1)
+  se_size <- sqrt(fit$se$vcov[1, 1])
+  expect_gt(se_size, 0.01)
+  expect_lt(se_size, 1)
+  expect_gt(min(fit$se$prob_se$class), 0.005)
+})
+
 test_that("unidentified and malformed requests are refused", {
   blk <- .ho_sim()
   expect_error(fit_higher_order(blk[1:2], n_types = 2), "at least three")

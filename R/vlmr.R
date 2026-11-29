@@ -356,8 +356,19 @@
 # The matrix is taken to a unit diagonal first and scaled back afterwards, as
 # .pinv_scaled() does (R/utils.R): the cutoff is relative to the largest
 # eigenvalue, so on the raw matrix it would depend on the units of the data.
+#
+# A coordinate whose curvature is below 1e-20 of the largest is flat in
+# floating point (a padded status's parameters, read by no case, sit near
+# 1e-300) and is treated as the exact zero it stands for: left unscaled, its
+# 1/s of ~1e150 would make the scaled matrix's largest eigenvalue that
+# coordinate's, and the relative cutoff would then discard every real
+# direction. Its off-diagonal entries are no larger than sqrt(A_ii A_jj) and
+# are zeroed with it.
 .psd_pinv <- function(A, tol = sqrt(.Machine$double.eps)) {
   A <- (A + t(A)) / 2
+  dg <- abs(diag(A))
+  flat <- is.finite(dg) & dg <= 1e-20 * max(dg[is.finite(dg)], 0)
+  if (any(flat)) { A[flat, ] <- 0; A[, flat] <- 0 }
   s <- sqrt(abs(diag(A)))
   s[!is.finite(s) | s == 0] <- 1
   eg <- eigen(A / outer(s, s), symmetric = TRUE)
