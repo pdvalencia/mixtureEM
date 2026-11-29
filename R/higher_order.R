@@ -76,7 +76,9 @@
 #'   [lr_test()] and the information criteria apply), with `n_types`,
 #'   `n_profiles`, `profile_sizes`, `profiles` (one matrix per dimension, the
 #'   probability of each type given each profile; see [profile_table()]) and
-#'   `missing_dimensions`.
+#'   `missing_dimensions`. [add_outcome()] relates a distal outcome to the
+#'   profiles and [add_covariates()] predicts them, both holding this fit
+#'   fixed.
 #'
 #' @references
 #' Bakk, Z., & Kuha, J. (2018). Two-step estimation of models between latent
@@ -221,18 +223,19 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   # With one profile there is no structural model: the two-step is the
   # one-step fit, the separate latent class analyses.
   two <- n_steps == 2L && C > 1L
-  fit <- fit_lta(X, n_statuses = K, times = D, n_classes = C,
-                 measurement = meas,
-                 measurement_invariance = if (stacked || isTRUE(equal_measurement))
-                   "full" else "none",
-                 forbidden_transitions = forb,
-                 .transition_free = TRUE,
-                 n_steps = if (two) 2L else 1L,
-                 .twostep_independent = two,
-                 .prior_statuses = if (padded) Ks,
-                 smoothing = smoothing, bayes_constants = bayes_constants,
-                 n_init = n_init, random_state = random_state,
-                 n_cores = n_cores, se = se, ...)
+  run <- function(...)
+    fit_lta(X, n_statuses = K, times = D, n_classes = C,
+            measurement = meas,
+            measurement_invariance = if (stacked || isTRUE(equal_measurement))
+              "full" else "none",
+            forbidden_transitions = forb,
+            .transition_free = TRUE,
+            .prior_statuses = if (padded) Ks,
+            smoothing = smoothing, bayes_constants = bayes_constants,
+            n_cores = n_cores, se = se, ...)
+  fit <- run(n_steps = if (two) 2L else 1L, .twostep_independent = two,
+             n_init = n_init, random_state = random_state, ...)
+  if (!two) fit <- .ho_order_profiles(fit, run, ...)
 
   # The padding's parameters touch no data: out of the count and every
   # criterion built on it, on the fit and on a two-step's step 1 alike.
@@ -282,6 +285,33 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
     dim_names)
   class(fit) <- c("higher_order", class(fit))
   fit
+}
+
+# Profiles numbered by size, largest first, as the classes of every other
+# model are. The profile-level pieces of the fitted state are permuted and
+# handed back to the engine as the start of one more run (`refine_from`), so
+# the posteriors, standard errors and criteria are rebuilt by the code that
+# built them rather than permuted piece by piece; the run starts at the
+# maximum, and a log-likelihood that moves means the permutation missed a
+# piece, in which case the fit is returned as it was. The search report is
+# the original search's. A two-step fit keeps its labels: its variance reads
+# step 2 against step 1 in one order (fit_lta(), "keep_labels").
+.ho_order_profiles <- function(fit, run, ...) {
+  w <- fit$class_weights
+  if (length(w) < 2L) return(fit)
+  o <- order(-w)
+  if (identical(o, seq_along(w))) return(fit)
+  don <- fit
+  don$class_weights <- w[o]
+  for (nm in c("delta_c", "tau_c", "tau_allowed_c")) don[[nm]] <- fit[[nm]][o]
+  ref <- tryCatch(suppressMessages(run(refine_from = don, ...)),
+                  error = function(e) NULL)
+  if (is.null(ref) || abs(ref$loglik - fit$loglik) > 1e-6 * max(1, abs(fit$loglik)))
+    return(fit)
+  for (nm in c("n_starts", "n_replicated", "n_requested"))
+    ref$metrics[[nm]] <- fit$metrics[[nm]]
+  for (nm in c("refined_from", "call", "random_state")) ref[[nm]] <- fit[[nm]]
+  ref
 }
 
 # The parameters of the padding: a shorter block's empty columns, and the

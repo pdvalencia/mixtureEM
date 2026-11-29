@@ -21,7 +21,12 @@ add_covariates(
 }
 \arguments{
 \item{fit}{A fitted unconditional model from \code{\link[=fit_mixture]{fit_mixture()}} (or
-\code{\link[=fit_rmlca]{fit_rmlca()}}, \code{\link[=fit_lcga]{fit_lcga()}}, \code{\link[=fit_gmm]{fit_gmm()}}).}
+\code{\link[=fit_rmlca]{fit_rmlca()}}, \code{\link[=fit_lcga]{fit_lcga()}}, \code{\link[=fit_gmm]{fit_gmm()}}); or a model with classes above
+a chain of statuses: the profiles of a \code{\link[=fit_higher_order]{fit_higher_order()}} fit, or the
+types of change of a mixture \code{\link[=fit_lta]{fit_lta()}} (\code{n_classes >= 2} or
+\code{mover_stayer = TRUE}), fitted without predictors. The covariates then
+predict the profile (or the type of change), and the whole fitted model
+is what is held fixed.}
 
 \item{predictors}{Covariates that predict class membership: a data frame,
 matrix, or single vector/factor. Factors are dummy-coded with the first

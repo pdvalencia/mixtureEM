@@ -151,3 +151,20 @@ test_that("the stepwise route refuses what it does not describe", {
                                        n_cores = 1, random_state = 1))
   expect_error(add_outcome(one_step, sim$y), "already carries a distal")
 })
+
+test_that("add_covariates() predicts the type of change", {
+  fx <- .stepwise_fixture()
+  fit <- fx$fit
+  set.seed(5)
+  x <- rnorm(nrow(fx$sim$X), ifelse(max.col(fit$class_posterior) == 1, 0, 1))
+  three <- suppressMessages(add_covariates(fit, cbind(x = x)))
+  expect_output(print(three), "Predictors of the type of change")
+  expect_equal(rownames(coef(three))[1], "Class 1 (Ref)")
+  expect_true(all(is.finite(vcov(three))))
+  two <- suppressMessages(add_covariates(fit, cbind(x = x), n_steps = 2))
+  expect_match(two$sm$parameters$V_method, "Two-step pseudo-ML")
+  chain <- suppressWarnings(fit_lta(fx$sim$X, n_statuses = 2, times = fx$sim$Tn,
+                                    measurement = "binary", n_init = 2,
+                                    n_cores = 1, random_state = 1, se = FALSE))
+  expect_error(add_covariates(chain, cbind(x = x)), "needs a mixture")
+})

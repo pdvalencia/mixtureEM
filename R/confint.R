@@ -148,8 +148,9 @@ confint.mixture_model <- function(object, parm = NULL, level = 0.95,
   cov_names <- colnames(betas)
   if (is.null(cov_names)) cov_names <- paste0("V", seq_len(D))
 
-  row_labels              <- paste("Class", seq_len(K))
-  row_labels[ref_class]   <- paste("Class", ref_class, "(Ref)")
+  unit                    <- object$unit_label %||% "Class"
+  row_labels              <- paste(unit, seq_len(K))
+  row_labels[ref_class]   <- paste(unit, ref_class, "(Ref)")
 
   res_list <- vector("list", D)
   names(res_list) <- cov_names
@@ -170,6 +171,7 @@ confint.mixture_model <- function(object, parm = NULL, level = 0.95,
   attr(res_list, "ref_class") <- ref_class
   attr(res_list, "level")     <- level
   attr(res_list, "method")    <- method
+  attr(res_list, "unit")      <- unit
   class(res_list) <- c("mixture_confint", "list")
 
   return(res_list)
@@ -286,7 +288,8 @@ vcov.mixture_model <- function(object, ...) {
   }
 
   cov_names <- colnames(betas) %||% paste0("V", seq_len(D))
-  nms <- paste(rep(paste("Class", free), each = D), cov_names, sep = ":")
+  nms <- paste(rep(paste(object$unit_label %||% "Class", free), each = D),
+               cov_names, sep = ":")
   dimnames(V) <- list(nms, nms)
   attr(V, "method")    <- method
   attr(V, "ref_class") <- anchor
@@ -303,7 +306,7 @@ print.mixture_confint <- function(x, ...) {
   cat("=========================================================\n")
   cat("        CONFIDENCE INTERVALS FOR ODDS RATIOS             \n")
   cat("=========================================================\n")
-  cat(sprintf("Reference Class : %d\n", ref_class))
+  cat(sprintf("Reference %-6s: %d\n", attr(x, "unit") %||% "Class", ref_class))
   cat(sprintf("Level           : %s   Method: %s\n", pct, method))
   cat("---------------------------------------------------------\n")
   cat(sprintf("  %-16s  %7s  %7s  %7s\n", "", "OR", "Lower", "Upper"))

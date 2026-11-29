@@ -21,6 +21,14 @@
   no Markov chain; the waves are linked only through the pathway.
 * `profile_table()` gives the probability of each type given each profile,
   in long form.
+* `add_outcome()` relates a distal outcome to the profiles and
+  `add_covariates()` predicts them, three-step or two-step, with the
+  fitted model held fixed. `add_covariates()` takes the types of change of
+  a mixture `fit_lta()` the same way. Its printout, `summary()`, `coef()`,
+  `confint()` and `vcov()` speak of profiles.
+* Profiles of a one-step fit are numbered by size, the largest first. A
+  two-step fit keeps the order its search found, which its standard errors
+  rely on.
 
 ## Ordinal items held equal in part are estimated correctly
 

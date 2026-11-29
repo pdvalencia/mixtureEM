@@ -1758,7 +1758,8 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 
   if (!is.null(sm_sub) && !is.null(sm_sub$parameters$hessian)) {
     cat("\nCATEGORICAL LATENT VARIABLE REGRESSION (CLASS PREDICTORS)\n")
-    cat(sprintf("Reference Class: %d\n", ref_class))
+    unit <- object$unit_label %||% "Class"
+    cat(sprintf("Reference %s: %d\n", unit, ref_class))
     # A covariate standard error can come from any of several estimators that
     # differ by up to a factor of two, so the printed table names the one used
     # rather than leaving the reader to guess (Bakk, Oberski & Vermunt, 2014).
@@ -1799,7 +1800,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     cov_rows <- vector("list", (K - 1L) * D)
     row_i    <- 0L
     for (c in setdiff(1:K, ref_class)) {
-      cat(sprintf("\nClass %d ON\n", c))
+      cat(sprintf("\n%s %d ON\n", unit, c))
       for (v in 1:D) {
         est     <- betas[c, v] - betas[ref_class, v]
         idx_c   <- (c - 1) * D + v
@@ -6590,7 +6591,8 @@ coef.mixture_model <- function(object, ref_class = 1, covariate_names = NULL,
     colnames(betas) <- c("Intercept", covariate_names)
   betas_ref <- sweep(betas, 2, betas[ref_class, ], "-")
   out       <- if (isTRUE(exponentiate)) exp(betas_ref) else betas_ref
-  rownames(out) <- paste("Class", 1:K)
-  rownames(out)[ref_class] <- paste("Class", ref_class, "(Ref)")
+  unit <- object$unit_label %||% "Class"
+  rownames(out) <- paste(unit, 1:K)
+  rownames(out)[ref_class] <- paste(unit, ref_class, "(Ref)")
   return(out)
 }

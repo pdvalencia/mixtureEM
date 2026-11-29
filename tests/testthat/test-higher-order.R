@@ -137,6 +137,32 @@ test_that("a padded fit's standard errors are not wiped out by its padding", {
   expect_gt(se_size, 0.01)
   expect_lt(se_size, 1)
   expect_gt(min(fit$se$prob_se$class), 0.005)
+  # Profiles are numbered largest first.
+  expect_false(is.unsorted(-fit$profile_sizes))
+})
+
+test_that("add_covariates() predicts the profiles", {
+  blk <- .ho_sim(seed = 16, n = 800)
+  fit <- fit_higher_order(blk, n_types = 2, n_profiles = 2, n_init = 5,
+                          random_state = 1, n_cores = 1)
+  modal <- max.col(fit$class_posterior)
+  set.seed(4); x <- rnorm(length(modal), c(0, 1)[modal])
+  three <- suppressMessages(add_covariates(fit, cbind(x = x)))
+  expect_output(print(three), "Predictors of profile membership")
+  expect_output(summary(three), "Profile 2 ON")
+  expect_equal(rownames(coef(three))[1], "Profile 1 (Ref)")
+  b3 <- coef(three, exponentiate = FALSE)[2, "x"]
+  expect_gt(b3, 0.6)
+  two_c <- suppressMessages(add_covariates(fit, cbind(x = x), n_steps = 2))
+  two_h <- suppressMessages(add_covariates(fit, cbind(x = x), n_steps = 2,
+                                           se = "hessian"))
+  expect_equal(coef(two_c), coef(two_h))
+  expect_match(two_c$sm$parameters$V_method, "Two-step pseudo-ML")
+  # Step 1's uncertainty only ever widens the step-2 variance.
+  expect_true(all(diag(vcov(two_c)) >= diag(vcov(two_h)) - 1e-10))
+  one <- fit_higher_order(blk, n_types = 2, n_profiles = 1, n_init = 2,
+                          random_state = 1, n_cores = 1, se = FALSE)
+  expect_error(add_covariates(one, cbind(x = x)), "needs a mixture")
 })
 
 test_that("unidentified and malformed requests are refused", {

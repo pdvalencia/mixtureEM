@@ -35,7 +35,7 @@
 # ==============================================================================
 
 # Refuse what the adapter does not describe, then build the stand-in fit.
-.lta_stepwise_proxy <- function(fit, distal_on = NULL) {
+.lta_stepwise_proxy <- function(fit, distal_on = NULL, verb = "add_outcome") {
   C <- fit$n_classes %||% 1L
   on <- distal_on %||% if (C < 2L) "last" else "chain"
   if (!is.character(on) || length(on) != 1L || !on %in% c("chain", "both", "last"))
@@ -47,7 +47,7 @@
                         "wave use `distal_on = \"last\"`."), on), call. = FALSE)
   if (!is.null(fit$mm$distal))
     stop("This model already carries a distal outcome, so its classes were ",
-         "shaped by it. Fit it without `distal`, then call `add_outcome()`.",
+         "shaped by it. Fit it without `distal`, then call `", verb, "()`.",
          call. = FALSE)
   bad <- c("covariates" = !is.null(fit$Z_delta) || !is.null(fit$Z_tau) ||
              !is.null(fit$dif),
@@ -55,8 +55,8 @@
            "a survey design" = isTRUE(fit$has_survey_design),
            "a step-3 fit" = isTRUE(fit$n_steps %in% c(2, 3)))
   if (any(bad))
-    stop(sprintf("`add_outcome()` on a latent transition model is not yet available with %s.",
-                 paste(names(bad)[bad], collapse = ", ")), call. = FALSE)
+    stop(sprintf("`%s()` on a latent transition model is not yet available with %s.",
+                 verb, paste(names(bad)[bad], collapse = ", ")), call. = FALSE)
   # A transition-free fit (the higher-order model, fit_higher_order()) ties
   # every origin row of an occasion to one vector: it is packed on the
   # reduced vector, one free vector per occasion and class, which the shared
@@ -66,12 +66,12 @@
   if (isTRUE(fit$tau_independent) && is.null(fit$tau_beta)) {
     red <- .qn_lta_reduction(fit)
     if (is.null(red))
-      stop("`add_outcome()` cannot use this latent transition model: its ",
+      stop("`", verb, "()` cannot use this latent transition model: its ",
            "parameters cannot be packed.", call. = FALSE)
   }
   base <- if (is.null(red)) fit else red$state
   if (!.lta_par_packable(base))
-    stop("`add_outcome()` cannot use this latent transition model: its ",
+    stop("`", verb, "()` cannot use this latent transition model: its ",
          "parameters cannot be packed.", call. = FALSE)
 
   X      <- fit$data
@@ -218,6 +218,22 @@ init_params.lta_frozen <- function(model_state, X, resp, ...) model_state
 print.lta_outcome <- function(x, ...) {
   lta <- x$lta
   C <- lta$n_classes %||% 1L
+  # add_covariates(): predictors of the profile (or the type of change).
+  if (inherits(x$sm, "covariate")) {
+    ho <- inherits(lta, "higher_order")
+    cat(sprintf("Predictors of %s\n  %d %s; %s\n",
+                if (ho) "profile membership in a higher-order latent class model"
+                else "the type of change in a latent transition model",
+                C, if (ho) sprintf("profiles over %d dimensions", lta$n_times)
+                   else "classes of change",
+                if (x$n_steps == 2L) "two-step, profiles held at the fitted model"
+                else sprintf("three-step, %s correction, %s assignment",
+                             x$correction, x$assignment)))
+    cat("Odds ratios against", x$unit_label %||% "Class", "1:\n")
+    print(round(coef(x)[-1L, , drop = FALSE], 3))
+    cat("summary() for confidence intervals and p-values.\n")
+    return(invisible(x))
+  }
   if (inherits(lta, "higher_order")) {
     cat(sprintf("Distal outcome by profile of a higher-order latent class model
   %d profiles over %d dimensions; %s

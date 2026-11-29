@@ -249,7 +249,12 @@
 #' conceptually cleaner than re-specifying the model with `predictors`.
 #'
 #' @param fit A fitted unconditional model from [fit_mixture()] (or
-#'   [fit_rmlca()], [fit_lcga()], [fit_gmm()]).
+#'   [fit_rmlca()], [fit_lcga()], [fit_gmm()]); or a model with classes above
+#'   a chain of statuses: the profiles of a [fit_higher_order()] fit, or the
+#'   types of change of a mixture [fit_lta()] (`n_classes >= 2` or
+#'   `mover_stayer = TRUE`), fitted without predictors. The covariates then
+#'   predict the profile (or the type of change), and the whole fitted model
+#'   is what is held fixed.
 #' @param predictors Covariates that predict class membership: a data frame,
 #'   matrix, or single vector/factor. Factors are dummy-coded with the first
 #'   level as reference. Must have one row per case of the data the model was
@@ -488,6 +493,19 @@ add_covariates <- function(fit, predictors,
 
   .check_data_form(predictors, data, "predictors")
 
+  # A mixture latent transition model (or a higher-order model): the classes
+  # above the chain stand in for a cross-sectional model's classes, as in
+  # add_outcome() (R/lta_stepwise.R).
+  if (inherits(fit, "lta_model")) {
+    if ((fit$n_classes %||% 1L) < 2L)
+      stop("`add_covariates()` on a latent transition model predicts the type ",
+           "of change, which needs a mixture: `n_classes >= 2` or ",
+           "`mover_stayer = TRUE`. For predictors of the statuses use ",
+           "`fit_lta()`'s `predictors_initial` / `predictors_transition`.",
+           call. = FALSE)
+    fit <- .lta_stepwise_proxy(fit, "chain", "add_covariates")
+    fit$unit_label <- if (inherits(fit$lta, "higher_order")) "Profile" else "Class"
+  }
   fit <- .check_stepwise_fit(fit, "add_covariates")
 
   # A binomial (target vs the rest) class regression (R/covariate.R). The

@@ -59,7 +59,9 @@ An object of class \code{higher_order} (inheriting from \code{lta_model}, so
 \code{\link[=lr_test]{lr_test()}} and the information criteria apply), with \code{n_types},
 \code{n_profiles}, \code{profile_sizes}, \code{profiles} (one matrix per dimension, the
 probability of each type given each profile; see \code{\link[=profile_table]{profile_table()}}) and
-\code{missing_dimensions}.
+\code{missing_dimensions}. \code{\link[=add_outcome]{add_outcome()}} relates a distal outcome to the
+profiles and \code{\link[=add_covariates]{add_covariates()}} predicts them, both holding this fit
+fixed.
 }
 \description{
 A construct has several dimensions, and each dimension has its own types

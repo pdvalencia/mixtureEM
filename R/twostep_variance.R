@@ -113,10 +113,15 @@
   # The cross block costs two passes of the measurement model per step-1
   # parameter; a caller that reads only step 2's information skips it.
   if (!cross) return(list(H22 = H22, H12 = NULL, S2 = S2))
-  th1 <- if (sizes) .step1_pack(model_state) else .step1_pack_mm(mm)
+  # A mixture LTA standing in for the measurement model (R/lta_stepwise.R)
+  # packs as one vector, its class weights included: those coordinates leave
+  # L unmoved, so their rows of H12 are zero and S11 is the whole of step 1's.
+  frozen <- inherits(mm, "lta_frozen")
+  th1 <- if (sizes || frozen) .step1_pack(model_state) else .step1_pack_mm(mm)
   if (is.null(th1) || !length(th1))
     return(list(H22 = H22, H12 = NULL, S2 = S2))
   un1 <- if (sizes) function(v) .step1_unpack(model_state, v) else
+    if (frozen) function(v) list(mm = .step1_unpack(model_state, v)$mm) else
     function(v) list(mm = .step1_unpack_mm(mm, v))
 
   p1  <- length(th1)
