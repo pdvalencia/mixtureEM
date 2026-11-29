@@ -1024,6 +1024,54 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
   par
 }
 
+# A parametric bootstrap replicate (blrt()): each person's outcomes drawn
+# afresh from their class `classes[i]` on the rows and in the cells the fit
+# observed, the predictors held as they are. Keeping the observed cells keeps
+# the missing-data pattern, and for person-period data each person's rows at
+# risk. Returns the person index carrying the new spec as `mr_spec`.
+.mr_draw <- function(mm, classes) {
+  sp <- mm$spec
+  K <- mm$n_components
+  if (length(classes) != sp$n_persons)
+    stop(sprintf(paste0("A mixture regression's replicate has one person per fitted ",
+                        "person (%d requested, %d fitted)."), length(classes),
+                 sp$n_persons), call. = FALSE)
+  for (o in names(sp$out)) {
+    s <- sp$out[[o]]; par <- mm$parameters$out[[o]]
+    ob <- which(s$obs)
+    kr <- classes[sp$pid[ob]]
+    y <- s$y
+    t <- s
+    t$x_ok <- s$obs
+    if (s$family %in% .mr_cat_families) {
+      P <- .mr_class_means(t, par, K)
+      for (k in seq_len(K)) {
+        r <- ob[kr == k]
+        if (!length(r)) next
+        Pk <- P[[k]][r, , drop = FALSE]
+        u <- stats::runif(length(r))
+        j <- 1L + rowSums(u > t(apply(Pk, 1L, cumsum))[, -ncol(Pk), drop = FALSE])
+        y[r] <- s$levels[j]
+      }
+    } else {
+      M <- .mr_class_means(t, par, K)[cbind(ob, kr)]
+      y[ob] <- switch(s$family,
+        gaussian = M + stats::rnorm(length(ob)) * sqrt(par$sigma2[kr]),
+        binomial = stats::rbinom(length(ob), 1L, M),
+        poisson  = stats::rpois(length(ob), M),
+        negbin   = stats::rnbinom(length(ob), mu = M, size = 1 / pmax(par$alpha[kr], 1e-12)))
+    }
+    s$y <- y
+    # the moments, plans and category layout are rebuilt by mixreg_model()
+    s$mom <- NULL
+    sp$out[[o]] <- s
+  }
+  X <- matrix(as.numeric(seq_len(sp$n_persons)), ncol = 1L,
+              dimnames = list(NULL, "person"))
+  attr(X, "mr_spec") <- sp
+  X
+}
+
 # Class re-ordering (sort_model_classes()).
 .mr_permute <- function(mm, ord) {
   for (o in names(mm$parameters$out)) {

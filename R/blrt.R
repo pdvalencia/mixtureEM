@@ -12,6 +12,9 @@ generate_synthetic_data <- function(mm, classes, N) {
   if (inherits(mm, "cat_assoc")) return(.ca_draw(mm, classes[seq_len(N)]))
   # Located classes (R/located.R).
   if (inherits(mm, "located")) return(.loc_draw(mm, classes[seq_len(N)]))
+  # A mixture regression (R/mixture_regression.R): new outcome values on the
+  # fitted rows, carried to the refits as the person index's `mr_spec`.
+  if (inherits(mm, "mixreg")) return(.mr_draw(mm, classes[seq_len(N)]))
   # A time-block model is a column-partitioned model just like `nested`: each
   # occasion's sub-model generates its own block and the blocks are laid out
   # time-major, which reproduces the original column order exactly.
@@ -238,6 +241,28 @@ generate_synthetic_data <- function(mm, classes, N) {
        args = Filter(Negate(is.null), args))
 }
 
+# The same for a fit_mixture_regression() model: its person index and the
+# long rows its emission carries. Class predictors are part of a mixture
+# regression's model, so a fit with them is refused as any one-step class
+# regression is; add them after choosing the number of classes.
+.blrt_mixreg_spec <- function(fit) {
+  if (inherits(fit$sm, "covariate") && identical(as.integer(fit$n_steps %||% 1L), 1L))
+    stop(paste0("blrt(from_fit = ) cannot rebuild a mixture regression with class ",
+                "predictors: the number of classes is chosen without them. Fit it ",
+                "without `predictors`, bootstrap that, then add them with ",
+                "add_covariates()."), call. = FALSE)
+  if (is.null(fit$data) || is.null(fit$mm$spec))
+    stop("`from_fit` needs the fitted model's data; refit it with the current version.",
+         call. = FALSE)
+  # The spec as fit_mixture_regression() built it: what mixreg_model() adds
+  # (moments, plans, category layout) is rebuilt from it on every fit.
+  args <- list(mr_spec = fit$mm$spec, n_steps = 1L,
+               bayes_constants = fit$bayes_constants,
+               weights = fit$sample_weights, weight_type = fit$weight_type)
+  list(indicators = fit$data, measurement = "mixreg",
+       args = Filter(Negate(is.null), args))
+}
+
 # What a residual-association model must not carry to be bootstrapped at
 # another number of classes: groups (the bootstrap draws one sample) and a
 # mixed measurement (the specification form refuses it too); a constraint
@@ -359,8 +384,9 @@ generate_synthetic_data <- function(mm, classes, N) {
 #' @param indicators Matrix or data frame of measurement items. (\code{X} is
 #'   accepted as a deprecated alias.) Not needed when \code{from_fit} is given.
 #' @param from_fit A model fitted by \code{\link{fit_mixture}},
-#'   \code{\link{fit_rmlca}}, \code{\link{fit_gmm}} or
-#'   \code{\link{fit_lcga}}, whose data and specification (item types,
+#'   \code{\link{fit_rmlca}}, \code{\link{fit_gmm}},
+#'   \code{\link{fit_lcga}} or \code{\link{fit_mixture_regression}},
+#'   whose data and specification (item types,
 #'   equal or class-specific variances, prior strengths) are used for both
 #'   models and every replicate. \code{k_small} and \code{k_large} still say
 #'   which class counts to compare; everything else comes from the fit,
@@ -369,6 +395,11 @@ generate_synthetic_data <- function(mm, classes, N) {
 #'   predictors fitted in one step or direct effects on the items, one with a
 #'   constraint table, a mixed measurement with residual associations, or one
 #'   with residual covariances or factors (give their specification instead).
+#'   For a mixture regression each replicate keeps every person's rows and
+#'   predictors and draws new outcome values in the cells the fit observed,
+#'   so the missing values and, for person-period data, each person's rows at
+#'   risk are those of the data; a fit with class \code{predictors} is
+#'   refused (choose the number of classes without them).
 #' @param k_small Number of classes in the smaller (null) model.
 #' @param k_large Number of classes in the larger (alternative) model. Must be
 #'   strictly greater than \code{k_small}.
@@ -617,7 +648,8 @@ blrt <- function(indicators, k_small, k_large, measurement,
          "fewer is not defined. Choose the number of classes without the ",
          "tie, then add it.", call. = FALSE)
   if (!is.null(from_fit)) {
-    spec        <- if (inherits(from_fit, "mixture_model") &&
+    spec        <- if (inherits(from_fit, "mixture_regression"))
+      .blrt_mixreg_spec(from_fit) else if (inherits(from_fit, "mixture_model") &&
                        !inherits(from_fit, c("gmm", "lcga")))
       .blrt_mixture_spec(from_fit) else .blrt_growth_spec(from_fit)
     if (!supplied) indicators <- spec$indicators
@@ -687,10 +719,18 @@ blrt <- function(indicators, k_small, k_large, measurement,
 
   # One place that calls the engine, so the observed fits and the replicates
   # cannot drift apart in what they were given.
-  fit_engine <- function(data, k, ..., args = extra)
+  # A mixture regression's replicate carries its outcomes with the person
+  # index (.mr_draw()), and they replace the observed ones for that fit.
+  fit_engine <- function(data, k, ..., args = extra) {
+    sp <- attr(data, "mr_spec")
+    if (!is.null(sp)) {
+      args$mr_spec <- sp
+      attr(data, "mr_spec") <- NULL
+    }
     do.call(fit_mixture_internal,
             c(list(X = data, n_components = k, measurement = measurement),
               list(...), args))
+  }
 
   if (verbose)
     message(sprintf("BLRT: comparing %d vs %d classes with %d bootstrap draws...",

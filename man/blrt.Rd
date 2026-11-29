@@ -107,8 +107,9 @@ factor mixture, which
 replicates are fitted as that factor mixture.}
 
 \item{from_fit}{A model fitted by \code{\link{fit_mixture}},
-\code{\link{fit_rmlca}}, \code{\link{fit_gmm}} or
-\code{\link{fit_lcga}}, whose data and specification (item types,
+\code{\link{fit_rmlca}}, \code{\link{fit_gmm}},
+\code{\link{fit_lcga}} or \code{\link{fit_mixture_regression}},
+whose data and specification (item types,
 equal or class-specific variances, prior strengths) are used for both
 models and every replicate. \code{k_small} and \code{k_large} still say
 which class counts to compare; everything else comes from the fit,
@@ -116,7 +117,12 @@ including its \code{residual_associations}, which every replicate is
 refitted with. Not available for a multiple-group fit, one with class
 predictors fitted in one step or direct effects on the items, one with a
 constraint table, a mixed measurement with residual associations, or one
-with residual covariances or factors (give their specification instead).}
+with residual covariances or factors (give their specification instead).
+For a mixture regression each replicate keeps every person's rows and
+predictors and draws new outcome values in the cells the fit observed,
+so the missing values and, for person-period data, each person's rows at
+risk are those of the data; a fit with class \code{predictors} is
+refused (choose the number of classes without them).}
 
 \item{X}{Deprecated alias for \code{indicators}.}
 

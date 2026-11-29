@@ -363,3 +363,29 @@ test_that("corrected step-3 standard errors carry step 1's uncertainty", {
   expect_true(all(vc[free] >= vr[free] - 1e-12))
   expect_true(any(vc[free] > vr[free] * (1 + 1e-6)))
 })
+
+test_that("blrt() bootstraps a mixture regression on its own rows", {
+  d <- .mr_long(n = 120)
+  d$y[sample(nrow(d), 30)] <- NA
+  f <- function(K) .mr_q(fit_mixture_regression(d, id = "id", n_classes = K,
+    n_init = 3, random_state = 1, bayes_constants = .mr_off, n_cores = 1,
+    outcomes = list(y = list(family = "gaussian", by_class = ~ age),
+                    b = list(family = "binomial", by_class = ~ 1))))
+  f1 <- f(1); f2 <- f(2)
+  # a replicate draws new values in the observed cells only
+  set.seed(3)
+  X <- .mr_draw(f2$mm, sample(1:2, 120, TRUE))
+  sp <- attr(X, "mr_spec")
+  expect_identical(is.na(sp$out$y$y), is.na(f2$mm$spec$out$y$y))
+  expect_false(isTRUE(all.equal(sp$out$y$y, f2$mm$spec$out$y$y)))
+  expect_true(all(sp$out$b$y %in% c(0, 1)))
+  set.seed(4)
+  b <- .mr_q(blrt(fits = list(f1, f2), k_small = 1, k_large = 2, n_reps = 3,
+                  n_init_boot = 2, n_cores = 1, sequential = FALSE, verbose = FALSE))
+  expect_equal(b$obs_diff, 2 * (f2$metrics$ll - f1$metrics$ll))
+  expect_length(b$null_dist, 3L)
+  expect_true(all(is.finite(b$null_dist)))
+  g <- .mr_q(fit_mixture_regression(d, id = "id", n_classes = 2, n_init = 2,
+    predictors = ~ z, n_cores = 1, outcomes = list(y = list(family = "gaussian"))))
+  expect_error(blrt(from_fit = g, k_small = 1, k_large = 2), "class predictors")
+})

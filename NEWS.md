@@ -73,6 +73,13 @@
   sandwich. When the classes are poorly separated the corrected standard
   errors can be several times the uncorrected ones. The estimates do not
   change.
+* `blrt()` tests the number of classes of a mixture regression, from
+  `from_fit =` or `fits =`. Each bootstrap sample keeps every person's rows
+  and predictor values and draws new outcome values from the smaller model
+  in the cells the data observed, so missing values and, for person-period
+  data, each person's rows at risk are those of the real data. A fit with
+  class `predictors` is refused: choose the number of classes without them,
+  then add them with `add_covariates()`.
 * A nominal outcome with no `shared` terms no longer counts one parameter
   too many. Its estimates and likelihood were right; its parameter count,
   and so its BIC, AIC and the degrees of freedom of a test, were one too
