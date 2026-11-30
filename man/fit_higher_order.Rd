@@ -32,14 +32,19 @@ number is recycled).}
 dimensions as separate latent class analyses, the baseline that
 \code{\link[=lr_test]{lr_test()}} compares a profile model against.}
 
-\item{measurement}{\code{"binary"} (items coded 0/1) or \code{"ordinal"} (ordered
-categories coded from 0 or from 1), one value or one per block. Binary
-and ordinal blocks may be mixed.}
+\item{measurement}{\code{"binary"} (items coded 0/1), \code{"ordinal"} (ordered
+categories coded from 0 or from 1) or \code{"continuous"} (scores, each type
+with its own mean and variance on every item), one value or one per
+block. Blocks of different kinds may be mixed in one model. As with any
+continuous mixture, a type can sit on one tied value of an item and run
+its variance to zero; the default priors (\code{bayes_constants}) keep the
+variances away from that boundary.}
 
 \item{equal_measurement}{\code{FALSE} (the default) estimates each dimension's
-items on their own. \code{TRUE} holds the item probabilities of each type
-equal across blocks, which needs the same items, item types and number
-of types in every block: the waves form described above.}
+items on their own. \code{TRUE} holds the item parameters of each type
+(probabilities, or means and variances) equal across blocks, which
+needs the same items, item types and number of types in every block:
+the waves form described above.}
 
 \item{n_steps}{\code{1} (the default) fits everything at once. \code{2} is the
 two-step estimator (Bakk & Kuha, 2018): step 1 fits each dimension's

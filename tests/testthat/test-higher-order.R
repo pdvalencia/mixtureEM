@@ -197,3 +197,100 @@ test_that("unidentified and malformed requests are refused", {
                                 equal_measurement = TRUE), "same number")
   expect_error(fit_higher_order(blk, n_types = 2, group = 1), "does not take")
 })
+
+# Continuous blocks: a binary block beside continuous ones of different
+# lengths and numbers of types (the stacked mixed layout), one dimension
+# partly missing whole.
+.ho_sim_mixed <- function(n = 500, seed = 21) {
+  set.seed(seed)
+  prof <- sample(1:2, n, TRUE, c(.6, .4))
+  type_of <- function(K) vapply(prof, function(p) {
+    pr <- rep(.1 / (K - 1), K); pr[if (p == 1) 1 else K] <- .9
+    sample(K, 1, prob = pr)
+  }, 1L)
+  t1 <- type_of(2); t2 <- type_of(3); t3 <- type_of(2)
+  a <- sapply(1:4, function(j) rbinom(n, 1, c(.85, .15)[t1]))
+  b <- sapply(1:3, function(j) rnorm(n, c(2, 0, -2)[t2], c(1, .8, 1.2)[t2]))
+  c <- sapply(1:5, function(j) rnorm(n, c(1.5, -1.5)[t3], 1))
+  b[runif(n) < .3, ] <- NA
+  list(a = a, b = b, c = c)
+}
+
+# The log-likelihood summed by hand from the reported parameters: binary
+# probabilities and normal densities, missing items skipped.
+.ho_tree_ll_mixed <- function(fit, blocks) {
+  me <- measurement_estimates(fit)
+  w <- unname(fit$profile_sizes)
+  item_dens <- function(d, k, y) {
+    nm <- names(blocks)[d]; r <- me[me$dimension == nm & me$type == k, ]
+    its <- unique(r$item); out <- 1
+    for (j in seq_along(its)) {
+      if (is.na(y[j])) next
+      rr <- r[r$item == its[j], ]
+      out <- out * if (any(rr$parameter == "mean"))
+        stats::dnorm(y[j], rr$estimate[rr$parameter == "mean"],
+                     sqrt(rr$estimate[rr$parameter == "variance"]))
+      else if (y[j] == 1) rr$estimate else 1 - rr$estimate
+    }
+    out
+  }
+  ll <- 0
+  for (i in seq_len(nrow(blocks[[1]]))) {
+    tot <- 0
+    for (cc in seq_along(w)) {
+      p <- w[cc]
+      for (d in seq_along(blocks)) {
+        y <- blocks[[d]][i, ]
+        p <- p * sum(vapply(seq_len(fit$n_types[d]), function(k)
+          fit$profiles[[d]][cc, k] * item_dens(d, k, y), 0))
+      }
+      tot <- tot + p
+    }
+    ll <- ll + log(tot)
+  }
+  ll
+}
+
+test_that("continuous blocks beside a binary one: likelihood and count", {
+  blk <- .ho_sim_mixed()
+  fit <- fit_higher_order(blk, n_types = c(2, 3, 2), n_profiles = 2,
+                          measurement = c("binary", "continuous", "continuous"),
+                          n_init = 4, random_state = 1, n_cores = 1, se = FALSE)
+  expect_true(fit$higher_order$stacked)
+  # 1 profile share + 2 x (1 + 2 + 1) type shares + 2 x 4 probabilities
+  # + 3 x 3 x 2 and 2 x 5 x 2 means and variances.
+  expect_equal(fit$n_params, 1 + 8 + 8 + 18 + 20)
+  me <- measurement_estimates(fit)
+  expect_equal(nrow(me[me$dimension == "b", ]), 3 * 3 * 2)
+  # A binary item: one row per type, P(1).
+  expect_equal(nrow(me[me$dimension == "a", ]), 2 * 4)
+  expect_false("block" %in% names(me))
+  expect_equal(fit$loglik, .ho_tree_ll_mixed(fit, blk), tolerance = 1e-8)
+  # Types by prevalence in the stacked layout too.
+  prev <- lapply(fit$profiles, function(P) colSums(P * fit$profile_sizes))
+  expect_true(all(vapply(prev, function(v) !is.unsorted(rev(v)), TRUE)))
+  expect_equal(unname(fit$missing_dimensions[["b"]]),
+               sum(rowSums(!is.na(blk$b)) == 0))
+})
+
+test_that("all-continuous blocks: paired layout, types sorted, waves form", {
+  blk <- .ho_sim_mixed()[c("b", "c")]
+  set.seed(5)
+  blk$d <- blk$c + matrix(rnorm(length(blk$c), 0, .3), nrow(blk$c))
+  blk$c <- blk$c[, 1:3]; blk$d <- blk$d[, 1:3]
+  fit <- fit_higher_order(blk, n_types = c(3, 2, 2), n_profiles = 2,
+                          measurement = "continuous", n_init = 4,
+                          random_state = 1, n_cores = 1, se = FALSE)
+  expect_false(fit$higher_order$stacked)
+  # The padding (a third type on c and d) is out of the count.
+  expect_equal(fit$n_params, 1 + 2 * (2 + 1 + 1) + 3 * 3 * 2 + 2 * 2 * 3 * 2)
+  # Types by prevalence: the most common first in every dimension.
+  prev <- lapply(fit$profiles, function(P) colSums(P * fit$profile_sizes))
+  expect_true(all(vapply(prev, function(v) !is.unsorted(rev(v)), TRUE)))
+  waves <- fit_higher_order(blk[c("c", "d", "c")], n_types = 2, n_profiles = 2,
+                            measurement = "continuous", equal_measurement = TRUE,
+                            n_init = 3, random_state = 1, n_cores = 1, se = FALSE)
+  expect_equal(waves$n_params, 1 + 2 * 3 + 2 * 3 * 2)
+  expect_error(fit_higher_order(blk, n_types = 2, measurement = "count"),
+               "\"continuous\"")
+})

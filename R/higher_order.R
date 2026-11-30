@@ -54,13 +54,18 @@
 #' @param n_profiles Integer, the number of profiles. `1` fits the
 #'   dimensions as separate latent class analyses, the baseline that
 #'   [lr_test()] compares a profile model against.
-#' @param measurement `"binary"` (items coded 0/1) or `"ordinal"` (ordered
-#'   categories coded from 0 or from 1), one value or one per block. Binary
-#'   and ordinal blocks may be mixed.
+#' @param measurement `"binary"` (items coded 0/1), `"ordinal"` (ordered
+#'   categories coded from 0 or from 1) or `"continuous"` (scores, each type
+#'   with its own mean and variance on every item), one value or one per
+#'   block. Blocks of different kinds may be mixed in one model. As with any
+#'   continuous mixture, a type can sit on one tied value of an item and run
+#'   its variance to zero; the default priors (`bayes_constants`) keep the
+#'   variances away from that boundary.
 #' @param equal_measurement `FALSE` (the default) estimates each dimension's
-#'   items on their own. `TRUE` holds the item probabilities of each type
-#'   equal across blocks, which needs the same items, item types and number
-#'   of types in every block: the waves form described above.
+#'   items on their own. `TRUE` holds the item parameters of each type
+#'   (probabilities, or means and variances) equal across blocks, which
+#'   needs the same items, item types and number of types in every block:
+#'   the waves form described above.
 #' @param n_steps `1` (the default) fits everything at once. `2` is the
 #'   two-step estimator (Bakk & Kuha, 2018): step 1 fits each dimension's
 #'   types on its own, as separate latent class analyses; step 2 holds those
@@ -152,15 +157,15 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
       C, top_free, prod(Ks) - 1L), call. = FALSE)
 
   ms <- if (missing(measurement)) rep("binary", D) else rep_len(measurement, D)
-  bad_m <- setdiff(ms, c("binary", "ordinal"))
+  bad_m <- setdiff(ms, c("binary", "ordinal", "continuous"))
   if (length(bad_m))
-    stop("`measurement` must be \"binary\" or \"ordinal\" for every block.",
-         call. = FALSE)
+    stop("`measurement` must be \"binary\", \"ordinal\" or \"continuous\" ",
+         "for every block.", call. = FALSE)
   J <- vapply(B, ncol, 1L)
   if (isTRUE(equal_measurement)) {
     if (length(unique(Ks)) > 1L || length(unique(J)) > 1L ||
         length(unique(ms)) > 1L)
-      stop("`equal_measurement = TRUE` holds each type's item probabilities ",
+      stop("`equal_measurement = TRUE` holds each type's item parameters ",
            "equal across blocks, so every block needs the same number of ",
            "items, the same item type and the same number of types.",
            call. = FALSE)
@@ -174,14 +179,26 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   occasion <- match(seq_len(D), perm)
   B <- B[perm]; Ks <- Ks[perm]; ms <- ms[perm]; J <- J[perm]
 
-  # One emission family for the whole fit: binary and ordinal blocks
-  # together are fitted as ordinal items, a binary item being the
+  # The categorical blocks share one emission family: binary and ordinal
+  # blocks together are fitted as ordinal items, a binary item being the
   # two-category case. The ordinal emission reads categories from 1.
+  # Continuous blocks (a mean and a variance per type and item) are one
+  # Gaussian family; beside categorical blocks the occasion model is a
+  # mixed block, the categorical items in one sub-model and the continuous
+  # ones in the other, as in fit_joint_classes().
+  cont <- ms == "continuous"
+  continuous <- all(cont)
+  mixed <- any(cont) && !continuous
   ordinal <- "ordinal" %in% ms
-  meas <- if (ordinal) "ordinal" else "binary"
+  cat_fam <- if (ordinal) "ordinal" else "binary"
+  meas <- if (continuous) "continuous" else cat_fam
   up <- function(M) apply(M, 2, function(x)
     if (isTRUE(min(x, na.rm = TRUE) == 0)) x + 1 else x)
-  if (ordinal) B <- lapply(B, up)
+  # A binary block of a mixed fit is read as 0/1, so a 1/2 item comes down.
+  down <- function(M) apply(M, 2, function(x)
+    if (all(x[!is.na(x)] %in% 1:2)) x - 1 else x)
+  if (ordinal) B[!cont] <- lapply(B[!cont], up)
+  else if (mixed) B[!cont] <- lapply(B[!cont], down)
   n_cat <- function(M) apply(M, 2, function(x)
     if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE))
 
@@ -191,17 +208,39 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   # held equal across occasions (each item is observed at one occasion only,
   # so the equality restricts nothing). Stacked whenever paired would put
   # items with different numbers of categories in one column position.
+  # A mixed fit is always stacked: each occasion holds both sub-models. An
+  # all-continuous fit is stacked when the blocks differ in length: a padded
+  # continuous column has no observed spread, and the variance prior is
+  # scaled by each item's spread.
   Jm <- max(J)
-  stacked <- FALSE
-  if (ordinal && !isTRUE(equal_measurement)) {
+  stacked <- mixed || (continuous && !isTRUE(equal_measurement) &&
+                         length(unique(J)) > 1L)
+  if (!stacked && ordinal && !isTRUE(equal_measurement)) {
     cats <- lapply(B, function(M) c(n_cat(M), rep(NA, Jm - ncol(M))))
     cm <- do.call(rbind, cats)
     stacked <- any(apply(cm, 2, function(v) length(unique(v[!is.na(v)])) > 1L))
   }
+  # The stacked columns, block by block: the categorical blocks first, then
+  # the continuous ones (a mixed block lists its families in that order),
+  # each in the fit's order. `col_dim` is the fit occasion each column
+  # belongs to, `col_item` its position in that block.
+  grp <- c(which(!cont), which(cont))
+  col_dim <- rep(grp, J[grp])
+  col_item <- unlist(lapply(grp, function(e) seq_len(J[e])))
   if (stacked) {
     X <- do.call(cbind, lapply(seq_len(D), function(d)
-      do.call(cbind, lapply(seq_len(D), function(e)
+      do.call(cbind, lapply(grp, function(e)
         if (e == d) B[[e]] else matrix(NA_real_, n, J[e])))))
+    if (mixed) {
+      cat_cols <- sum(J[!cont])
+      sub <- list(model = cat_fam, n_columns = cat_cols)
+      if (ordinal)
+        sub$cats <- as.integer(unlist(lapply(grp[seq_len(sum(!cont))],
+                                             function(e) n_cat(B[[e]]))))
+      meas <- stats::setNames(
+        list(sub, list(model = "continuous", n_columns = sum(J[cont]))),
+        c(cat_fam, "continuous"))
+    }
   } else {
     X <- do.call(cbind, lapply(B, function(M)
       cbind(M, matrix(NA_real_, n, Jm - ncol(M)))))
@@ -229,7 +268,7 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   # dimension (the same item at each wave under equal measurement).
   own <- function(e) colnames(B[[e]]) %||%
     sprintf("%s item %d", dim_names[perm[e]], seq_len(J[e]))
-  inm <- if (stacked) make.unique(unlist(lapply(seq_len(D), own)))
+  inm <- if (stacked) make.unique(unlist(lapply(grp, own)))
          else if (isTRUE(equal_measurement)) make.unique(own(1L))
          else sprintf("item %d", seq_len(Jm))
   run <- function(...)
@@ -246,13 +285,14 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
              n_init = n_init, random_state = random_state, ...)
   if (!two)
     fit <- .ho_order_labels(fit, run, Ks,
-                            types = !stacked && !isTRUE(equal_measurement), ...)
+                            types = !isTRUE(equal_measurement),
+                            col_dim = if (stacked) col_dim, ...)
 
   # The padding's parameters touch no data: out of the count and every
   # criterion built on it, on the fit and on a two-step's step 1 alike.
   uncount <- function(f) {
     pad <- .ho_padding_n_params(f, Ks, J, Jm, K, D, stacked,
-                                isTRUE(equal_measurement), ncol(X))
+                                isTRUE(equal_measurement), ncol(X), col_dim)
     if (pad > 0L) {
       f$n_params <- f$n_params - as.integer(pad)
       f$metrics$n_params <- f$n_params
@@ -307,6 +347,7 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
 
   fit$higher_order <- list(dimensions = dim_names, n_items = J[occasion],
                            measurement = ms[occasion], stacked = stacked,
+                           col_dim = col_dim, col_item = col_item,
                            equal_measurement = isTRUE(equal_measurement),
                            occasion = occasion,
                            item_names = lapply(blocks, function(b)
@@ -335,10 +376,12 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
 # search's. A two-step fit keeps its labels: its variance reads step 2
 # against step 1 in one order (fit_lta(), "keep_labels"). Types are sorted
 # only where each dimension has item parameters of its own (`types`): under
-# equal measurement or the stacked layout a type's items are shared across
-# dimensions, and one dimension's order would move the others'. `Ks` is the
-# number of types at each occasion, in the fit's order.
-.ho_order_labels <- function(fit, run, Ks, types, ...) {
+# equal measurement a type's items are shared across dimensions, and one
+# dimension's order would move the others'. In the stacked layout every
+# column belongs to one dimension (`col_dim`, in the fit's order), so each
+# column's rows follow its own dimension's order. `Ks` is the number of
+# types at each occasion, in the fit's order.
+.ho_order_labels <- function(fit, run, Ks, types, col_dim = NULL, ...) {
   w <- fit$class_weights
   C <- length(w)
   if (C < 2L) return(fit)
@@ -363,10 +406,17 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
         don$tau_allowed_c[[c]][[i]][pt[[i]], pt[[i + 1L]], drop = FALSE]
     }
   }
-  if (types) for (t in seq_len(D)) {
-    pis <- don$mm$models[[t]]$parameters$pis
-    don$mm$models[[t]]$parameters$pis <- pis[pt[[t]], , drop = FALSE]
-  }
+  # A type's item parameters are rows: probabilities, or a continuous
+  # item's means and variances.
+  if (types && is.null(col_dim)) for (t in seq_len(D))
+    for (nm in c("pis", "means", "covariances")) {
+      P <- don$mm$models[[t]]$parameters[[nm]]
+      if (!is.null(P)) don$mm$models[[t]]$parameters[[nm]] <- P[pt[[t]], , drop = FALSE]
+    }
+  if (types && !is.null(col_dim)) for (t in seq_len(D))
+    for (j in seq_along(col_dim))
+      don$mm$models[[t]] <- .ho_permute_item_rows(don$mm$models[[t]], j,
+                                                  pt[[col_dim[j]]])
   ref <- tryCatch(suppressMessages(run(refine_from = don, ...)),
                   error = function(e) NULL)
   if (is.null(ref) || abs(ref$loglik - fit$loglik) > 1e-6 * max(1, abs(fit$loglik)))
@@ -375,6 +425,25 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
     ref$metrics[[nm]] <- fit$metrics[[nm]]
   for (nm in c("refined_from", "call", "random_state")) ref[[nm]] <- fit[[nm]]
   ref
+}
+
+# Reorder the type rows of one column's item parameters (a stacked
+# occasion model; in a mixed block, inside the sub-model that owns it).
+.ho_permute_item_rows <- function(m, j, p) {
+  own <- .item_owner(m, j)
+  sm <- own$m; jl <- own$jl
+  par <- sm$parameters
+  if (!is.null(par$means)) {
+    par$means[, jl] <- par$means[p, jl]
+    par$covariances[, jl] <- par$covariances[p, jl]
+  } else if (is.null(sm$cats)) {
+    par$pis[, jl] <- par$pis[p, jl]
+  } else {
+    cc <- .ordinal_pis_cols(sm$cats, jl)
+    par$pis[, cc] <- par$pis[p, cc, drop = FALSE]
+  }
+  sm$parameters <- par
+  .item_owner_set(m, own, sm)
 }
 
 #' Plot what each profile of a higher-order model is made of
@@ -438,14 +507,26 @@ plot.higher_order <- function(x, main = NULL, type_labels = NULL,
   Ks  <- fit$n_types[ord]; J <- ho$n_items[ord]
   inames <- lapply(seq_len(D), function(u)
     ho$item_names[[u]] %||% sprintf("item %d", seq_len(ho$n_items[u])))[ord]
-  col <- match(tab$item, fit$longitudinal$item_names)
-  if (anyNA(col)) col <- suppressWarnings(as.integer(tab$item))
+  # A mixed block names its continuous rows item@occasion and its binary
+  # rows Item_j, j the column within the categorical sub-model, which comes
+  # first in the layout.
+  nm0 <- sub("@T[0-9]+$", "", tab$item)
+  col <- match(nm0, fit$longitudinal$item_names)
+  gen <- is.na(col) & grepl("^Item_[0-9]+$", nm0) & isTRUE(ho$stacked)
+  col[gen] <- as.integer(sub("^Item_", "", nm0[gen]))
+  if (all(is.na(col))) col <- suppressWarnings(as.integer(tab$item))
   o <- suppressWarnings(as.integer(sub("^T", "", tab$occasion)))
   if (isTRUE(ho$stacked)) {
-    # Every occasion carries every column; column j is dimension d's when it
-    # falls in that dimension's run.
-    o <- findInterval(col - 1L, cumsum(c(0L, J))[-(D + 1L)])
-    j <- col - cumsum(c(0L, J))[o]
+    # Every occasion carries every column; the column map says whose it is
+    # (categorical blocks first, then continuous ones). Where the table
+    # repeats each item at every occasion (a mixed block; equal by
+    # construction), the item's own occasion's row is kept.
+    cd <- ho$col_dim %||% rep(seq_len(D), J)
+    ci <- ho$col_item %||% unlist(lapply(J, seq_len))
+    own <- cd[col]
+    if (!all(is.na(o))) own[!is.na(o) & o != own] <- NA_integer_
+    o <- own
+    j <- ci[col]
   } else j <- col
   waves <- isTRUE(ho$equal_measurement)
   if (waves) o <- rep(1L, nrow(tab))
@@ -457,6 +538,8 @@ plot.higher_order <- function(x, main = NULL, type_labels = NULL,
   out$item <- vapply(seq_along(ok), function(i) inames[[ok[i]]][jk[i]], "")
   names(out)[names(out) == "occasion"] <- "dimension"
   names(out)[names(out) == "status"] <- "type"
+  # A mixed block's family column: the dimension already says it.
+  out$block <- NULL
   # The user's order of dimensions (order() is stable within one).
   by <- order(match(out$dimension, ho$dimensions))
   out <- out[by, , drop = FALSE]
@@ -469,18 +552,26 @@ plot.higher_order <- function(x, main = NULL, type_labels = NULL,
 # The parameters of the padding: a shorter block's empty columns, and the
 # types past K_d at dimension d (in the fit's occasion order). Under equal
 # measurement every occasion reads one parameter set and nothing is padded.
-.ho_padding_n_params <- function(f, Ks, J, Jm, K, D, stacked, equal, n_col) {
+.ho_padding_n_params <- function(f, Ks, J, Jm, K, D, stacked, equal, n_col,
+                                col_dim) {
   if (equal) return(0L)
+  # What one cell of a column costs per type: one for a binary item,
+  # categories - 1 for an ordinal one, two (mean and variance) for a
+  # continuous one; a mixed block prices each sub-model's own columns.
+  per_of <- function(m, n) if (!is.null(m$parameters$means)) rep(2L, n)
+    else if (is.null(m$cats)) rep(1L, n) else as.integer(m$cats) - 1L
   per_col <- function(t) {
     m <- f$mm$models[[t]]
-    if (is.null(m$cats)) rep(1L, n_col / D) else as.integer(m$cats) - 1L
+    if (inherits(m, "nested"))
+      unlist(lapply(names(m$models), function(nm)
+        per_of(m$models[[nm]], m$columns_per_model[[nm]])), use.names = FALSE)
+    else per_of(m, n_col / D)
   }
   pad <- 0L
   for (d in seq_len(D)) {
     pc <- per_col(d)
     if (stacked) {
-      cols <- sum(J[seq_len(d - 1L)]) + seq_len(J[d])
-      pad <- pad + (K - Ks[d]) * sum(pc[cols])
+      pad <- pad + (K - Ks[d]) * sum(pc[col_dim == d])
     } else {
       if (J[d] < Jm) pad <- pad + K * sum(pc[(J[d] + 1L):Jm])
       pad <- pad + (K - Ks[d]) * sum(pc[seq_len(J[d])])
@@ -542,8 +633,8 @@ print.higher_order <- function(x, digits = 3, ...) {
   D <- length(ho$dimensions)
   cat(sprintf("Higher-order latent class model: %d profiles over %d dimensions\n",
               x$n_profiles, D))
-  cat(sprintf("  %s: %d types, %d items\n", ho$dimensions, x$n_types, ho$n_items),
-      sep = "")
+  cat(sprintf("  %s: %d types, %d %s items\n", ho$dimensions, x$n_types,
+              ho$n_items, ho$measurement), sep = "")
   if (ho$equal_measurement)
     cat("  Items held equal across blocks: a type means the same in each\n")
   if (identical(x$n_steps, 2L))
