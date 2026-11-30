@@ -651,6 +651,21 @@ plot.mixture_model <- function(x, type = c("profile", "bar", "line"),
 # Elbow plot for a compare_mixtures() / compare_longitudinal() sweep
 # ==============================================================================
 
+# The rows of a sweep's table that are not candidates for the best model:
+# the same rows .sweep_best_row() passes over.
+.cmp_plot_ineligible <- function(tab) {
+  flag <- function(v) if (is.null(v)) rep(FALSE, nrow(tab)) else v %in% TRUE
+  flag(tab$Collapsed) | flag(tab$NoGain)
+}
+
+# Where the minimum marker goes: the lowest finite value among the eligible
+# rows, or among all rows when none is eligible, so it is never missing.
+.cmp_plot_min <- function(y, out) {
+  ok <- which(!out & is.finite(y))
+  if (!length(ok)) ok <- which(is.finite(y))
+  ok[which.min(y[ok])]
+}
+
 #' Elbow Plot for a Model-Selection Sweep
 #'
 #' @description
@@ -661,6 +676,10 @@ plot.mixture_model <- function(x, type = c("profile", "bar", "line"),
 #' rather than taking the raw minimum, because the BIC often keeps falling
 #' slowly as classes are added without those classes being substantively
 #' distinct. The minimum is marked so it can be seen, not so it can be obeyed.
+#' A hollow symbol is a maximum found by a single start. A cross is a row
+#' that is not a K-class solution at all (`Collapsed` or `NoGain` in the fit
+#' table); the minimum is marked among the other rows, as the table's best
+#' model is chosen.
 #'
 #' The plot informs the decision; it does not make it. Ram and Grimm (2009,
 #' p. 571) put it that "model selection is an art" — the criteria are one input
@@ -729,6 +748,10 @@ plot.mixture_comparison <- function(x, indices = "BIC", entropy = FALSE,
   # flagged" instead of propagating into every pch it touches.
   unrep <- if (is.null(tab$Unreplicated)) rep(FALSE, length(K))
            else tab$Unreplicated %in% TRUE
+  # Rows that are not a K-class solution (collapsed onto a spike, or a copied
+  # or empty class) are crossed, and the minimum is marked among the others,
+  # as the table's best model is chosen.
+  out <- .cmp_plot_ineligible(tab)
 
   # Colour is never the only channel that distinguishes the lines: line type and
   # plotting symbol vary with it, so the plot survives a greyscale print and a
@@ -758,10 +781,11 @@ plot.mixture_comparison <- function(x, indices = "BIC", entropy = FALSE,
     lines(K, y, col = cols[j], lty = ltys[j], lwd = 1.8)
     # An unreplicated maximum is not a fitted value to be trusted at face
     # value, so it is drawn hollow rather than solid.
-    points(K, y, col = cols[j], pch = ifelse(unrep, pch_open[j], pch_fill[j]),
+    points(K, y, col = cols[j],
+           pch = ifelse(out, 4, ifelse(unrep, pch_open[j], pch_fill[j])),
            cex = 1.2, lwd = 1.5)
     if (any(is.finite(y))) {
-      i <- which.min(y)
+      i <- .cmp_plot_min(y, out)
       points(K[i], y[i], col = cols[j],
              pch = if (unrep[i]) pch_open[j] else pch_fill[j], cex = 2.1,
              lwd = 1.8)
@@ -779,6 +803,8 @@ plot.mixture_comparison <- function(x, indices = "BIC", entropy = FALSE,
   sub <- "Larger symbol marks the minimum; read the elbow, not the minimum alone."
   if (any(unrep))
     sub <- paste(sub, "Hollow symbols: maximum found by a single start.")
+  if (any(out))
+    sub <- paste(sub, "Crosses: collapsed or empty-class fits, not candidates.")
   mtext(sub, side = 1, line = 3.9, cex = 0.72, col = "grey30")
 
   if (isTRUE(entropy)) {
@@ -796,7 +822,7 @@ plot.mixture_comparison <- function(x, indices = "BIC", entropy = FALSE,
     axis(1, at = K, labels = k_lab)
     lines(K, ent, col = .okabe_ito[3], lty = 1, lwd = 1.8)
     points(K, ent, col = .okabe_ito[3],
-           pch = ifelse(unrep, 1, 16), cex = 1.2, lwd = 1.5)
+           pch = ifelse(out, 4, ifelse(unrep, 1, 16)), cex = 1.2, lwd = 1.5)
   }
 
   invisible(x)

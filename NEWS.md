@@ -777,6 +777,10 @@
   follows its types. `report_methods()` says which K were set aside. No
   log-likelihood, BIC or estimate changes; `best_k` changes only where a
   collapsed row had the lowest BIC.
+* `plot()` of such a sweep agrees with its table: a collapsed row, or one
+  with a copied or empty class, is drawn as a cross, and the larger
+  minimum marker goes to the lowest BIC among the other rows, the row the
+  table names best.
 
 ## Three classic tables as datasets
 

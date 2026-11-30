@@ -71,3 +71,25 @@ test_that("the enumeration table carries AWE, BF and cmP by their definitions", 
   big <- mixtureEM:::.bf_cmp(data.frame(BIC = c(20000, 18000, 18010)))
   expect_equal(big$cmP, c(0, 1 / (1 + exp(-5)), exp(-5) / (1 + exp(-5))))
 })
+
+test_that("collapsed and empty-class rows are crossed and never the minimum", {
+  tab <- data.frame(Classes = 1:4, BIC = c(1000, 900, 850, 840),
+                    Collapsed = c(FALSE, FALSE, FALSE, TRUE),
+                    NoGain = c(FALSE, FALSE, NA, FALSE))
+  out <- mixtureEM:::.cmp_plot_ineligible(tab)
+  expect_equal(out, c(FALSE, FALSE, FALSE, TRUE))
+  # The marker lands where the table's best model is, not on the spike.
+  expect_equal(mixtureEM:::.cmp_plot_min(tab$BIC, out),
+               mixtureEM:::.sweep_best_row(tab))
+  expect_equal(mixtureEM:::.cmp_plot_min(tab$BIC, out), 3L)
+  # Every row ineligible: the lowest is still marked.
+  expect_equal(mixtureEM:::.cmp_plot_min(tab$BIC, rep(TRUE, 4)), 4L)
+  # A table without the columns flags nothing.
+  expect_equal(mixtureEM:::.cmp_plot_ineligible(tab[, 1:2]), rep(FALSE, 4))
+  # And the drawing runs with a crossed row.
+  sweep <- structure(list(fit_table = transform(tab, Entropy = .8,
+                                                Unreplicated = FALSE)),
+                     class = "mixture_comparison")
+  pdf(NULL); on.exit(dev.off(), add = TRUE)
+  expect_invisible(plot(sweep, entropy = TRUE))
+})
