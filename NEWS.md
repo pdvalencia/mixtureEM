@@ -49,6 +49,19 @@
   each dimension's types by prevalence, the most common first (types held
   equal across blocks keep their fitted order). A two-step fit keeps the
   order its search found, which its standard errors rely on.
+* Every estimator starts from one latent class analysis per dimension, each
+  with its own restarts, and the one-step search takes the two-step fit
+  built on them as one more start. A random start of the whole model had
+  to land near the best solution in every dimension at once, and with
+  several dimensions few did.
+* `vignette("higher_order")` works through profiles of adolescent risk in
+  four domains of the 2005 Youth Risk Behavior Survey: choosing each
+  domain's types (and why three types on four yes/no items cannot be
+  identified), choosing the profiles, reading them, the three estimators,
+  and predictors of the profiles.
+* `yrbs2005` gains fifteen items, so that four of the questionnaire's
+  domains (violence, sadness and suicide, substance use, sexual behaviour)
+  have four or five items each. The first seventeen columns are unchanged.
 
 ## Ordinal items held equal in part are estimated correctly
 

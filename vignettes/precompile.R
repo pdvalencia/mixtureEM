@@ -14,7 +14,8 @@
 #
 # from the package root. Needs pandoc only for the later render, not here.
 
-precomputed <- c("count_trajectories", "joint_classes", "liang_park_lpa", "lta",
+precomputed <- c("count_trajectories", "higher_order", "joint_classes",
+                 "liang_park_lpa", "lta",
                  "mglca_yrbs", "mixture_regression", "rilta")
 
 knit_precomputed <- function(name, src_dir = "vignettes", out_dir = src_dir) {
