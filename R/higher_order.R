@@ -338,7 +338,8 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
             random_state = random_state, ...)),
       error = function(e) NULL)
     fit <- run(n_steps = 1L, n_init = n_init, random_state = random_state,
-               .extra_starts = if (!is.null(donor)) list(donor), ...)
+               .extra_starts = if (!is.null(donor)) list(.ho_slim_donor(donor)),
+               ...)
   }
   if (!three) {
     if (!two)
@@ -878,7 +879,11 @@ summary.higher_order <- function(object, digits = 3, ...) {
 # take the analyses' type sizes. Padded types keep their draw; no case reads
 # them.
 .ho_lca_writer <- function(lcas, J, stacked, col_dim) {
-  force(lcas)
+  # Only the parameters travel with the writer: it reaches every restart's
+  # worker inside fit_lta()'s arguments, and a whole fit carries its data.
+  lcas <- lapply(lcas, function(f)
+    list(n_components = f$n_components, weights = f$weights,
+         mm = list(parameters = f$mm$parameters, cats = f$mm$cats)))
   function(state, X) {
     K <- state$n_statuses
     for (d in seq_along(lcas)) {
@@ -917,4 +922,16 @@ summary.higher_order <- function(object, digits = 3, ...) {
     }
     state
   }
+}
+
+# The one-step search's extra start, without what a start never reads. The
+# donor reaches every restart's worker inside fit_lta()'s arguments, once per
+# restart, and a two-step fit carries its whole step-1 fit, its data and its
+# posteriors: 9.6 MB on a 1,000-case model, which made the copying cost more
+# than the search. .lta_refine_start() reads only parameters and design
+# tables, all of which are kept.
+.ho_slim_donor <- function(donor) {
+  drop <- c("step1", "data", "gamma", "gamma_by_class", "xi", "xi_by_class",
+            "class_posterior", "ll_case", "longitudinal", "call")
+  donor[setdiff(names(donor), drop)]
 }
