@@ -54,13 +54,37 @@ weight  <- suppressWarnings(as.numeric(substr(lines, 358, 369)))
 psu     <- trimws(substr(lines, 370, 374))
 stratum <- trimws(substr(lines, 375, 378))
 
+# Fifteen more QN recodes, grouped as the questionnaire groups them, for the
+# higher-order LCA vignette (types within each domain, profiles across
+# domains). Appended after the design columns so that columns 3:14 stay the
+# twelve Collins & Lanza items. Position of QNk in the ASCII file is 116 + k
+# (YRBS_2005_SAS_Input_Program.sas).
+domains <- data.frame(
+  carried_weapon_30d     = to_binary(get_col(lines, 128)),  # QN12
+  carried_gun_30d        = to_binary(get_col(lines, 129)),  # QN13
+  fought_12m             = to_binary(get_col(lines, 134)),  # QN18
+  fight_injury_12m       = to_binary(get_col(lines, 135)),  # QN19
+  fought_school_12m      = to_binary(get_col(lines, 136)),  # QN20
+  sad_2wks_12m           = to_binary(get_col(lines, 139)),  # QN23
+  considered_suicide_12m = to_binary(get_col(lines, 140)),  # QN24
+  planned_suicide_12m    = to_binary(get_col(lines, 141)),  # QN25
+  attempted_suicide_12m  = to_binary(get_col(lines, 142)),  # QN26
+  smoked_30d             = to_binary(get_col(lines, 146)),  # QN30
+  drank_30d              = to_binary(get_col(lines, 157)),  # QN41
+  marijuana_30d          = to_binary(get_col(lines, 162)),  # QN46
+  cocaine_30d            = to_binary(get_col(lines, 165)),  # QN49
+  had_sex_ever           = to_binary(get_col(lines, 173)),  # QN57
+  sex_current_3m         = to_binary(get_col(lines, 176))   # QN60
+)
+
 yrbs2005 <- data.frame(
   grade = grade,
   sex = sex,
   items,
   weight = weight,
   psu = psu,
-  stratum = stratum
+  stratum = stratum,
+  domains
 )
 
 # Collins & Lanza (2010)'s analysis sample drops cases missing on `grade` as

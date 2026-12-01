@@ -5,7 +5,7 @@
 \alias{yrbs2005}
 \title{Youth Risk Behavior Survey, 2005 (national public-use file)}
 \format{
-A data frame with 13,840 rows (respondents) and 17 columns. This is
+A data frame with 13,840 rows (respondents) and 32 columns. This is
 Collins & Lanza's analysis sample: cases missing on \code{grade}, and the
 cases missing on every indicator, are dropped from the raw CDC file's
 13,917 records.
@@ -30,6 +30,27 @@ people, ever (0/1).}
 \item{weight}{Analysis (sampling) weight.}
 \item{psu}{Primary sampling unit identifier.}
 \item{stratum}{Sampling stratum identifier.}
+\item{carried_weapon_30d}{Carried a weapon, past 30 days (0/1).}
+\item{carried_gun_30d}{Carried a gun, past 30 days (0/1).}
+\item{fought_12m}{In a physical fight, past 12 months (0/1).}
+\item{fight_injury_12m}{Injured in a fight and treated by a doctor or
+nurse, past 12 months (0/1).}
+\item{fought_school_12m}{In a physical fight on school property, past
+12 months (0/1).}
+\item{sad_2wks_12m}{Felt sad or hopeless almost every day for two weeks
+or more, past 12 months (0/1).}
+\item{considered_suicide_12m}{Seriously considered suicide, past 12
+months (0/1).}
+\item{planned_suicide_12m}{Made a plan for suicide, past 12 months
+(0/1).}
+\item{attempted_suicide_12m}{Attempted suicide, past 12 months (0/1).}
+\item{smoked_30d}{Smoked cigarettes, past 30 days (0/1).}
+\item{drank_30d}{Had at least one drink of alcohol, past 30 days (0/1).}
+\item{marijuana_30d}{Used marijuana, past 30 days (0/1).}
+\item{cocaine_30d}{Used cocaine, past 30 days (0/1).}
+\item{had_sex_ever}{Ever had sexual intercourse (0/1).}
+\item{sex_current_3m}{Had sexual intercourse with at least one person,
+past 3 months (0/1).}
 }
 }
 \source{
@@ -53,6 +74,13 @@ they match CDC's and Collins & Lanza's coding exactly. \code{grade} is included
 to reproduce the multiple-group analysis in sec. 5.12.2; \code{weight}, \code{psu}
 and \code{stratum} reproduce the complex sample design and can be passed to
 \code{\link[=fit_mixture]{fit_mixture()}}'s \verb{weights=}, \verb{cluster=} and \verb{strata=} arguments.
+}
+\details{
+Fifteen further CDC recodes follow the design columns, so that, with
+\code{binge_drink_30d}, \code{sex_before_13} and \code{sex_4plus_partners}, four of the
+questionnaire's own domains each have four or five items: violence,
+sadness and suicide, current substance use, and sexual behaviour. They
+carry the higher-order example in \code{vignette("higher_order")}.
 }
 \references{
 Collins, L. M., & Lanza, S. T. (2010). \emph{Latent Class and
