@@ -103,6 +103,23 @@ test_that("the two-step holds each dimension's own analysis fixed", {
   expect_output(print(two), "Two-step")
 })
 
+test_that("step 1 searched by dimension: one-step never below its two-step", {
+  blk <- .ho_sim(seed = 21, J = c(5, 5, 5), K = c(3, 3, 3), miss = 0.2)
+  args <- list(blk, n_types = 3, n_profiles = 2, n_init = 1, random_state = 3,
+               n_cores = 1, se = FALSE, smoothing = 0,
+               bayes_constants = list(categorical = 0))
+  one <- do.call(fit_higher_order, args)
+  two <- do.call(fit_higher_order, c(args, n_steps = 2))
+  # The two-step built on the separate analyses is one of the one-step's
+  # starts, so a single random start cannot leave the one-step below it.
+  expect_gte(one$loglik, two$loglik - 1e-6)
+  expect_equal(one$loglik, .ho_tree_ll(one, blk), tolerance = 1e-8)
+  # The joint search alone is still there, and still a valid fit.
+  old <- withr::with_options(list(mixtureEM.ho_step1_lcas = FALSE),
+                             do.call(fit_higher_order, args))
+  expect_equal(old$loglik, .ho_tree_ll(old, blk), tolerance = 1e-8)
+})
+
 test_that("add_outcome() relates an outcome to the profiles", {
   blk <- .ho_sim(seed = 16, n = 800)
   fit <- fit_higher_order(blk, n_types = 2, n_profiles = 2, n_init = 5,

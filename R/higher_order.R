@@ -295,7 +295,7 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   inm <- if (stacked) make.unique(unlist(lapply(grp, own)))
          else if (isTRUE(equal_measurement)) make.unique(own(1L))
          else sprintf("item %d", seq_len(Jm))
-  run <- function(..., .C = C)
+  run <- function(..., .C = C, .se = se)
     fit_lta(X, n_statuses = K, times = D, n_classes = .C, item_names = inm,
             measurement = meas,
             measurement_invariance = if (stacked || isTRUE(equal_measurement))
@@ -304,14 +304,43 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
             .transition_free = TRUE,
             .prior_statuses = if (padded) Ks,
             smoothing = smoothing, bayes_constants = bayes_constants,
-            n_cores = n_cores, se = se, ...)
+            n_cores = n_cores, se = .se, ...)
+  # Step 1 searched dimension by dimension (.ho_fit_lcas()); NULL under equal
+  # measurement, or where an analysis cannot be fitted, and the estimators
+  # then search step 1 as before.
+  writer <- NULL
+  if (!isTRUE(equal_measurement) &&
+      !isFALSE(getOption("mixtureEM.ho_step1_lcas", TRUE))) {
+    lcas <- tryCatch(.ho_fit_lcas(B, Ks, cont, cat_fam, smoothing,
+                                  bayes_constants, n_init, random_state,
+                                  n_cores, weights = list(...)[["weights"]]),
+                     error = function(e) NULL)
+    if (!is.null(lcas)) writer <- .ho_lca_writer(lcas, J, stacked, col_dim)
+  }
   if (three) {
     fit <- .ho_threestep(run, B, Ks, C, forb, smoothing = smoothing,
                          n_init = n_init, random_state = random_state,
-                         n_cores = n_cores, se = se, ...)
-  } else {
+                         n_cores = n_cores, se = se, writer = writer, ...)
+  } else if (two || is.null(writer)) {
     fit <- run(n_steps = if (two) 2L else 1L, .twostep_independent = two,
+               .twostep_writer = if (two) writer,
                n_init = n_init, random_state = random_state, ...)
+  } else {
+    # One step. The donor is the step-1 fit (one profile) or the two-step
+    # fit built on it; it joins the random starts as one more.
+    donor <- tryCatch(suppressMessages(
+      if (C == 1L)
+        run(.se = FALSE, .start_writer = writer, n_init = 1L,
+            random_state = random_state, ...)
+      else
+        run(.se = FALSE, n_steps = 2L, .twostep_independent = TRUE,
+            .twostep_writer = writer, n_init = n_init,
+            random_state = random_state, ...)),
+      error = function(e) NULL)
+    fit <- run(n_steps = 1L, n_init = n_init, random_state = random_state,
+               .extra_starts = if (!is.null(donor)) list(donor), ...)
+  }
+  if (!three) {
     if (!two)
       fit <- .ho_order_labels(fit, run, Ks,
                               types = !isTRUE(equal_measurement),
@@ -413,9 +442,13 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
 # `B` and `Ks` are in the fit's occasion order; `run` is fit_higher_order()'s
 # closure for the one-step model, called with one profile.
 .ho_threestep <- function(run, B, Ks, C, forb, smoothing, n_init,
-                          random_state, n_cores, se, ...) {
+                          random_state, n_cores, se, writer = NULL, ...) {
   K <- max(Ks); D <- length(Ks)
-  step1 <- run(.C = 1L, n_init = n_init, random_state = random_state, ...)
+  # Step 1 is the two-step's: from the separate analyses where they ran.
+  step1 <- if (!is.null(writer))
+    run(.C = 1L, .start_writer = writer, n_init = 1L,
+        random_state = random_state, ...)
+  else run(.C = 1L, n_init = n_init, random_state = random_state, ...)
   tabs <- .ho_threestep_tables(step1, B, Ks, list(...)[["weights"]])
   run3 <- function(...)
     fit_lta(tabs$W, n_statuses = K, times = D, n_classes = C,
@@ -792,4 +825,96 @@ summary.higher_order <- function(object, digits = 3, ...) {
     cat("profile_table() has every P(type | profile) with its standard error.\n")
   }
   invisible(object)
+}
+
+# ------------------------------------------------------------------------------
+# Step 1 searched dimension by dimension
+# ------------------------------------------------------------------------------
+#
+# With one profile the model's likelihood factorises into one latent class
+# analysis per dimension, so step 1 (the model every estimator starts from)
+# is searched as D separate analyses, each with its own restarts, as the
+# joint model searches its two (.joint_fit_lcas(), R/joint_classes.R). A
+# random restart of the stacked model has to land near the best solution in
+# every dimension at once, and with several dimensions that each have more
+# than one local maximum few do: on four YRBS domains with three types each,
+# 1 of 20 restarts of the one-profile model reached its maximum, and the
+# four-profile one-step search returned a point below the three-profile
+# maximum. The separate analyses only decide where step 1 starts; step 1
+# then runs once from their solution under its own objective, prior
+# included. The one-step search gets the two-step fit built on that step 1
+# as one more start, ranked with the random ones, so its answer can only
+# improve. Not under equal measurement, where a type's items are shared
+# across dimensions and the separate analyses would disagree on them.
+
+# Fit each block's latent class analysis. `B` the blocks in the fit's order,
+# already recoded as the fit reads them; `cont` which are continuous;
+# `cat_fam` the categorical family ("binary" or "ordinal").
+.ho_fit_lcas <- function(B, Ks, cont, cat_fam, smoothing, bayes_constants,
+                         n_init, random_state, n_cores, weights = NULL) {
+  bc <- bayes_constants %||% list()
+  if (is.null(bc$latent)) bc$latent <- smoothing
+  lapply(seq_along(B), function(d) {
+    Y <- B[[d]]
+    keep <- rowSums(!is.na(Y)) > 0L
+    meas <- if (cont[d]) "continuous" else cat_fam
+    args <- list(Y[keep, , drop = FALSE], n_classes = Ks[d], measurement = meas,
+                 smoothing = smoothing, bayes_constants = bc, n_init = n_init,
+                 random_state = random_state, n_cores = n_cores,
+                 standard_errors = FALSE)
+    if (!is.null(weights)) args$weights <- weights[keep]
+    if (meas == "continuous") args$variances_equal <- FALSE
+    if (meas == "ordinal")
+      args$cats <- as.integer(apply(Y, 2, max, na.rm = TRUE))
+    suppressWarnings(suppressMessages(do.call(fit_mixture, args)))
+  })
+}
+
+# A start writer for fit_lta(`.start_writer`): the D analyses' solution
+# written into a freshly drawn one-profile state. Dimension d's items take its
+# analysis's parameters for its real types (paired: occasion d's model,
+# columns 1..J_d; stacked: every occasion's model, the columns `col_dim`
+# gives d); occasion 1's statuses and each later occasion's destinations
+# take the analyses' type sizes. Padded types keep their draw; no case reads
+# them.
+.ho_lca_writer <- function(lcas, J, stacked, col_dim) {
+  force(lcas)
+  function(state, X) {
+    K <- state$n_statuses
+    for (d in seq_along(lcas)) {
+      f <- lcas[[d]]; Kv <- f$n_components
+      cols <- if (stacked) which(col_dim == d) else seq_len(J[d])
+      mods <- if (stacked) seq_along(state$mm$models) else d
+      p <- f$mm$parameters$pis; fc <- f$mm$cats
+      for (t in mods) {
+        mt <- state$mm$models[[t]]
+        for (j in seq_along(cols)) {
+          own <- .item_owner(mt, cols[j])
+          m <- own$m; cj <- own$jl
+          if (!is.null(m$parameters$means)) {
+            m$parameters$means[seq_len(Kv), cj] <- f$mm$parameters$means[, j]
+            m$parameters$covariances[seq_len(Kv), cj] <-
+              f$mm$parameters$covariances[, j]
+          } else if (is.null(m$cats)) {
+            m$parameters$pis[seq_len(Kv), cj] <- p[, j]
+          } else {
+            m$parameters$pis[seq_len(Kv), .ordinal_pis_cols(m$cats, cj)] <-
+              p[, .ordinal_pis_cols(fc, j), drop = FALSE]
+          }
+          mt <- .item_owner_set(mt, own, m)
+        }
+        state$mm$models[[t]] <- mt
+      }
+    }
+    pad <- function(w) c(w, numeric(K - length(w)))
+    state$delta_c[[1L]] <- .lta_normalise(pad(lcas[[1L]]$weights), 0,
+                                          allowed = state$delta_allowed)
+    for (m in seq_along(state$tau_c[[1L]])) {
+      P <- matrix(pad(lcas[[m + 1L]]$weights), K, K, byrow = TRUE) *
+        state$tau_allowed_c[[1L]][[m]]
+      ok <- rowSums(P) > 0
+      state$tau_c[[1L]][[m]][ok, ] <- P[ok, , drop = FALSE] / rowSums(P)[ok]
+    }
+    state
+  }
 }
