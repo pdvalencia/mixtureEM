@@ -485,7 +485,10 @@ test_that("the fixed-emission model refuses what it has not been reasoned about"
   expect_error(base(n_classes = 2), "does not accept")
   expect_error(base(random_intercept = "continuous"), "does not accept")
   expect_error(base(group = rep(1:2, length.out = nrow(W))), "does not accept")
-  expect_error(base(.transition_free = TRUE), "does not accept")
+  # Classes are accepted only above a chain with no transition structure:
+  # the higher-order model's step 3 (fit_higher_order(n_steps = 3)).
+  expect_s3_class(base(.transition_free = TRUE), "lta_model")
+  expect_s3_class(base(.transition_free = TRUE, n_classes = 2), "lta_model")
   # A structural regression is NOT refused: fitting one is what step 3 is for.
   expect_s3_class(base(predictors_initial =
                          data.frame(v = as.numeric(W[, 1L] == 1L))),

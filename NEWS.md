@@ -35,6 +35,16 @@
   fitted model held fixed. `add_covariates()` takes the types of change of
   a mixture `fit_lta()` the same way. Its printout, `summary()`, `coef()`,
   `confint()` and `vcov()` speak of profiles.
+* `fit_higher_order(n_steps = 3)` is the three-step estimator: each
+  dimension's own latent class analysis, then each case's most likely type
+  in each dimension, then the profiles fitted to those assigned types with
+  the chance of a wrong assignment held fixed (the maximum-likelihood
+  correction), so the profiles are not blurred by it. The error tables
+  are kept in `classification_error`; cases missing a whole dimension have
+  no assigned type there and stay in the fit. Its log-likelihood is that
+  of the assigned types, so `n_profiles = 1` with `n_steps = 3` is the
+  baseline for comparing three-step fits. Outcomes and predictors are
+  still related to the profiles through a one-step fit.
 * Profiles of a one-step fit are numbered by size, the largest first, and
   each dimension's types by prevalence, the most common first (types held
   equal across blocks keep their fitted order). A two-step fit keeps the

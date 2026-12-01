@@ -71,11 +71,24 @@
 #'   types on its own, as separate latent class analyses; step 2 holds those
 #'   item probabilities fixed and estimates the profiles, so the types mean
 #'   the same thing whatever number of profiles is fitted. The fit keeps
-#'   step 1 as `step1`.
+#'   step 1 as `step1`. `3` is the three-step estimator with the
+#'   maximum-likelihood correction (Vermunt, 2010): step 1 is the same
+#'   separate analyses; step 2 gives each case its most likely type in each
+#'   dimension it answered and measures how often that assignment is wrong
+#'   (`classification_error`, one table per dimension, rows the true type);
+#'   step 3 fits the profiles to the assigned types with those tables held
+#'   fixed, so the misclassification does not blur the profiles. The types
+#'   keep step 1's numbering. The standard errors treat the tables as known.
+#'   Its log-likelihood is that of the assigned types, so compare it only
+#'   with other three-step fits; with `n_profiles = 1` it is the baseline
+#'   for those comparisons. To relate an outcome or predictors to the
+#'   profiles, use a one-step fit and the `n_steps` of [add_outcome()] or
+#'   [add_covariates()].
 #' @param smoothing,bayes_constants,n_init,random_state,n_cores,se As in
 #'   [fit_lta()].
 #' @param ... Further arguments for [fit_lta()]: `weights`, `weight_type`,
-#'   `strata`, `cluster`, `max_iter`, `tol`, `refine`.
+#'   `strata`, `cluster`, `max_iter`, `tol`, `refine` (`strata` and
+#'   `cluster` not with `n_steps = 3`).
 #'
 #' @return An object of class `higher_order` (inheriting from `lta_model`, so
 #'   [lr_test()] and the information criteria apply), with `n_types`,
@@ -94,6 +107,10 @@
 #' analysis: An application to stage sequential processes in early onset
 #' drinking behaviours. *Journal of the Royal Statistical Society: Series A*,
 #' 174(3), 689-712. \doi{10.1111/j.1467-985X.2010.00674.x}
+#'
+#' Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
+#' three-step approaches. *Political Analysis*, 18(4), 450-469.
+#' \doi{10.1093/pan/mpq025}
 #'
 #' @examples
 #' \donttest{
@@ -123,8 +140,11 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
                              ...) {
   .ho_check_dots(...names(), ...length())
   n_steps <- as.integer(n_steps)[1L]
-  if (is.na(n_steps) || !(n_steps %in% 1:2))
-    stop("`n_steps` must be 1 or 2.", call. = FALSE)
+  if (is.na(n_steps) || !(n_steps %in% 1:3))
+    stop("`n_steps` must be 1, 2 or 3.", call. = FALSE)
+  if (n_steps == 3L && any(c("strata", "cluster") %in% ...names()))
+    stop("`n_steps = 3` does not take `strata` or `cluster` yet. Use ",
+         "`n_steps = 1` or `2` with a survey design.", call. = FALSE)
   if (!is.list(blocks) || is.data.frame(blocks) || length(blocks) < 3L)
     stop("`blocks` must be a list of at least three item blocks, one per ",
          "dimension: the profiles are a latent class model of the dimensions' ",
@@ -260,8 +280,12 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   padded <- any(Ks < K) || stacked || any(J < Jm)
 
   # With one profile there is no structural model: the two-step is the
-  # one-step fit, the separate latent class analyses.
+  # one-step fit, the separate latent class analyses. The three-step is not:
+  # its one-profile fit is step 3's model of the assigned types with every
+  # dimension independent, the baseline other three-step fits are compared
+  # with, on the same scale.
   two <- n_steps == 2L && C > 1L
+  three <- n_steps == 3L
   # One name per column of an occasion, unique, so every reported row can be
   # traced to its column: a stacked occasion's columns are the items
   # themselves; a paired column position carries a different item in each
@@ -271,8 +295,8 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
   inm <- if (stacked) make.unique(unlist(lapply(grp, own)))
          else if (isTRUE(equal_measurement)) make.unique(own(1L))
          else sprintf("item %d", seq_len(Jm))
-  run <- function(...)
-    fit_lta(X, n_statuses = K, times = D, n_classes = C, item_names = inm,
+  run <- function(..., .C = C)
+    fit_lta(X, n_statuses = K, times = D, n_classes = .C, item_names = inm,
             measurement = meas,
             measurement_invariance = if (stacked || isTRUE(equal_measurement))
               "full" else "none",
@@ -281,12 +305,18 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
             .prior_statuses = if (padded) Ks,
             smoothing = smoothing, bayes_constants = bayes_constants,
             n_cores = n_cores, se = se, ...)
-  fit <- run(n_steps = if (two) 2L else 1L, .twostep_independent = two,
-             n_init = n_init, random_state = random_state, ...)
-  if (!two)
-    fit <- .ho_order_labels(fit, run, Ks,
-                            types = !isTRUE(equal_measurement),
-                            col_dim = if (stacked) col_dim, ...)
+  if (three) {
+    fit <- .ho_threestep(run, B, Ks, C, forb, smoothing = smoothing,
+                         n_init = n_init, random_state = random_state,
+                         n_cores = n_cores, se = se, ...)
+  } else {
+    fit <- run(n_steps = if (two) 2L else 1L, .twostep_independent = two,
+               n_init = n_init, random_state = random_state, ...)
+    if (!two)
+      fit <- .ho_order_labels(fit, run, Ks,
+                              types = !isTRUE(equal_measurement),
+                              col_dim = if (stacked) col_dim, ...)
+  }
 
   # The padding's parameters touch no data: out of the count and every
   # criterion built on it, on the fit and on a two-step's step 1 alike.
@@ -303,7 +333,8 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
     }
     f
   }
-  fit <- uncount(fit)
+  # A three-step's step 3 estimates no item parameter, padded or not.
+  if (!three) fit <- uncount(fit)
   if (inherits(fit$step1, "lta_model")) fit$step1 <- uncount(fit$step1)
 
   # P(type | profile), one matrix per dimension, profiles in rows.
@@ -354,6 +385,10 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
                              colnames(as.matrix(b))))
   fit$n_types <- Ks[occasion]
   fit$n_profiles <- C
+  if (three) {
+    fit$classification_error <- fit$classification_error[occasion]
+    names(fit$classification_error) <- dim_names
+  }
   fit$profile_sizes <- sizes
   fit$profiles <- prof
   fit$profile_sizes_se <- sizes_se
@@ -363,6 +398,85 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
     dim_names)
   class(fit) <- c("higher_order", class(fit))
   fit
+}
+
+# The three-step estimator (Vermunt, 2010, ML correction). Step 1 is the
+# one-profile fit, which is each dimension's own latent class analysis,
+# since without profiles the dimensions are independent. Step 2 gives each
+# case its most likely type in every dimension it was observed on and
+# measures how often that assignment is wrong (.ho_threestep_tables()).
+# Step 3 fits the profiles to the assigned types, each dimension's assigned
+# type an indicator whose response probabilities are that table, held fixed:
+# the fixed-emission model of fit_lta(), here with profiles above a chain
+# that has no transition structure. The profiles are numbered by size; the
+# types keep step 1's numbers, which are what the tables are written in.
+# `B` and `Ks` are in the fit's occasion order; `run` is fit_higher_order()'s
+# closure for the one-step model, called with one profile.
+.ho_threestep <- function(run, B, Ks, C, forb, smoothing, n_init,
+                          random_state, n_cores, se, ...) {
+  K <- max(Ks); D <- length(Ks)
+  step1 <- run(.C = 1L, n_init = n_init, random_state = random_state, ...)
+  tabs <- .ho_threestep_tables(step1, B, Ks, list(...)[["weights"]])
+  run3 <- function(...)
+    fit_lta(tabs$W, n_statuses = K, times = D, n_classes = C,
+            item_names = "assigned type", measurement = "categorical",
+            measurement_invariance = "none", forbidden_transitions = forb,
+            .transition_free = TRUE, .fixed_emission = tabs$E,
+            smoothing = smoothing, n_cores = n_cores, se = se, ...)
+  fit <- run3(n_init = n_init, random_state = random_state, ...)
+  fit <- .ho_order_labels(fit, run3, Ks, types = FALSE, ...)
+  if (!is.null(fit$se$method))
+    fit$se$method <- paste0(fit$se$method, "; the classification error ",
+                            "of the assigned types is held fixed as known")
+  fit$step1 <- step1
+  fit$classification_error <- tabs$D
+  fit$n_steps <- 3L
+  fit
+}
+
+# Step 2 of the three-step: per dimension, each case's modal type over the
+# dimension's real types (none for a case that answered none of its items),
+# and the classification-error table D[k, m], the share of true type k
+# assigned type m: the posterior of type k summed over the cases assigned m,
+# over its sum across every case observed on the dimension, case weights
+# included. Rows are true types, columns assigned ones, the orientation of
+# the fixed emission. A padded true type (K > K_d) holds no case; its row is
+# spread evenly over the real assigned types so it is a proper distribution
+# and moves nothing.
+.ho_threestep_tables <- function(step1, B, Ks, w = NULL) {
+  n <- nrow(B[[1L]]); D <- length(Ks); K <- max(Ks)
+  keep <- seq_len(n)
+  er <- step1$missing_data$empty_rows
+  if (length(er)) keep <- keep[-er]
+  if (nrow(step1$gamma[[1L]]) != length(keep))
+    stop("Internal: step 1's posteriors do not line up with the cases.",
+         call. = FALSE)
+  w <- if (is.null(w)) rep(1, n) else as.numeric(w)
+  W <- matrix(NA_integer_, n, D)
+  E <- Dt <- vector("list", D)
+  for (d in seq_len(D)) {
+    Kd <- Ks[d]
+    P <- matrix(0, n, Kd)
+    P[keep, ] <- step1$gamma[[d]][, seq_len(Kd), drop = FALSE]
+    P <- P / pmax(rowSums(P), 1e-300)
+    seen <- rowSums(!is.na(B[[d]])) > 0L
+    seen[-keep] <- FALSE
+    m <- max.col(P, ties.method = "first")
+    m[!seen] <- NA_integer_
+    W[, d] <- m
+    Pw <- P * (w * seen)
+    num <- vapply(seq_len(Kd), function(a)
+      colSums(Pw[which(m == a), , drop = FALSE]), numeric(Kd))
+    tab <- matrix(num, Kd, Kd) / colSums(Pw)
+    dimnames(tab) <- list(true = sprintf("Type %d", seq_len(Kd)),
+                          assigned = sprintf("Type %d", seq_len(Kd)))
+    Dt[[d]] <- tab
+    M <- matrix(0, K, K)
+    M[seq_len(Kd), seq_len(Kd)] <- tab
+    if (Kd < K) M[(Kd + 1L):K, seq_len(Kd)] <- 1 / Kd
+    E[[d]] <- M
+  }
+  list(W = W, E = E, D = Dt)
 }
 
 # Profiles numbered by size, largest first, as the classes of every other
@@ -499,6 +613,14 @@ plot.higher_order <- function(x, main = NULL, type_labels = NULL,
 # hold the items equal across occasions, so their rows read "all"; a
 # stacked item belongs to the dimension whose columns it sits in.
 .ho_measurement_estimates <- function(fit, se) {
+  # A three-step fit estimated its items in step 1, the dimensions' own
+  # analyses; step 3 has only the classification-error tables.
+  if (identical(fit$n_steps, 3L)) {
+    s1 <- fit$step1
+    s1$higher_order <- fit$higher_order
+    s1$n_types <- fit$n_types
+    fit <- s1
+  }
   tab <- .lta_measurement_estimates(fit, se)
   V   <- attr(tab, "vcov"); method <- attr(tab, "method")
   ho  <- fit$higher_order
@@ -639,6 +761,9 @@ print.higher_order <- function(x, digits = 3, ...) {
     cat("  Items held equal across blocks: a type means the same in each\n")
   if (identical(x$n_steps, 2L))
     cat("  Two-step: item probabilities fixed at each dimension's own analysis\n")
+  if (identical(x$n_steps, 3L))
+    cat("  Three-step: profiles fitted to each case's assigned types, their\n",
+        "  classification error held fixed (see $classification_error)\n", sep = "")
   cat(sprintf("Log-likelihood %.3f, %d free parameters, BIC %.3f\n",
               x$metrics$ll, as.integer(x$n_params), x$metrics$bic))
   miss <- x$missing_dimensions[x$missing_dimensions > 0L]

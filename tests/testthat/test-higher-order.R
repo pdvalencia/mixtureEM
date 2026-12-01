@@ -294,3 +294,73 @@ test_that("all-continuous blocks: paired layout, types sorted, waves form", {
   expect_error(fit_higher_order(blk, n_types = 2, measurement = "count"),
                "\"continuous\"")
 })
+
+# The three-step's step-3 log-likelihood by hand: each case's modal type per
+# dimension from step 1 (none where the dimension is missing whole), the
+# reported classification-error tables, profiles and profile sizes.
+.ho_threestep_ll <- function(fit, blocks) {
+  occ <- fit$higher_order$occasion
+  n <- nrow(blocks[[1]]); C <- fit$n_profiles
+  lik <- matrix(unname(fit$profile_sizes), n, C, byrow = TRUE)
+  for (d in seq_along(blocks)) {
+    Kd <- fit$n_types[d]
+    P <- fit$step1$gamma[[occ[d]]][, seq_len(Kd), drop = FALSE]
+    m <- max.col(P / rowSums(P), ties.method = "first")
+    m[rowSums(!is.na(blocks[[d]])) == 0] <- NA
+    E <- fit$classification_error[[d]]
+    for (cc in seq_len(C)) {
+      pr <- as.vector(fit$profiles[[d]][cc, ] %*% E)
+      lik[, cc] <- lik[, cc] * ifelse(is.na(m), 1, pr[pmax(m, 1L)])
+    }
+  }
+  sum(log(rowSums(lik)))
+}
+
+test_that("the three-step fits the profiles to the assigned types", {
+  blk <- .ho_sim(seed = 17, J = c(4, 5, 4), K = c(2, 3, 2), miss = 0.25)
+  args <- list(blk, n_types = c(2, 3, 2), n_init = 5, random_state = 1,
+               n_cores = 1)
+  three <- do.call(fit_higher_order, c(args, n_profiles = 2, n_steps = 3))
+  sep <- do.call(fit_higher_order, c(args, n_profiles = 1, se = FALSE))
+  expect_identical(three$n_steps, 3L)
+  # Step 1 is each dimension's own analysis.
+  expect_equal(three$step1$loglik, sep$loglik, tolerance = 1e-8)
+  # Each error table: rows the true type, a distribution over assigned ones.
+  expect_equal(vapply(three$classification_error, nrow, 1L), c(a = 2L, b = 3L, c = 2L))
+  for (E in three$classification_error)
+    expect_equal(unname(rowSums(E)), rep(1, nrow(E)), tolerance = 1e-10)
+  expect_equal(three$loglik, .ho_threestep_ll(three, blk), tolerance = 1e-8)
+  # Profile shares and type shares only; no item parameter is estimated.
+  expect_equal(three$n_params, 1 + 2 * (1 + 2 + 1))
+  expect_false(is.unsorted(rev(three$profile_sizes)))
+  expect_true(all(is.finite(profile_table(three)$se)))
+  expect_match(three$se$method, "held fixed as known")
+  expect_output(print(three), "Three-step")
+  # The items are step 1's.
+  me <- suppressMessages(measurement_estimates(three))
+  expect_setequal(unique(me$dimension), c("a", "b", "c"))
+  expect_equal(nrow(me), 2 * 4 + 3 * 5 + 2 * 4)
+  # One profile is step 3 with independent dimensions: the baseline other
+  # three-step fits are tested against, on their scale.
+  one <- do.call(fit_higher_order, c(args, n_profiles = 1, n_steps = 3,
+                                     se = FALSE))
+  expect_identical(one$n_steps, 3L)
+  expect_lt(one$loglik, three$loglik)
+  expect_equal(one$loglik, .ho_threestep_ll(one, blk), tolerance = 1e-8)
+  expect_s3_class(lr_test(one, three), "lr_test")
+  expect_error(add_outcome(three, rnorm(nrow(blk$a))), "n_steps = 1")
+  expect_error(fit_higher_order(blk, n_types = c(2, 3, 2), n_steps = 3,
+                                strata = rep(1, nrow(blk$a))),
+               "strata")
+})
+
+test_that("the three-step carries continuous blocks and missing dimensions", {
+  blk <- .ho_sim_mixed(seed = 22)
+  fit <- fit_higher_order(blk, n_types = c(2, 3, 2), n_profiles = 2,
+                          measurement = c("binary", "continuous", "continuous"),
+                          n_steps = 3, n_init = 5, random_state = 1,
+                          n_cores = 1, se = FALSE)
+  expect_equal(fit$loglik, .ho_threestep_ll(fit, blk), tolerance = 1e-8)
+  expect_equal(unname(fit$missing_dimensions[["b"]]),
+               sum(rowSums(!is.na(blk$b)) == 0))
+})

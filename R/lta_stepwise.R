@@ -49,6 +49,15 @@
     stop("This model already carries a distal outcome, so its classes were ",
          "shaped by it. Fit it without `distal`, then call `", verb, "()`.",
          call. = FALSE)
+  # A higher-order fit is said in its own words: the outcome or the
+  # predictors are related to the profiles of a one-step fit, with this
+  # function's own `n_steps` choosing how.
+  if (inherits(fit, "higher_order") && isTRUE(fit$n_steps %in% c(2, 3)))
+    stop(sprintf(paste0("`%s()` needs a higher-order fit made with `n_steps = ",
+                        "1`; this one was fitted in %d steps. Refit with ",
+                        "`n_steps = 1`; `%s()`'s own `n_steps` then sets how ",
+                        "the profiles are held fixed."),
+                 verb, as.integer(fit$n_steps), verb), call. = FALSE)
   bad <- c("covariates" = !is.null(fit$Z_delta) || !is.null(fit$Z_tau) ||
              !is.null(fit$dif),
            "groups" = !is.null(fit$group_info),

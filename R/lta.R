@@ -1446,16 +1446,23 @@ fit_lta <- function(indicators,
   # indicator, DIF on it) or lies outside what the three-step is defined for (a second latent variable
   # above the chain, groups), which fit_lta() refuses for `n_steps = 3` before
   # this is reached. The list is the backstop for an internal caller.
+  #
+  # One combination is open on purpose: latent classes above a chain with no
+  # transition structure. That is the higher-order model's step 3
+  # (fit_higher_order(n_steps = 3)): each dimension's assigned type is an
+  # indicator with its error table fixed, and the profiles are the classes.
+  # A Markov chain under classes has no three-step defined here, so classes
+  # are refused unless the chain is transition-free. `refine_from` is open
+  # too, because the profiles are numbered by size through it; the start it
+  # builds gets the fixed emission written back over the donor's below.
   if (!is.null(fixed_mm)) {
     bad <- c(
-      ".transition_free"            = tau_independent,
       "predictors_random_intercept" = !is.null(predictors_random_intercept),
       "predictors_items"            = !is.null(predictors_items),
       "random_intercept"            = random_intercept != "none",
       "group"                       = !is.null(group),
-      "n_classes > 1"               = C > 1L,
-      "mover_stayer"                = isTRUE(mover_stayer),
-      "refine_from"                 = !is.null(refine_from))
+      "n_classes > 1"               = C > 1L && !tau_independent,
+      "mover_stayer"                = isTRUE(mover_stayer))
     if (any(bad))
       stop("The fixed-emission model does not accept ",
            paste(names(bad)[bad], collapse = ", "), ".", call. = FALSE)
@@ -2222,7 +2229,11 @@ fit_lta <- function(indicators,
     # model and, from an RI donor, the random intercept - so only that one
     # case depends on it.
     if (!is.null(random_state)) set.seed(random_state)
-    list(.lta_refine_start(state, X_fit, refine_from))
+    s <- .lta_refine_start(state, X_fit, refine_from)
+    # The donor's emission is the same fixed table, but the table is a
+    # constant of the model, not of the donor: written back from the call.
+    if (!is.null(fixed_mm)) s$mm <- state$mm
+    list(s)
   } else if (!is.null(start_writer)) {
     if (!is.null(random_state)) set.seed(.start_seed(random_state, 1L))
     list(start_writer(.lta_random_start(state_rank, X_fit), X_fit))

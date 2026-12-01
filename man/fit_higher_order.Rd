@@ -51,13 +51,26 @@ two-step estimator (Bakk & Kuha, 2018): step 1 fits each dimension's
 types on its own, as separate latent class analyses; step 2 holds those
 item probabilities fixed and estimates the profiles, so the types mean
 the same thing whatever number of profiles is fitted. The fit keeps
-step 1 as \code{step1}.}
+step 1 as \code{step1}. \code{3} is the three-step estimator with the
+maximum-likelihood correction (Vermunt, 2010): step 1 is the same
+separate analyses; step 2 gives each case its most likely type in each
+dimension it answered and measures how often that assignment is wrong
+(\code{classification_error}, one table per dimension, rows the true type);
+step 3 fits the profiles to the assigned types with those tables held
+fixed, so the misclassification does not blur the profiles. The types
+keep step 1's numbering. The standard errors treat the tables as known.
+Its log-likelihood is that of the assigned types, so compare it only
+with other three-step fits; with \code{n_profiles = 1} it is the baseline
+for those comparisons. To relate an outcome or predictors to the
+profiles, use a one-step fit and the \code{n_steps} of \code{\link[=add_outcome]{add_outcome()}} or
+\code{\link[=add_covariates]{add_covariates()}}.}
 
 \item{smoothing, bayes_constants, n_init, random_state, n_cores, se}{As in
 \code{\link[=fit_lta]{fit_lta()}}.}
 
 \item{...}{Further arguments for \code{\link[=fit_lta]{fit_lta()}}: \code{weights}, \code{weight_type},
-\code{strata}, \code{cluster}, \code{max_iter}, \code{tol}, \code{refine}.}
+\code{strata}, \code{cluster}, \code{max_iter}, \code{tol}, \code{refine} (\code{strata} and
+\code{cluster} not with \code{n_steps = 3}).}
 }
 \value{
 An object of class \code{higher_order} (inheriting from \code{lta_model}, so
@@ -126,4 +139,8 @@ Chung, H., Anthony, J. C., & Schafer, J. L. (2011). Latent class profile
 analysis: An application to stage sequential processes in early onset
 drinking behaviours. \emph{Journal of the Royal Statistical Society: Series A},
 174(3), 689-712. \doi{10.1111/j.1467-985X.2010.00674.x}
+
+Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
+three-step approaches. \emph{Political Analysis}, 18(4), 450-469.
+\doi{10.1093/pan/mpq025}
 }
