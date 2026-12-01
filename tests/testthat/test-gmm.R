@@ -241,7 +241,7 @@ test_that("fitting random effects to data that have none warns and goes negative
 
   expect_warning(
     fit <- fit_gmm(Y, times = 4, n_classes = 2, n_init = 5, random_state = 3, family = "gaussian"),
-    "outside its usual range.*fit_lcga\\(\\)")
+    "outside its usual range.*random_effects = \"(none|intercept)\"")
   expect_match(fit$growth$inadmissible, "variance is -", fixed = TRUE,
                all = FALSE)
   expect_lt(max(diag(fit$growth$psi[[1]])), 0.05)
@@ -896,4 +896,36 @@ test_that("a long finding in a warning is cut at a word, never inside one", {
   expect_lte(nchar(out), 140L)
   expect_true(endsWith(out, "abcdefghij..."))
   expect_identical(.warn_list("short finding", 1L, "x"), "short finding")
+})
+
+test_that("the growth-factor covariance warning names the random set that is left", {
+  # The remedy drops every factor whose variance went negative, in any class,
+  # and names what remains; never the model being fitted.
+  msg <- function(mm) .gmm_inadmissible_message(.gmm_inadmissible(mm), mm)
+  L1 <- .lcga_design(0:4, 1)
+  L2 <- .lcga_design(0:4, 2)
+  mm <- structured_normal_model(3, L1, psi = "equal", random_effects = "intercept")
+  mm$parameters$psi <- list(matrix(-0.09, 1, 1))
+  m <- msg(mm)
+  expect_match(m, "random_effects = \"none\"", fixed = TRUE)
+  expect_no_match(m, "random_effects = \"intercept\"", fixed = TRUE)
+  expect_match(m, "this value cannot", fixed = TRUE)
+  mm <- structured_normal_model(3, L1, psi = "equal")
+  mm$parameters$psi <- list(matrix(c(-0.05, 0.01, 0.01, -0.02), 2))
+  m <- msg(mm)
+  expect_match(m, "random_effects = \"none\"", fixed = TRUE)
+  expect_match(m, "these values cannot", fixed = TRUE)
+  mm <- structured_normal_model(3, L2, psi = "equal", random_effects = "all")
+  mm$parameters$psi <- list(diag(c(0.5, 0.2, -0.01)))
+  expect_match(msg(mm), "random_effects = c(\"intercept\", \"linear\")",
+               fixed = TRUE)
+  # A correlation beyond +/-1 is not "no correlation".
+  mm <- structured_normal_model(3, L2, psi = "free", random_effects = "all")
+  P <- diag(c(0.5, 0.2, 0.05)); P[1, 2] <- P[2, 1] <- -1.487 * sqrt(0.1)
+  mm$parameters$psi <- list(P, diag(3), diag(3))
+  m <- msg(mm)
+  expect_match(m, "vary together", fixed = TRUE)
+  expect_no_match(m, "no variance or correlation", fixed = TRUE)
+  expect_no_match(m, "random_effects =", fixed = TRUE)
+  expect_lte(nchar(m), 330)
 })

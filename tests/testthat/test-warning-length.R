@@ -34,11 +34,13 @@ test_that("the residual-variance and covariance warnings stay short at their lon
   }
   m <- .sn_theta_negative_message("ANX@T5", -0.007)
   expect_lte(nchar(m, "bytes"), 350)
+  mm <- structured_normal_model(4, .lcga_design(0:4, 1), psi = "variances")
+  mm$parameters$psi <- rep(list(diag(c(0.5, -0.0123))), 4)
   m <- .gmm_inadmissible_message(
-    c(sprintf("in class %d the slope variance is -0.0123", 1:4),
-      long_lines(4)), list(psi_type = "variances", n_components = 4L))
+    c(sprintf("in class %d the linear variance is -0.0123", 1:4),
+      long_lines(4)), mm)
   expect_lte(nchar(m, "bytes"), 600)
-  expect_match(m, "fit_lcga()", fixed = TRUE)
+  expect_match(m, "random_effects = \"intercept\"", fixed = TRUE)
   m <- .gmm_theta_inadmissible_message(long_lines(5))
   expect_lte(nchar(m, "bytes"), 600)
   expect_match(m, "and 3 more", fixed = TRUE)

@@ -1281,9 +1281,11 @@ fit_gmm <- function(indicators,
 #' no bound applied and no parameter dropped from the count; only the
 #' impossible value itself should not be read. A negative variance is
 #' consistent with one that is truly zero, and the model without that random
-#' effect is the matching one. Under a covariance held equal across classes it
-#' can also mean the classes' covariances differ, which `psi = "free"`
-#' estimates.
+#' effect is the matching one; the warning names it. A correlation beyond
+#' +/-1 between two factors whose variances are positive says they vary
+#' together, so a model with one random effect fewer may fit as well. Under a
+#' covariance held equal across classes either can also mean the classes'
+#' covariances differ, which `psi = "free"` estimates.
 #'
 #' @section Binary growth factors at the edge of their range:
 #' With `family = "binomial"` the growth-factor covariance is estimated in a
@@ -1360,25 +1362,42 @@ NULL
 # The remedy follows what left the cone and under which Psi form. A negative
 # variance is what a variance that is truly zero looks like when it is
 # estimated with sampling noise on both sides of zero, and the matching model
-# drops that random effect. Under a Psi held equal across classes, or with its
-# covariances held equal, the impossible value can instead be the constraint
-# showing: the classes' covariances differ, one shared value cannot fit them
-# all, and freeing it by class removes it. Both remedies are model choices, so
-# the message names them and leaves the choice to BIC and to the theory.
+# drops that random effect: the message names the random set that is left
+# once every factor with a negative variance in any class is dropped (one
+# random set serves every class), "none" when nothing is left. That is never
+# the model being fitted, which still has them. A correlation beyond +/-1
+# with both variances positive is a different reading: the two factors vary
+# together, so the data support one direction fewer. Under a Psi held equal
+# across classes, or with its covariances held equal, the impossible value
+# can instead be the constraint showing: the classes' covariances differ,
+# one shared value cannot fit them all, and freeing it by class removes it.
+# The remedies are model choices, so the message names them and leaves the
+# choice to BIC and to the theory.
 .gmm_inadmissible_message <- function(lines, mm) {
+  nm <- colnames(mm$design)[mm$r_cols] %||%
+    paste0("factor ", seq_along(mm$r_cols))
+  neg <- unique(unlist(lapply(mm$parameters$psi, function(P)
+    nm[seq_len(nrow(P))][diag(P) < 0])))
+  keep <- setdiff(nm, neg)
+  re <- if (!length(keep)) "\"none\"" else if (length(keep) == 1L)
+    sprintf("\"%s\"", keep) else
+    sprintf("c(%s)", paste0("\"", keep, "\"", collapse = ", "))
   fix <- c(
-    if (any(grepl("variance is -", lines, fixed = TRUE)))
-      paste0("A negative variance usually means one that is truly zero: try ",
-             "random_effects = \"intercept\", or fit_lcga() if none is left."),
+    if (length(neg))
+      sprintf("A negative variance reads as zero: try random_effects = %s.", re),
+    if (any(grepl("correlation is", lines, fixed = TRUE)))
+      paste0("A correlation beyond +/-1 means two factors vary together; ",
+             "one random effect fewer may fit as well."),
     if (!identical(.sn_psi_type(mm), "free") && isTRUE(mm$n_components > 1L))
       "Classes may differ in it: try psi = \"free\".")
   if (!length(fix))
     fix <- "The growth factors are nearly collinear; try fewer random effects."
-  fix <- paste(fix, collapse = " ")
   paste0("The growth-factor covariance is outside its usual range: ",
          .warn_list(lines, 2L, "fit$growth$inadmissible"),
-         ". The fit is a valid maximum, but read this value as no variance ",
-         "or correlation. ", fix, " See ?variance_warnings.")
+         ". The fit is a valid maximum, but ",
+         if (length(lines) == 1L) "this value cannot be read as it stands. "
+         else "these values cannot be read as they stand. ",
+         paste(fix, collapse = " "), " See ?variance_warnings.")
 }
 
 # Repeat the flag in print(). Someone opening a saved fit months later should

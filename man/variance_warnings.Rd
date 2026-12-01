@@ -68,9 +68,11 @@ log-likelihood, BIC and the other estimates are reported as estimated, with
 no bound applied and no parameter dropped from the count; only the
 impossible value itself should not be read. A negative variance is
 consistent with one that is truly zero, and the model without that random
-effect is the matching one. Under a covariance held equal across classes it
-can also mean the classes' covariances differ, which \code{psi = "free"}
-estimates.
+effect is the matching one; the warning names it. A correlation beyond
++/-1 between two factors whose variances are positive says they vary
+together, so a model with one random effect fewer may fit as well. Under a
+covariance held equal across classes either can also mean the classes'
+covariances differ, which \code{psi = "free"} estimates.
 }
 
 \section{Binary growth factors at the edge of their range}{

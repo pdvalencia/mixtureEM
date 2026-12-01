@@ -442,6 +442,14 @@
   covariates rather than "at covariate zero" (which stays where slopes are
   class-specific), without nested parentheses; and the note on a large
   search that still does not replicate is shorter.
+* The warning for a growth-factor variance below zero names the model that
+  fits it: the random effects left once every factor with a negative
+  variance is dropped (`random_effects = "none"` when none is left), where
+  it always suggested `random_effects = "intercept"`, even to a fit that
+  already was one or whose intercept variance was the negative one. A
+  correlation beyond +/-1 is no longer told to be read as no correlation:
+  it says the two factors vary together, so one random effect fewer may fit
+  as well. Warning and help text only; no number changes.
 
 ## A latent mediator and a latent outcome: effects through `link_models()`
 
