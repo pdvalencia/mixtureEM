@@ -78,7 +78,7 @@ test_that("step 1's covariance is the LTA's own, and only when model-based", {
   px <- mixtureEM:::.lta_stepwise_proxy(d$fit, NULL)
   V  <- mixtureEM:::.lta_frozen_vcov(px, px$mm$par)
   expect_equal(V, unname(d$fit$se$vcov), tolerance = 1e-12)
-  px$mm$lta$se$robust <- TRUE
+  px$mm$se$robust <- px$mm$lta$se$robust <- TRUE
   expect_null(mixtureEM:::.lta_frozen_vcov(px, px$mm$par))
   expect_null(mixtureEM:::.lta_frozen_vcov(px, px$mm$par + 1e-3))
 })
