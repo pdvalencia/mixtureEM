@@ -55,11 +55,6 @@
 
 # The checks on add_outcome()'s other arguments, before anything is fitted.
 .check_causal_args <- function(fit, causal, confounders, set) {
-  if (is.null(causal))
-    stop(paste0("`confounders` estimates the causal effect of class ",
-                "membership, which needs a method: `causal = \"bray\"`, ",
-                "\"ps_covariate\" or \"class_ipw\". See ?add_outcome."),
-         call. = FALSE)
   if (is.null(confounders))
     stop("`causal` adjusts for confounders; name them in `confounders`.",
          call. = FALSE)
@@ -426,6 +421,10 @@ print.causal_outcome <- function(x, digits = 3, ...) {
   bal <- if (x$method == "ps_covariate") NULL else x$balance$after
   if (length(bal) && max(abs(bal)) > 0.1)
     flags <- c(flags, sprintf("a confounder stays %.2f SD apart", max(abs(bal))))
+  if (x$method == "ps_covariate")
+    cat(paste0("\nThis method assumes the class's effect is the same for ",
+               "people with different confounders; causal = \"bray\" ",
+               "checks that.\n"))
   cat(if (length(flags)) sprintf("\nCheck: %s. ", paste(flags, collapse = "; "))
       else "\n",
       "Diagnostics: $overlap, $balance.\n", sep = "")

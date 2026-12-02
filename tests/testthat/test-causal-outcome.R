@@ -99,9 +99,18 @@ local({
     expect_true(all(nchar(out) <= 300))
   })
 
+  test_that("confounders alone use the propensity score as covariate", {
+    r0 <- add_outcome(fit, ~ z, data = s$d, confounders = ~ C1)
+    r1 <- add_outcome(fit, ~ z, data = s$d, confounders = ~ C1,
+                      causal = "ps_covariate")
+    expect_identical(r0$method, "ps_covariate")
+    expect_equal(coef(r0), coef(r1))
+    out <- capture.output(print(r0))
+    expect_true(any(grepl("same for people with different confounders", out)))
+    expect_true(all(nchar(out) <= 300))
+  })
+
   test_that("causal refuses what it cannot estimate", {
-    expect_error(add_outcome(fit, ~ z, data = s$d, confounders = ~ C1),
-                 "needs a method")
     expect_error(add_outcome(fit, ~ z, data = s$d, causal = "bray"),
                  "name them in `confounders`")
     expect_error(add_outcome(fit, ~ z, data = s$d, confounders = ~ C1,

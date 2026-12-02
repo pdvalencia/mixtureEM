@@ -18,8 +18,11 @@
   binary; for a binary outcome `"ps_covariate"` fits a logit kept off 0 and
   1 by one pseudo-case per class, and where BCH pushes a class's share of
   the outcome outside 0-1 it says so and points to `outcome_type =
-  "continuous"`. There is no default method yet: one will be chosen by
-  simulation.
+  "continuous"`. The default, when `confounders` is given alone, is
+  `"ps_covariate"`: in a simulation over 18 conditions it stayed within a
+  few percent of the true effect wherever the effect is the same for people
+  with different confounders, where `"bray"` shrank it 15-30% toward zero.
+  Its printout names the condition it rests on, and `"bray"` is the check.
 * The result carries the effects with case-clustered sandwich standard
   errors (the weights treated as known, so slightly narrow), the
   counterfactual class means, and the two diagnostics the estimate must be
