@@ -23,6 +23,8 @@ add_outcome(
   mediators = NULL,
   mediator_slopes = c("pooled", "class_specific"),
   mediator_type = c("auto", "continuous", "binary"),
+  confounders = NULL,
+  causal = NULL,
   ...,
   steps = NULL
 )
@@ -216,6 +218,35 @@ variable is coded 1 for its larger value, \code{TRUE} or its second factor
 level. Variables with more than two categories are not yet available
 as mediators or outcomes here.}
 
+\item{confounders}{With \code{causal}: the variables that push people into a
+class and also move the outcome (a one-sided formula with \code{data}, a data
+frame, a matrix or a vector; one row per case, no missing values). They
+turn the question from "do the classes differ on the outcome?" into "how
+would the outcome differ had everyone been in class t rather than class
+1?", the average causal effect of class membership. Each case's
+propensity, its probability of each class given the confounders, comes
+from an ML-corrected step 3 of class on the confounders with proportional
+assignment, as \code{\link[=add_covariates]{add_covariates()}} fits it.}
+
+\item{causal}{The estimator of that effect, named whenever \code{confounders}
+is (there is no default yet): \code{"bray"}, the generalized propensity score
+weight of Bray, Dziak, Patrick and Lanza (2019), one weight per case,
+\verb{1 / sum_t P(class t | confounders) P(class t | items)}, on modal BCH
+weights; \code{"ps_covariate"}, proportional BCH with the propensities, their
+squares and pairwise products as covariates of the outcome, the effect
+averaged over the sample (Lê, Clouth and Vermunt, 2025); or
+\code{"class_ipw"}, a weight \verb{1 / P(class t | confounders)} on each case's BCH
+weight for class t (Lê et al., 2025), whose intervals are much wider and
+which can fail when a class is small. The weights multiply the BCH
+weights after the classification error is corrected, never the
+classification table itself. The outcome is continuous or binary (the
+effect on the probability of its second value). Standard errors are the
+case-clustered sandwich with the BCH and propensity weights treated as
+known, so they leave out step 1's and the propensity model's own
+uncertainty and run slightly narrow. Not yet available with
+\code{covariates}, \code{predictors}, \code{mediators}, \code{n_steps = 2}, sampling weights,
+or a model other than one from \code{\link[=fit_mixture]{fit_mixture()}}.}
+
 \item{...}{Currently unused.}
 
 \item{steps}{Old name of \code{n_steps}; still accepted.}
@@ -224,7 +255,15 @@ as mediators or outcomes here.}
 A \code{mixture_model} with the distal-outcome model attached. Use
 \code{\link[=summary]{summary()}} for class-specific means or probabilities and their tests, and
 \code{\link[=outcome_contrasts]{outcome_contrasts()}} for which classes differ from which, rather than
-whether any of them do.
+whether any of them do. With \code{confounders}, a \code{causal_outcome} object
+instead: \verb{$ate} holds each class's average effect against class 1 with
+its standard error, \verb{$means} the outcome's mean (or probability) had
+everyone been in each class, and the diagnostics the estimate must be
+read with: \verb{$overlap}, the range of each class's propensity (a class
+some people can hardly be in makes the effect an extrapolation), and
+\verb{$balance}, each confounder's standardized difference between the true
+classes before and after weighting. \verb{$propensity_fit} is the propensity
+model and \verb{$weights} the weights.
 }
 \description{
 Takes the latent class model you have already chosen and relates the classes
@@ -397,6 +436,17 @@ fit_mod <- add_outcome(fit, cannabis_days,
 
 }
 \references{
+Bray, B. C., Dziak, J. J., Patrick, M. E., & Lanza, S. T. (2019). Inverse
+propensity score weighting with a latent class exposure: Estimating the
+causal effect of reported reasons for alcohol use on problem alcohol use 16
+years later. \emph{Prevention Science}, \emph{20}(3), 394–406.
+\doi{10.1007/s11121-018-0883-8}
+
+Lê, T. T., Clouth, F. J., & Vermunt, J. K. (2025). Causal latent class
+analysis with distal outcomes: A modified three-step method using inverse
+propensity weighting. \emph{Multivariate Behavioral Research}, \emph{60}(1),
+30–60. \doi{10.1080/00273171.2024.2367485}
+
 Asparouhov, T., & Muthen, B. (2021). Auxiliary variables in mixture
 modeling: Using the BCH method in Mplus to estimate a distal outcome model
 and an arbitrary secondary model. \emph{Mplus Web Notes}, No. 21, version

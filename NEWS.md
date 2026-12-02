@@ -1,5 +1,32 @@
 # mixtureEM (development version)
 
+## The causal effect of class membership on an outcome
+
+* `add_outcome(fit, outcome, confounders = ~ ..., causal = ...)` answers
+  "how would the outcome differ had everyone been in class t rather than
+  class 1?" instead of "do the classes differ on it?", when variables that
+  push people into a class also move the outcome. Each case's propensity,
+  its probability of each class given the confounders, comes from an
+  ML-corrected step 3 of class on the confounders. Three estimators:
+  `"bray"`, one generalized-propensity weight per case on modal BCH
+  weights (Bray, Dziak, Patrick & Lanza, 2019); `"ps_covariate"`, the
+  propensities, their squares and products as covariates of the outcome,
+  the effect averaged over the sample; and `"class_ipw"`, a weight per case
+  and class, whose intervals are wide and which can fail with a small class
+  (both Lê, Clouth & Vermunt, 2025). The weights enter after the BCH
+  correction, never the classification table. The outcome is continuous or
+  binary. There is no default method yet: one will be chosen by simulation.
+* The result carries the effects with case-clustered sandwich standard
+  errors (the weights treated as known, so slightly narrow), the
+  counterfactual class means, and the two diagnostics the estimate must be
+  read with: `$overlap`, the range of each class's propensity, and
+  `$balance`, each confounder's standardized difference between the true
+  classes before and after weighting. The printout flags poor overlap,
+  extreme weights or confounders left unbalanced.
+* Not yet available with outcome covariates, class predictors, mediators,
+  the two-step, sampling weights, missing confounders, or models other than
+  `fit_mixture()`'s. Nothing else `add_outcome()` returns changes.
+
 ## Profiles of profiles: higher-order latent class analysis
 
 * `fit_higher_order()` fits types within each of several dimensions and,

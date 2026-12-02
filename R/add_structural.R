@@ -731,6 +731,33 @@ add_covariates <- function(fit, predictors,
 #'   `"class_specific"` (one per class: the class changes how the mediator
 #'   acts as well as its level). [summary()] tests whether class-specific
 #'   slopes are equal.
+#' @param confounders With `causal`: the variables that push people into a
+#'   class and also move the outcome (a one-sided formula with `data`, a data
+#'   frame, a matrix or a vector; one row per case, no missing values). They
+#'   turn the question from "do the classes differ on the outcome?" into "how
+#'   would the outcome differ had everyone been in class t rather than class
+#'   1?", the average causal effect of class membership. Each case's
+#'   propensity, its probability of each class given the confounders, comes
+#'   from an ML-corrected step 3 of class on the confounders with proportional
+#'   assignment, as [add_covariates()] fits it.
+#' @param causal The estimator of that effect, named whenever `confounders`
+#'   is (there is no default yet): `"bray"`, the generalized propensity score
+#'   weight of Bray, Dziak, Patrick and Lanza (2019), one weight per case,
+#'   `1 / sum_t P(class t | confounders) P(class t | items)`, on modal BCH
+#'   weights; `"ps_covariate"`, proportional BCH with the propensities, their
+#'   squares and pairwise products as covariates of the outcome, the effect
+#'   averaged over the sample (Lê, Clouth and Vermunt, 2025); or
+#'   `"class_ipw"`, a weight `1 / P(class t | confounders)` on each case's BCH
+#'   weight for class t (Lê et al., 2025), whose intervals are much wider and
+#'   which can fail when a class is small. The weights multiply the BCH
+#'   weights after the classification error is corrected, never the
+#'   classification table itself. The outcome is continuous or binary (the
+#'   effect on the probability of its second value). Standard errors are the
+#'   case-clustered sandwich with the BCH and propensity weights treated as
+#'   known, so they leave out step 1's and the propensity model's own
+#'   uncertainty and run slightly narrow. Not yet available with
+#'   `covariates`, `predictors`, `mediators`, `n_steps = 2`, sampling weights,
+#'   or a model other than one from [fit_mixture()].
 #' @param ... Currently unused.
 #' @param steps Old name of `n_steps`; still accepted.
 #'
@@ -872,9 +899,28 @@ add_covariates <- function(fit, predictors,
 #' @return A `mixture_model` with the distal-outcome model attached. Use
 #'   [summary()] for class-specific means or probabilities and their tests, and
 #'   [outcome_contrasts()] for which classes differ from which, rather than
-#'   whether any of them do.
+#'   whether any of them do. With `confounders`, a `causal_outcome` object
+#'   instead: `$ate` holds each class's average effect against class 1 with
+#'   its standard error, `$means` the outcome's mean (or probability) had
+#'   everyone been in each class, and the diagnostics the estimate must be
+#'   read with: `$overlap`, the range of each class's propensity (a class
+#'   some people can hardly be in makes the effect an extrapolation), and
+#'   `$balance`, each confounder's standardized difference between the true
+#'   classes before and after weighting. `$propensity_fit` is the propensity
+#'   model and `$weights` the weights.
 #'
 #' @references
+#' Bray, B. C., Dziak, J. J., Patrick, M. E., & Lanza, S. T. (2019). Inverse
+#' propensity score weighting with a latent class exposure: Estimating the
+#' causal effect of reported reasons for alcohol use on problem alcohol use 16
+#' years later. \emph{Prevention Science}, \emph{20}(3), 394–406.
+#' \doi{10.1007/s11121-018-0883-8}
+#'
+#' Lê, T. T., Clouth, F. J., & Vermunt, J. K. (2025). Causal latent class
+#' analysis with distal outcomes: A modified three-step method using inverse
+#' propensity weighting. \emph{Multivariate Behavioral Research}, \emph{60}(1),
+#' 30–60. \doi{10.1080/00273171.2024.2367485}
+#'
 #' Asparouhov, T., & Muthen, B. (2021). Auxiliary variables in mixture
 #' modeling: Using the BCH method in Mplus to estimate a distal outcome model
 #' and an arbitrary secondary model. \emph{Mplus Web Notes}, No. 21, version
@@ -943,8 +989,12 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                         missing_predictors = c("listwise", "mean", "fiml"),
                         distal_on = NULL, mediators = NULL,
                         mediator_slopes = c("pooled", "class_specific"),
-                        mediator_type = c("auto", "continuous", "binary"), ...,
+                        mediator_type = c("auto", "continuous", "binary"),
+                        confounders = NULL, causal = NULL, ...,
                         steps = NULL) {
+  # Read before match.arg() assigns them, after which missing() is FALSE.
+  se_set       <- !missing(se)
+  assign_set   <- !missing(assignment)
   outcome_type <- match.arg(outcome_type)
   mediator_slopes <- match.arg(mediator_slopes)
   mediator_type <- match.arg(mediator_type)
@@ -965,6 +1015,17 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   if (missing(outcome) || is.null(outcome))
     stop("`outcome` is required: the distal outcome to relate to the classes.",
          call. = FALSE)
+  if (!is.null(confounders) || !is.null(causal)) {
+    .check_causal_args(fit, causal, confounders, list(
+      covariates = !is.null(covariates), predictors = !is.null(predictors),
+      mediators = !is.null(mediators), distal_on = !is.null(distal_on),
+      `n_steps = 2` = steps == 2L,
+      correction = corr_set && !correction %in% c("auto", "BCH"),
+      se = se_set && !identical(se, "robust")))
+    return(.add_causal_outcome(fit, outcome, confounders, causal, data,
+                               outcome_type, assignment, assign_set,
+                               match.call()))
+  }
   if (identical(missing_predictors, "fiml") && is.null(predictors))
     stop(paste0("`missing_predictors = \"fiml\"` integrates over missing class ",
                 "predictors, so it needs `predictors`. For an outcome's own ",
