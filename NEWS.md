@@ -54,6 +54,15 @@
   built on them as one more start. A random start of the whole model had
   to land near the best solution in every dimension at once, and with
   several dimensions few did.
+* Half of the one-step search's random starts now begin from those
+  per-dimension analyses with each profile given a different, randomly
+  drawn mix of types. A start that gives every profile nearly the same mix
+  lets each dimension's types settle where that dimension's own analysis
+  puts them, and when a dimension's types are only weakly determined by
+  its items (three types on four yes/no items), the best solution can need
+  the profiles to move them. On the 2005 YRBS with three types in every
+  domain, the four-profile fit's log-likelihood rose by 24.5. The other
+  half of the starts are drawn as before.
 * `vignette("higher_order")` works through profiles of adolescent risk in
   four domains of the 2005 Youth Risk Behavior Survey: choosing each
   domain's types (and why three types on four yes/no items cannot be

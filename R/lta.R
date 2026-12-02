@@ -943,6 +943,11 @@ fit_lta <- function(indicators,
   # (.joint_lca_writer(), R/joint_classes.R), whose parameters are not an
   # lta_model a `refine_from` could carry.
   start_writer <- list(...)[[".start_writer"]]
+  # The same kind of writer, for the higher-order model's one-step search
+  # (fit_higher_order()): it seeds the second half of the random pool with
+  # each dimension's own latent class analysis, and .ho_diverse_start() then
+  # draws every profile a composition of its own. NULL everywhere else.
+  diverse_writer <- list(...)[[".diverse_writer"]]
   # The distal outcome as step 3 receives it, already prepared and aligned
   # with step 3's rows by .lta_threestep_step3(). The user's `distal` is read
   # only on the three-step path below.
@@ -2265,6 +2270,10 @@ fit_lta <- function(indicators,
       } else if (!is.null(s$ri) && identical(s$ri$kind, "continuous") &&
           .lta_ri_loading_free(s) && i > n_init %/% 2L)
         s <- .lta_ri_random_start2(s, X_fit)
+      # The higher-order model's second half, drawn after the first half's
+      # numbers so none of those starts moves (.ho_diverse_start()).
+      if (!is.null(diverse_writer) && i > n_init %/% 2L)
+        s <- .ho_diverse_start(diverse_writer(s, X_fit))
       # .lta_random_start() draws a measurement model along with everything
       # else, and a frozen `mm` is frozen at whatever it is handed: without
       # this the fit would hold a RANDOM emission fixed and report it as the

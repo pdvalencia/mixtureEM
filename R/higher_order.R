@@ -339,6 +339,8 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
       error = function(e) NULL)
     fit <- run(n_steps = 1L, n_init = n_init, random_state = random_state,
                .extra_starts = if (!is.null(donor)) list(.ho_slim_donor(donor)),
+               .diverse_writer = if (C > 1L &&
+                 !isFALSE(getOption("mixtureEM.ho_diverse_starts", TRUE))) writer,
                ...)
   }
   if (!three) {
@@ -930,6 +932,30 @@ summary.higher_order <- function(object, digits = 3, ...) {
 # posteriors: 9.6 MB on a 1,000-case model, which made the copying cost more
 # than the search. .lta_refine_start() reads only parameters and design
 # tables, all of which are kept.
+.ho_diverse_start <- function(state) {
+  # A random start of the profile model gives every profile nearly the same
+  # mix of types: the transition-free start collapses each drawn matrix onto
+  # its column means (.lta_random_start()). With the profiles alike, the first
+  # E-step is driven by the items alone, so the types settle where each
+  # dimension's own analysis puts them and the profiles are formed around
+  # those. Where a dimension's types are only weakly pinned down by its own
+  # items (three types on four binary items, Goodman 1974), the model's
+  # maximum can need the profiles to move them, and no such start reaches it.
+  # This start keeps the measurement model the writer gave it and draws each
+  # profile its own composition, flat on the simplex (Dirichlet(1)), so the
+  # profiles differ from the first step.
+  K <- state$n_statuses
+  flat <- function(allowed) .lta_normalise(stats::rgamma(K, 1), 0, allowed)
+  for (c in seq_len(state$n_classes)) {
+    state$delta_c[[c]] <- flat(state$delta_allowed)
+    for (m in seq_along(state$tau_c[[c]])) {
+      ok <- as.logical(state$tau_allowed_c[[c]][[m]][1L, ])
+      state$tau_c[[c]][[m]] <- matrix(flat(ok), K, K, byrow = TRUE)
+    }
+  }
+  state
+}
+
 .ho_slim_donor <- function(donor) {
   drop <- c("step1", "data", "gamma", "gamma_by_class", "xi", "xi_by_class",
             "class_posterior", "ll_case", "longitudinal", "call")
