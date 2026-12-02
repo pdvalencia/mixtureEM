@@ -5528,6 +5528,8 @@ print.mixture_model <- function(x, ...) {
     cat("  (Prevalence varies by group; see class_sizes(model) for the by-group breakdown.)\n")
   # Freed pairs of categorical items (R/categorical_associations.R).
   if (!is.null(x$residual_associations)) .print_ca_report(x$residual_associations)
+  # A treatment's effect on class membership (R/causal_class.R).
+  if (!is.null(x$treatment_effect)) .print_treatment_effect(x$treatment_effect)
   cat("=========================================================\n")
   # A warning is transient; someone opening a saved fit months later should
   # still see that its variances collapsed. See R/gaussian_boundary.R.

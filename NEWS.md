@@ -34,6 +34,34 @@
   the two-step, sampling weights, missing confounders, or models other than
   `fit_mixture()`'s. Nothing else `add_outcome()` returns changes.
 
+## The causal effect of a treatment on class membership
+
+* `add_covariates(fit, ~ treatment, confounders = ~ ...)` answers "how
+  would the class shares differ had everyone received this treatment
+  rather than the reference one?" instead of "do the treated tend to be in
+  other classes?", when variables that decide who is treated also push
+  people into a class (Clouth, Pauws, Mols & Vermunt, 2022). Each case is
+  weighted by one over its probability of the treatment it got given the
+  confounders, from a logit (multinomial for a treatment of three or more
+  groups) of the treatment on the confounders; the weights multiply the ML
+  step 3's contributions only, never the classification table.
+* `$treatment_effect` holds each class's share under each treatment level,
+  the differences from the reference level with standard errors (weights
+  treated as known, so slightly narrow), and the diagnostics: `$overlap`,
+  `$balance` (each confounder's standardized difference between the
+  treatment groups, before and after weighting) and the weights. The
+  printout gives the effects in one line each and flags poor overlap,
+  extreme weights or confounders left unbalanced.
+* Three-step ML only, on a `fit_mixture()` model without sampling
+  weights, groups or `target_class`; a missing treatment or confounder is
+  refused with a message.
+* The ML step 3 of a class regression whose predictors take few distinct
+  values (a treatment, a grouping variable, a few dummies) now runs on one
+  row per predictor pattern, and its corrected standard errors on one row
+  per response-pattern-and-predictor cell, where step 1 is a categorical
+  model. Estimates and posteriors are unchanged to 1e-12, standard errors
+  to 1e-8; at n = 20,000 the step 3 takes about a sixth of the time.
+
 ## Profiles of profiles: higher-order latent class analysis
 
 * `fit_higher_order()` fits types within each of several dimensions and,

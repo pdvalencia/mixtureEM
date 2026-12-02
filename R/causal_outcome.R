@@ -100,7 +100,7 @@
   Z <- .align_structural_rows(Z, fit, "confounders")
   n_miss <- sum(!stats::complete.cases(Z))
   if (n_miss > 0L)
-    stop(sprintf(paste0("%d case%s miss%s a confounder. `causal` needs ",
+    stop(sprintf(paste0("%d case%s miss%s a confounder. The propensities need ",
                         "complete confounders: drop %s first, or impute ",
                         "the confounders."), n_miss,
                  if (n_miss == 1L) "" else "s",

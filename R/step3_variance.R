@@ -1152,18 +1152,38 @@ NULL
   # step 2 put it (`resp1` is then the one-hot A1): only the table built from
   # it moves, which is the function `fit_ml()` actually maximised.
   modal <- identical(assignment, "modal") && !is.null(Cn)
+
+  # Cases that share a response pattern and a design row (and, under modal
+  # assignment, an assigned class) are interchangeable here: step 1's E-step
+  # reads the pattern, step 3's score the design row, and step 1's case score
+  # is the case's weight times its pattern's. Where step 1 is a plain
+  # categorical model (.step1_patterns()), the differencing below runs on one
+  # row per such cell, weighted, with no approximation.
+  Xs <- X; Zs <- Zmat; As <- resp1_0; ws <- w; w1s <- w1; pat <- NULL
+  if (length(w1) == nrow(X) && !is.null(.step1_patterns(model_state, X, w1))) {
+    pat <- .pattern_index(X)
+    ci  <- .pattern_index(X, cbind(Zmat, if (modal)
+      max.col(resp1_0, ties.method = "first")))
+    if (sum(ci$rep_row) <= nrow(X) / 2) {
+      Xs  <- X[ci$rep_row, , drop = FALSE]
+      Zs  <- Zmat[ci$rep_row, , drop = FALSE]
+      As  <- resp1_0[ci$rep_row, , drop = FALSE]
+      ws  <- as.vector(rowsum(w, ci$idx))
+      w1s <- as.vector(rowsum(w1, ci$idx))
+    }
+  }
   s3_of <- function(v) {
     ms <- .step1_unpack(model_state, v)
     ms$sm <- NULL
-    r  <- exp(e_step(ms, X, NULL)$log_resp)
-    A  <- if (modal) resp1_0 else r
+    r  <- exp(e_step(ms, Xs, NULL)$log_resp)
+    A  <- if (modal) As else r
     Cv <- if (is.null(Cn)) NULL
-          else sweep(t(r * w1) %*% A, 1, colSums(r * w1), "/")
+          else sweep(t(r * w1s) %*% A, 1, colSums(r * w1s), "/")
     if (pm$active) {
       A <- A[, pm$perm, drop = FALSE]
       if (!is.null(Cv)) Cv <- Cv[pm$perm, pm$perm, drop = FALSE]
     }
-    colSums(.step3_scores(.step3_pieces(beta, Zmat, A, Cv), Zmat, w, K))[kp]
+    colSums(.step3_scores(.step3_pieces(beta, Zs, A, Cv), Zs, ws, K))[kp]
   }
 
   Cmat <- vapply(seq_len(p1), function(m) {
@@ -1173,7 +1193,9 @@ NULL
   }, numeric(length(kp)))
   dim(Cmat) <- c(length(kp), p1)
 
-  S1 <- .step1_case_scores(model_state, X, th1, w1)
+  S1 <- if (is.null(pat)) .step1_case_scores(model_state, X, th1, w1) else
+    w1 * .step1_case_scores(model_state, X[pat$rep_row, , drop = FALSE], th1,
+                            rep(1, sum(pat$rep_row)))[pat$idx, , drop = FALSE]
 
   d1_method <- if (p1 <= .step1_hessian_max) "hessian" else "outer"
   if (d1_method == "outer")

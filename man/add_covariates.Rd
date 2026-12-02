@@ -15,6 +15,7 @@ add_covariates(
   data = NULL,
   missing_predictors = c("listwise", "mean", "fiml"),
   target_class = NULL,
+  confounders = NULL,
   ...,
   steps = NULL
 )
@@ -91,6 +92,23 @@ against a reference class that is not the target. The class is the one
 first. Three-step only (\code{n_steps = 3}), and not on a multi-group fit. See
 \code{target_class} in \code{\link[=fit_mixture]{fit_mixture()}}.}
 
+\item{confounders}{The variables that decide who gets the treatment and
+also push people into a class (a one-sided formula with \code{data}, a data
+frame, a matrix or a vector; one row per case, no missing values). With
+them, \code{predictors} is one observed treatment of 2 to 10 groups (a
+numeric 0/1/2 is read as groups), and the question changes from "do the
+treated tend to be in other classes?" to "how would the class shares
+differ had everyone received this treatment rather than the reference
+one?", its average causal effect (Clouth, Pauws, Mols & Vermunt, 2022).
+Each case is weighted by one over its propensity, its probability of the
+treatment it got given the confounders, from a (multinomial) logit of
+the treatment on the confounders; the weights, rescaled to mean 1,
+multiply the ML step 3's contributions only, never the classification
+table, which stays step 1's. Standard errors treat the weights as known
+(the propensity model's own uncertainty is left out, so they run
+slightly narrow). Three-step ML only, on a model from \code{\link[=fit_mixture]{fit_mixture()}}
+without sampling weights, groups or \code{target_class}.}
+
 \item{...}{Currently unused.}
 
 \item{steps}{Old name of \code{n_steps}; still accepted.}
@@ -98,7 +116,15 @@ first. Three-step only (\code{n_steps = 3}), and not on a multi-group fit. See
 \value{
 A \code{mixture_model} with the class-membership regression attached.
 Use \code{\link[=summary]{summary()}} for odds ratios and omnibus tests; \code{\link[=coef]{coef()}},
-\code{\link[=confint]{confint()}}, and \code{\link[=wald_omnibus_test]{wald_omnibus_test()}} also apply.
+\code{\link[=confint]{confint()}}, and \code{\link[=wald_omnibus_test]{wald_omnibus_test()}} also apply. With \code{confounders},
+\verb{$treatment_effect} holds the effect: \verb{$proportions}, each class's share
+had everyone had each treatment level; \verb{$ate}, their differences from
+the reference level with delta-method standard errors; and the
+diagnostics it must be read with: \verb{$overlap}, the range of each level's
+propensity within each treatment group (a group that can hardly receive
+a level makes the effect an extrapolation), \verb{$balance}, each
+confounder's standardized difference between the treatment groups
+before and after weighting, and \verb{$weights} with \verb{$weight_summary}.
 }
 \description{
 Takes the latent class model you have already chosen and relates covariates
@@ -215,6 +241,11 @@ fit_cov2 <- add_covariates(fit, ~ age + sex, data = df)
 Arch, D. A. N., & Nylund-Gibson, K. (2026). Unmodeled DIF in latent class
 analysis: Consequences for class enumeration. \emph{Methods in Psychology},
 \emph{14}, 100243. \doi{10.1016/j.metip.2026.100243}
+
+Clouth, F. J., Pauws, S., Mols, F., & Vermunt, J. K. (2022). A new
+three-step method for using inverse propensity weighting with latent class
+analysis. \emph{Advances in Data Analysis and Classification}, \emph{16},
+351–371. \doi{10.1007/s11634-021-00456-5}
 
 Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
 three-step approaches. \emph{Political Analysis}, \emph{18}(4), 450–469.

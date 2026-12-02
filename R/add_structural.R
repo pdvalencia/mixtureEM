@@ -203,7 +203,8 @@
                             moderated = integer(0), steps = 3L,
                             variances = "equal",
                             missing_predictors = "mean",
-                            covariate_target = NULL) {
+                            covariate_target = NULL,
+                            step3_weights = NULL) {
   fit$sm         <- build_emission(engine, n_components = fit$n_components,
                                    moderated = moderated, variances = variances,
                                    covariate_target = covariate_target)
@@ -229,6 +230,10 @@
     list(Y_use, missing_predictors,
          cols = .structural_covariate_cols(engine, Y_use) %||% integer(0)),
     .structural_keep_words(engine)))
+  # Weights of step 3 alone (inverse propensity weights, R/causal_class.R):
+  # fit_ml() multiplies them into the step-3 contributions, never into the
+  # classification table.
+  fit$step3_weights <- step3_weights
 
   fit <- .apply_structural_steps(fit, X = fit$data, Y = Y_use, n_steps = steps,
                                  correction = correction, max_iter = max_iter,
@@ -310,6 +315,22 @@
 #'   `fit` prints as class `target_class`, so identify it by its item profile
 #'   first. Three-step only (`n_steps = 3`), and not on a multi-group fit. See
 #'   `target_class` in [fit_mixture()].
+#' @param confounders The variables that decide who gets the treatment and
+#'   also push people into a class (a one-sided formula with `data`, a data
+#'   frame, a matrix or a vector; one row per case, no missing values). With
+#'   them, `predictors` is one observed treatment of 2 to 10 groups (a
+#'   numeric 0/1/2 is read as groups), and the question changes from "do the
+#'   treated tend to be in other classes?" to "how would the class shares
+#'   differ had everyone received this treatment rather than the reference
+#'   one?", its average causal effect (Clouth, Pauws, Mols & Vermunt, 2022).
+#'   Each case is weighted by one over its propensity, its probability of the
+#'   treatment it got given the confounders, from a (multinomial) logit of
+#'   the treatment on the confounders; the weights, rescaled to mean 1,
+#'   multiply the ML step 3's contributions only, never the classification
+#'   table, which stays step 1's. Standard errors treat the weights as known
+#'   (the propensity model's own uncertainty is left out, so they run
+#'   slightly narrow). Three-step ML only, on a model from [fit_mixture()]
+#'   without sampling weights, groups or `target_class`.
 #' @param ... Currently unused.
 #' @param steps Old name of `n_steps`; still accepted.
 #'
@@ -405,12 +426,25 @@
 
 #' @return A `mixture_model` with the class-membership regression attached.
 #'   Use [summary()] for odds ratios and omnibus tests; [coef()],
-#'   [confint()], and [wald_omnibus_test()] also apply.
+#'   [confint()], and [wald_omnibus_test()] also apply. With `confounders`,
+#'   `$treatment_effect` holds the effect: `$proportions`, each class's share
+#'   had everyone had each treatment level; `$ate`, their differences from
+#'   the reference level with delta-method standard errors; and the
+#'   diagnostics it must be read with: `$overlap`, the range of each level's
+#'   propensity within each treatment group (a group that can hardly receive
+#'   a level makes the effect an extrapolation), `$balance`, each
+#'   confounder's standardized difference between the treatment groups
+#'   before and after weighting, and `$weights` with `$weight_summary`.
 #'
 #' @references
 #' Arch, D. A. N., & Nylund-Gibson, K. (2026). Unmodeled DIF in latent class
 #' analysis: Consequences for class enumeration. \emph{Methods in Psychology},
 #' \emph{14}, 100243. \doi{10.1016/j.metip.2026.100243}
+#'
+#' Clouth, F. J., Pauws, S., Mols, F., & Vermunt, J. K. (2022). A new
+#' three-step method for using inverse propensity weighting with latent class
+#' analysis. \emph{Advances in Data Analysis and Classification}, \emph{16},
+#' 351–371. \doi{10.1007/s11634-021-00456-5}
 #'
 #' Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
 #' three-step approaches. \emph{Political Analysis}, \emph{18}(4), 450–469.
@@ -476,7 +510,8 @@ add_covariates <- function(fit, predictors,
                            assignment = c("proportional", "modal"),
                            max_iter = 1000, data = NULL,
                            missing_predictors = c("listwise", "mean", "fiml"),
-                           target_class = NULL, ..., steps = NULL) {
+                           target_class = NULL, confounders = NULL, ...,
+                           steps = NULL) {
   corr_set        <- !missing(correction)
   correction      <- match.arg(correction)
   steps           <- .check_steps(.arg_alias(n_steps, steps, !missing(n_steps),
@@ -484,6 +519,7 @@ add_covariates <- function(fit, predictors,
   se              <- match.arg(se)
   se              <- .route_design_se(se, .fit_has_design(fit))
   assignment      <- match.arg(assignment)
+  mp_set          <- !missing(missing_predictors)
   missing_predictors <- match.arg(missing_predictors)
   predictors_expr <- substitute(predictors)
 
@@ -507,6 +543,22 @@ add_covariates <- function(fit, predictors,
     fit$unit_label <- if (inherits(fit$lta, "higher_order")) "Profile" else "Class"
   }
   fit <- .check_stepwise_fit(fit, "add_covariates")
+
+  # A treatment's effect on class membership, adjusted for confounders by
+  # inverse propensity weights (R/causal_class.R).
+  causal_tr <- NULL
+  if (!is.null(confounders)) {
+    .check_class_causal_args(fit, steps, correction, corr_set, target_class,
+                             mp_set)
+    causal_tr <- .class_causal_treatment(predictors, data, fit,
+                                         predictors_expr)
+    causal_C  <- .causal_confounders(confounders, data, fit)
+    causal_ps <- .class_causal_propensities(causal_tr$z, causal_C)
+    predictors <- stats::setNames(data.frame(causal_tr$z),
+                                  causal_tr$name)
+    predictors_expr <- NULL
+    data <- NULL
+  }
 
   # A binomial (target vs the rest) class regression (R/covariate.R). The
   # class number is `fit`'s own, so there is nothing to anchor.
@@ -543,7 +595,10 @@ add_covariates <- function(fit, predictors,
   out <- .add_structural(fit, Y_use, "predict_class", correction, se, max_iter,
                          assignment = assignment, steps = steps,
                          missing_predictors = missing_predictors,
-                         covariate_target = tc)
+                         covariate_target = tc,
+                         step3_weights = if (!is.null(causal_tr)) causal_ps$w)
+  if (!is.null(causal_tr))
+    out <- .attach_class_causal(out, causal_tr, causal_ps, causal_C)
   # The call that rebuilds this step from the measurement model, which
   # report_methods() prints after the measurement model's own call.
   out$step3_call <- match.call()

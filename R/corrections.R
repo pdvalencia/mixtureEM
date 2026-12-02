@@ -364,6 +364,10 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   w_clean <- model_state$sample_weights[keep]
   s_keep  <- model_state$struct_keep
   w_s     <- if (is.null(s_keep)) w_clean else w_clean * s_keep
+  # Step 3's own weights (inverse propensity weights, R/causal_class.R) weigh
+  # the step-3 contributions only; the table below is built from `w_clean`.
+  if (!is.null(model_state$step3_weights))
+    w_s <- w_s * model_state$step3_weights[keep]
 
   # Keep the sub-model's survey design row-aligned with the retained cases so
   # that variance code running inside m_step (e.g. the covariate M-step) sees
@@ -420,6 +424,31 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     Y_clean <- Y_clean[rep1, , drop = FALSE]
     A1      <- A1[rep1, , drop = FALSE]
     w_s     <- as.vector(rowsum(w_s, grp, reorder = TRUE))
+  }
+
+  # A lone class regression whose predictors take few distinct values (a
+  # treatment, a grouping variable, a handful of dummies): its step-3
+  # log-likelihood, sum_i w_i sum_s A1[i, s] log Z(z_i)[s], reads the cases
+  # only through each pattern's total weight and weighted mean assigned-class
+  # row, so EM, the Newton finish and the curvature run on one row per pattern
+  # with no approximation. The cases come back (`cfull`) for the written-back
+  # posteriors, which depend on each case's own row, and for the variance,
+  # whose meat is the cases'. Not with zero weights (listwise-deleted cases)
+  # or a survey design, whose strata and clusters m_step() reads row by row.
+  cfull <- NULL
+  if (is.null(grp) && inherits(model_state$sm, "covariate") &&
+      !inherits(model_state$sm, "nested") && all(w_s > 0) &&
+      !isTRUE(model_state$sm$has_survey_design) &&
+      !isTRUE(model_state$has_survey_design)) {
+    key <- do.call(paste, c(as.data.frame(Y_clean), sep = "\r"))
+    cg  <- match(key, unique(key))
+    if (max(cg) <= nrow(Y_clean) / 2) {
+      cfull   <- list(Y = Y_clean, A1 = A1, w = w_s)
+      wp      <- as.vector(rowsum(w_s, cg, reorder = FALSE))
+      A1      <- rowsum(A1 * w_s, cg, reorder = FALSE) / wp
+      Y_clean <- Y_clean[!duplicated(cg), , drop = FALSE]
+      w_s     <- wp
+    }
   }
 
   # Initialise structural model.
@@ -679,6 +708,11 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   if (!is.null(grp)) {
     Y_clean <- full$Y; A1 <- full$A1; w_s <- full$w
     W <- W[grp, , drop = FALSE]; ll_case <- ll_case[grp]
+  }
+  if (!is.null(cfull)) {
+    Y_clean <- cfull$Y; A1 <- cfull$A1; w_s <- cfull$w
+    e <- step3_e(model_state$sm)
+    W <- e$W; ll_case <- e$ll_case; current_ll <- e$current_ll
   }
 
   if (max_iter > 0 && cont_out)
