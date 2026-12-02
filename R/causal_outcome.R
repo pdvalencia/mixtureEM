@@ -196,24 +196,70 @@
     A <- crossprod(R, R * w)
     b <- drop(solve(A, crossprod(R, w * yy)))
     res <- w * (yy - drop(R %*% b))
+    converged <- TRUE
   } else {
+    # The confounders often take few distinct values, so the propensity terms
+    # can nearly reproduce every (pattern, class) cell, and a cell whose
+    # outcome is all 0 or all 1 sends its logit to infinity (separation):
+    # the log-likelihood settles while the coefficients run off. One
+    # pseudo-case per class, half a 1 and half a 0 spread over the sample
+    # (`a` per stacked row), keeps every probability inside (0, 1). Against
+    # hundreds of cases per class it moves a well-posed fit in the third or
+    # fourth decimal. It enters the estimate and the bread, not the meat.
+    # BCH weights can be negative, and where classes overlap a class's
+    # corrected share of 1s can leave the unit interval. The logit then has
+    # no maximum at all (no prior this small bounds it), so say so and point
+    # to the linear-probability reading Le et al. use for exactly this.
+    sh <- colSums(W * y) / colSums(W)
+    if (any(sh <= 0 | sh >= 1)) {
+      k <- which(sh <= 0 | sh >= 1)[1L]
+      stop(sprintf(paste0("In class %d the corrected share of the outcome's ",
+                          "second value is %.3f, outside 0-1 (BCH weights do ",
+                          "this when classes overlap), so the logit has no ",
+                          "estimate. Use outcome_type = \"continuous\" (a ",
+                          "linear probability model)."), k, sh[k]),
+           call. = FALSE)
+    }
+    a  <- 1 / (2 * n)
+    pll <- function(b) {
+      e <- drop(R %*% b)
+      sum(w * (yy * e - log1p(exp(e)))) +
+        a * sum(e - 2 * log1p(exp(e)))
+    }
     b <- c(stats::qlogis(pmin(pmax(colSums(W * y) / colSums(W), 1e-4), 1 - 1e-4)),
            rep(0, ncol(Xc)))
-    for (it in seq_len(100L)) {
+    cur <- pll(b)
+    for (it in seq_len(200L)) {
       p <- stats::plogis(drop(R %*% b))
-      g <- crossprod(R, w * (yy - p))
-      A <- crossprod(R, R * (w * p * (1 - p)))
-      step <- drop(solve(A, g))
-      b <- b + step
-      if (max(abs(step)) < 1e-10) break
+      g <- crossprod(R, w * (yy - p) + a * (1 - 2 * p))
+      A <- crossprod(R, R * ((w + 2 * a) * p * (1 - p)))
+      step <- drop(tryCatch(solve(A, g), error = function(e) pinv(A) %*% g))
+      # Step-halving: BCH weights can be negative, so the objective need not
+      # be concave and a full Newton step need not go uphill.
+      h <- 1
+      repeat {
+        nb <- b + h * step; nv <- pll(nb)
+        if (is.finite(nv) && nv >= cur - 1e-10 * abs(cur) || h < 1e-8) break
+        h <- h / 2
+      }
+      b <- nb; done <- abs(nv - cur) < 1e-12 * max(1, abs(cur)) &&
+        max(abs(h * step)) < 1e-8
+      cur <- nv
+      if (done) break
     }
+    converged <- done
     p <- stats::plogis(drop(R %*% b))
-    A <- crossprod(R, R * (w * p * (1 - p)))
+    A <- crossprod(R, R * ((w + 2 * a) * p * (1 - p)))
     res <- w * (yy - p)
   }
   # Scores summed within a case across its K stacked rows.
   S <- rowsum(R * res, rep(seq_len(n), K), reorder = TRUE)
-  Ai <- solve(A)
+  Ai <- tryCatch(solve(A), error = function(e) NULL)
+  if (is.null(Ai) || !converged)
+    stop(paste0("The outcome model with the propensity terms has no stable ",
+                "estimate here (its fit did not settle). Try ",
+                "causal = \"bray\", or outcome_type = \"continuous\"."),
+         call. = FALSE)
   V  <- Ai %*% crossprod(S) %*% Ai
   # Class marginal means: average over the sample of the prediction at class t.
   lin <- drop(Xc %*% b[-seq_len(K)])
@@ -375,6 +421,8 @@ print.causal_outcome <- function(x, digits = 3, ...) {
                               min(x$overlap$min)))
   if (!is.null(x$weight_summary) && max(abs(x$weight_summary)) > 20)
     flags <- c(flags, sprintf("weights reach %.0f", max(abs(x$weight_summary))))
+  if (x$binary && any(x$means < 0 | x$means > 1))
+    flags <- c(flags, "a class's probability falls outside 0-1 (BCH)")
   bal <- if (x$method == "ps_covariate") NULL else x$balance$after
   if (length(bal) && max(abs(bal)) > 0.1)
     flags <- c(flags, sprintf("a confounder stays %.2f SD apart", max(abs(bal))))

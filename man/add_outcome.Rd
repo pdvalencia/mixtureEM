@@ -240,7 +240,12 @@ weight for class t (Lê et al., 2025), whose intervals are much wider and
 which can fail when a class is small. The weights multiply the BCH
 weights after the classification error is corrected, never the
 classification table itself. The outcome is continuous or binary (the
-effect on the probability of its second value). Standard errors are the
+effect on the probability of its second value). For a binary outcome
+\code{"ps_covariate"} fits a logit with one pseudo-case per class (half of
+each value) so that sparse cells cannot push a probability to 0 or 1;
+where a class's BCH-corrected share of the second value leaves 0-1 it
+stops and points to \code{outcome_type = "continuous"}, the linear
+probability model. Standard errors are the
 case-clustered sandwich with the BCH and propensity weights treated as
 known, so they leave out step 1's and the propensity model's own
 uncertainty and run slightly narrow. Not yet available with

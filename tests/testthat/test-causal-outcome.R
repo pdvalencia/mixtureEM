@@ -69,6 +69,15 @@ local({
     expect_true(all(rb$means > 0 & rb$means < 1))
   })
 
+  test_that("a binary outcome whose corrected class share leaves 0-1 is refused", {
+    # Negative BCH weight on a case with outcome 0 lifts class 2's share of
+    # 1s above one; the logit has no maximum there.
+    y <- c(1, 1, 1, 0, 0, 0)
+    W <- cbind(c(1, 1, 1, 1, 1, 1), c(1, 1, 1, -0.5, 0, 0))
+    P <- cbind(rep(.5, 6), rep(.5, 6))
+    expect_error(.causal_ps_covariate(W, y, P, TRUE), "outside 0-1")
+  })
+
   test_that("a missing outcome keeps the case in the classification table", {
     d2 <- s$d; d2$z[1:30] <- NA
     r <- add_outcome(fit, ~ z, data = d2, confounders = ~ C1, causal = "bray")

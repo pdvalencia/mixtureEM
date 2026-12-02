@@ -15,7 +15,11 @@
   and class, whose intervals are wide and which can fail with a small class
   (both Lê, Clouth & Vermunt, 2025). The weights enter after the BCH
   correction, never the classification table. The outcome is continuous or
-  binary. There is no default method yet: one will be chosen by simulation.
+  binary; for a binary outcome `"ps_covariate"` fits a logit kept off 0 and
+  1 by one pseudo-case per class, and where BCH pushes a class's share of
+  the outcome outside 0-1 it says so and points to `outcome_type =
+  "continuous"`. There is no default method yet: one will be chosen by
+  simulation.
 * The result carries the effects with case-clustered sandwich standard
   errors (the weights treated as known, so slightly narrow), the
   counterfactual class means, and the two diagnostics the estimate must be
