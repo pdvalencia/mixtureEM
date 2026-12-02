@@ -461,6 +461,15 @@
 #'   default) or `"constant"` across occasions.
 #' @param residual_equal Logical. Hold the residual variances equal across
 #'   classes (the conventional default).
+#'
+#'   Under the default priors (`bayes_constants`, see [fit_mixture()]) the
+#'   residual variances of a single outcome carry the variance prior: each
+#'   class gains `variances / K` pseudo-cases spread evenly over the
+#'   occasions, at the pooled variance of every observed score (the penalty
+#'   of Chen, Tan and Zhang, 2008, as on [fit_mixture()]'s continuous items).
+#'   It keeps a residual variance from collapsing onto a class's few cases;
+#'   the growth factors' variances carry none. With
+#'   `bayes_constants = list(variances = 0)` the fit is plain ML.
 #' @param residual_covariances Residual covariances to estimate: `NULL` (the
 #'   default) for none; `"occasion"` for every
 #'   pair of outcomes measured at the same occasion; a pair of data columns,
@@ -835,6 +844,10 @@ fit_gmm <- function(indicators,
     psi_fixed               = psi_fixed,
     theta_pairs             = pairs,
     theta_cov_equal         = covariances_equal,
+    # The residual variance prior of one outcome (`residual_equal` above):
+    # each class's variances / K pseudo-cases spread over the Tn occasions.
+    theta_prior_resid       = J == 1L && is.null(pairs),
+    prior_scale             = 1 / Tn,
     ...
   )
 

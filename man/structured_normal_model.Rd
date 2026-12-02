@@ -17,6 +17,7 @@ structured_normal_model(
   theta_pairs = NULL,
   theta_cov_equal = NULL,
   theta_prior = FALSE,
+  theta_prior_resid = FALSE,
   ties = NULL,
   prior_s2 = NULL,
   prior_scale = 1,
@@ -70,7 +71,12 @@ apart from it by \code{\link[=fit_mixture]{fit_mixture()}}'s \code{covariances_e
 \item{theta_prior}{Logical. Put the variance prior on the residual
 covariance matrix (see Details of \code{\link[=fit_mixture]{fit_mixture()}}'s
 \code{residual_covariances}). Set by \code{fit_mixture()} for a latent profile model
-with residual covariances; the growth models leave it off.}
+with residual covariances.}
+
+\item{theta_prior_resid}{Logical. Put the variance prior on the residual
+variances alone, centred on the pooled variance of every observed score
+(the growth models' prior; set by \code{\link[=fit_gmm]{fit_gmm()}} for one outcome, with
+\code{prior_scale} one over the number of occasions).}
 
 \item{ties, prior_s2, prior_scale}{Set by \code{fit_mixture()} for a
 multiple-group latent profile model with residual covariances, fitted on

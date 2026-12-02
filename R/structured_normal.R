@@ -102,7 +102,11 @@
 #' @param theta_prior Logical. Put the variance prior on the residual
 #'   covariance matrix (see Details of [`fit_mixture()`]'s
 #'   `residual_covariances`). Set by `fit_mixture()` for a latent profile model
-#'   with residual covariances; the growth models leave it off.
+#'   with residual covariances.
+#' @param theta_prior_resid Logical. Put the variance prior on the residual
+#'   variances alone, centred on the pooled variance of every observed score
+#'   (the growth models' prior; set by [`fit_gmm()`] for one outcome, with
+#'   `prior_scale` one over the number of occasions).
 #' @param factor_spec Set by `fit_mixture()` for a factor mixture
 #'   (its `factors` argument): `lambda_free`, an indicators-by-factors logical
 #'   matrix of the loadings estimated (the design's factor columns hold the
@@ -131,6 +135,7 @@ structured_normal_model <- function(n_components, design,
                                     psi_fixed = NULL, theta_pairs = NULL,
                                     theta_cov_equal = NULL,
                                     theta_prior = FALSE,
+                                    theta_prior_resid = FALSE,
                                     ties = NULL, prior_s2 = NULL,
                                     prior_scale = 1,
                                     factor_spec = NULL,
@@ -199,8 +204,12 @@ structured_normal_model <- function(n_components, design,
     theta_cov_equal        = if (is.null(theta_cov_equal))
       isTRUE(residual_equal) else isTRUE(theta_cov_equal),
     # The latent profile model's variance prior, carried to the residual
-    # covariance matrix (.sn_theta_prior()); the growth models have none.
-    theta_prior            = isTRUE(theta_prior),
+    # covariance matrix (.sn_theta_prior()). A growth model's
+    # (`theta_prior_resid`, set by fit_gmm()) sits on its residual variances
+    # alone, centred on the pooled variance of every observed record
+    # (.sn_prior_centre()): the random effects' variances carry none.
+    theta_prior            = isTRUE(theta_prior) || isTRUE(theta_prior_resid),
+    theta_prior_resid      = isTRUE(theta_prior_resid),
 
     # The covariate matrix lives in the emission state rather than being passed
     # to each method, because the E-step contract hands an emission nothing but
@@ -347,8 +356,8 @@ structured_normal_model <- function(n_components, design,
     # the covariance prior's curvature added (.sn_theta_prior_gh()). The
     # generic finish rebuilt an n x p score matrix at every point and was 92%
     # of a 30,000-case Type 4 fit (RECORDS.md, "0.8-A23 slice 1").
-    else if (isTRUE(theta_prior) && !length(r_cols) &&
-             is.null(growth_covariates))
+    else if (isTRUE(theta_prior) && !isTRUE(theta_prior_resid) &&
+             !length(r_cols) && is.null(growth_covariates))
       list(analytic = TRUE, after = 1L, hessians = 500L, refresh = TRUE,
            radius = 4)
     # And so does a growth model with free residual covariances (several
@@ -373,7 +382,7 @@ structured_normal_model <- function(n_components, design,
   # estimates as running every start through (and as handing starts to the
   # finish after 50 iterations), the 30,000-case Type 4 fit 3x faster
   # (RECORDS.md, "0.8-A23 slice 1").
-  if (isTRUE(theta_prior) && !length(r_cols))
+  if (isTRUE(theta_prior) && !isTRUE(theta_prior_resid) && !length(r_cols))
     state$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L)  # A multiple-group profile model fitted as one emission on the group-padded
   # data (.lpa_cov_group_setup(), R/lpa_covariances.R): the covariance prior
   # centred on every group's data (`prior_s2`) at 1 / G of its strength
@@ -493,8 +502,22 @@ structured_normal_model <- function(n_components, design,
   if (!(a > 0)) return(NULL)
   list(c = a / ms$n_components * (ms$theta_prior_scale %||% 1),
        s2 = ms$theta_prior_s2 %||% ms$prior_marginals$s2 %||%
-         .marginal_var(X, weights))
+         .sn_prior_centre(ms, X, weights))
 }
+
+# The centre the variance prior is put at when nothing fixes it from outside:
+# each item's own variance for a profile model; for a growth model's residual
+# variances (`theta_prior_resid`) the pooled variance of every observed record,
+# the one variance of the outcome in long format.
+.sn_prior_centre <- function(ms, X, weights = NULL)
+  if (isTRUE(ms$theta_prior_resid)) .pooled_var(X, weights) else
+    .marginal_var(X, weights)
+
+# The matrix the variance prior is priced on: the class's whole covariance for
+# a profile model, its residual part alone for a growth model.
+.sn_prior_sigma <- function(ms, k)
+  if (isTRUE(ms$theta_prior_resid)) .sn_theta_matrix(ms, k) else
+    .sn_sigma(ms, k)
 
 # Its log-prior kernel at the state's parameters (no normalising constant).
 .sn_theta_log_prior <- function(ms, s2) {
@@ -505,7 +528,7 @@ structured_normal_model <- function(n_components, design,
   K <- ms$n_components
   val <- 0
   for (k in seq_len(K)) {
-    S  <- .sn_sigma(ms, k)
+    S  <- .sn_prior_sigma(ms, k)
     ch <- tryCatch(chol(S), error = function(e) NULL)
     if (is.null(ch)) return(-Inf)
     val <- val - 0.5 * (a / K) *
@@ -542,7 +565,9 @@ structured_normal_model <- function(n_components, design,
   lo <- .qn_sn_layout(ms); pr <- ms$theta_pairs
   one_col <- length(lo$th$cols) == 1L
   for (k in seq_len(K)) {
-    Sig <- .sn_sigma(ms, k)
+    # Only residual coordinates are walked below, so pricing the residual
+    # matrix instead of Sigma is all a growth model's prior changes.
+    Sig <- .sn_prior_sigma(ms, k)
     ch  <- tryCatch(chol(Sig), error = function(e) NULL)
     if (is.null(ch)) return(NULL)
     Si <- chol2inv(ch)
@@ -1213,7 +1238,10 @@ structured_normal_model <- function(n_components, design,
     })
   })
   }
-  if (!is.null(prior))
+  # A growth model's prior (`theta_prior_resid`) is priced on Theta alone,
+  # below; a profile model's is one more cross-product on Sigma.
+  resid_prior <- !is.null(prior) && isTRUE(model_state$theta_prior_resid)
+  if (!is.null(prior) && !resid_prior)
     for (k in live)
       SS[[k]] <- c(SS[[k]], list(list(cols = seq_len(Tn), n = prior$c,
                                       S = diag(prior$c * prior$s2, Tn))))
@@ -1278,11 +1306,14 @@ structured_normal_model <- function(n_components, design,
     list(psi = psi, theta = matrix(th, K, Tn),
          theta_cov = if (npr) matrix(cv, K, npr))
   }
+  # The residual prior's pseudo-cases per evaluated class: under a shared
+  # Sigma class 1's slot carries every live class's.
+  pc <- if (resid_prior) prior$c * (if (shared) length(live) else 1) else 0
   # Value and the derivative of Q in each class's Sigma, in one pass.
   evalQ <- function(v, want_grad) {
     b <- build(v)
     if (!nat && any(b$theta < .sn_theta_floor)) return(NULL)
-    out <- 0; H <- vector("list", K)
+    out <- 0; H <- vector("list", K); HT <- vector("list", K)
     for (k in qk) {
       Sig <- Lr %*% b$psi[[k]] %*% t(Lr) +
         .sn_theta_matrix(model_state, k, b$theta[k, ], b$theta_cov[k, ])
@@ -1300,9 +1331,15 @@ structured_normal_model <- function(n_components, design,
           Hk[s$cols, s$cols] <- Hk[s$cols, s$cols] +
             0.5 * (Si %*% s$S %*% Si - s$n * Si)
       }
+      if (resid_prior) {
+        thk <- b$theta[k, ]
+        out <- out + 0.5 * pc * sum(log(thk) + prior$s2 / thk)
+        if (want_grad)
+          HT[[k]] <- 0.5 * pc * (prior$s2 / thk^2 - 1 / thk)
+      }
       H[[k]] <- Hk
     }
-    list(value = out, H = H, b = b)
+    list(value = out, H = H, HT = HT, b = b)
   }
   negQ <- function(v) {
     e <- evalQ(v, FALSE)
@@ -1318,7 +1355,8 @@ structured_normal_model <- function(n_components, design,
       ip <- pid(k)
       for (j in which(!is.na(ip))) g[ip[j]] <- g[ip[j]] + gp[j]
       it <- npsi + tid(k)
-      gt <- diag(e$H[[k]]) * (if (nat) 1 else e$b$theta[k, ])
+      gt <- (diag(e$H[[k]]) + (e$HT[[k]] %||% 0)) *
+        (if (nat) 1 else e$b$theta[k, ])
       g <- .sn_add_at(g, it, gt)
       if (npr) g <- .sn_add_at(g, cid(k), 2 * e$H[[k]][pr])
     }

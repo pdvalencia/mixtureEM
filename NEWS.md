@@ -62,6 +62,21 @@
   model. Estimates and posteriors are unchanged to 1e-12, standard errors
   to 1e-8; at n = 20,000 the step 3 takes about a sixth of the time.
 
+## Growth models: a prior on the residual variances
+
+* A Gaussian growth model of one outcome (`fit_gmm()`, and `fit_lcga(family
+  = "gaussian")`, which fits through it) now carries the variance prior its
+  default `bayes_constants` promise, on its residual variances: each class
+  gains `variances / K` pseudo-cases spread evenly over the occasions, at the
+  pooled variance of every observed score. Until now the growth models had
+  none, so `fit_lcga()` and `fit_mixture_regression()` gave two answers to
+  the same model under the defaults. The growth factors' variances carry no
+  prior. **Default-prior estimates of these models move slightly** (on
+  simulated sets of 500 cases by up to about 1e-3, the log-likelihood by
+  under 1e-3); with `bayes_constants = list(variances = 0)` the fit is plain
+  ML and unchanged. Several outcomes, residual covariances and binary
+  outcomes are unchanged.
+
 ## Profiles of profiles: higher-order latent class analysis
 
 * `fit_higher_order()` fits types within each of several dimensions and,

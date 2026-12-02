@@ -479,7 +479,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     lcga              = ,
     binary_growth     = .lcga_marginal(X, wt),
     structured_normal = if (isTRUE(mm$theta_prior))
-      list(s2 = .marginal_var(X, wt)) else list(),
+      list(s2 = .sn_prior_centre(mm, X, wt)) else list(),
     cat_assoc = list(centre = .ca_prior_centre(mm, X, wt)),
     located   = .loc_prior_centre(mm, X, wt),
     NULL)
@@ -694,9 +694,8 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
     if (fam == "binary_growth") val <- val + .bg_var_log_prior(mm)
   } else if (fam == "structured_normal") {
     # A latent profile model with residual covariances carries the variance
-    # prior on its covariance matrix (.sn_theta_prior()); the growth models
-    # carry none, and their objective is the likelihood plus the class-weight
-    # term .em_log_prior() adds.
+    # prior on its covariance matrix (.sn_theta_prior()); a growth model of
+    # one outcome on its residual variances alone (`theta_prior_resid`).
     val <- val + .sn_theta_log_prior(mm, marginals$s2)
   } else if (fam == "cat_assoc") {
     # Linked categorical items (R/categorical_associations.R): the Dirichlet

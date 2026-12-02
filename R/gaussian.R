@@ -205,6 +205,21 @@ init_params.gaussian_diag <- function(model_state, X, resp, random_state = NULL,
     .one_hot_memo("marginal_var", X, weights, NULL, build)
 }
 
+# The variance of every observed cell of `X` pooled, about their one mean,
+# over the weighted count (n divisor), repeated for each column: the centre of
+# a growth model's residual variance prior (.sn_prior_centre()), which is the
+# variance of the outcome's long-format records.
+.pooled_var <- function(X, weights = NULL) {
+  X  <- as.matrix(X)
+  w  <- if (is.null(weights)) rep(1, nrow(X)) else weights
+  ok <- !is.na(X)
+  W  <- matrix(w, nrow(X), ncol(X))[ok]
+  x  <- X[ok]
+  sw <- sum(W)
+  v  <- if (sw > 0) sum(W * (x - sum(W * x) / sw)^2) / sw else NA_real_
+  rep(if (is.finite(v) && v > 0) v else 1, ncol(X))
+}
+
 #' @exportS3Method
 m_step.gaussian_diag <- function(model_state, X, resp, weights = NULL,
                                  prior_scale = 1, ...) {

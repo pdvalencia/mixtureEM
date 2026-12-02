@@ -114,7 +114,16 @@ constrained enough to be estimable.}
 default) or \code{"constant"} across occasions.}
 
 \item{residual_equal}{Logical. Hold the residual variances equal across
-classes (the conventional default).}
+classes (the conventional default).
+
+Under the default priors (\code{bayes_constants}, see \code{\link[=fit_mixture]{fit_mixture()}}) the
+residual variances of a single outcome carry the variance prior: each
+class gains \code{variances / K} pseudo-cases spread evenly over the
+occasions, at the pooled variance of every observed score (the penalty
+of Chen, Tan and Zhang, 2008, as on \code{\link[=fit_mixture]{fit_mixture()}}'s continuous items).
+It keeps a residual variance from collapsing onto a class's few cases;
+the growth factors' variances carry none. With
+\code{bayes_constants = list(variances = 0)} the fit is plain ML.}
 
 \item{residual_covariances}{Residual covariances to estimate: \code{NULL} (the
 default) for none; \code{"occasion"} for every
