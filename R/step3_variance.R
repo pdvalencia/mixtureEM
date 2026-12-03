@@ -1150,8 +1150,10 @@ NULL
   # posteriors and the classification table move with theta1, and so does the
   # assignment under proportional assignment. A modal assignment is held where
   # step 2 put it (`resp1` is then the one-hot A1): only the table built from
-  # it moves, which is the function `fit_ml()` actually maximised.
-  modal <- identical(assignment, "modal") && !is.null(Cn)
+  # it moves, which is the function `fit_ml()` actually maximised. Without a
+  # table (`correction = "none"`) nothing then moves, and the step-1 term is
+  # zero: the assigned classes are data to the uncorrected step 3.
+  modal <- identical(assignment, "modal")
 
   # Cases that share a response pattern and a design row (and, under modal
   # assignment, an assigned class) are interchangeable here: step 1's E-step

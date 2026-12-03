@@ -524,3 +524,13 @@ test_that("a collapsed outcome variance is flagged and warned about", {
   expect_length(.step3_collapsed_classes(sm, y, w), 0L)
   expect_silent(.warn_step3_collapsed(sm, y, w))
 })
+
+test_that("a column name given to add_outcome() as a string points to the formula", {
+  set.seed(5)
+  d <- data.frame(matrix(rbinom(300 * 4, 1, 0.5), 300, 4), y = rnorm(300))
+  fit <- suppressWarnings(suppressMessages(
+    fit_mixture(d[, 1:4], n_classes = 2, measurement = "binary",
+                random_state = 1, n_init = 2, n_cores = 1)))
+  expect_error(add_outcome(fit, outcome = "y", data = d), "outcome = ~ y",
+               fixed = TRUE)
+})

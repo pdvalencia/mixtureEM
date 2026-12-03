@@ -1,5 +1,20 @@
 # mixtureEM (development version)
 
+## The uncorrected step 3 honours modal assignment and sampling weights
+
+* `add_covariates()` and `add_outcome()` with `correction = "none"` ignored
+  `assignment = "modal"`: the structural model was always fitted to the
+  step-1 posterior probabilities, so the classify-analyze approach ran as
+  proportional assignment. It is now fitted to each case's modal class.
+  **Estimates and standard errors under `correction = "none", assignment =
+  "modal"` change**; under proportional assignment they do not.
+* The same uncorrected step 3 dropped the sampling weights whenever no case
+  was left out for a missing predictor, and used them when one was, so one
+  missing value could move every estimate. Every case is now weighted by its
+  sampling weight. **Weighted fits under `correction = "none"` change.**
+* `add_outcome(outcome = "y", data = d)` failed with "`outcome` has 1 rows".
+  It now says to name a column of `data` with a formula, `outcome = ~ y`.
+
 ## A categorical outcome's standard errors follow `se` under the ML step 3
 
 * `add_outcome(correction = "ML")` with a categorical outcome ignored `se`:

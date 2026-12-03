@@ -151,26 +151,29 @@
       model_state <- fit_bch(model_state, X, Y, assignment = assignment,
                              max_iter = max_iter, se = se)
     } else {
-      # correction = "none": plain 2-step update on the structural model.
-      # The measurement model is already frozen at this point; the SM is fit on
-      # the posterior responsibilities from step 1 without any bias correction.
+      # correction = "none": the uncorrected third step. The measurement model
+      # is frozen; the structural model is fitted to the assigned classes with
+      # no bias correction -- the step-1 posteriors under proportional
+      # assignment, the one-hot modal class under modal assignment (the
+      # classify-analyze approach) -- each case weighted by its sampling
+      # weight, and by zero when a missing predictor drops it.
       resp   <- exp(model_state$log_resp)
-      w_all  <- model_state$sample_weights
+      A3     <- if (identical(assignment, "modal")) get_modal_resp(resp) else resp
+      w_all  <- model_state$sample_weights %||% rep(1, nrow(resp))
       s_keep <- model_state$struct_keep
+      w3     <- if (is.null(s_keep)) w_all else w_all * s_keep
       if (.fiml_active(model_state, Y)) {
         Yc <- complete_covariates(as.matrix(Y))
-        model_state$sm <- m_step(init_params(model_state$sm, Yc, resp), Yc,
-                                 resp, weights = w_all)
-        return(.fiml_step3(model_state, X, Y, resp, NULL, w_all, se,
+        model_state$sm <- m_step(init_params(model_state$sm, Yc, A3), Yc,
+                                 A3, weights = w_all)
+        return(.fiml_step3(model_state, X, Y, A3, NULL, w_all, se,
                            assignment, w_all, resp))
       }
-      model_state$sm <- init_params(model_state$sm, Y, resp)
-      model_state$sm <- if (is.null(s_keep)) m_step(model_state$sm, Y, resp)
-                        else m_step(model_state$sm, Y, resp,
-                                    weights = w_all * s_keep)
+      model_state$sm <- init_params(model_state$sm, Y, A3)
+      model_state$sm <- m_step(model_state$sm, Y, A3, weights = w3)
       model_state <- .attach_step3_covariate_vcov(
-        model_state, X, Y, resp, NULL,
-        if (is.null(s_keep)) w_all else w_all * s_keep, se = se, w1 = w_all)
+        model_state, X, Y, A3, NULL, w3, se = se, assignment = assignment,
+        w1 = w_all)
     }
   }
 

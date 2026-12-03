@@ -212,3 +212,55 @@ test_that("the ML step 3 of a lone outcome is finished to the maximum EM crawls 
     expect_equal(a$metrics$ll, b$metrics$ll, tolerance = 1e-8)
   }
 })
+
+# ------------------------------------------------------------------------------
+# Part 3 - the uncorrected third step (correction = "none")
+# ------------------------------------------------------------------------------
+#
+# Uncorrected, the third step is a weighted regression of the assigned classes
+# on the predictors: the posteriors under proportional assignment, the modal
+# class under modal assignment (classify-analyze), each case weighted by its
+# sampling weight. With two classes and no latent prior that is a binomial glm,
+# which is the oracle here. Both properties were once lost on this path: the
+# modal rule fell back to the posteriors, and the sampling weights were dropped
+# unless a missing predictor happened to remove a case.
+
+.b_class2 <- function(f) {
+  B <- f$sm$parameters$beta
+  B[2, ] - B[1, ]
+}
+
+test_that("the uncorrected step 3 honours modal assignment", {
+  d   <- .sim_assignment_data(n = 400, seed = 7)
+  fit <- suppressMessages(suppressWarnings(
+    fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                random_state = 1, n_init = 5, n_cores = 1,
+                bayes_constants = list(latent = 0))))
+  modal <- max.col(exp(fit$log_resp), ties.method = "first")
+  st <- suppressMessages(add_covariates(fit, predictors = d$covs$age,
+                                        correction = "none",
+                                        assignment = "modal", se = "robust"))
+  ref <- coef(glm(I(modal == 2) ~ d$covs$age, family = binomial))
+  expect_lt(max(abs(.b_class2(st) - ref)), 1e-4)
+  pr <- suppressMessages(add_covariates(fit, predictors = d$covs$age,
+                                        correction = "none", se = "robust"))
+  expect_gt(max(abs(.b_class2(st) - .b_class2(pr))), 1e-3)
+})
+
+test_that("the uncorrected step 3 weights every case by its sampling weight", {
+  d   <- .sim_assignment_data(n = 400, seed = 8)
+  set.seed(3)
+  w   <- round(rlnorm(400, 0, 0.7), 3)
+  fit <- suppressMessages(suppressWarnings(
+    fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                random_state = 1, n_init = 5, n_cores = 1, weights = w,
+                bayes_constants = list(latent = 0))))
+  r  <- exp(fit$log_resp)
+  st <- suppressMessages(add_covariates(fit, predictors = d$covs$age,
+                                        correction = "none", se = "robust"))
+  long <- data.frame(y = rep(c(0, 1), each = 400), age = rep(d$covs$age, 2),
+                     w = c(w * r[, 1], w * r[, 2]))
+  ref <- coef(suppressWarnings(glm(y ~ age, family = binomial, data = long,
+                                   weights = w)))
+  expect_lt(max(abs(.b_class2(st) - ref)), 1e-4)
+})

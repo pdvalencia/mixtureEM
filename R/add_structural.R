@@ -1116,6 +1116,13 @@ add_outcome <- function(fit, outcome, covariates = NULL,
 
   # A character `outcome` is a categorical outcome, not a column name — hence
   # the formula-only test here, where `predictors` and `covariates` take either.
+  # One string that names a column of `data` is a column name meant, though,
+  # and without this it fails later as an outcome one case long.
+  if (!is.null(data) && is.character(outcome) && length(outcome) == 1L &&
+      outcome %in% names(data))
+    stop(sprintf(paste0("`outcome` is the string \"%s\". To take the column ",
+                        "from `data`, write it as a formula: `outcome = ~ %s`."),
+                 outcome, outcome), call. = FALSE)
   if (!is.null(data) && inherits(outcome, "formula")) {
     outcome <- .columns_from_data(outcome, data, "outcome")
     if (ncol(outcome) != 1L && is.null(predictors) && is.null(mediators))

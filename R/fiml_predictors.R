@@ -571,7 +571,7 @@
         if (is.null(th1) || !length(th1)) {
           .warn_step1_unavailable(model_state$mm)
         } else {
-          modal <- identical(assignment, "modal") && !is.null(Cn)
+          modal <- identical(assignment, "modal") && !two_step
           h1 <- .step1_fd_step * pmax(1, abs(th1))
           s3_of <- function(v) {
             ms <- .step1_unpack(model_state, v)
