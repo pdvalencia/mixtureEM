@@ -996,7 +996,9 @@ classification_diagnostics.default <- function(object, n_boot = 0,
   if (!is.null(sep)) {
     cat("\nClass separation: Mahalanobis distance between class means,",
         "\nagainst the pooled within-class variance\n")
-    print(round(sep, 3))
+    shown <- round(sep, 3)
+    attr(shown, "min") <- NULL
+    print(shown)
     cat(sprintf("Smallest distance between two classes: %.3f\n",
                 attr(sep, "min")))
   }
@@ -1618,6 +1620,14 @@ class_assignments.default <- function(object,
        p = if (is.na(W)) NA_real_ else pchisq(W, n_ctr, lower.tail = FALSE))
 }
 
+# The estimator behind a categorical outcome's standard errors, when step 3
+# recorded one (the ML-corrected step 3 does, following `se`).
+.cat_se_method <- function(sub) {
+  m <- sub$parameters[["V_method"]]
+  if (!is.null(m)) cat(sprintf("Standard errors: %s\n", m))
+  invisible(NULL)
+}
+
 # Predicted outcome probabilities for one class in a distal_pooled model,
 # evaluated at covariates = 0 (i.e., the class intercept only).
 .pred_probs_pooled <- function(beta_mat, K, D_cov, k) {
@@ -1664,7 +1674,10 @@ class_assignments.default <- function(object,
 #'   on those probabilities (delta method). It is kept in
 #'   \code{$outcome$omnibus}; the same hypothesis tested on the log-odds
 #'   scale, which gives a different value in finite samples, is in
-#'   \code{$outcome$omnibus_logit}.
+#'   \code{$outcome$omnibus_logit}. With covariates of the outcome a class's
+#'   probabilities depend on the covariate values, so the omnibus is on the
+#'   log-odds scale; the printed line names the scale either way, and the
+#'   two lines are not comparable with each other.
 #'
 #' @examples
 #' set.seed(1)
@@ -1863,6 +1876,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 
   if (!is.null(cat_sub) && !is.null(cat_sub$parameters$beta_pooled)) {
     cat("\nCATEGORICAL DISTAL OUTCOME (CLASS PROBABILITIES)\n")
+    .cat_se_method(cat_sub)
     cat("---------------------------------------------------------\n")
 
     beta_mat  <- cat_sub$parameters$beta_pooled
@@ -1883,9 +1897,11 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
                                          K_distal, D_cov, ref_class)
       omni <- .wald_omnibus_probs(beta_mat, cat_sub$parameters$hessian,
                                   K_distal, ref_class)
+      # The scale is named: with covariates the test below is on the
+      # log-odds, and the two forms are different numbers.
       if (!is.na(omni$stat)) {
         cat(sprintf(
-          "\nOmnibus test (class differences): Wald chi^2(%d) = %.2f, %s\n",
+          "\nOmnibus test (class differences, probability scale): Wald chi^2(%d) = %.2f, %s\n",
           omni$df, omni$stat, .fmt_p_text(omni$p)))
       }
 
@@ -1952,6 +1968,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 
   if (!is.null(pooled_sub) && !is.null(pooled_sub$parameters$beta_pooled)) {
     cat("\nCATEGORICAL DISTAL OUTCOME (POOLED SLOPES)\n")
+    .cat_se_method(pooled_sub)
     cat("---------------------------------------------------------\n")
 
     beta_mat  <- pooled_sub$parameters$beta_pooled
@@ -1967,9 +1984,12 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
       # --- Omnibus test ---
       omni <- .wald_omnibus_pooled(beta_mat, pooled_sub$parameters$hessian,
                                    K_distal, D_cov, ref_class)
+      # On the log-odds: with covariates a class's probability depends on
+      # where they are held, so only the logit differences are one quantity.
       if (!is.na(omni$stat)) {
         cat(sprintf(
-          "\nOmnibus test (class differences): Wald chi^2(%d) = %.2f, %s\n",
+          "\nOmnibus test (class differences, log-odds scale%s): Wald chi^2(%d) = %.2f, %s\n",
+          if (D_cov > 0) ", adjusted for the covariates" else "",
           omni$df, omni$stat, .fmt_p_text(omni$p)))
       }
 
@@ -2384,7 +2404,10 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
     }
 
     int_rows <- list()
-    cat("\n  Latent Class (Intercepts):\n")
+    # With covariates an intercept is the class's mean where every covariate
+    # is zero, which can sit far from the data (an age of zero).
+    cat(sprintf("\n  Latent Class (Intercepts%s):\n",
+                if (D_cov > 0) ", covariates held at zero" else ""))
     cat("                 Estimate   [95% CI]        P-Value\n")
     for (k in seq_len(K_distal)) {
       est   <- theta[k]

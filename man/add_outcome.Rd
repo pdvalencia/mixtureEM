@@ -130,8 +130,10 @@ R-squared below about .70) and a few hundred cases, the corrected BCH
 standard errors tend to run wide, by up to about 20\% in simulation,
 where the sandwich alone runs narrow by about as much; the excess
 shrinks as the sample grows. Under ML a distal outcome fitted without
-\code{predictors} treats step 1's estimates as known, so with poorly
-separated classes its intervals are somewhat too narrow.}
+\code{predictors}, continuous or categorical, gets the inverse observed
+information of step 3 under \code{"hessian"}, its sandwich under \code{"robust"},
+and the sandwich plus the same step-1 term under \code{"corrected"};
+\code{summary()} names the estimator used.}
 
 \item{assignment}{How step 1's posteriors are turned into the assigned-class
 variable whose classification error the correction inverts.

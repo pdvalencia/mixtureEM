@@ -813,12 +813,40 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     pooled <- inherits(model_state$sm, "distal_pooled")
     nm  <- if (pooled) "beta_pooled" else "betas"
     dm  <- dim(model_state$sm$parameters[[nm]])
+    put <- function(sm, th) { sm$parameters[[nm]] <- array(th, dm); sm }
+    # Step 1's share under `se = "corrected"`: the step-3 score summed over
+    # the cases (one row each, the collapse above undone), at the step-3
+    # estimates, for an assignment `A` and table `Cv` that step 1's moved
+    # estimates produce. The class pieces do not involve step 1, so they are
+    # computed once.
+    step1 <- if (identical(se, "corrected")) function(B_inv) {
+      K  <- length(pi_k_clean)
+      pk <- pmax(pi_k_clean, 1e-12)
+      d  <- .step3_cat_derivs(
+        put(model_state$sm, as.vector(model_state$sm$parameters[[nm]])),
+        Y_clean, log(pk[-K] / pk[K]))
+      total <- function(A, Cv) {
+        st <- .step3_cat_shares(d, A, Cv)
+        colSums(w_s * Reduce(`+`, lapply(seq_len(K), function(k)
+          st$Q[, k] * d$G[[k]])))
+      }
+      .nested_step1_term(model_state, X_clean, A1, w_clean, assignment,
+                         B_inv, total)
+    }
     V <- .step3_cat_vcov(
       model_state$sm, v3$Y, v3$A1, C_row_norm, v3$w, pi_k_clean,
-      as.vector(model_state$sm$parameters[[nm]]),
-      function(sm, th) { sm$parameters[[nm]] <- array(th, dm); sm },
-      if (is.null(grp)) meat_fn else function(S) meat_fn(S[grp, , drop = FALSE]))
+      as.vector(model_state$sm$parameters[[nm]]), put,
+      if (is.null(grp)) meat_fn else function(S) meat_fn(S[grp, , drop = FALSE]),
+      se = se, step1 = step1)
+    method <- attr(V, "method")
+    if (is.na(method)) {
+      .warn_step1_unavailable(model_state$mm,
+                              reported = "the step-3 sandwich")
+      method <- "Sandwich (step 3)"
+    }
+    attr(V, "method") <- NULL
     model_state$sm <- .store_categorical_vcov(model_state$sm, V)
+    model_state$sm$parameters$V_method <- method
   }
 
   # The written-back posteriors are W itself, not a fresh recombination.
@@ -1134,14 +1162,40 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
 # multinomial logit's (.step3_cat_derivs()). They replace central differences
 # of the likelihood over every parameter pair, which cost 2p(p + 1) passes over
 # the data and agree with these to the differences' own error.
-.step3_cat_vcov <- function(sm, Y, A1, Cn, w, pk, theta0, put, meat) {
+#
+# `se` picks the estimator as for a continuous outcome
+# (.attach_step3_distal_vcov()): "hessian" the inverse observed information,
+# "robust" the sandwich, "corrected" the sandwich plus step 1's share, which
+# `step1(B_inv)` returns (.nested_step1_term()) or NULL when the measurement
+# model cannot carry it. The block comes back with its label in
+# attr(, "method").
+.step3_cat_vcov <- function(sm, Y, A1, Cn, w, pk, theta0, put, meat,
+                            se = "robust", step1 = NULL) {
   K   <- length(pk)
   pk  <- pmax(pk, 1e-12)
   ia  <- seq_len(K - 1L)
   inf <- .step3_cat_info(put(sm, theta0), Y, A1, Cn, w, log(pk[-K] / pk[K]))
   B_inv <- .pinv_scaled(-inf$H)
-  V <- B_inv %*% meat(inf$S) %*% B_inv
-  V[-ia, -ia, drop = FALSE]
+  if (identical(se, "hessian")) {
+    V <- B_inv
+    method <- "Observed information (step 3)"
+  } else {
+    V <- B_inv %*% meat(inf$S) %*% B_inv
+    method <- "Sandwich (step 3)"
+  }
+  if (identical(se, "corrected") && !is.null(step1)) {
+    corr <- step1(B_inv)
+    if (!is.null(corr)) {
+      V <- V + corr$V
+      method <- sprintf(
+        "Bakk-Oberski-Vermunt corrected (robust step 3, %s step 1)%s",
+        corr$method, if (isTRUE(corr$fallback))
+          "; step-1 Hessian was not positive definite" else "")
+    } else method <- NA_character_
+  }
+  out <- V[-ia, -ia, drop = FALSE]
+  attr(out, "method") <- method
+  out
 }
 
 # The case scores S (n x p, unweighted) and the weighted Hessian H of the

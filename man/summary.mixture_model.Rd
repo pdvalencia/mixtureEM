@@ -29,7 +29,10 @@ asks whether the classes' outcome probabilities are equal, and is formed
 on those probabilities (delta method). It is kept in
 \code{$outcome$omnibus}; the same hypothesis tested on the log-odds
 scale, which gives a different value in finite samples, is in
-\code{$outcome$omnibus_logit}.
+\code{$outcome$omnibus_logit}. With covariates of the outcome a class's
+probabilities depend on the covariate values, so the omnibus is on the
+log-odds scale; the printed line names the scale either way, and the
+two lines are not comparable with each other.
 }
 \description{
 Prints a detailed summary of the structural model parameters. Depending on

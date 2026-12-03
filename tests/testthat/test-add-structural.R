@@ -394,6 +394,49 @@ test_that("ML step 3 for a categorical outcome estimates the class sizes", {
   expect_gt(max(abs(pk - tabulate(a, K) / length(a))), 1e-3)
 })
 
+test_that("a categorical outcome's ML step-3 standard errors follow `se`", {
+  # The three estimators of a continuous outcome: the inverse information,
+  # the sandwich, and the sandwich plus step 1's share, which only widens.
+  # With and without covariates of the outcome; the estimates never move.
+  d    <- .sim_step3_data()
+  fit0 <- suppressMessages(suppressWarnings(
+    fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                n_init = 5, random_state = 9)))
+  for (cv in list(NULL, d$covs["age"])) {
+    fs <- lapply(c(hessian = "hessian", robust = "robust", corrected = "corrected"),
+                 function(s) suppressMessages(suppressWarnings(
+                   add_outcome(fit0, d$grp, covariates = cv,
+                               outcome_type = "categorical", correction = "ML",
+                               se = s))))
+    v <- lapply(fs, function(f) diag(.pinv_scaled(-f$sm$parameters$hessian)))
+    expect_equal(fs$hessian$sm$parameters$beta_pooled,
+                 fs$corrected$sm$parameters$beta_pooled)
+    expect_gt(max(abs(v$hessian / v$robust - 1)), 1e-3)
+    expect_true(all(v$corrected >= v$robust - 1e-12))
+    expect_gt(max(v$corrected / v$robust - 1), 1e-6)
+    expect_match(fs$hessian$sm$parameters$V_method, "Observed information")
+    expect_match(fs$robust$sm$parameters$V_method, "Sandwich")
+    expect_match(fs$corrected$sm$parameters$V_method, "Bakk-Oberski-Vermunt")
+    out <- capture.output(summary(fs$corrected))
+    expect_true(any(grepl("Standard errors: Bakk-Oberski-Vermunt", out)))
+    # The omnibus names its scale, which differs with and without covariates.
+    expect_true(any(grepl(if (is.null(cv)) "probability scale" else
+                            "log-odds scale, adjusted for the covariates",
+                          out, fixed = TRUE)))
+  }
+})
+
+test_that("the class-separation table prints without its internal attribute", {
+  set.seed(3)
+  y <- rbind(matrix(rnorm(300), 100), matrix(rnorm(300, 3), 100))
+  fit <- suppressMessages(suppressWarnings(
+    fit_mixture(y, n_classes = 2, measurement = "continuous", n_init = 3,
+                random_state = 1)))
+  out <- capture.output(classification_diagnostics(fit))
+  expect_true(any(grepl("Smallest distance between two classes", out)))
+  expect_false(any(grepl("attr(", out, fixed = TRUE)))
+})
+
 test_that("a continuous outcome without covariates shares one variance by default", {
   d    <- .sim_step3_data()
   fit0 <- suppressMessages(suppressWarnings(

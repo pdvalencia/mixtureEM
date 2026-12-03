@@ -1,5 +1,31 @@
 # mixtureEM (development version)
 
+## A categorical outcome's standard errors follow `se` under the ML step 3
+
+* `add_outcome(correction = "ML")` with a categorical outcome ignored `se`:
+  whatever was asked for, it reported the step-3 sandwich, the estimator
+  `se = "robust"` names. `se = "hessian"` now gives the inverse observed
+  information, and `se = "corrected"`, the default, gives the sandwich
+  plus the uncertainty carried over from step 1's estimates through the
+  classification table (Bakk, Oberski & Vermunt, 2014), as a continuous
+  outcome already did. **Default standard errors grow**, little where the
+  classes are well separated (under 1% on a four-class profile model at a
+  relative entropy of .89), and the printed omnibus test and intervals move
+  with them. Estimates and `se = "robust"` do not change. `summary()` now
+  names the estimator above a categorical outcome's table, as it does for
+  class predictors.
+* A categorical outcome's omnibus line in `summary()` now names its scale:
+  "probability scale" without covariates, "log-odds scale" with them. The
+  two are different statistics for the same hypothesis, and the unadjusted
+  and adjusted lines could be read as comparable when they are not. The
+  log-odds form of the unadjusted test stays in `$outcome$omnibus_logit`.
+  No number changes.
+* With covariates of a continuous outcome, `summary()` labels the class
+  intercepts as the means at covariates held at zero, as it already did for
+  a categorical outcome's predicted probabilities.
+* `classification_diagnostics()` no longer prints the class-separation
+  matrix's internal `attr(,"min")` beneath it.
+
 ## The causal effect of class membership on an outcome
 
 * `add_outcome(fit, outcome, confounders = ~ ..., causal = ...)` answers

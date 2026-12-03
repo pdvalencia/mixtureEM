@@ -1831,7 +1831,9 @@ against the pooled within-status variance, by occasion
       cat(sprintf("
 --- %s ---
 ", names(sep)[t]))
-      print(round(sep[[t]], 3))
+      shown <- round(sep[[t]], 3)
+      attr(shown, "min") <- NULL
+      print(shown)
     }
     cat(sprintf("Smallest distance between two statuses: %.3f
 ",
