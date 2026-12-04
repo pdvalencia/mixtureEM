@@ -761,7 +761,7 @@ log_likelihood.mixreg <- function(model_state, X, ...) {
          0L)
 
 #' @exportS3Method
-n_parameters.mixreg <- function(model_state) {
+n_parameters.mixreg <- function(model_state, ...) {
   K <- model_state$n_components
   sum(vapply(model_state$spec$out, function(s)
     K * length(s$bnames) + length(s$gnames) + .mr_n_extra(s, K), numeric(1)))

@@ -770,7 +770,8 @@ m_step.located <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   g  <- drop(mm$parameters$class_scores)
   rule <- strrep("=", 57)
   cat(rule, "\n", "        MEASUREMENT MODEL: LOCATED CLASSES\n", rule, "\n", sep = "")
-  cat(sprintf("Class scores (fixed): %s\n",
+  cat(sprintf("Class scores (%s): %s\n",
+              if (isTRUE(mm$loc_estimate)) "ends fixed, middle estimated" else "fixed",
               paste(sprintf("%d = %s", seq_len(K), format(round(g, 3))), collapse = ", ")))
   ct <- .loc_coef_table(mm)
   lab <- ifelse(is.na(ct$category), ct$item, sprintf("%s [%d]", ct$item, ct$category))
@@ -835,10 +836,12 @@ m_step.located <- function(model_state, X, resp, weights = NULL, alpha = NULL,
 #' @return An object of class `types_or_continuum`: a list with the two fits,
 #'   the comparison table (`table`), the test (`lr`, `df`, `p_value`) and a
 #'   one-line `verdict`.
+#' @seealso `vignette("types_or_continuum")` for three worked examples and
+#'   how to read the printout.
 #' @references
 #' McCutcheon, A. L. (2002). Basic concepts and procedures in single- and
 #' multiple-group latent class analysis. In J. A. Hagenaars & A. L. McCutcheon
-#' (Eds.), *Applied Latent Class Analysis* (pp. 56-85). Cambridge University
+#' (Eds.), *Applied Latent Class Analysis* (pp. 56-88). Cambridge University
 #' Press.
 #'
 #' Lindsay, B., Clogg, C. C., & Grego, J. (1991). Semiparametric estimation in
@@ -869,9 +872,17 @@ types_or_continuum <- function(fit, located = NULL, class_scores = NULL, ...) {
            "`fit_mixture(located = TRUE)` and pass it as `located`.", call. = FALSE)
     cl$located <- TRUE
     cl$class_scores <- class_scores
+    # The number of classes is known; writing it in lets a fit made inside a
+    # function (n_classes = k, k long gone) be refitted.
+    for (nm in c("n_classes", "n_components"))
+      if (!is.null(cl[[nm]])) cl[[nm]] <- fit$n_components
     extra <- list(...)
     for (nm in names(extra)) cl[[nm]] <- extra[[nm]]
-    located <- eval(cl, parent.frame())
+    located <- tryCatch(eval(cl, parent.frame()), error = function(e)
+      stop("Could not refit `fit` from its call (", conditionMessage(e),
+           "), usually because it was fitted inside a function. Fit the ",
+           "located model with `fit_mixture(located = TRUE)` and pass it as ",
+           "`located`.", call. = FALSE))
   }
   if (!.is_located(located$mm))
     stop("`located` must be fitted with `located = TRUE`.", call. = FALSE)

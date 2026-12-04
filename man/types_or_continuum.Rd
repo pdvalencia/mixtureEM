@@ -53,11 +53,15 @@ types_or_continuum(fit)
 \references{
 McCutcheon, A. L. (2002). Basic concepts and procedures in single- and
 multiple-group latent class analysis. In J. A. Hagenaars & A. L. McCutcheon
-(Eds.), \emph{Applied Latent Class Analysis} (pp. 56-85). Cambridge University
+(Eds.), \emph{Applied Latent Class Analysis} (pp. 56-88). Cambridge University
 Press.
 
 Lindsay, B., Clogg, C. C., & Grego, J. (1991). Semiparametric estimation in
 the Rasch model and related exponential response models, including a simple
 latent class model for item analysis. \emph{Journal of the American Statistical
 Association}, 86, 96-107.
+}
+\seealso{
+\code{vignette("types_or_continuum")} for three worked examples and
+how to read the printout.
 }

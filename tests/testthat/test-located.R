@@ -141,8 +141,24 @@ test_that("classes are numbered by score, and estimated scores stay inside the e
   g <- e$mm$parameters$class_scores[, 1]
   expect_equal(g[c(1, 3)], c(-1, 1))
   expect_true(g[2] > -1 && g[2] < 1)
+  expect_output(measurement_summary(e), "ends fixed, middle estimated")
+  expect_output(measurement_summary(b), "Class scores \\(fixed\\)")
   expect_equal(e$metrics$n_params, b$metrics$n_params + 1)
   expect_gte(e$metrics$ll, b$metrics$ll - 1e-6)
   expect_error(fit_mixture(X, n_classes = 2, measurement = "binary", located = TRUE,
                            class_scores = "estimated"), "nothing to estimate")
+})
+
+test_that("types_or_continuum() refits a model fitted inside a function", {
+  X <- loc_bin(seed = 7)
+  by_k <- function(k, dat) fit_mixture(dat, n_classes = k, measurement = "binary",
+                                       bayes_constants = plain, n_init = 3,
+                                       random_state = 1, n_cores = 1, verbose = FALSE)
+  # n_classes = k and dat are gone once by_k() returns; the class count is
+  # written in, and the data, still out of reach, get a message that says
+  # what to do.
+  expect_error(types_or_continuum(by_k(3, X)), "pass it as `located`")
+  dat <- X
+  tc <- types_or_continuum(by_k(3, dat))
+  expect_equal(tc$located$n_components, 3)
 })

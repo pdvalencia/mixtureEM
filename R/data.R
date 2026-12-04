@@ -382,3 +382,266 @@
 #'                    random_state = 1, n_cores = 1)
 #' }
 "abortion_attitudes"
+
+#' Role conflict: Stouffer and Toby's four dilemmas, in three versions
+#'
+#' Four situations in which loyalty to a friend conflicts with a wider
+#' social obligation, put to Harvard and Radcliffe students in 1950
+#' (Stouffer & Toby, 1951). In each, the answer is either
+#' *particularistic* (side with the friend) or *universalistic* (honour the
+#' general obligation). Three independent groups of 216 students answered
+#' the same four situations in different forms: Ego faces the dilemma, a
+#' stranger called Smith faces it, or Ego's close friend faces it. The Ego
+#' table is the classic small example of restricted latent class models
+#' (Goodman, 1975, 2002; McCutcheon, 2002): classes that always answer the
+#' same way, items that behave identically, an item that never errs.
+#'
+#' @format A data frame with 648 rows (students; 216 per version) and 5
+#'   columns:
+#' \describe{
+#'   \item{A}{A friend riding in Ego's car when Ego hit a pedestrian is
+#'     asked to testify that Ego was not speeding. 1 = particularistic, 0 =
+#'     universalistic.}
+#'   \item{B, C}{A friend who is a drama critic is asked to go easy on a
+#'     play Ego has invested in; a friend who is an insurance doctor is
+#'     asked to shade doubts in Ego's favour. Coded as `A`. (The two are
+#'     named in this order by McCutcheon, 2002, and in the reverse order by
+#'     Goodman, 2002; nothing below depends on which is which.)}
+#'   \item{D}{A friend on a company's board is asked to pass on secret
+#'     information that would save Ego's savings. Coded as `A`.}
+#'   \item{version}{Factor, the form the group answered: `"ego"`,
+#'     `"smith"`, `"friend"`.}
+#' }
+#' There are no missing values. The four items run from the situation in
+#' which a particularistic answer is least common (`A`) to the one in which
+#' it is most common (`D`).
+#'
+#' @section Published fits:
+#' Rebuilt from the published counts, the Ego table reproduces the printed
+#' statistics with the priors switched off: two classes give \eqn{L^2} =
+#' \eqn{X^2} = 2.72 on 6 df (Goodman, 2002, Table 5a), and the restricted
+#' models in `vignette("confirmatory_lca")` give Goodman's (2002) Table 5b
+#' and McCutcheon's (2002) Table 5 to the printed decimals.
+#'
+#' @source Stouffer, S. A., & Toby, J. (1951). Role conflict and
+#'   personality. \emph{American Journal of Sociology}, \emph{56}(5),
+#'   395-406. \doi{10.1086/220785}. Counts as printed by Dayton & Macready
+#'   (2002), Table 1. See `data-raw/stouffer_toby.R`.
+#'
+#' @references Dayton, C. M., & Macready, G. B. (2002). Use of categorical
+#'   and continuous covariates in latent class analysis. In J. A. Hagenaars
+#'   & A. L. McCutcheon (Eds.), \emph{Applied Latent Class Analysis} (pp.
+#'   213-233). Cambridge University Press.
+#'
+#'   Goodman, L. A. (1975). A new model for scaling response patterns: An
+#'   application of the quasi-independence concept. \emph{Journal of the
+#'   American Statistical Association}, \emph{70}(352), 755-768.
+#'   \doi{10.1080/01621459.1975.10480299}
+#'
+#'   Goodman, L. A. (2002). Latent class analysis: The empirical study of
+#'   latent types, latent variables, and latent structures. In J. A.
+#'   Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied Latent Class
+#'   Analysis} (pp. 3-55). Cambridge University Press.
+#'
+#'   McCutcheon, A. L. (2002). Basic concepts and procedures in single- and
+#'   multiple-group latent class analysis. In J. A. Hagenaars & A. L.
+#'   McCutcheon (Eds.), \emph{Applied Latent Class Analysis} (pp. 56-88).
+#'   Cambridge University Press.
+#'
+#' @examples
+#' data(stouffer_toby)
+#' ego <- stouffer_toby[stouffer_toby$version == "ego", c("A", "B", "C", "D")]
+#' \donttest{
+#' fit <- fit_mixture(ego, n_classes = 2, measurement = "binary",
+#'                    bayes_constants = list(categorical = 0, latent = 0),
+#'                    random_state = 1, n_cores = 1)
+#' absolute_fit(fit)
+#' }
+"stouffer_toby"
+
+#' General life satisfaction in five waves of the German Socio-Economic Panel
+#'
+#' Whether 5,147 respondents of the German Socio-Economic Panel (SOEP) were
+#' satisfied with their life in general, at five yearly waves (waves 3 to
+#' 7), as analysed by Langeheine and van de Pol (2002). The answer was
+#' dichotomised into satisfied and unsatisfied. One question asked five
+#' times is a small table (32 response patterns) with a lot of people in
+#' it, and it is the book example of how much apparent change over time is
+#' measurement error or random answering.
+#'
+#' @format A data frame with 5,147 rows (respondents; 2,426 men and 2,721
+#'   women) and 6 columns:
+#' \describe{
+#'   \item{satisfied_1}{Satisfied with life in general at the first of the
+#'     five waves (SOEP wave 3). 1 = satisfied, 0 = unsatisfied.}
+#'   \item{satisfied_2}{As `satisfied_1`, second wave.}
+#'   \item{satisfied_3}{As `satisfied_1`, third wave.}
+#'   \item{satisfied_4}{As `satisfied_1`, fourth wave.}
+#'   \item{satisfied_5}{As `satisfied_1`, fifth wave (SOEP wave 7).}
+#'   \item{sex}{Factor, `"male"` or `"female"`.}
+#' }
+#' There are no missing values. The printed table codes 1 = unsatisfied, 2
+#' = satisfied; it is recoded here so that every column counts a
+#' "satisfied".
+#'
+#' @section Published fits:
+#' Rebuilt from the published counts, the table reproduces the printed
+#' two-class latent class model with the same answer probabilities at every
+#' wave: \eqn{L^2} = 414.1 on 28 df (Langeheine & van de Pol, 2002, Table
+#' 3), with the priors switched off. `vignette("confirmatory_lca")` writes
+#' that model and adds a random-responder class to it.
+#'
+#' @source Langeheine & van de Pol (2002), Table 1 (observed frequencies by
+#'   sex), from the German Socio-Economic Panel. See
+#'   `data-raw/life_satisfaction.R`.
+#'
+#' @references Langeheine, R., & van de Pol, F. (2002). Latent Markov
+#'   chains. In J. A. Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied
+#'   Latent Class Analysis} (pp. 304-341). Cambridge University Press.
+#'
+#' @examples
+#' data(life_satisfaction)
+#' colMeans(life_satisfaction[1:5])
+"life_satisfaction"
+
+#' Four reasons for a legal abortion: General Social Survey 1982
+#'
+#' Whether 1,659 respondents to the 1982 General Social Survey thought a
+#' woman should be able to obtain a legal abortion in four situations, as
+#' analysed by McCutcheon (2002). Two latent classes do not fit these
+#' answers, and the table is the book example for classes ordered along one
+#' dimension ([fit_mixture()] with `located = TRUE`, and
+#' [types_or_continuum()]).
+#'
+#' @format A data frame with 1,659 rows (respondents) and 4 columns, each
+#'   coded 1 = yes, 0 = no:
+#' \describe{
+#'   \item{single}{If she is not married and does not want to marry the man
+#'     (ABSINGLE).}
+#'   \item{poor}{If the family has a very low income and cannot afford any
+#'     more children (ABPOOR).}
+#'   \item{any}{If the woman wants it for any reason (ABANY).}
+#'   \item{no_more}{If she is married and does not want any more children
+#'     (ABNOMORE).}
+#' }
+#' Respondents who did not answer all four items are left out. There are no
+#' missing values.
+#'
+#' @section Published fits:
+#' Two classes give \eqn{L^2} = 182.13 on 6 df (McCutcheon, 2002, Table 8),
+#' with the priors switched off.
+#'
+#' @source NORC at the University of Chicago. General Social Survey, 1982,
+#'   \url{https://gss.norc.org/}. Rebuilt from the single-year public file
+#'   by `data-raw/abortion_1982.R`.
+#'
+#' @references McCutcheon, A. L. (2002). Basic concepts and procedures in
+#'   single- and multiple-group latent class analysis. In J. A. Hagenaars &
+#'   A. L. McCutcheon (Eds.), \emph{Applied Latent Class Analysis} (pp.
+#'   56-88). Cambridge University Press.
+#'
+#' @examples
+#' data(abortion_1982)
+#' colMeans(abortion_1982)
+"abortion_1982"
+
+#' Graded back pain: five symptoms in a German population survey
+#'
+#' Five yes/no indicators of back-pain severity reported by 527 respondents
+#' (aged 25 to 74, with a current episode of back pain) in a mail survey in
+#' Luebeck, Germany (Michel et al., 1997), as analysed by Formann and
+#' Kohlmann (2002). The question they asked is the one
+#' [types_or_continuum()] answers: are the latent classes kinds of patient,
+#' or grades of one underlying severity?
+#'
+#' @format A data frame with 527 rows (respondents) and 5 columns, each
+#'   coded 1 = yes, 0 = no:
+#' \describe{
+#'   \item{intensity}{Pain intensity is high.}
+#'   \item{disability}{Pain-related disability in daily activities.}
+#'   \item{chronic}{The current episode has lasted more than three months.}
+#'   \item{back_regions}{Pain in back-related regions (neck, shoulder, hip).}
+#'   \item{other_regions}{Pain in other regions of the body (head, face,
+#'     arms, ...).}
+#' }
+#' There are no missing values.
+#'
+#' @section Published fits:
+#' Rebuilt from the published counts, the table reproduces the printed
+#' statistics with the priors switched off: one, two and three classes give
+#' \eqn{L^2} = 199.18, 36.48 and 14.78 and \eqn{X^2} = 256.41, 32.42 and
+#' 13.14; three located classes with the middle score estimated give
+#' \eqn{L^2} = 26.94, \eqn{X^2} = 22.37 on 18 df, and with one common slope
+#' 45.12 and 40.71 on 22 df (Formann & Kohlmann, 2002, Table 4).
+#'
+#' @source Formann & Kohlmann (2002), Table 3, from the Luebeck back-pain
+#'   survey. See `data-raw/back_pain.R`.
+#'
+#' @references Formann, A. K., & Kohlmann, T. (2002). Three-parameter linear
+#'   logistic latent class analysis. In J. A. Hagenaars & A. L. McCutcheon
+#'   (Eds.), \emph{Applied Latent Class Analysis} (pp. 183-212). Cambridge
+#'   University Press.
+#'
+#'   Michel, A., Kohlmann, T., & Raspe, H. (1997). The association between
+#'   clinical findings on physical examination and self-reported severity in
+#'   back pain: Results of a population-based study. \emph{Spine},
+#'   \emph{22}(3), 296-303.
+#'
+#' @examples
+#' data(back_pain)
+#' colMeans(back_pain)
+"back_pain"
+
+#' Political orientations: five indices from the Political Action Study
+#'
+#' Five indices of political orientation for 1,437 respondents of the
+#' United States sample (1974) of the Political Action Study (Barnes &
+#' Kaase, 1979), as analysed by Hagenaars (2002). Four indices have three
+#' levels and one is yes/no, so the table mixes item types; Hagenaars shows
+#' that it needs two latent variables, involvement with the political
+#' system and tolerance of protest.
+#'
+#' @format A data frame with 1,437 rows (respondents) and 5 columns:
+#' \describe{
+#'   \item{responsiveness}{System responsiveness: agreement with statements
+#'     such as "public officials don't care much what people like me
+#'     think". 1 = low, 2 = medium, 3 = high on the index.}
+#'   \item{ideologue}{Ideological level: 1 = uses left-right ideological
+#'     concepts when describing parties ((near) ideologue), 0 = does not.}
+#'   \item{repression}{Repression potential: approval of police and
+#'     government action against demonstrators. 1 = low, 2 = medium, 3 =
+#'     high.}
+#'   \item{protest}{Protest approval: approval of seven protest actions,
+#'     from signing a petition to occupying buildings. 1 = low, 2 = medium,
+#'     3 = high.}
+#'   \item{participation}{Conventional participation: how often the
+#'     respondent takes part in activities from reading about politics to
+#'     attending a political meeting. 1 = low, 2 = medium, 3 = high.}
+#' }
+#' The few missing scores were assigned to substantive categories in the
+#' source, so there are no missing values.
+#'
+#' @section Published fits:
+#' Rebuilt from the published counts, the table reproduces Hagenaars's
+#' (2002, Table 2) Model 1 with the priors switched off: two associated
+#' latent variables with three classes each, system involvement measured by
+#' `responsiveness`, `ideologue` and `participation`, protest tolerance by
+#' `repression` and `protest`, gives \eqn{L^2} = 146.56 on 126 df
+#' ([fit_joint_classes()], `ideologue` entered as a two-category item).
+#'
+#' @source Hagenaars (2002), Table 1, from the Political Action Study. See
+#'   `data-raw/political_action.R`.
+#'
+#' @references Barnes, S. H., & Kaase, M. (Eds.) (1979). \emph{Political
+#'   Action: Mass Participation in Five Western Democracies}. Sage.
+#'
+#'   Hagenaars, J. A. (2002). Directed loglinear modeling with latent
+#'   variables: Causal models for categorical data with nonsystematic and
+#'   systematic measurement errors. In J. A. Hagenaars & A. L. McCutcheon
+#'   (Eds.), \emph{Applied Latent Class Analysis} (pp. 234-286). Cambridge
+#'   University Press.
+#'
+#' @examples
+#' data(political_action)
+#' lapply(political_action, table)
+"political_action"

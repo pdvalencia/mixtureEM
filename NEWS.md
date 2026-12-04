@@ -1,5 +1,40 @@
 # mixtureEM (development version)
 
+## Confirmatory and located latent class models: two vignettes, five classic tables
+
+* `vignette("confirmatory_lca")` shows how to write a hypothesis about the
+  classes into `fit_mixture(constraints = )`: classes that always answer the
+  same way next to an intrinsically unscalable class (Goodman, 1975), items
+  that work the same way within a class or in every class (parallel
+  indicators), two items that mirror each other within a class (by
+  reversing one item), and a class that answers at random, its
+  probabilities fixed at one half.
+* `vignette("types_or_continuum")` asks whether the classes are kinds of
+  people or points on one dimension, with `fit_mixture(located = TRUE)` and
+  `types_or_continuum()`, on three tables that give the three answers: a
+  continuum, a model only the located form can identify, and types.
+* Every statistic either vignette prints for a published model equals the
+  printed table.
+* Five datasets from Hagenaars and McCutcheon's *Applied Latent Class
+  Analysis* (2002). `stouffer_toby` holds Stouffer and Toby's (1951) four
+  role-conflict dilemmas in their three versions (216 students each).
+  `life_satisfaction` holds life satisfaction in five waves of the German
+  Socio-Economic Panel (5,147 respondents, with sex). `abortion_1982` holds
+  four reasons for a legal abortion from the 1982 General Social Survey
+  (1,659 respondents), rebuilt from the survey file. `back_pain` holds five
+  symptoms of 527 people with back pain. `political_action` holds five
+  indices of political orientation from the 1974 Political Action Study
+  (1,437 respondents), four with three levels and one yes/no. Each help page
+  lists the published fits it reproduces with the priors switched off.
+* `types_or_continuum()` could not refit a model fitted inside a function
+  (`n_classes = k` with `k` gone), and failed with "object 'k' not found".
+  It now writes the number of classes in. When the call still refers to
+  something it cannot find, it says so and asks for the located fit
+  through `located`.
+* `measurement_summary()` of a located fit with `class_scores =
+  "estimated"` labelled the scores "fixed". It now says the ends are fixed
+  and the middle estimated. No number changes.
+
 ## The uncorrected step 3 honours modal assignment and sampling weights
 
 * `add_covariates()` and `add_outcome()` with `correction = "none"` ignored

@@ -2726,7 +2726,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 #' summary(fit_cov)
 #'
 #' @export
-#' @importFrom stats complete.cases cov dnorm dpois optim pchisq plogis pnorm qlogis qnorm rbinom rnorm rpois runif sd var
+#' @importFrom stats coef complete.cases cov dnorm dpois optim pchisq plogis pnorm predict qlogis qnorm rbinom rnorm rpois runif sd var
 #' @importFrom utils setTxtProgressBar txtProgressBar
 fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
                                  measurement = "binary", structural = NULL,
