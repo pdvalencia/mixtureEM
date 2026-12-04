@@ -742,7 +742,7 @@ test_that("residual associations: Hagenaars's house building, symmetric and dire
   none <- fit_joint_classes(x, y, smoothing = 0, bayes_constants = plain,
                             n_init = 5, random_state = 1, n_cores = 1)
   lr <- suppressMessages(lr_test(none, d))
-  expect_equal(lr$statistic, 45.3722 - 1.6717, tolerance = 1e-3, scale = 1)
+  expect_lt(abs(lr$statistic - (45.3722 - 1.6717)), 1e-3)
 })
 
 test_that("residual associations: what fit_joint_classes() refuses", {
