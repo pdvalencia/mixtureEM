@@ -279,7 +279,11 @@ complete and take few distinct values (see
 \code{options(mixtureEM.dif_max_patterns = )}). The item probabilities the
 fit reports are those of a case with these covariates at zero. The slopes
 are reported by \code{\link{dif_effects}}; compare nested fits with
-\code{\link{lr_test}}.}
+\code{\link{lr_test}}. A fit whose \code{predictors} name only these
+covariates also serves as step 1 of a three-step analysis:
+\code{\link{add_covariates}} then corrects with one classification table
+per covariate value (its section "When a predictor also acts on the
+items").}
 
 \item{predictors_items_by_class}{Names of items in \code{predictors_items}
 whose slopes differ by class. Every other named item gets one slope shared

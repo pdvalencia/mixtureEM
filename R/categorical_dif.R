@@ -79,6 +79,18 @@
 
 .is_dif <- function(mm) inherits(mm, c("bernoulli_dif", "ordinal_dif"))
 
+# The same emission on the cases `idx` only (a subset, or one representative
+# row per response-and-covariate pattern): every pattern keeps its number and
+# its table, and lists the new rows that carry it.
+.dif_rows <- function(mm, idx) {
+  d <- mm$dif
+  d$Z    <- d$Z[idx, , drop = FALSE]
+  d$pat  <- d$pat[idx]
+  d$rows <- lapply(seq_len(d$P), function(p) which(d$pat == p))
+  mm$dif <- d
+  mm
+}
+
 # Resolve fit_mixture()'s `predictors_items` (a named list, item -> one-sided
 # formula or column names) and `predictors_items_by_class` (item names) into
 # the `dif` list .dif_emission() takes. Factors are dummy-coded the way

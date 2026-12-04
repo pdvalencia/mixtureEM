@@ -103,6 +103,36 @@
   model. Estimates and posteriors are unchanged to 1e-12, standard errors
   to 1e-8; at n = 20,000 the step 3 takes about a sixth of the time.
 
+## A treatment that also acts on the items
+
+* When a covariate changes how people answer some items beyond what their
+  class implies (`predictors_items` in `fit_mixture()`), how often a member
+  of one class is assigned to another depends on that covariate, and one
+  classification table for everyone biases step 3. Following Vermunt and
+  Magidson (2021) and, for a treatment, Clouth, Pauws and Vermunt (2023),
+  step 1 is now `fit_mixture(..., predictors = ~ z, predictors_items =
+  list(item = ~ z))`, the covariate acting on the items and predicting the
+  classes, and `add_covariates(fit, ~ z, ...)` corrects with one
+  classification table per value of `z`. This works with or without
+  `confounders`, with proportional and modal assignment. The printout and
+  `$treatment_effect$tables` say when the tables are per group. In
+  simulations with 200,000 cases this pairing recovered a treatment's effect
+  on the class shares within .01, while every other pairing of step 1 and
+  table missed by .03 to .40.
+* Under `se = "corrected"` the step-1 uncertainty includes step 1's class
+  regression. The corrected standard errors of any step 3 on a step 1 with
+  direct effects now run on one row per response-and-covariate cell. That
+  changes no number beyond 1e-6 and cuts the time about tenfold at
+  n = 20,000.
+* A step 1 with direct effects but without the covariate predicting the
+  classes is still accepted, with a warning that the effect in step 3 is
+  biased, and is refused with `confounders`. A step 1 with the class
+  regression is accepted by `add_covariates()` alone. It needs the ML
+  three-step, and works neither with `missing_predictors = "fiml"` nor with
+  `target_class`. **Before, such a step 1 was refused, and a step 1 with
+  direct effects alone ran silently with one pooled table; that warning is
+  the only change for existing code.**
+
 ## Growth models: a prior on the residual variances
 
 * A Gaussian growth model of one outcome (`fit_gmm()`, and `fit_lcga(family

@@ -12,8 +12,9 @@
 # model touches the state. The pooled class weights contribute K - 1 free
 # parameters here even when a covariate model will later replace them, because
 # at step 1 they are still estimated.
-.step1_metrics <- function(model_state) {
-  n_params_s1  <- n_parameters(model_state$mm) + (model_state$n_components - 1)
+.step1_metrics <- function(model_state, n_params = NULL) {
+  n_params_s1  <- n_params %||%
+    (n_parameters(model_state$mm) + (model_state$n_components - 1))
   ll_s1        <- sum(model_state$sample_weights * model_state$lower_bound)
   resp_s1      <- exp(model_state$log_resp)
   abs_ent_s1   <- sum(model_state$sample_weights *

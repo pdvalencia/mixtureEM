@@ -107,7 +107,9 @@ multiply the ML step 3's contributions only, never the classification
 table, which stays step 1's. Standard errors treat the weights as known
 (the propensity model's own uncertainty is left out, so they run
 slightly narrow). Three-step ML only, on a model from \code{\link[=fit_mixture]{fit_mixture()}}
-without sampling weights, groups or \code{target_class}.}
+without sampling weights, groups or \code{target_class}. When the treatment
+also changes how people answer some items, see "When a predictor also
+acts on the items" below.}
 
 \item{...}{Currently unused.}
 
@@ -133,6 +135,35 @@ to class membership with the bias-adjusted three-step approach (Vermunt,
 and no risk of landing on a different solution — so this is both faster and
 conceptually cleaner than re-specifying the model with \code{predictors}.
 }
+\section{When a predictor also acts on the items}{
+
+A covariate can change how people answer an item beyond what their class
+implies (differential item functioning; \code{predictors_items} in
+\code{\link[=fit_mixture]{fit_mixture()}}). Then how often a member of one class is assigned to
+another depends on that covariate too, and the correction needs one
+classification table per value of it. Vermunt and Magidson (2021) give the
+three steps: step 1 includes the covariate's direct effects on the items
+\strong{and} its effect on the classes, step 2 assigns from that model's
+posteriors, and step 3 regresses the classes on the covariate with one table
+per value. In code, step 1 is
+\code{fit_mixture(..., predictors = ~ z, predictors_items = list(item3 = ~ z))},
+whose \code{predictors} name only covariates with direct effects, and step 3 is
+\code{add_covariates(fit, ~ z + ...)}, which detects the case and builds the
+tables by itself. Clouth, Pauws and Vermunt (2023) apply it to a treatment
+(\code{confounders}), and the printout then says that each treatment group had
+its own table.
+
+Both halves are needed. Where the covariate acts on the items in step 1 but
+does not predict the classes there, its direct effects take up part of its
+effect on the classes and step 3's estimate is biased whatever table it
+uses: \code{add_covariates()} warns, and refuses with \code{confounders}. In
+simulations under Clouth et al.'s design with 200,000 cases, the two halves
+together recovered the treatment's effect on the class shares within .01,
+while every other combination missed by .03 to .40. Such a step 1 is
+available with the ML three-step only (\code{n_steps = 3}, \code{correction = "ML"}),
+without \code{missing_predictors = "fiml"} or \code{target_class}; under \code{se = "corrected"} the step-1 uncertainty includes its class regression.
+}
+
 \section{Missing predictors}{
 
 Under \code{"listwise"} a case missing a predictor is still part of step 1 and
@@ -246,6 +277,16 @@ Clouth, F. J., Pauws, S., Mols, F., & Vermunt, J. K. (2022). A new
 three-step method for using inverse propensity weighting with latent class
 analysis. \emph{Advances in Data Analysis and Classification}, \emph{16},
 351–371. \doi{10.1007/s11634-021-00456-5}
+
+Clouth, F. J., Pauws, S., & Vermunt, J. K. (2023). Three-step latent class
+analysis with inverse propensity weighting in the presence of differential
+item functioning. \emph{Structural Equation Modeling}, \emph{30}(5),
+737–748. \doi{10.1080/10705511.2022.2161384}
+
+Vermunt, J. K., & Magidson, J. (2021). How to perform three-step latent
+class analysis in the presence of measurement non-invariance or differential
+item functioning. \emph{Structural Equation Modeling}, \emph{28}(3),
+356–364. \doi{10.1080/10705511.2020.1818084}
 
 Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
 three-step approaches. \emph{Political Analysis}, \emph{18}(4), 450–469.

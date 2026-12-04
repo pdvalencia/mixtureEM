@@ -261,8 +261,82 @@ NULL
     # awkward) division by P keeps small class probabilities harmless.
     return(list(P = P, W = resp1, Zk = P, Cn = NULL))
   }
-  Zk <- pmax(P %*% Cn, 1e-300)
-  list(P = P, W = P * ((resp1 / Zk) %*% t(Cn)), Zk = Zk, Cn = Cn)
+  Zk <- pmax(.cn_mult(P, Cn), 1e-300)
+  list(P = P, W = P * .cn_tmult(resp1 / Zk, Cn), Zk = Zk, Cn = Cn)
+}
+
+# ------------------------------------------------------------------------------
+# A classification table per group of cases
+# ------------------------------------------------------------------------------
+#
+# When step 1 lets a covariate act on the items directly (`predictors_items`),
+# how often a case of class t is assigned to class s depends on that
+# covariate's value, so the correction needs one table per value, P(W = s | X =
+# t, Z = z) (Vermunt & Magidson, 2021; Clouth, Pauws & Vermunt, 2023). The
+# table `Cn` is then a list of class "cn_grouped": `tabs`, one row-normalised
+# K x K table per group, and `g`, the group of every row. A plain matrix is the
+# one table every row shares, and every helper below reduces to the matrix
+# product it replaces, so that path is untouched.
+.cn_is_grouped <- function(Cn) inherits(Cn, "cn_grouped")
+
+# The grouped table built from step-1 posteriors `resp`, assigned classes `A`
+# and step-1 weights `w`, as fit_ml() builds the one table, group by group.
+.cn_grouped <- function(resp, A, w, g) {
+  G <- max(g)
+  tabs <- lapply(seq_len(G), function(h) {
+    r <- g == h
+    rw <- resp[r, , drop = FALSE] * w[r]
+    sweep(t(rw) %*% A[r, , drop = FALSE], 1, colSums(rw), "/")
+  })
+  structure(list(tabs = tabs, g = as.integer(g)), class = "cn_grouped")
+}
+
+# P %*% Cn, row by row through each row's own table.
+.cn_mult <- function(P, Cn) {
+  if (!.cn_is_grouped(Cn)) return(P %*% Cn)
+  out <- matrix(0, nrow(P), ncol(Cn$tabs[[1L]]))
+  for (h in seq_along(Cn$tabs)) {
+    r <- which(Cn$g == h)
+    if (length(r)) out[r, ] <- P[r, , drop = FALSE] %*% Cn$tabs[[h]]
+  }
+  out
+}
+
+# R %*% t(Cn), row by row.
+.cn_tmult <- function(R, Cn) {
+  if (!.cn_is_grouped(Cn)) return(R %*% t(Cn))
+  out <- matrix(0, nrow(R), nrow(Cn$tabs[[1L]]))
+  for (h in seq_along(Cn$tabs)) {
+    r <- which(Cn$g == h)
+    if (length(r)) out[r, ] <- R[r, , drop = FALSE] %*% t(Cn$tabs[[h]])
+  }
+  out
+}
+
+# sum_s RZ2[i, s] Cn[j, s] Cn[l, s] for every row i (the Hessian's B term).
+.cn_bjl <- function(RZ2, Cn, j, l) {
+  if (!.cn_is_grouped(Cn)) return(as.vector(RZ2 %*% (Cn[j, ] * Cn[l, ])))
+  out <- numeric(nrow(RZ2))
+  for (h in seq_along(Cn$tabs)) {
+    r <- which(Cn$g == h)
+    if (length(r))
+      out[r] <- RZ2[r, , drop = FALSE] %*% (Cn$tabs[[h]][j, ] * Cn$tabs[[h]][l, ])
+  }
+  out
+}
+
+# The same classes reordered in every table.
+.cn_perm <- function(Cn, perm) {
+  if (!.cn_is_grouped(Cn)) return(Cn[perm, perm, drop = FALSE])
+  Cn$tabs <- lapply(Cn$tabs, function(t) t[perm, perm, drop = FALSE])
+  Cn
+}
+
+# The rows `idx` of a grouped table (a subset or a collapse of the cases).
+.cn_rows <- function(Cn, idx) {
+  if (!.cn_is_grouped(Cn)) return(Cn)
+  Cn$g <- Cn$g[idx]
+  Cn
 }
 
 # The scores and the Hessian below run over the observed rows only. The
@@ -305,7 +379,7 @@ NULL
         coef <- w * (pieces$P[, j] * pieces$P[, l] -
                        if (j == l) pieces$P[, j] else 0)
       } else {
-        Bjl  <- as.vector(RZ2 %*% (pieces$Cn[j, ] * pieces$Cn[l, ]))
+        Bjl  <- .cn_bjl(RZ2, pieces$Cn, j, l)
         coef <- w * ((if (j == l) pieces$W[, j] - pieces$P[, j] else 0) +
                        pieces$P[, j] * pieces$P[, l] * (1 - Bjl))
       }
@@ -378,7 +452,7 @@ NULL
     beta <- beta[pm$perm, , drop = FALSE]
     beta <- sweep(beta, 2, beta[K, ], "-")
     A1   <- A1[, pm$perm, drop = FALSE]
-    Cn   <- Cn[pm$perm, pm$perm, drop = FALSE]
+    Cn   <- .cn_perm(Cn, pm$perm)
     kp   <- pm$kp
   } else kp <- seq_len((K - 1L) * D)
   U  <- unique(if (any(w <= 0)) Zmat[w > 0, , drop = FALSE] else Zmat)
@@ -390,7 +464,7 @@ NULL
   back <- function(b) if (isTRUE(pm$active)) b[pm$perm, , drop = FALSE] else b
   obj <- function(b) {
     P  <- softmax_rows(Zmat %*% t(b))
-    ll <- sum(w * rowSums(A1 * log(pmax(P %*% Cn, 1e-300))))
+    ll <- sum(w * rowSums(A1 * log(pmax(.cn_mult(P, Cn), 1e-300))))
     if (alpha > 0)
       ll <- ll + (alpha / (K * U0)) * sum(log(softmax_rows(U %*% t(b))))
     ll
@@ -663,6 +737,11 @@ NULL
   if (inherits(model_state$mm, "lta_frozen")) return(model_state$mm$par)
   pm <- .step1_pack_mm(model_state$mm)
   if (is.null(pm)) return(NULL)
+  # A step 1 whose classes were regressed on its direct-effect covariates
+  # (.step1_classreg(), R/add_structural.R): that regression's coefficients
+  # stand in for the class-size logits.
+  if (!is.null(model_state$step1_sm))
+    return(c(pm, .step1_pack_sm(model_state$step1_sm)))
   wts <- pmax(model_state$weights, 1e-12)
   c(pm, log(wts[-length(wts)] / wts[length(wts)]))
 }
@@ -670,6 +749,13 @@ NULL
 .step1_unpack <- function(model_state, par) {
   if (inherits(model_state$mm, "lta_frozen"))
     return(.lta_frozen_unpack(model_state, par))
+  if (!is.null(model_state$step1_sm)) {
+    nm <- length(.step1_pack_mm(model_state$mm))
+    model_state$mm <- .step1_unpack_mm(model_state$mm, par[seq_len(nm)])
+    model_state$step1_sm <- .step1_unpack_sm(model_state$step1_sm,
+                                             par[seq_along(par) > nm])
+    return(model_state)
+  }
   K  <- model_state$n_components
   nm <- length(par) - (K - 1L)
   model_state$mm <- .step1_unpack_mm(model_state$mm, par[seq_len(nm)])
@@ -677,6 +763,17 @@ NULL
   lr <- lr - max(lr)
   model_state$weights <- exp(lr) / sum(exp(lr))
   model_state
+}
+
+# Step 1's E-step: the measurement model with the class sizes, or with step
+# 1's own class regression where it had one (`step1_sm`, on `step1_Y`).
+.step1_e <- function(model_state, X) {
+  if (is.null(model_state$step1_sm)) {
+    model_state$sm <- NULL
+    return(e_step(model_state, X, NULL))
+  }
+  model_state$sm <- model_state$step1_sm
+  e_step(model_state, X, model_state$step1_Y)
 }
 
 # ------------------------------------------------------------------------------
@@ -836,18 +933,25 @@ NULL
   cp <- .step1_patterns(model_state, X, w)
   Xh <- if (is.null(cp)) X else cp$X
   wh <- if (is.null(cp)) w else cp$w
-  ll <- function(v) sum(wh * .step1_ll_case(model_state, Xh, v))
+  mh <- if (is.null(cp)) model_state else cp$ms
+  ll <- function(v) sum(wh * .step1_ll_case(mh, Xh, v))
   m0 <- tryCatch(.em_prior_marginals(model_state, X), error = function(e) NULL)
-  lp <- function(v) tryCatch(
-    .em_log_prior(.step1_unpack(model_state, v), X, marginals = m0),
-    error = function(e) NA_real_)
+  # With a step-1 class regression its latent prior replaces the class
+  # sizes' (whose term is then a constant: the sizes do not move with v).
+  sm_lp <- if (!is.null(model_state$step1_sm))
+    .qn_sm_prior(model_state$step1_sm, model_state$step1_Y)
+  lp <- function(v) tryCatch({
+    ms <- .step1_unpack(model_state, v)
+    .em_log_prior(ms, X, marginals = m0) +
+      (if (is.null(sm_lp)) 0 else sm_lp(ms$step1_sm))
+  }, error = function(e) NA_real_)
   prior_on <- is.finite(lp(par))
   # A second-order growth model has the likelihood's curvature in closed
   # form; only the prior, which reads no cases, is differenced then.
   H <- .step1_closed_hessian(model_state, X, par, w)
   if (is.null(H)) {
     if (prior_on) ll <- local({ f <- ll; function(v) f(v) + lp(v) })
-    H <- .step1_grad_hessian(model_state, X, par, Xh, wh, prior_on, ll)
+    H <- .step1_grad_hessian(mh, X, par, Xh, wh, prior_on, ll)
     if (is.null(H)) H <- .step1_fd_hessian(ll, par)
   } else if (prior_on) {
     H <- H + .step1_fd_hessian(lp, par)
@@ -883,6 +987,7 @@ NULL
 # objective .step1_variance() would difference) at `par`; NULL otherwise,
 # and the caller differences `obj` as before.
 .step1_grad_hessian <- function(model_state, X, par, Xh, wh, prior_on, obj) {
+  if (!is.null(model_state$step1_sm)) return(NULL)
   ms <- model_state
   ms$sm <- NULL; ms$frozen <- NULL
   ms <- .step1_unpack(ms, par)
@@ -953,14 +1058,42 @@ NULL
 # distinct. NULL otherwise, and the caller keeps the rows. On 30,000 binary
 # cases with 64 patterns the step-three Hessian took 4.5 of a covariate step
 # three's 6.4 seconds over the rows.
+#
+# A binary or ordinal model with direct effects on the items (`_dif`) reads
+# each case's covariate pattern as well, and a step 1 with its own class
+# regression reads that regression's row (`step1_Y`): the key then includes
+# them (.step1_row_key()), and `ms` is the model state restricted to the
+# representative rows (.step1_rows()), which is what must be evaluated on
+# `X`. For the plain families `ms` is `model_state` itself.
 .step1_patterns <- function(model_state, X, w) {
   categorical <- c("bernoulli", "bernoulli_nan", "multinoulli",
-                   "multinoulli_nan", "ordinal", "ordinal_nan", "cat_assoc")
+                   "multinoulli_nan", "ordinal", "ordinal_nan", "cat_assoc",
+                   "bernoulli_dif", "ordinal_dif")
   if (!class(model_state$mm)[1] %in% categorical || length(w) != nrow(X))
     return(NULL)
-  pat <- .pattern_index(X)
+  pat <- .pattern_index(X, .step1_row_key(model_state))
   if (sum(pat$rep_row) > nrow(X) / 2) return(NULL)
-  list(X = X[pat$rep_row, , drop = FALSE], w = as.vector(rowsum(w, pat$idx)))
+  list(X = X[pat$rep_row, , drop = FALSE], w = as.vector(rowsum(w, pat$idx)),
+       ms = .step1_rows(model_state, which(pat$rep_row)))
+}
+
+# What besides the responses a case's step-1 likelihood reads: its covariate
+# pattern under direct effects on the items, its row of step 1's own class
+# regression. NULL for a plain measurement model.
+.step1_row_key <- function(model_state) {
+  key <- cbind(if (.is_dif(model_state$mm)) model_state$mm$dif$Z,
+               if (!is.null(model_state$step1_sm)) as.matrix(model_state$step1_Y))
+  if (is.null(key) || !ncol(key)) NULL else key
+}
+
+# The model state on the rows `idx` of the step-1 data: the direct-effect
+# covariates' rows (.dif_rows(), R/categorical_dif.R) and step 1's class
+# regression's rows. Unchanged for a plain measurement model.
+.step1_rows <- function(model_state, idx) {
+  if (.is_dif(model_state$mm)) model_state$mm <- .dif_rows(model_state$mm, idx)
+  if (!is.null(model_state$step1_sm))
+    model_state$step1_Y <- model_state$step1_Y[idx, , drop = FALSE]
+  model_state
 }
 
 # Symmetric numerical Hessian of a scalar function of the step-one parameter
@@ -1015,6 +1148,9 @@ NULL
 # Case-level step-one log-likelihood at an arbitrary theta1.
 .step1_ll_case <- function(model_state, X, par) {
   ms <- .step1_unpack(model_state, par)
+  if (!is.null(ms$step1_sm))
+    return(logsumexp(log_likelihood(ms$mm, X) +
+                       log_likelihood(ms$step1_sm, ms$step1_Y), MARGIN = 1))
   logsumexp(sweep(log_likelihood(ms$mm, X), 2,
                   log(pmax(ms$weights, 1e-300)), "+"), MARGIN = 1)
 }
@@ -1092,7 +1228,7 @@ NULL
     beta  <- beta[pm$perm, , drop = FALSE]
     beta  <- sweep(beta, 2, beta[K, ], "-")
     resp1 <- resp1[, pm$perm, drop = FALSE]
-    if (!is.null(Cn)) Cn <- Cn[pm$perm, pm$perm, drop = FALSE]
+    if (!is.null(Cn)) Cn <- .cn_perm(Cn, pm$perm)
   }
   pad <- function(V) {
     out <- matrix(0, K * D, K * D)
@@ -1160,11 +1296,17 @@ NULL
   # reads the pattern, step 3's score the design row, and step 1's case score
   # is the case's weight times its pattern's. Where step 1 is a plain
   # categorical model (.step1_patterns()), the differencing below runs on one
-  # row per such cell, weighted, with no approximation.
+  # row per such cell, weighted, with no approximation. Where step 1 also
+  # reads a covariate row (direct effects on the items, its own class
+  # regression: .step1_row_key()) that row joins the key, and the model state
+  # is restricted to the representative rows (.step1_rows()); a table per
+  # group is read through its group, which the key determines.
   Xs <- X; Zs <- Zmat; As <- resp1_0; ws <- w; w1s <- w1; pat <- NULL
+  ms_s <- model_state; Cs <- Cn
   if (length(w1) == nrow(X) && !is.null(.step1_patterns(model_state, X, w1))) {
-    pat <- .pattern_index(X)
-    ci  <- .pattern_index(X, cbind(Zmat, if (modal)
+    key <- .step1_row_key(model_state)
+    pat <- .pattern_index(X, key)
+    ci  <- .pattern_index(X, cbind(key, Zmat, if (modal)
       max.col(resp1_0, ties.method = "first")))
     if (sum(ci$rep_row) <= nrow(X) / 2) {
       Xs  <- X[ci$rep_row, , drop = FALSE]
@@ -1172,18 +1314,21 @@ NULL
       As  <- resp1_0[ci$rep_row, , drop = FALSE]
       ws  <- as.vector(rowsum(w, ci$idx))
       w1s <- as.vector(rowsum(w1, ci$idx))
+      ms_s <- .step1_rows(model_state, which(ci$rep_row))
+      Cs  <- .cn_rows(Cn, which(ci$rep_row))
     }
   }
   s3_of <- function(v) {
-    ms <- .step1_unpack(model_state, v)
+    ms <- .step1_unpack(ms_s, v)
     ms$sm <- NULL
-    r  <- exp(e_step(ms, Xs, NULL)$log_resp)
+    r  <- exp(.step1_e(ms, Xs)$log_resp)
     A  <- if (modal) As else r
     Cv <- if (is.null(Cn)) NULL
+          else if (.cn_is_grouped(Cn)) .cn_grouped(r, A, w1s, Cs$g)
           else sweep(t(r * w1s) %*% A, 1, colSums(r * w1s), "/")
     if (pm$active) {
       A <- A[, pm$perm, drop = FALSE]
-      if (!is.null(Cv)) Cv <- Cv[pm$perm, pm$perm, drop = FALSE]
+      if (!is.null(Cv)) Cv <- .cn_perm(Cv, pm$perm)
     }
     colSums(.step3_scores(.step3_pieces(beta, Zs, A, Cv), Zs, ws, K))[kp]
   }
@@ -1196,7 +1341,8 @@ NULL
   dim(Cmat) <- c(length(kp), p1)
 
   S1 <- if (is.null(pat)) .step1_case_scores(model_state, X, th1, w1) else
-    w1 * .step1_case_scores(model_state, X[pat$rep_row, , drop = FALSE], th1,
+    w1 * .step1_case_scores(.step1_rows(model_state, which(pat$rep_row)),
+                            X[pat$rep_row, , drop = FALSE], th1,
                             rep(1, sum(pat$rep_row)))[pat$idx, , drop = FALSE]
 
   d1_method <- if (p1 <= .step1_hessian_max) "hessian" else "outer"

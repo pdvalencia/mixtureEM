@@ -207,7 +207,10 @@
     overlap     = overlap,
     balance     = .class_causal_balance(Cmat, tr$z, ps$w),
     propensity_coef = ps$coef,
-    se_method   = sm$parameters$V_method %||% NA_character_)
+    se_method   = sm$parameters$V_method %||% NA_character_,
+    # One classification table per treatment group when step 1 let the
+    # treatment act on the items (R/dif_step3.R); otherwise the one table.
+    tables      = if (is.null(fit$step3_cn_groups)) "pooled" else "per group")
   fit
 }
 
@@ -223,6 +226,8 @@
     cat(sprintf("  %-14s Class %-2d %+7.3f (s.e. %.3f, p %s)\n",
                 a$contrast[i], a$class[i], a$estimate[i], a$se[i],
                 format.pval(a$p[i], digits = 2, eps = 1e-3)))
+  if (identical(te$tables, "per group"))
+    cat("Classification error corrected with a table per treatment group.\n")
   cat("Assumes no unmeasured confounding and overlap.\n")
   flags <- character()
   pmin_own <- min(vapply(te$levels, function(l) {

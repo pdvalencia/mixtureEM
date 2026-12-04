@@ -381,8 +381,9 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
 
   K <- model_state$n_components
 
-  # Step 1: compute and freeze posteriors from the measurement model.
-  e_res_step1 <- e_step(model_state, X_clean, NULL)
+  # Step 1: compute and freeze posteriors from the measurement model (with
+  # step 1's own class regression, where it had one: .step1_e()).
+  e_res_step1 <- .step1_e(model_state, X_clean)
   resp_step1  <- exp(e_res_step1$log_resp)        # n_clean x K
 
   # The assigned-class variable whose classification error the correction
@@ -407,6 +408,17 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   C_prop     <- t(resp_step1 * w_clean) %*% A1            # K x K
   Nk         <- colSums(resp_step1 * w_clean)
   C_row_norm <- sweep(C_prop, 1, Nk, "/")                 # K x K, row-normalised
+  # One table per group of a step-1 direct-effect covariate (R/dif_step3.R):
+  # the same table, built within each group (.cn_grouped(), R/step3_variance.R).
+  # Only a lone class regression reads it; add_covariates() sets it.
+  if (!is.null(model_state$step3_cn_groups)) {
+    if (!inherits(model_state$sm, "covariate") || inherits(model_state$sm, "nested") ||
+        fiml)
+      stop("A classification table per group is available for a class ",
+           "regression alone.", call. = FALSE)
+    C_row_norm <- .cn_grouped(resp_step1, A1, w_clean,
+                              model_state$step3_cn_groups[keep])
+  }
 
   # A categorical outcome without covariates under modal assignment: a case
   # enters step 3 only through its (assigned class, outcome) pair, so the
@@ -442,8 +454,14 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
       !isTRUE(model_state$has_survey_design)) {
     key <- do.call(paste, c(as.data.frame(Y_clean), sep = "\r"))
     cg  <- match(key, unique(key))
-    if (max(cg) <= nrow(Y_clean) / 2) {
-      cfull   <- list(Y = Y_clean, A1 = A1, w = w_s)
+    # With a table per group, a pattern must lie inside one group (it does
+    # when the group's covariates are among the predictors, as add_covariates()
+    # requires), so that the collapsed row reads one table.
+    grp_ok <- !.cn_is_grouped(C_row_norm) ||
+      all(tapply(C_row_norm$g, cg, function(x) all(x == x[1L])))
+    if (max(cg) <= nrow(Y_clean) / 2 && grp_ok) {
+      cfull   <- list(Y = Y_clean, A1 = A1, w = w_s, Cn = C_row_norm)
+      C_row_norm <- .cn_rows(C_row_norm, !duplicated(cg))
       wp      <- as.vector(rowsum(w_s, cg, reorder = FALSE))
       A1      <- rowsum(A1 * w_s, cg, reorder = FALSE) / wp
       Y_clean <- Y_clean[!duplicated(cg), , drop = FALSE]
@@ -512,7 +530,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
       lsh     <- .row_max(log_sm)
       sm_prob <- exp(log_sm - lsh)
       sm_prob <- sm_prob / rowSums(sm_prob)
-      Z_mat   <- sm_prob %*% C_row_norm
+      Z_mat   <- .cn_mult(sm_prob, C_row_norm)
       ll_case    <- rowSums(A1 * log(pmax(Z_mat, 1e-300)))
       # A nested model's log_sm is log P(k | z) plus the distal log-densities,
       # which do not sum to one over k, so the row normalisation above drops
@@ -525,7 +543,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
           log(rowSums(exp(log_sm - as.vector(lsh))))
       current_ll <- sum(w_s * ll_case)
       R <- A1 / pmax(Z_mat, 1e-300)
-      W <- sm_prob * (R %*% t(C_row_norm))
+      W <- sm_prob * .cn_tmult(R, C_row_norm)
     }
     list(W = W, ll_case = ll_case, current_ll = current_ll)
   }
@@ -710,7 +728,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     W <- W[grp, , drop = FALSE]; ll_case <- ll_case[grp]
   }
   if (!is.null(cfull)) {
-    Y_clean <- cfull$Y; A1 <- cfull$A1; w_s <- cfull$w
+    Y_clean <- cfull$Y; A1 <- cfull$A1; w_s <- cfull$w; C_row_norm <- cfull$Cn
     e <- step3_e(model_state$sm)
     W <- e$W; ll_case <- e$ll_case; current_ll <- e$current_ll
   }

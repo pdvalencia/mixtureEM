@@ -17,6 +17,11 @@
   if (!inherits(fit, "mixture_model"))
     stop("`fit` must be a fitted model returned by fit_mixture() (or ",
          "fit_rmlca(), fit_lcga(), fit_gmm()).", call. = FALSE)
+  # A step 1 in Vermunt & Magidson's (2021) form for direct effects on the
+  # items: the classes regressed on the covariates with those effects
+  # (R/dif_step3.R). Its class regression stays part of step 1.
+  if (identical(verb, "add_covariates") && .step1_classreg(fit))
+    return(.as_classreg_step1(fit))
   if (!is.null(fit$sm) && fit$n_steps == 1L)
     stop("This model was fit in one step, so its classes already condition ",
          "on the structural model and cannot be reused as a step-1 solution. ",
@@ -330,9 +335,39 @@
 #'   table, which stays step 1's. Standard errors treat the weights as known
 #'   (the propensity model's own uncertainty is left out, so they run
 #'   slightly narrow). Three-step ML only, on a model from [fit_mixture()]
-#'   without sampling weights, groups or `target_class`.
+#'   without sampling weights, groups or `target_class`. When the treatment
+#'   also changes how people answer some items, see "When a predictor also
+#'   acts on the items" below.
 #' @param ... Currently unused.
 #' @param steps Old name of `n_steps`; still accepted.
+#'
+#' @section When a predictor also acts on the items:
+#' A covariate can change how people answer an item beyond what their class
+#' implies (differential item functioning; `predictors_items` in
+#' [fit_mixture()]). Then how often a member of one class is assigned to
+#' another depends on that covariate too, and the correction needs one
+#' classification table per value of it. Vermunt and Magidson (2021) give the
+#' three steps: step 1 includes the covariate's direct effects on the items
+#' **and** its effect on the classes, step 2 assigns from that model's
+#' posteriors, and step 3 regresses the classes on the covariate with one table
+#' per value. In code, step 1 is
+#' `fit_mixture(..., predictors = ~ z, predictors_items = list(item3 = ~ z))`,
+#' whose `predictors` name only covariates with direct effects, and step 3 is
+#' `add_covariates(fit, ~ z + ...)`, which detects the case and builds the
+#' tables by itself. Clouth, Pauws and Vermunt (2023) apply it to a treatment
+#' (`confounders`), and the printout then says that each treatment group had
+#' its own table.
+#'
+#' Both halves are needed. Where the covariate acts on the items in step 1 but
+#' does not predict the classes there, its direct effects take up part of its
+#' effect on the classes and step 3's estimate is biased whatever table it
+#' uses: `add_covariates()` warns, and refuses with `confounders`. In
+#' simulations under Clouth et al.'s design with 200,000 cases, the two halves
+#' together recovered the treatment's effect on the class shares within .01,
+#' while every other combination missed by .03 to .40. Such a step 1 is
+#' available with the ML three-step only (`n_steps = 3`, `correction = "ML"`),
+#' without `missing_predictors = "fiml"` or `target_class`; under `se =
+#' "corrected"` the step-1 uncertainty includes its class regression.
 #'
 #' @section Missing predictors:
 #' Under `"listwise"` a case missing a predictor is still part of step 1 and
@@ -445,6 +480,16 @@
 #' three-step method for using inverse propensity weighting with latent class
 #' analysis. \emph{Advances in Data Analysis and Classification}, \emph{16},
 #' 351–371. \doi{10.1007/s11634-021-00456-5}
+#'
+#' Clouth, F. J., Pauws, S., & Vermunt, J. K. (2023). Three-step latent class
+#' analysis with inverse propensity weighting in the presence of differential
+#' item functioning. \emph{Structural Equation Modeling}, \emph{30}(5),
+#' 737–748. \doi{10.1080/10705511.2022.2161384}
+#'
+#' Vermunt, J. K., & Magidson, J. (2021). How to perform three-step latent
+#' class analysis in the presence of measurement non-invariance or differential
+#' item functioning. \emph{Structural Equation Modeling}, \emph{28}(3),
+#' 356–364. \doi{10.1080/10705511.2020.1818084}
 #'
 #' Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
 #' three-step approaches. \emph{Political Analysis}, \emph{18}(4), 450–469.
@@ -591,6 +636,11 @@ add_covariates <- function(fit, predictors,
   Y_use <- .align_structural_rows(Y_use, fit, "predictors")
   if (identical(missing_predictors, "fiml"))
     .fiml_check_predictors(Y_use, correction, steps, target_class)
+  # A step 1 with direct effects on the items: one classification table per
+  # value of those covariates (R/dif_step3.R).
+  fit$step3_cn_groups <- .dif_step3_groups(fit, Y_use, !is.null(causal_tr),
+                                           correction, steps,
+                                           missing_predictors, target_class)
 
   out <- .add_structural(fit, Y_use, "predict_class", correction, se, max_iter,
                          assignment = assignment, steps = steps,

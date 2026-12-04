@@ -116,3 +116,96 @@ local({
                  "2 to 10")
   })
 })
+
+# When the treatment also acts on some items (Clouth, Pauws & Vermunt, 2023):
+# step 1 carries its direct effects and its effect on the class (Vermunt &
+# Magidson, 2021), and step 3 corrects with one classification table per
+# treatment group.
+local({
+  s <- .causal_class_data(n = 800, seed = 5)
+  set.seed(9)
+  flip <- s$d$Z == 1 & runif(nrow(s$Y)) < .35   # the treatment raises Y3, Y6
+  s$Y[flip, c(3, 6)] <- 1
+  p0 <- list(latent = 0, categorical = 0, poisson = 0, variances = 0)
+  dif <- list(Y3 = ~ Z, Y6 = ~ Z)
+  fB <- suppressMessages(fit_mixture(s$Y, n_classes = 3, measurement = "binary",
+                                     predictors = ~ Z, predictors_items = dif,
+                                     data = s$d, n_init = 5, random_state = 1,
+                                     n_cores = 1, bayes_constants = p0))
+  resp <- exp(fB$log_resp)          # step 1's posteriors, P(X | y, z)
+
+  test_that("step 3 maximises the objective with a table per treatment group", {
+    r <- suppressMessages(add_covariates(fB, ~ Z, data = s$d,
+                                         confounders = ~ C1 + C2, se = "robust"))
+    expect_identical(r$treatment_effect$tables, "per group")
+    w <- r$treatment_effect$weights
+    tab <- function(rows) sweep(t(resp[rows, ]) %*% resp[rows, ], 1,
+                                colSums(resp[rows, ]), "/")
+    T0 <- tab(s$d$Z == 0); T1 <- tab(s$d$Z == 1)
+    M  <- cbind(1, s$d$Z)
+    obj <- function(b, grouped) {
+      B <- rbind(matrix(b, 2, 2, byrow = TRUE), 0)
+      Th <- exp(M %*% t(B)); Th <- Th / rowSums(Th)
+      Zk <- if (grouped) {
+        out <- Th %*% T0; i <- s$d$Z == 1; out[i, ] <- Th[i, ] %*% T1; out
+      } else Th %*% tab(rep(TRUE, nrow(resp)))
+      sum(w * resp * log(Zk))
+    }
+    beta <- r$sm$parameters$beta
+    b0 <- as.vector(t(sweep(beta, 2, beta[3, ])[1:2, ]))
+    gr <- function(grouped) vapply(seq_along(b0), function(j) {
+      h <- 1e-6; e <- replace(numeric(4), j, h)
+      (obj(b0 + e, grouped) - obj(b0 - e, grouped)) / (2 * h)
+    }, numeric(1))
+    expect_lt(max(abs(gr(TRUE))), 1e-4)
+    expect_gt(max(abs(gr(FALSE))), 1e-2)
+    out <- capture.output(print(r))
+    expect_true(any(grepl("a table per treatment group", out)))
+  })
+
+  test_that("one group's table is the pooled table", {
+    A <- resp[, c(2, 1, 3)]
+    one <- .cn_grouped(resp, A, rep(1, nrow(resp)), rep(1L, nrow(resp)))
+    pooled <- sweep(t(resp) %*% A, 1, colSums(resp), "/")
+    expect_equal(one$tabs[[1]], pooled, tolerance = 1e-14)
+    P <- resp[, 3:1]
+    expect_equal(.cn_mult(P, one), P %*% pooled, tolerance = 1e-14)
+    expect_equal(.cn_tmult(P, one), P %*% t(pooled), tolerance = 1e-14)
+  })
+
+  test_that("the corrected standard errors carry step 1's class regression", {
+    rr <- suppressMessages(add_covariates(fB, ~ Z, data = s$d,
+                                          confounders = ~ C1 + C2, se = "robust"))
+    rc <- suppressMessages(add_covariates(fB, ~ Z, data = s$d,
+                                          confounders = ~ C1 + C2))
+    expect_equal(rc$sm$parameters$beta, rr$sm$parameters$beta, tolerance = 1e-8)
+    expect_true(all(is.finite(rc$treatment_effect$ate$se)))
+    expect_true(all(rc$treatment_effect$ate$se >= rr$treatment_effect$ate$se - 1e-10))
+    expect_match(rc$sm$parameters$V_method, "corrected")
+  })
+
+  test_that("a step 1 with direct effects but no effect on the class is refused", {
+    fA <- suppressMessages(fit_mixture(s$Y, n_classes = 3, measurement = "binary",
+                                       predictors_items = dif, data = s$d,
+                                       n_init = 3, random_state = 1, n_cores = 1,
+                                       bayes_constants = p0))
+    expect_error(suppressMessages(add_covariates(fA, ~ Z, data = s$d,
+                                                 confounders = ~ C1 + C2)),
+                 "does not predict the classes")
+    expect_warning(suppressMessages(add_covariates(fA, data.frame(Z = s$d$Z),
+                                                   correction = "ML")),
+                   "does not predict the classes")
+  })
+
+  test_that("the class-regression step 1 is for the ML three-step only", {
+    expect_error(suppressMessages(add_covariates(fB, ~ Z, data = s$d,
+                                                 correction = "BCH")),
+                 "ML three-step")
+    expect_error(suppressMessages(add_outcome(fB, s$d$C1)), "one step")
+    fC <- suppressMessages(fit_mixture(s$Y, n_classes = 3, measurement = "binary",
+                                       predictors = ~ C1, predictors_items = dif,
+                                       data = s$d, n_init = 2, random_state = 1,
+                                       n_cores = 1))
+    expect_error(suppressMessages(add_covariates(fC, ~ Z, data = s$d)), "one step")
+  })
+})
