@@ -1,5 +1,18 @@
 # mixtureEM (development version)
 
+## `logLik()`, `AIC()` and `BIC()` on a stepwise fit report step 1
+
+* On a fit estimated in two or three steps (any `fit_mixture()` call with
+  `predictors`, `outcome` or `group` and no `n_steps = 1`, and every
+  `add_covariates()` or `add_outcome()` result), `logLik()` returned the
+  structural model's pseudo-likelihood while `print()` showed the
+  measurement model's. A loop of `BIC(fit)` over numbers of classes
+  therefore compared step-3 numbers. `logLik()`, `AIC()` and `BIC()` now
+  return the printed step-1 values, the ones class enumeration needs;
+  `logLik(fit, step = 3)` gives the structural model's. A three-step
+  `fit_lta()` does the same. The values `logLik()` returns on stepwise fits
+  change; nothing else does.
+
 ## Confirmatory and located latent class models: two vignettes, five classic tables
 
 * `vignette("confirmatory_lca")` shows how to write a hypothesis about the

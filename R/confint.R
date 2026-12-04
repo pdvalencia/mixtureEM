@@ -385,8 +385,43 @@ print.mixture_confint <- function(x, ...) {
   structure(m$ll, df = m$n_params, nobs = nobs, class = "logLik")
 }
 
+#' Log-likelihood of a fitted model
+#'
+#' The log-likelihood the printout reports, with its number of free
+#' parameters, so that [stats::AIC()] and [stats::BIC()] give the printed
+#' values. On a stepwise fit (two or three steps: a fit with `predictors`,
+#' `outcome` or `group` and no `n_steps = 1`, and every [add_covariates()] or
+#' [add_outcome()] result) that is the measurement model's (step 1), the
+#' number to compare across numbers of classes. The structural model's own
+#' log-likelihood, a pseudo-likelihood conditional on step 1, is `step = 3`.
+#'
+#' @param object A fit from [fit_mixture()] or [fit_lta()] (and the functions
+#'   built on them).
+#' @param step `1` (the default) for the measurement model on a stepwise fit,
+#'   `3` for the structural model's pseudo-likelihood. On a one-step fit the
+#'   two are the same.
+#' @param ... Unused.
+#' @return An object of class `"logLik"` with attributes `df` and `nobs`.
 #' @export
-logLik.mixture_model <- function(object, ...) .loglik_from_metrics(object$metrics)
+logLik.mixture_model <- function(object, step = 1, ...) {
+  step <- .loglik_step(step)
+  m <- if (step == 1L) object$step1_metrics %||% object$metrics else object$metrics
+  .loglik_from_metrics(m)
+}
 
+#' @rdname logLik.mixture_model
 #' @export
-logLik.lta_model <- function(object, ...) .loglik_from_metrics(object$metrics)
+logLik.lta_model <- function(object, step = 1, ...) {
+  step <- .loglik_step(step)
+  if (step == 1L && .is_threestep_lta(object) && !is.null(object$step1))
+    return(.loglik_from_metrics(object$step1$metrics))
+  .loglik_from_metrics(object$metrics)
+}
+
+.loglik_step <- function(step) {
+  if (!(identical(step, 1) || identical(step, 1L) || identical(step, 3) ||
+        identical(step, 3L)))
+    stop("`step` is 1 (the measurement model) or 3 (the structural model).",
+         call. = FALSE)
+  as.integer(step)
+}
