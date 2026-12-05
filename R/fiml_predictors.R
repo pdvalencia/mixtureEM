@@ -1115,9 +1115,17 @@
 
 .fiml_onestep <- function(model_state, X, Y, se, starts = NULL,
                           n_finish = .fiml_n_finish) {
-  # The objective and its derivatives (.fiml_joint()), unpacked into this
-  # frame: the search below reads a dozen of them.
-  list2env(.fiml_joint(model_state, X, Y), envir = environment())
+  # The objective and its derivatives (.fiml_joint()), bound one by one in
+  # this frame (the search below reads a dozen of them), so that the checker
+  # can see each name.
+  jt <- .fiml_joint(model_state, X, Y)
+  sm <- jt$sm; K <- jt$K; n <- jt$n; w <- jt$w; st <- jt$st; pr <- jt$pr
+  im <- jt$im; na <- jt$na; par0 <- jt$par0; kind <- jt$kind; Xu <- jt$Xu
+  iu <- jt$iu; mm_at <- jt$mm_at; llu <- jt$llu; prior_on <- jt$prior_on
+  pri_at <- jt$pri_at; with_lik <- jt$with_lik; alpha <- jt$alpha
+  ctx <- jt$ctx; evaluate <- jt$evaluate; nw <- jt$nw; fn <- jt$fn
+  gr <- jt$gr; grad <- jt$grad; hess <- jt$hess
+  rm(jt)
 
   # Each start: its measurement model packed, and the structural block
   # maximised with it held there (the two-step FIML estimate at that
