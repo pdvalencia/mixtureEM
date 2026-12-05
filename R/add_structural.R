@@ -1208,6 +1208,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                               variances, correction, corr_set, steps, se,
                               assignment, max_iter, missing_predictors)
     out$step3_call <- match.call()
+    .note_outcome_se(out, se, se_set)
     return(out)
   }
 
@@ -1230,7 +1231,17 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                          steps = steps, variances = spec$variances,
                          missing_predictors = missing_predictors)
   out$step3_call <- match.call()
+  .note_outcome_se(out, se, se_set)
   out
+}
+
+# Say so when an outcome's route cannot honour an explicit `se`
+# (.note_se_not_honoured(), R/wrapper.R).
+.note_outcome_se <- function(fit, se, se_set) {
+  if (isTRUE(fit$n_steps == 3L) && identical(fit$correction, "none"))
+    .note_se_not_honoured(se, se_set, "none")
+  else if (identical(fit$correction, "BCH") && identical(se, "hessian"))
+    .note_se_not_honoured(se, se_set, "bch_hessian")
 }
 
 # `variances` is a choice for a continuous outcome, with or without covariates.

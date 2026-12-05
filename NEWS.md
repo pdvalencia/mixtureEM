@@ -12,6 +12,15 @@
   coefficient, so a large slope that does have a finite estimate is left
   alone. Estimates do not change; only the flagged standard errors do.
 
+## Standard errors: what was computed is said
+
+* Each section of `summary()` on a stepwise fit now names the standard
+  errors it shows. When `se` is set explicitly on a route that cannot
+  provide it (`correction = "none"`, whose SEs treat the assigned classes
+  as known; BCH with `se = "hessian"`, which reports the sandwich; and the
+  one-step outcome, whose SEs are the M-step's for some outcome families),
+  a short message says what was reported instead. No number changes.
+
 ## `logLik()`, `AIC()` and `BIC()` on a stepwise fit report step 1
 
 * On a fit estimated in two or three steps (any `fit_mixture()` call with

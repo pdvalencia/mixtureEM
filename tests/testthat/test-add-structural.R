@@ -534,3 +534,24 @@ test_that("a column name given to add_outcome() as a string points to the formul
   expect_error(add_outcome(fit, outcome = "y", data = d), "outcome = ~ y",
                fixed = TRUE)
 })
+
+test_that("an explicit se an outcome's route cannot honour is named, and every section names its SEs", {
+  d <- .sim_step3_data()
+  f0 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     n_init = 3, random_state = 5, n_cores = 1))
+  expect_message(add_outcome(f0, d$bmi, correction = "none", se = "robust"),
+                 "treats the assigned classes as known")
+  expect_message(add_outcome(f0, d$bmi, correction = "BCH", se = "hessian"),
+                 "reports the sandwich")
+  msgs <- character()
+  fb <- withCallingHandlers(add_outcome(f0, d$bmi, correction = "BCH"),
+    message = function(m) { msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") })
+  expect_false(any(grepl("sandwich|assigned classes", msgs)))
+  out <- utils::capture.output(summary(fb))
+  i <- grep("CONTINUOUS DISTAL OUTCOME", out)
+  expect_match(out[i + 1L], "^Standard errors: ")
+  expect_message(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                             outcome = d$covs$sexo, n_steps = 1, se = "robust",
+                             n_init = 2, random_state = 5, n_cores = 1),
+                 "one-step standard errors are the M-step's")
+})

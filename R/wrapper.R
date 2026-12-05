@@ -1623,8 +1623,32 @@ class_assignments.default <- function(object,
 # The estimator behind a categorical outcome's standard errors, when step 3
 # recorded one (the ML-corrected step 3 does, following `se`).
 .cat_se_method <- function(sub) {
-  m <- sub$parameters[["V_method"]]
-  if (!is.null(m)) cat(sprintf("Standard errors: %s\n", m))
+  # Without a stored estimator they are the M-step's own: each case's class
+  # weights (posteriors, BCH weights or assigned classes) held as known.
+  m <- sub$parameters[["V_method"]] %||%
+    "the M-step's, class weights treated as known"
+  cat(sprintf("Standard errors: %s\n", m))
+  invisible(NULL)
+}
+
+# One short message when an explicit `se` cannot be honoured on an outcome's
+# route (`route`: "none", "onestep", "bch_hessian"); silent on the default.
+.note_se_not_honoured <- function(se, se_set, route) {
+  if (!isTRUE(se_set)) return(invisible(NULL))
+  msg <- switch(route,
+    none = sprintf(paste0(
+      "`correction = \"none\"` treats the assigned classes as known, so the ",
+      "outcome's standard errors are the M-step's whatever `se` says ",
+      "(`se = \"%s\"` was not applied to it)."), se),
+    onestep = sprintf(paste0(
+      "This outcome's one-step standard errors are the M-step's: `se = \"%s\"` ",
+      "is applied to a lone continuous outcome only, and there is no step 1 ",
+      "to correct for."), se),
+    bch_hessian = paste0(
+      "BCH has no likelihood to take an observed information from, so ",
+      "`se = \"hessian\"` reports the sandwich."),
+    NULL)
+  if (!is.null(msg)) message(msg)
   invisible(NULL)
 }
 
@@ -2072,6 +2096,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 
   if (!is.null(distal_sub) && !is.null(distal_sub$parameters$betas)) {
     cat("\nCATEGORICAL DISTAL OUTCOME (CLASS-SPECIFIC SLOPES)\n")
+    .cat_se_method(distal_sub)
     cat("---------------------------------------------------------\n")
 
     distal_betas <- distal_sub$parameters$betas
@@ -2187,6 +2212,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 
   if (!is.null(cont_sub) && !is.null(cont_sub$parameters$means)) {
     cat("\nCONTINUOUS DISTAL OUTCOME (MEANS)\n")
+    .cat_se_method(cont_sub)
     cat("---------------------------------------------------------\n")
 
     means    <- as.vector(cont_sub$parameters$means)
@@ -2254,6 +2280,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 
   if (!is.null(cont_reg_sub) && !is.null(cont_reg_sub$parameters$betas)) {
     cat("\nCONTINUOUS DISTAL REGRESSION (Y ~ Z * Class)\n")
+    .cat_se_method(cont_reg_sub)
     cat("---------------------------------------------------------\n")
 
     betas     <- cont_reg_sub$parameters$betas
@@ -2348,6 +2375,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 
   if (!is.null(cont_pool_sub) && !is.null(cont_pool_sub$parameters$beta_pooled)) {
     cat("\nCONTINUOUS DISTAL POOLED REGRESSION (Main Effects)\n")
+    .cat_se_method(cont_pool_sub)
     cat("---------------------------------------------------------\n")
 
     theta     <- as.vector(cont_pool_sub$parameters$beta_pooled)
@@ -4648,6 +4676,7 @@ fit_mixture <- function(indicators = NULL,
                         located = FALSE,
                         class_scores = NULL) {
 
+  se_set        <- !missing(se)
   se            <- match.arg(se)
   missing_predictors <- match.arg(missing_predictors)
   assignment    <- match.arg(assignment)
@@ -5437,6 +5466,15 @@ fit_mixture <- function(indicators = NULL,
   # call with their own, which is the one the user typed.
   fit$call         <- match.call()
   fit$random_state <- random_state
+  if (!is.null(outcome)) {
+    if (isTRUE(fit$n_steps == 1L)) {
+      d <- if (inherits(fit$sm, "nested")) fit$sm$models$distal else fit$sm
+      if (identical(se, "corrected") || is.null(d$parameters[["V_method"]]))
+        .note_se_not_honoured(se, se_set, "onestep")
+    } else {
+      .note_outcome_se(fit, se, se_set)
+    }
+  }
   fit
 }
 
