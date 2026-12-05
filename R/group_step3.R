@@ -80,17 +80,24 @@
 }
 
 # Which step-3 routes a group fit's step 1 supports. The table per group is
-# built for the ML three-step; the rest wait.
+# built for the ML and BCH three-steps (.bch_weights() inverts one per
+# group). The two-step needs no table: it holds the measurement model fixed
+# and fits the class regression, the group's dummies included, on the full
+# likelihood, so with the group alone it returns step 1's own regression.
+# FIML predictors wait.
 .group_step3_route_check <- function(steps, correction, missing_predictors,
                                      where = "fit_mixture(group = )") {
-  if (steps == 3L && identical(correction, "ML") &&
-      !identical(missing_predictors, "fiml")) return(invisible(TRUE))
+  if (identical(missing_predictors, "fiml"))
+    stop(sprintf(paste0(
+      "%s with the group predicting the classes: `missing_predictors = ",
+      "\"fiml\"` is not available with it yet (the three-step corrects with ",
+      "a classification table per group, which FIML does not use yet). Use ",
+      "\"listwise\" or \"mean\"."), where), call. = FALSE)
+  if (steps == 2L || correction %in% c("ML", "BCH")) return(invisible(TRUE))
   stop(sprintf(paste0(
-    "%s with the group predicting the classes is estimated with the ML ",
-    "three-step (`n_steps = 3`, `correction = \"ML\"`), which corrects with ",
-    "a classification table per group. %s is not available with it yet."),
-    where,
-    if (identical(missing_predictors, "fiml")) "`missing_predictors = \"fiml\"`"
-    else if (steps == 2L) "The two-step"
-    else sprintf("`correction = \"%s\"`", correction)), call. = FALSE)
+    "%s with the group predicting the classes is estimated with the ",
+    "three-step (`correction = \"ML\"` or \"BCH\"), which corrects with a ",
+    "classification table per group, or the two-step (`n_steps = 2`). ",
+    "`correction = \"%s\"` is not available with it yet."),
+    where, correction), call. = FALSE)
 }

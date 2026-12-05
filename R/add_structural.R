@@ -17,6 +17,8 @@
   if (!inherits(fit, "mixture_model"))
     stop("`fit` must be a fitted model returned by fit_mixture() (or ",
          "fit_rmlca(), fit_lcga(), fit_gmm()).", call. = FALSE)
+  # A previous step 3's groups for its tables; each verb sets its own.
+  fit$step3_cn_groups <- NULL
   # A step 1 in Vermunt & Magidson's (2021) form for direct effects on the
   # items: the classes regressed on the covariates with those effects
   # (R/dif_step3.R). Its class regression stays part of step 1.
@@ -31,9 +33,9 @@
   if (!is.null(fit$group_effects) &&
       fit$group_effects %in% c("both", "prevalence")) {
     # A group fit whose step 1 regresses the classes on the group
-    # (R/group_step3.R): step 3 adds the new predictors beside the group.
-    if (identical(verb, "add_covariates") && !is.null(fit$step1_sm) &&
-        .group_predicts_class(fit)) {
+    # (R/group_step3.R): step 3 adds the new predictors, or the outcome,
+    # beside the group.
+    if (!is.null(fit$step1_sm) && .group_predicts_class(fit)) {
       fit$sm <- NULL
       e_res <- .step1_e(fit, fit$data)
       fit$log_resp    <- e_res$log_resp
@@ -42,10 +44,8 @@
     }
     stop("This model already uses `group` as a class-membership predictor ",
          "(group_effects = \"", fit$group_effects, "\")",
-         if (identical(verb, "add_covariates"))
-           ", in a form add_covariates() cannot extend. Refit it with this version of fit_mixture(), or combine the group and the new predictors in one fit_mixture(group = , predictors = ) call."
-         else ". A distal outcome on a multiple-group fit is not available yet.",
-         call. = FALSE)
+         ", in a form ", verb, "() cannot extend. Refit it with this version ",
+         "of fit_mixture().", call. = FALSE)
   }
 
   if (!is.null(fit$sm)) {
@@ -1039,6 +1039,18 @@ add_covariates <- function(fit, predictors,
 #' or probabilities are equal, and [outcome_contrasts()] gives the class-by-class
 #' comparisons.
 #'
+#' @section On a multiple-group fit:
+#' When `fit` came from [fit_mixture()] with `group` and `group_effects =
+#' "both"` or `"prevalence"`, its classes have different sizes in each group,
+#' and its step 1 already knows them. Step 3 keeps them: the classes are
+#' regressed on the group (and on any `predictors`) in the same model as the
+#' outcome, and the correction uses one classification table per group, as
+#' the classification error differs by group whenever the measurement model
+#' does (Vermunt & Magidson, 2021). `correction` is `"BCH"` (weights built
+#' group by group) or `"ML"`; the default is the one a lone outcome takes.
+#' The two-step, `mediators`, `confounders` and `missing_predictors =
+#' "fiml"` are not available on such a fit yet.
+#'
 #' @return A `mixture_model` with the distal-outcome model attached. Use
 #'   [summary()] for class-specific means or probabilities and their tests, and
 #'   [outcome_contrasts()] for which classes differ from which, rather than
@@ -1217,6 +1229,41 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     cov_expr   <- NULL
   }
 
+  # A multiple-group fit whose step 1 regressed the classes on the group
+  # (R/group_step3.R): the class sizes differ by group, so step 3 keeps the
+  # group as a class predictor beside the outcome, in one joint model, and
+  # corrects with a classification table per group.
+  group_s1 <- !is.null(fit$step1_sm) && .group_predicts_class(fit)
+  if (group_s1) {
+    if (!is.null(mediators))
+      stop("`mediators` is not available yet on a multiple-group fit.",
+           call. = FALSE)
+    # The default correction is the one a lone outcome takes: BCH for a
+    # continuous outcome, ML for a categorical one. With `predictors` (or
+    # several outcomes) it is the joint model's, ML.
+    if (correction == "auto" && steps == 3L && is.null(predictors) &&
+        NCOL(outcome) == 1L) {
+      o1  <- if (is.data.frame(outcome)) outcome[[1L]]
+             else if (is.matrix(outcome)) outcome[, 1L] else outcome
+      eng <- suppressMessages(.build_outcome_spec(o1, covariates, outcome_type,
+                                                  slopes, cov_expr))$engine
+      correction <- if (startsWith(eng, "categorical")) "ML" else "BCH"
+      message(sprintf("Using '%s' bias correction (set `correction` to override).",
+                      correction))
+    }
+    .group_step3_route_check(steps, if (correction == "auto") "ML" else correction,
+                             missing_predictors,
+                             where = "add_outcome() on a multiple-group fit")
+    out <- .add_joint_outcome(fit, outcome, covariates, cov_expr, predictors,
+                              predictors_expr, data, outcome_type, slopes,
+                              variances, correction, corr_set, steps, se,
+                              assignment, max_iter, missing_predictors,
+                              group_Z = fit$step1_Y)
+    out$step3_call <- match.call()
+    .note_outcome_se(out, se, se_set)
+    return(out)
+  }
+
   if (!is.null(mediators)) {
     out <- .add_mediation_outcome(fit, outcome, mediators, mediators_expr,
                                   covariates, cov_expr, predictors,
@@ -1291,7 +1338,8 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                                predictors_expr, data, outcome_type, slopes,
                                variances, correction, corr_set, steps, se,
                                assignment, max_iter,
-                               missing_predictors = "listwise") {
+                               missing_predictors = "listwise",
+                               group_Z = NULL) {
   if (steps == 2L)
     stop("`predictors` with a distal outcome is available for the three-step ",
          "(`n_steps = 3`) only.", call. = FALSE)
@@ -1305,18 +1353,22 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     message("Using 'ML' bias correction (set `correction` to override).")
   }
 
-  .check_data_form(predictors, data, "predictors")
-  if (!is.null(data) && inherits(predictors, "formula") &&
-      .formula_has_interaction(predictors)) {
-    predictors      <- .covariate_matrix_from_formula(predictors, data, "predictors")
-    predictors_expr <- NULL
-  } else if (!is.null(data) &&
-             (inherits(predictors, "formula") || is.character(predictors))) {
-    predictors      <- .columns_from_data(predictors, data, "predictors")
-    predictors_expr <- NULL
+  Z <- NULL
+  if (!is.null(predictors)) {
+    .check_data_form(predictors, data, "predictors")
+    if (!is.null(data) && inherits(predictors, "formula") &&
+        .formula_has_interaction(predictors)) {
+      predictors      <- .covariate_matrix_from_formula(predictors, data, "predictors")
+      predictors_expr <- NULL
+    } else if (!is.null(data) &&
+               (inherits(predictors, "formula") || is.character(predictors))) {
+      predictors      <- .columns_from_data(predictors, data, "predictors")
+      predictors_expr <- NULL
+    }
+    Z <- prepare_covariates(
+      .as_named_covariates(predictors, predictors_expr, "predictor"))
   }
-  Z <- prepare_covariates(
-    .as_named_covariates(predictors, predictors_expr, "predictor"))
+  n_z <- if (is.null(Z)) 0L else ncol(Z)
 
   # Several outcomes may be named here. Each is specified exactly as a single
   # add_outcome() call would specify it, and all share `covariates`.
@@ -1348,7 +1400,9 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     } else .apply_outcome_variances(s, variances)
   })
 
-  blocks <- list(predictor = list(model = "predict_class", n_columns = ncol(Z)))
+  n_g    <- if (is.null(group_Z)) 0L else ncol(group_Z)
+  blocks <- list(predictor = list(model = "predict_class",
+                                  n_columns = n_z + n_g))
   nm     <- c("distal", if (length(specs) > 1L)
     paste0("distal", seq_len(length(specs) - 1L) + 1L))
   for (j in seq_along(specs))
@@ -1356,10 +1410,21 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                             n_columns = ncol(specs[[j]]$Y),
                             moderated = specs[[j]]$moderated,
                             variances = specs[[j]]$variances)
-  Y_use <- do.call(.cbind_covariates, c(list(Z), lapply(specs, `[[`, "Y")))
-  Y_use <- .align_structural_rows(Y_use, fit, "outcome")
+  if (n_g) {
+    # A multiple-group fit's group dummies (R/group_step3.R), already one row
+    # per case kept, join the class predictors after the user's own; each
+    # group gets its own classification table.
+    Zp  <- if (n_z) .align_structural_rows(Z, fit, "predictors")
+    Out <- .align_structural_rows(
+      do.call(.cbind_covariates, lapply(specs, `[[`, "Y")), fit, "outcome")
+    Y_use <- .cbind_covariates(Zp, group_Z, Out)
+    fit$step3_cn_groups <- .group_index_from_dummies(group_Z)
+  } else {
+    Y_use <- do.call(.cbind_covariates, c(list(Z), lapply(specs, `[[`, "Y")))
+    Y_use <- .align_structural_rows(Y_use, fit, "outcome")
+  }
   if (identical(missing_predictors, "fiml")) {
-    iz <- seq_len(ncol(Z))
+    iz <- seq_len(n_z + n_g)
     Zc <- Y_use[, iz, drop = FALSE]
     attr(Zc, "covariate_terms")  <- .covariate_terms(Y_use)[iz]
     attr(Zc, "covariate_levels") <- attr(Y_use, "covariate_levels")
@@ -1367,7 +1432,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     # FIML here integrates over the class predictors only; an outcome's own
     # covariate missing would need a model of its own.
     oc <- setdiff(.structural_covariate_cols(blocks, Y_use) %||% integer(0),
-                  seq_len(ncol(Z)))
+                  iz)
     n_oc <- if (length(oc)) sum(!stats::complete.cases(Y_use[, oc, drop = FALSE]))
             else 0L
     if (n_oc > 0L)

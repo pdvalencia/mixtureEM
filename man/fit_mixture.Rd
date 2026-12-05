@@ -207,10 +207,22 @@ with the classes regressed on the group, so each group's posteriors use
 that group's class sizes; step 3 regresses the classes on the group (and
 on any \code{predictors}) and corrects with one classification table per
 group, since the classification error differs by group whenever the
-measurement model does (Vermunt & Magidson, 2021). It is the ML
-correction; BCH and the two-step are not available with it yet.
+measurement model does (Vermunt & Magidson, 2021). The ML and BCH
+corrections both use the tables per group. The two-step
+(\code{n_steps = 2}) needs no table: it holds the measurement model
+fixed and fits the class regression, the group included, on the full
+likelihood. \code{missing_predictors = "fiml"} is not available with
+such a fit yet.
 \code{\link{add_covariates}} on such a fit adds predictors beside the
 group, the same model as \code{fit_mixture(group = , predictors = )}.
+\code{\link{add_outcome}} on it relates a distal outcome to the classes
+with the group kept as a class predictor, in one joint step-3 model, so
+the class sizes stay those of each group (a distal outcome is added this
+way, not through \code{outcome} in the same call). Note that when every
+item is free in every group, which class of one group pairs with which
+class of another is set by the solution alone, and a distal outcome's
+class means pool the classes as paired; check the item profiles group by
+group before reading them.
 
 There is a fourth setting, \code{"measurement"}, which frees the item
 parameters while holding the class sizes pooled. It answers an unusual

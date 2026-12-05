@@ -131,7 +131,20 @@ get_modal_resp <- function(resp) {
 # the two expressions are the same matrix. The weights are A %*% t(C^{-1});
 # negative weights are retained intentionally. Kept in one place because the
 # step-1 term of the joint variance (R/step3_joint.R) differentiates them.
-.bch_weights <- function(resp, A, weights) {
+#
+# With `groups` (the group of every case, a multiple-group fit's step 3:
+# R/group_step3.R), the table is built and inverted within each group, as the
+# ML correction's table per group is (Vermunt & Magidson, 2021).
+.bch_weights <- function(resp, A, weights, groups = NULL) {
+  if (!is.null(groups)) {
+    out <- matrix(0, nrow(A), ncol(resp))
+    for (h in unique(groups)) {
+      r <- which(groups == h)
+      out[r, ] <- .bch_weights(resp[r, , drop = FALSE], A[r, , drop = FALSE],
+                               weights[r])
+    }
+    return(out)
+  }
   C <- t(A) %*% (resp * weights)
   C <- sweep(C, 2, colSums(resp * weights), "/")
   A %*% t(pinv(C))
@@ -154,7 +167,9 @@ fit_bch <- function(model_state, X, Y, assignment = "proportional",
   Y <- complete_structural_covariates(model_state$sm, Y)
 
   weights <- model_state$sample_weights
-  e_res   <- e_step(model_state, X, NULL)
+  # Step 1's posteriors, with step 1's own class regression where it had one
+  # (a multiple-group fit's, on the group: R/group_step3.R).
+  e_res   <- .step1_e(model_state, X)
   resp    <- exp(e_res$log_resp)          # n x K posterior probabilities
 
   # The assignment rule decides what the classification-error matrix is a table
@@ -165,7 +180,8 @@ fit_bch <- function(model_state, X, Y, assignment = "proportional",
   # closer to the identity, so inverting it applies a smaller correction.
   A <- if (assignment == "modal") get_modal_resp(resp) else resp
 
-  bch_resp <- .bch_weights(resp, A, weights)
+  # One table per group on a multiple-group fit (`step3_cn_groups`).
+  bch_resp <- .bch_weights(resp, A, weights, model_state$step3_cn_groups)
 
   # A structural model whose missing predictors or outcome covariates are
   # listwise deleted keeps those cases in the BCH weights' classification
@@ -410,12 +426,13 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   C_row_norm <- sweep(C_prop, 1, Nk, "/")                 # K x K, row-normalised
   # One table per group of a step-1 direct-effect covariate (R/dif_step3.R):
   # the same table, built within each group (.cn_grouped(), R/step3_variance.R).
-  # Only a lone class regression reads it; add_covariates() sets it.
+  # A class regression reads it, alone or beside distal outcomes in a joint
+  # model (a multiple-group fit's outcome, R/group_step3.R); add_covariates()
+  # and add_outcome() set it.
   if (!is.null(model_state$step3_cn_groups)) {
-    if (!inherits(model_state$sm, "covariate") || inherits(model_state$sm, "nested") ||
-        fiml)
+    if (!inherits(model_state$sm, c("covariate", "nested")) || fiml)
       stop("A classification table per group is available for a class ",
-           "regression alone.", call. = FALSE)
+           "regression, alone or with distal outcomes.", call. = FALSE)
     C_row_norm <- .cn_grouped(resp_step1, A1, w_clean,
                               model_state$step3_cn_groups[keep])
   }

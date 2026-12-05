@@ -154,7 +154,7 @@
   log_sm <- log_likelihood(if (inherits(sm, "nested")) sm else sm$models[[1L]], Y)
   if (is.null(Cn)) return(rowSums(A1 * log_sm))
   lsh    <- .row_max(log_sm)
-  Z      <- exp(log_sm - lsh) %*% Cn
+  Z      <- .cn_mult(exp(log_sm - lsh), Cn)
   rowSums(A1 * log(pmax(Z, 1e-300))) + lsh
 }
 
@@ -219,9 +219,15 @@
   Gk  <- lapply(seq_len(K), function(k) matrix(G[, k, ], n, p))
   lsh <- .row_max(L)
   E   <- exp(L - lsh)
-  # P_a for every column a of the table, n x K each.
+  # P_a for every column a of the table, n x K each. A table per group
+  # (.cn_grouped(), R/step3_variance.R) gives each row its own group's column.
   post <- function(Cv) {
-    Z <- pmax(E %*% Cv, 1e-300)
+    Z <- pmax(.cn_mult(E, Cv), 1e-300)
+    if (.cn_is_grouped(Cv))
+      return(lapply(seq_len(ncol(Cv$tabs[[1L]])), function(a) {
+        col <- do.call(rbind, lapply(Cv$tabs, function(t) t[, a]))
+        E * col[Cv$g, , drop = FALSE] / Z[, a]
+      }))
     lapply(seq_len(ncol(Cv)), function(a)
       E * matrix(Cv[, a], n, K, byrow = TRUE) / Z[, a])
   }
@@ -512,16 +518,20 @@
   p1 <- length(th1)
   h1 <- .step1_fd_step * pmax(1, abs(th1))
 
+  # Step 1's posteriors include its own class regression where it had one (a
+  # multiple-group fit's, on the group: .step1_e()), and the table is rebuilt
+  # per group where step 3 used one per group.
+  g <- model_state$step3_cn_groups
   score_of <- function(v) {
     ms <- .step1_unpack(model_state, v)
-    ms$sm <- NULL
-    r  <- exp(e_step(ms, X, NULL)$log_resp)
+    r  <- exp(.step1_e(ms, X)$log_resp)
     if (!is.null(bch_assign)) {
       A <- if (identical(assignment, "modal")) bch_assign else r
-      return(total_score(.bch_weights(r, A, w), NULL))
+      return(total_score(.bch_weights(r, A, w, g), NULL))
     }
     A  <- if (identical(assignment, "modal")) A1 else r
-    Cv <- sweep(t(r * w) %*% A, 1, colSums(r * w), "/")
+    Cv <- if (!is.null(g)) .cn_grouped(r, A, w, g)
+          else sweep(t(r * w) %*% A, 1, colSums(r * w), "/")
     total_score(A, Cv)
   }
   Cmat <- vapply(seq_len(p1), function(m) {

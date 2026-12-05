@@ -174,15 +174,18 @@ test_that("add_covariates and add_outcome reject unusable fits", {
                 n_steps = 1, n_init = 3, random_state = 5)))
   expect_error(add_outcome(fit1, d$bmi), "one step")
 
-  # A group-as-predictor fit takes covariates but no distal outcome yet.
+  # A group-as-predictor fit takes the ML and BCH three-steps and the
+  # two-step, not yet FIML predictors or an uncorrected step 3.
   fitg <- suppressMessages(suppressWarnings(
     fit_mixture(d$items, n_classes = 2,
                 measurement = "binary",
                 group = d$grp,
                 group_effects = "prevalence", n_steps = 3, n_init = 3,
                 random_state = 5)))
-  expect_error(add_outcome(fitg, d$bmi), "not available yet")
-  expect_error(suppressMessages(add_covariates(fitg, d$covs, correction = "BCH")),
+  expect_error(suppressMessages(add_covariates(fitg, d$covs,
+                                               missing_predictors = "fiml")),
+               "table per group")
+  expect_error(suppressMessages(add_covariates(fitg, d$covs, correction = "none")),
                "table per group")
 
   # Missing structural data.
@@ -565,9 +568,65 @@ test_that("a multiple-group fit's step 1 regresses the classes on the group", {
 
   expect_error(suppressMessages(fit_mixture(d$items, n_classes = 2,
                                             measurement = "binary", group = d$grp,
-                                            correction = "BCH", n_init = 2,
+                                            predictors = d$covs, n_init = 2,
+                                            missing_predictors = "fiml",
                                             random_state = 5, n_cores = 1)),
                "table per group")
+
+  # The two-step holds the measurement model and refits the class regression
+  # on the full likelihood: with the group alone that is step 1's own
+  # regression, and add_covariates() puts the predictors beside the group.
+  f2 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     group = d$grp, n_steps = 2, n_init = 3,
+                                     random_state = 5, n_cores = 1))
+  expect_equal(unname(f2$sm$parameters$beta), unname(f2$step1_sm$parameters$beta),
+               tolerance = 1e-8)
+  fc <- suppressMessages(add_covariates(f3, d$covs, n_steps = 2))
+  expect_equal(fc$n_steps, 2L)
+  expect_true(all(c("age", "group:b") %in% colnames(fc$sm$parameters$beta)))
+  expect_true(all(is.finite(diag(fc$sm$parameters$V_robust))))
+})
+
+test_that("a multiple-group fit takes a distal outcome and BCH, a table per group", {
+  d <- .sim_step3_data(n = 400)
+  f3 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     group = d$grp, n_init = 3, random_state = 5,
+                                     n_cores = 1))
+  # ML: the group stays a class predictor beside the outcome, in one model.
+  om <- suppressWarnings(suppressMessages(add_outcome(f3, d$bmi, correction = "ML")))
+  expect_s3_class(om$sm, "nested")
+  expect_true(all(startsWith(colnames(om$sm$models$predictor$parameters$beta)[-1],
+                             "group:")))
+  expect_equal(om$step3_cn_groups, f3$step3_cn_groups)
+  mu <- om$sm$models$distal$parameters$means[, 1]
+  expect_true(all(abs(sort(mu) - c(25, 27)) < 0.6))
+  se_c <- om$sm$models$distal$parameters$ses[, 1]
+  expect_match(om$sm$parameters$V_method, "corrected")
+  orb <- suppressWarnings(suppressMessages(add_outcome(f3, d$bmi, correction = "ML",
+                                                        se = "robust")))
+  se_r <- orb$sm$models$distal$parameters$ses[, 1]
+  expect_true(all(is.finite(se_c)) && all(se_c >= se_r - 1e-10) && any(se_c > se_r))
+
+  # BCH, outcome and covariates.
+  ob <- suppressMessages(add_outcome(f3, d$bmi, correction = "BCH"))
+  expect_true(all(abs(sort(ob$sm$models$distal$parameters$means[, 1]) - c(25, 27)) < 0.6))
+  expect_true(all(is.finite(ob$sm$models$distal$parameters$ses)))
+  cb <- suppressWarnings(suppressMessages(add_covariates(f3, d$covs, correction = "BCH")))
+  expect_true(all(is.finite(diag(cb$sm$parameters$V_robust))))
+
+  # A table per group reduces to the one table when every case is in one
+  # group, and stacks the groups' own weights otherwise.
+  r <- exp(.step1_e(f3, f3$data)$log_resp); w <- rep(1, nrow(r))
+  expect_equal(.bch_weights(r, r, w, rep(1L, nrow(r))), .bch_weights(r, r, w))
+  g <- f3$step3_cn_groups
+  expect_equal(.bch_weights(r, r, w, g)[g == 2, ],
+               .bch_weights(r[g == 2, ], r[g == 2, ], w[g == 2]))
+
+  # A stepwise fit's earlier groups do not leak into the next step 3.
+  f0 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     n_init = 3, random_state = 5, n_cores = 1))
+  f0$step3_cn_groups <- g
+  expect_null(suppressMessages(add_outcome(f0, d$bmi, correction = "BCH"))$step3_cn_groups)
 })
 
 test_that("an explicit se an outcome's route cannot honour is named, and every section names its SEs", {

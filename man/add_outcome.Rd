@@ -426,6 +426,18 @@ or probabilities are equal, and \code{\link[=outcome_contrasts]{outcome_contrast
 comparisons.
 }
 
+\section{On a multiple-group fit}{
+
+When \code{fit} came from \code{\link[=fit_mixture]{fit_mixture()}} with \code{group} and \code{group_effects = "both"} or \code{"prevalence"}, its classes have different sizes in each group,
+and its step 1 already knows them. Step 3 keeps them: the classes are
+regressed on the group (and on any \code{predictors}) in the same model as the
+outcome, and the correction uses one classification table per group, as
+the classification error differs by group whenever the measurement model
+does (Vermunt & Magidson, 2021). \code{correction} is \code{"BCH"} (weights built
+group by group) or \code{"ML"}; the default is the one a lone outcome takes.
+The two-step, \code{mediators}, \code{confounders} and \code{missing_predictors = "fiml"} are not available on such a fit yet.
+}
+
 \examples{
 set.seed(1)
 items <- matrix(rbinom(300, 1, 0.5), nrow = 100)

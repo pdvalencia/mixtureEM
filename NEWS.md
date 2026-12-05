@@ -17,9 +17,27 @@
   regression's parameters; it equals the `n_steps = 1` fit's.
 * `add_covariates()` on such a fit now adds its predictors beside the group
   (the same model as `fit_mixture(group = , predictors = )`) instead of
-  refusing. The ML correction is the one available with it: BCH, the
-  two-step and `missing_predictors = "fiml"` stop with a message, as does
-  `add_outcome()` on a multiple-group fit (planned).
+  refusing, under the ML correction, BCH (whose weights are now built group
+  by group, from each group's own table) or the two-step. The two-step
+  needs no table: it holds the measurement model fixed and refits the class
+  regression, the group included, on the full likelihood; with the group
+  alone it returns step 1's own regression.
+* `add_outcome()` on such a fit relates a distal outcome to the classes
+  instead of refusing. The group stays a class predictor, in one joint
+  step-3 model with the outcome (and with any `predictors`), so the class
+  sizes stay each group's own; the correction is ML or BCH with one table
+  per group, the default being the one a lone outcome takes (BCH for a
+  continuous outcome, ML for a categorical one). Its standard errors carry
+  step 1's uncertainty, the group regression included. A distal outcome
+  through `fit_mixture(group = , outcome = )` in one call is still refused,
+  now with a message pointing to `add_outcome()`. Not yet available on such
+  a fit: `missing_predictors = "fiml"`, the two-step with an outcome,
+  `mediators` and `confounders`.
+* When every item is free in every group, which class of one group pairs
+  with which class of another is fixed by the solution alone (permuting one
+  group's classes leaves step 1's fit unchanged), and an outcome's class
+  means pool the classes as paired. Check the item profiles group by group
+  before reading them.
 * The standard errors of the corrected step 3 are now computed on the
   distinct response patterns for categorical measurement models fitted by
   group as well, which makes them several times faster on large samples
