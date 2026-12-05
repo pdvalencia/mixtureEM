@@ -1,5 +1,17 @@
 # mixtureEM (development version)
 
+## Separation in the class regression is flagged
+
+* When a value of a covariate occurs in one class only, the regression of
+  the classes on it has no finite estimate: the fit improves without limit,
+  and its standard error used to print as a small number (a large one under
+  the ML correction, almost zero under BCH). On every route (`correction`
+  ML, BCH and none, the two-step and the one-step) such a coefficient now
+  gets an `NA` standard error and one warning names its covariate. The
+  check reads whether the data still carry information about the
+  coefficient, so a large slope that does have a finite estimate is left
+  alone. Estimates do not change; only the flagged standard errors do.
+
 ## `logLik()`, `AIC()` and `BIC()` on a stepwise fit report step 1
 
 * On a fit estimated in two or three steps (any `fit_mixture()` call with

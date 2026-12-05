@@ -415,6 +415,9 @@
   model_state$metrics$n_set_aside    <- model_state$n_set_aside
   model_state$metrics$all_degenerate <- model_state$all_degenerate
 
+  # A class regression without a finite maximum (R/separation.R).
+  model_state <- .flag_class_reg_separation(model_state, Y)
+
   model_state
 }
 
