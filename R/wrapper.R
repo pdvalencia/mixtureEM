@@ -289,6 +289,9 @@ sort_model_classes <- function(model_state) {
     } else {
       model_state$sm <- sort_sm_params(model_state$sm)
     }
+    # Step 1's own class regression (R/group_step3.R, R/dif_step3.R).
+    if (!is.null(model_state$step1_sm))
+      model_state$step1_sm <- sort_sm_params(model_state$step1_sm)
   }
 
   if (!is.null(model_state$log_resp))
@@ -2774,6 +2777,7 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
                                  missing_predictors = c("listwise", "mean", "fiml"),
                                  constraints = NULL,
                                  prior_centre = NULL,
+                                 step1_group = NULL,
                                  ...) {
 
   missing_predictors <- match.arg(missing_predictors)
@@ -3164,6 +3168,18 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
     }
     model_state <- .attach_onestep_distal_vcov(model_state, X, Y, se)
 
+  } else if (!is.null(step1_group)) {
+    # A multiple-group fit whose group predicts the classes: step 1 regresses
+    # the classes on the group, step 3 corrects with a table per group
+    # (R/group_step3.R).
+    model_state <- .group_classreg_step1(ms_pre, X, Y, step1_group, n_init,
+                                         max_iter, random_state, refine,
+                                         warm_start, n_cores)
+    model_state$struct_keep <- struct_keep
+    model_state <- .apply_structural_steps(model_state, X, Y, n_steps,
+                                           correction, max_iter, se,
+                                           assignment = assignment,
+                                           refine = refine)
   } else {
     model_state <- fit_em(model_state, X_em, NULL, n_init, max_iter, random_state,
                           refine = refine, warm_start = warm_start,
@@ -3761,6 +3777,17 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   are then comparable across groups because the classes are. Comparing
 #'   \code{"none"} against \code{"prevalence"} tests whether the sizes differ at
 #'   all (sec. 5.11). Pass \code{n_steps = 1} for both fits.
+#'
+#'   \strong{In steps.} Without \code{n_steps = 1}, a \code{"prevalence"} or
+#'   \code{"both"} fit is a three-step one: step 1 is the measurement model
+#'   with the classes regressed on the group, so each group's posteriors use
+#'   that group's class sizes; step 3 regresses the classes on the group (and
+#'   on any \code{predictors}) and corrects with one classification table per
+#'   group, since the classification error differs by group whenever the
+#'   measurement model does (Vermunt & Magidson, 2021). It is the ML
+#'   correction; BCH and the two-step are not available with it yet.
+#'   \code{\link{add_covariates}} on such a fit adds predictors beside the
+#'   group, the same model as \code{fit_mixture(group = , predictors = )}.
 #'
 #'   There is a fourth setting, \code{"measurement"}, which frees the item
 #'   parameters while holding the class sizes pooled. It answers an unusual
@@ -4562,6 +4589,12 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #' Vermunt, J. K., & Magidson, J. (2002). Latent class cluster analysis. In
 #' J. A. Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied Latent Class
 #' Analysis} (pp. 89-106). Cambridge University Press.
+#'
+#' Vermunt, J. K., & Magidson, J. (2021). How to perform three-step latent
+#' class analysis in the presence of measurement non-invariance or differential
+#' item functioning. \emph{Structural Equation Modeling}, \emph{28}(3),
+#' 356–364. \doi{10.1080/10705511.2020.1818084} (the three-step on a
+#' multiple-group fit).
 #'
 #' Galindo Garre, F., & Vermunt, J. K. (2006). Avoiding boundary estimates in
 #' latent class analysis by Bayesian posterior mode estimation.
@@ -5366,6 +5399,16 @@ fit_mixture <- function(indicators = NULL,
     n_init <- 0L
   }
 
+  # A multiple-group fit whose group predicts the classes, in steps: step 1
+  # regresses the classes on the group, step 3 corrects with a table per group
+  # (R/group_step3.R).
+  step1_group <- NULL
+  if (!is.null(group) && is.null(group_prevalence_equal) &&
+      group_effects %in% c("both", "prevalence") && n_steps != 1L) {
+    .group_step3_route_check(n_steps, correction, missing_predictors)
+    step1_group <- colnames(group_info$design)
+  }
+
   dots <- c(list(...), cat_args,
             list(variances_equal = isTRUE(variances_equal),
                  moderated = structural_moderated,
@@ -5387,7 +5430,7 @@ fit_mixture <- function(indicators = NULL,
     bayes_constants = bayes_constants, warm_start = group_warm_start,
     dif = dif_spec, n_cores = n_cores,
     se = se, missing_predictors = missing_predictors,
-    constraints = constraints), dots))
+    constraints = constraints, step1_group = step1_group), dots))
 
   # One start, and it was not a random one: `n_init` was set to zero above, and
   # a fit reporting "0 requested" would read as a fit that was never asked for

@@ -29,11 +29,24 @@
          "`predictors` or `outcome`), then call `", verb, "()` on it.",
          call. = FALSE)
   if (!is.null(fit$group_effects) &&
-      fit$group_effects %in% c("both", "prevalence"))
+      fit$group_effects %in% c("both", "prevalence")) {
+    # A group fit whose step 1 regresses the classes on the group
+    # (R/group_step3.R): step 3 adds the new predictors beside the group.
+    if (identical(verb, "add_covariates") && !is.null(fit$step1_sm) &&
+        .group_predicts_class(fit)) {
+      fit$sm <- NULL
+      e_res <- .step1_e(fit, fit$data)
+      fit$log_resp    <- e_res$log_resp
+      fit$lower_bound <- e_res$log_prob_norm
+      return(fit)
+    }
     stop("This model already uses `group` as a class-membership predictor ",
-         "(group_effects = \"", fit$group_effects, "\"). Combine the group ",
-         "and the new predictors in a single fit_mixture(group = , ",
-         "predictors = ) call instead.", call. = FALSE)
+         "(group_effects = \"", fit$group_effects, "\")",
+         if (identical(verb, "add_covariates"))
+           ", in a form add_covariates() cannot extend. Refit it with this version of fit_mixture(), or combine the group and the new predictors in one fit_mixture(group = , predictors = ) call."
+         else ". A distal outcome on a multiple-group fit is not available yet.",
+         call. = FALSE)
+  }
 
   if (!is.null(fit$sm)) {
     message("Replacing the existing structural model; the step-1 measurement ",
@@ -638,9 +651,22 @@ add_covariates <- function(fit, predictors,
     .fiml_check_predictors(Y_use, correction, steps, target_class)
   # A step 1 with direct effects on the items: one classification table per
   # value of those covariates (R/dif_step3.R).
-  fit$step3_cn_groups <- .dif_step3_groups(fit, Y_use, !is.null(causal_tr),
-                                           correction, steps,
-                                           missing_predictors, target_class)
+  # A multiple-group step 1 with the group on the class (R/group_step3.R):
+  # the group's dummies join the predictors and each group gets its table.
+  group_s1 <- !is.null(fit$step1_sm) && .group_predicts_class(fit)
+  if (group_s1) {
+    .group_step3_route_check(steps, correction, missing_predictors,
+                             where = "add_covariates() on a multiple-group fit")
+    if (!is.null(causal_tr))
+      stop("`confounders` is not available on a multiple-group fit.",
+           call. = FALSE)
+    Y_use <- .cbind_covariates(Y_use, fit$step1_Y)
+    fit$step3_cn_groups <- .group_index_from_dummies(fit$step1_Y)
+  } else {
+    fit$step3_cn_groups <- .dif_step3_groups(fit, Y_use, !is.null(causal_tr),
+                                             correction, steps,
+                                             missing_predictors, target_class)
+  }
 
   out <- .add_structural(fit, Y_use, "predict_class", correction, se, max_iter,
                          assignment = assignment, steps = steps,

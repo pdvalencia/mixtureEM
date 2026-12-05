@@ -30,6 +30,7 @@ fit_mixture_internal(
   missing_predictors = c("listwise", "mean", "fiml"),
   constraints = NULL,
   prior_centre = NULL,
+  step1_group = NULL,
   ...
 )
 }

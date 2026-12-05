@@ -1,5 +1,30 @@
 # mixtureEM (development version)
 
+## A multiple-group fit is a three-step fit with a classification table per group
+
+* `fit_mixture(group = )` with `group_effects = "both"` (the default) or
+  `"prevalence"`, and without `n_steps = 1`, used to fit step 1 with one
+  set of class sizes for everyone and then correct step 3 with one
+  classification table pooled over the groups. When the groups' measurement
+  models differ, those tables differ too, and the pooled correction left
+  the per-group class sizes biased: on simulated populations of 200,000
+  cases the share of a class in a group missed its true value by up to .29.
+  Step 1 now regresses the classes on the group, so each group's posteriors
+  use its own class sizes, and step 3 corrects with one table per group
+  (Vermunt & Magidson, 2021). On the same populations the shares are then
+  within .02 of the truth. Printed per-group class sizes on such fits
+  change, and step 1's log-likelihood, AIC and BIC now include the group
+  regression's parameters; it equals the `n_steps = 1` fit's.
+* `add_covariates()` on such a fit now adds its predictors beside the group
+  (the same model as `fit_mixture(group = , predictors = )`) instead of
+  refusing. The ML correction is the one available with it: BCH, the
+  two-step and `missing_predictors = "fiml"` stop with a message, as does
+  `add_outcome()` on a multiple-group fit (planned).
+* The standard errors of the corrected step 3 are now computed on the
+  distinct response patterns for categorical measurement models fitted by
+  group as well, which makes them several times faster on large samples
+  (30,000 cases: 135 s to 15 s). The numbers do not change beyond 1e-6.
+
 ## Separation in the class regression is flagged
 
 * When a value of a covariate occurs in one class only, the regression of

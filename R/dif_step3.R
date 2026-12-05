@@ -45,13 +45,22 @@
 # the items, and a lone class regression on covariates that all have direct
 # effects?
 .step1_classreg <- function(fit) {
-  if (!.is_dif(fit$mm) || is.null(fit$sm) || !isTRUE(fit$n_steps == 1))
-    return(FALSE)
+  if (is.null(fit$sm) || !isTRUE(fit$n_steps == 1)) return(FALSE)
   sm <- fit$sm
   if (!inherits(sm, "covariate") || inherits(sm, "nested") ||
       !is.null(sm$covariate_target) || is.null(fit$Y)) return(FALSE)
   cols <- colnames(fit$Y)
-  length(cols) > 0L && all(cols %in% fit$mm$dif$covariates)
+  if (!length(cols)) return(FALSE)
+  if (.is_dif(fit$mm)) return(all(cols %in% fit$mm$dif$covariates))
+  # A one-step multiple-group fit whose only class predictor is the group
+  # (R/group_step3.R).
+  .group_predicts_class(fit) && all(startsWith(cols, "group:"))
+}
+
+# Does a multiple-group fit enter its group as a class predictor?
+.group_predicts_class <- function(fit) {
+  !is.null(fit$group_effects) && fit$group_effects %in% c("both", "prevalence") &&
+    !inherits(fit$sm, "group_prevalence")
 }
 
 # Turn such a fit into the step 1 of a three-step: its class regression moves

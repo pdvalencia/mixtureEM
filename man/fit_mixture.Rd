@@ -201,6 +201,17 @@ are then comparable across groups because the classes are. Comparing
 \code{"none"} against \code{"prevalence"} tests whether the sizes differ at
 all (sec. 5.11). Pass \code{n_steps = 1} for both fits.
 
+\strong{In steps.} Without \code{n_steps = 1}, a \code{"prevalence"} or
+\code{"both"} fit is a three-step one: step 1 is the measurement model
+with the classes regressed on the group, so each group's posteriors use
+that group's class sizes; step 3 regresses the classes on the group (and
+on any \code{predictors}) and corrects with one classification table per
+group, since the classification error differs by group whenever the
+measurement model does (Vermunt & Magidson, 2021). It is the ML
+correction; BCH and the two-step are not available with it yet.
+\code{\link{add_covariates}} on such a fit adds predictors beside the
+group, the same model as \code{fit_mixture(group = , predictors = )}.
+
 There is a fourth setting, \code{"measurement"}, which frees the item
 parameters while holding the class sizes pooled. It answers an unusual
 question and is rarely what is wanted; \code{"both"} is the configural model
@@ -1083,6 +1094,12 @@ with factor mixture models. \emph{Psychological Methods}, \emph{10}(1),
 Vermunt, J. K., & Magidson, J. (2002). Latent class cluster analysis. In
 J. A. Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied Latent Class
 Analysis} (pp. 89-106). Cambridge University Press.
+
+Vermunt, J. K., & Magidson, J. (2021). How to perform three-step latent
+class analysis in the presence of measurement non-invariance or differential
+item functioning. \emph{Structural Equation Modeling}, \emph{28}(3),
+356–364. \doi{10.1080/10705511.2020.1818084} (the three-step on a
+multiple-group fit).
 
 Galindo Garre, F., & Vermunt, J. K. (2006). Avoiding boundary estimates in
 latent class analysis by Bayesian posterior mode estimation.

@@ -174,14 +174,16 @@ test_that("add_covariates and add_outcome reject unusable fits", {
                 n_steps = 1, n_init = 3, random_state = 5)))
   expect_error(add_outcome(fit1, d$bmi), "one step")
 
-  # Group-as-predictor fits must go through fit_mixture(group=, predictors=).
+  # A group-as-predictor fit takes covariates but no distal outcome yet.
   fitg <- suppressMessages(suppressWarnings(
     fit_mixture(d$items, n_classes = 2,
                 measurement = "binary",
                 group = d$grp,
                 group_effects = "prevalence", n_steps = 3, n_init = 3,
                 random_state = 5)))
-  expect_error(add_covariates(fitg, d$covs), "group")
+  expect_error(add_outcome(fitg, d$bmi), "not available yet")
+  expect_error(suppressMessages(add_covariates(fitg, d$covs, correction = "BCH")),
+               "table per group")
 
   # Missing structural data.
   fit0 <- suppressMessages(suppressWarnings(
@@ -533,6 +535,39 @@ test_that("a column name given to add_outcome() as a string points to the formul
                 random_state = 1, n_init = 2, n_cores = 1)))
   expect_error(add_outcome(fit, outcome = "y", data = d), "outcome = ~ y",
                fixed = TRUE)
+})
+
+test_that("a multiple-group fit's step 1 regresses the classes on the group", {
+  d <- .sim_step3_data(n = 400)
+  # Step 1 of the default three-step is the one-step group model, so the
+  # classification table can follow the group.
+  f3 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     group = d$grp, n_init = 3, random_state = 5,
+                                     n_cores = 1))
+  f1 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     group = d$grp, n_steps = 1, n_init = 3,
+                                     random_state = 5, n_cores = 1))
+  expect_equal(f3$step1_metrics$ll, f1$metrics$ll, tolerance = 1e-8)
+  expect_equal(f3$step1_metrics$n_params, f1$metrics$n_params)
+  expect_false(is.null(f3$step1_sm))
+  expect_true(all(is.finite(diag(f3$sm$parameters$V_robust))))
+
+  # add_covariates() on it is the one-call fit with the group beside the
+  # predictors.
+  fa <- suppressMessages(add_covariates(f3, d$covs))
+  fb <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     group = d$grp, predictors = d$covs, n_init = 3,
+                                     random_state = 5, n_cores = 1))
+  expect_equal(fa$sm$parameters$beta, fb$sm$parameters$beta, tolerance = 1e-6)
+  expect_equal(fa$sm$parameters$V_robust, fb$sm$parameters$V_robust,
+               tolerance = 1e-5)
+  expect_true(all(startsWith(colnames(fa$step1_Y), "group:")))
+
+  expect_error(suppressMessages(fit_mixture(d$items, n_classes = 2,
+                                            measurement = "binary", group = d$grp,
+                                            correction = "BCH", n_init = 2,
+                                            random_state = 5, n_cores = 1)),
+               "table per group")
 })
 
 test_that("an explicit se an outcome's route cannot honour is named, and every section names its SEs", {

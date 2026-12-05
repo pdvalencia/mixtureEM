@@ -940,12 +940,23 @@ NULL
   # sizes' (whose term is then a constant: the sizes do not move with v).
   sm_lp <- if (!is.null(model_state$step1_sm))
     .qn_sm_prior(model_state$step1_sm, model_state$step1_Y)
-  lp <- function(v) tryCatch({
+  lp_on <- function(Xp, wp) function(v) tryCatch({
     ms <- .step1_unpack(model_state, v)
-    .em_log_prior(ms, X, marginals = m0) +
+    if (!is.null(wp)) ms$sample_weights <- wp
+    .em_log_prior(ms, Xp, marginals = m0) +
       (if (is.null(sm_lp)) 0 else sm_lp(ms$step1_sm))
   }, error = function(e) NA_real_)
-  prior_on <- is.finite(lp(par))
+  lp <- lp_on(X, NULL)
+  lp0 <- lp(par)
+  prior_on <- is.finite(lp0)
+  # The prior reads the data through weighted item marginals only, which the
+  # pattern table keeps; some families (a multiple-group model's blocks)
+  # rebuild them from the data at every call, so price it on the patterns
+  # where that gives the same value at `par`.
+  if (prior_on && !is.null(cp)) {
+    lpc <- lp_on(cp$X, cp$w)
+    if (isTRUE(abs(lpc(par) - lp0) <= 1e-10 * (1 + abs(lp0)))) lp <- lpc
+  }
   # A second-order growth model has the likelihood's curvature in closed
   # form; only the prior, which reads no cases, is differenced then.
   H <- .step1_closed_hessian(model_state, X, par, w)
@@ -1069,7 +1080,12 @@ NULL
   categorical <- c("bernoulli", "bernoulli_nan", "multinoulli",
                    "multinoulli_nan", "ordinal", "ordinal_nan", "cat_assoc",
                    "bernoulli_dif", "ordinal_dif")
-  if (!class(model_state$mm)[1] %in% categorical || length(w) != nrow(X))
+  mm <- model_state$mm
+  # A multiple-group model's blocks (one per group, R/group_blocks.R) of
+  # those families: a case's likelihood is still a function of its row.
+  cat_blocks <- inherits(mm, "blocks") && length(mm$models) &&
+    all(vapply(mm$models, function(m) class(m)[1] %in% categorical, TRUE))
+  if (!(class(mm)[1] %in% categorical || cat_blocks) || length(w) != nrow(X))
     return(NULL)
   pat <- .pattern_index(X, .step1_row_key(model_state))
   if (sum(pat$rep_row) > nrow(X) / 2) return(NULL)
