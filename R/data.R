@@ -456,6 +456,28 @@
 #'                    bayes_constants = list(categorical = 0, latent = 0),
 #'                    random_state = 1, n_cores = 1)
 #' absolute_fit(fit)
+#'
+#' # Dayton & Macready's (2002) scaling model M1** in all three versions:
+#' # seven response patterns as classes, one rate of answering 1 against a
+#' # class's pattern and one of answering 0 against it, both shared by the
+#' # versions, and class sizes equal across versions (G-squared 39.1, 37 df).
+#' pat <- rbind(c(0, 0, 0, 0), c(0, 0, 0, 1), c(0, 0, 1, 1), c(0, 1, 0, 1),
+#'              c(0, 1, 1, 1), c(1, 1, 0, 1), c(1, 1, 1, 1))
+#' cells <- expand.grid(class = 1:7, item = 1:4)
+#' scale_rows <- data.frame(parameter = "probability",
+#'                          item = c("A", "B", "C", "D")[cells$item],
+#'                          class = cells$class,
+#'                          label = ifelse(pat[cbind(cells$class, cells$item)] == 1,
+#'                                         "omission", "intrusion"))
+#' scaling <- fit_mixture(stouffer_toby[, c("A", "B", "C", "D")],
+#'                        n_classes = 7, measurement = "binary",
+#'                        group = stouffer_toby$version,
+#'                        group_effects = "measurement",
+#'                        constraints = scale_rows, n_steps = 1,
+#'                        bayes_constants = list(categorical = 0, latent = 0),
+#'                        random_state = 1, n_cores = 1)
+#' measurement_estimates(scaling)
+#' absolute_fit(scaling)
 #' }
 "stouffer_toby"
 

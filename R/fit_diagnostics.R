@@ -128,6 +128,14 @@
 # structural model for the prevalence effect; when the group is all it
 # carries, .group_only_gamma() hands this branch each group's class sizes.
 .is_group_blocks <- function(object) inherits(object$mm, "group_blocks")
+# Either multiple-group layout: the `group_blocks` engine, or one emission on
+# the padded data under a constraint table (R/group_constraints.R).
+.is_group_layout <- function(object)
+  .is_group_blocks(object) || .is_group_flat(object)
+# Items per group and number of groups of either layout.
+.group_layout_dims <- function(mm)
+  if (!is.null(mm$group_flat)) c(J = mm$group_flat$J, Q = mm$group_flat$G) else
+    c(J = mm$n_items, Q = mm$n_blocks)
 
 # A multiple-group fit whose class sizes depend on the group and on nothing
 # else (`group_effects = "both"` or `"prevalence"`, no other predictor) still
@@ -165,10 +173,11 @@
   if (is.null(fit$data) || is.null(fit$mm)) return(NULL)
   if (identical(as.integer(fit$n_steps %||% 1L), 1L) &&
       .supplies_class_probs(fit$sm)) return(NULL)
-  if (.is_group_blocks(fit)) {
-    Q      <- fit$mm$n_blocks
+  if (.is_group_layout(fit)) {
+    dm     <- .group_layout_dims(fit$mm)
+    Q      <- dm[["Q"]]
     levels <- .longitudinal_col_levels(.group_block_slices(fit)[[1L]]$mm,
-                                       fit$mm$n_items)
+                                       dm[["J"]])
   } else {
     Q      <- 1L
     levels <- .longitudinal_col_levels(fit$mm, ncol(fit$data))
@@ -202,8 +211,9 @@
 # (itself `nested` for a mixed-measurement group model).
 .group_block_slices <- function(object) {
   mm  <- object$mm
-  J   <- mm$n_items
-  Q   <- mm$n_blocks
+  dm  <- .group_layout_dims(mm)
+  J   <- dm[["J"]]
+  Q   <- dm[["Q"]]
   g   <- as.integer(object$group_info$factor)
   X   <- object$data
   w   <- object$sample_weights
@@ -211,7 +221,9 @@
   lapply(seq_len(Q), function(q) {
     rows <- which(g == q)
     list(X = .strip_block_prefix(X[rows, .time_block_cols(q, J), drop = FALSE]),
-         w = w[rows], mm = mm$models[[q]], label = lvl[q])
+         w = w[rows],
+         mm = if (.is_group_flat(mm)) .group_flat_slice_mm(mm, q) else mm$models[[q]],
+         label = lvl[q])
   })
 }
 
@@ -390,7 +402,7 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
     return(NULL)
   }
 
-  if (.is_group_blocks(object)) return(.absolute_fit_grouped(object, info))
+  if (.is_group_layout(object)) return(.absolute_fit_grouped(object, info))
 
   levels_per_col <- info$col_levels %||%
     .longitudinal_col_levels(info$mm, ncol(X))
@@ -794,9 +806,9 @@ absolute_fit <- function(object, bootstrap = FALSE, reps = 500,
 # slice uses the one measurement model.
 .absolute_fit_grouped <- function(object, info, group_gamma = NULL) {
   mm <- object$mm
-  if (.is_group_blocks(object)) {
-    J      <- mm$n_items
-    Q      <- mm$n_blocks
+  if (.is_group_layout(object)) {
+    J      <- .group_layout_dims(mm)[["J"]]
+    Q      <- .group_layout_dims(mm)[["Q"]]
     slices <- .group_block_slices(object)
   } else {
     X   <- object$data
@@ -1251,7 +1263,7 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
     return(NULL)
   }
 
-  if (.is_group_blocks(object)) {
+  if (.is_group_layout(object)) {
     if (n_reps > 0L)
       message("`n_reps` bootstrap calibration is not yet available for a ",
               "multiple-group measurement model; returning the ",
@@ -1376,8 +1388,8 @@ bivariate_residuals <- function(object, n_reps = 0, n_init_boot = 10,
 # separately for the "where does it come from" question.
 .bivariate_residuals_grouped <- function(object) {
   mm <- object$mm
-  J  <- mm$n_items
-  Q  <- mm$n_blocks
+  J  <- .group_layout_dims(mm)[["J"]]
+  Q  <- .group_layout_dims(mm)[["Q"]]
   g  <- as.integer(object$group_info$factor)
   lvl <- levels(object$group_info$factor)
 

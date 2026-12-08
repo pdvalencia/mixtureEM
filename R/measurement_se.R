@@ -244,6 +244,9 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     } else if (!is.null(emis$max_val)) {
       cats <- .multinoulli_cats(emis)
       base <- emis$item_names
+      if (.is_group_flat(emis))
+        base <- paste0("G", rep(seq_len(emis$group_flat$G), each = emis$group_flat$J),
+                       ".", emis$group_flat$base)
       if (is.null(base) || length(base) != length(cats))
         base <- paste0("Poly_Item_", seq_along(cats))
       out$pis <- rows(p$pis[, .multinoulli_real_cols(emis), drop = FALSE],
@@ -267,5 +270,12 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   if (!is.null(p$overdispersion) && !is.null(p$rates))
     out$overdispersion <- rows(p$overdispersion, "overdispersion",
                                names_or(p$rates, "Count_"))
-  do.call(rbind, unname(out))
+  out <- do.call(rbind, unname(out))
+  # A constrained multiple-group fit on the padded data (R/group_constraints.R):
+  # the group goes in `block`, as the multiple-group engine reports it.
+  if (.is_group_flat(emis)) {
+    out$block <- sub("^(G[0-9]+)[.].*$", "\\1", out$item)
+    out$item  <- sub("^G[0-9]+[.]", "", out$item)
+  }
+  out
 }

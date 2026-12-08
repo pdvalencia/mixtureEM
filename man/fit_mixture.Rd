@@ -447,6 +447,26 @@ For a polytomous (nominal) item a fixed value names its
 what is left; a \code{label} with \code{category = NA} holds the item's
 whole vector of category probabilities equal across classes.
 
+A binary item's row may also carry \code{mirror = TRUE} with a
+\code{label}: that cell is then 1 minus the label's value, which is how
+an error rate is held equal in both directions (a false 1 where the
+class's pattern says 0 as likely as a false 0 where it says 1). A
+mirrored label needs at least one plain row.
+
+With \code{group} on a binary or nominal model, a \code{group} column
+names the group a row is about (a level of the grouping variable or its
+number); \code{NA}, or no \code{group} column, means every group. A
+\code{label} on such a row, or shared by rows of different groups, holds
+the parameter equal across those groups, so partial invariance and the
+multiple-group scaling models of Dayton and Macready (2002) are a few
+rows. Items in \code{group_invariant_items} are held equal across groups
+in every class; a row naming one group on such an item is refused. A row
+\code{parameter = "prevalence"} with a \code{class}, a \code{group}
+and a \code{value} fixes that class's size in that group (needs
+\code{group_effects = "both"} or \code{"prevalence"}); its other classes
+share what is left. A size fixed at 0 is how a class that cannot occur
+in one group is written.
+
 On a factor mixture (\code{factors}) the parameters are
 \code{"loading"} (an indicator's loading on its factor; the first
 indicator of each factor loads 1 and cannot be named), \code{"mean"}
@@ -480,8 +500,9 @@ combinations, with each item's terms tied across the other variable.
 
 Available for binary, continuous and nominal items, factor mixtures and
 models with residual associations (also ordinal there), on single-group
-models (multiple-group for a factor mixture) without
-\code{predictors_items}; ordinal and count items follow.}
+models, and on multiple-group models with binary or nominal items or a
+factor mixture, without \code{predictors_items}; ordinal and count items
+follow.}
 
 \item{n_steps}{Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 (bias-adjusted three-step; recommended when a structural model is
@@ -1102,6 +1123,12 @@ T. D. Little (Ed.), \emph{The Oxford Handbook of Quantitative Methods}
 Lubke, G. H., & Muthen, B. (2005). Investigating population heterogeneity
 with factor mixture models. \emph{Psychological Methods}, \emph{10}(1),
 21-39. \doi{10.1037/1082-989X.10.1.21} (the model behind \code{factors}).
+
+Dayton, C. M., & Macready, G. B. (2002). Use of categorical and
+continuous covariates in latent class analysis. In J. A. Hagenaars &
+A. L. McCutcheon (Eds.), \emph{Applied Latent Class Analysis} (pp.
+213-233). Cambridge University Press (multiple-group scaling models
+through \code{constraints} with \code{group}).
 
 Vermunt, J. K., & Magidson, J. (2002). Latent class cluster analysis. In
 J. A. Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied Latent Class

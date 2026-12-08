@@ -629,6 +629,14 @@
   g  <- sm$parameters$gamma
   S  <- sm$frozen
   K  <- ncol(g)
+  # Sizes fixed in some groups: per group, its free classes' log-ratios
+  # against the last of them.
+  if (!is.null(sm$fixed))
+    return(.qn_part(unlist(lapply(seq_len(nrow(g)), function(q) {
+      F <- .gp_free(sm, q)
+      if (length(F) < 2L) return(numeric(0))
+      log(pmax(g[q, F[-length(F)]], 1e-300) / pmax(g[q, F[length(F)]], 1e-300))
+    }), use.names = FALSE), "logit"))
   if (!length(S)) return(.qn_part(t(.qn_log_ratio(g)), "logit"))
   if (length(S) == K) return(.qn_part(.qn_log_ratio(g[1L, , drop = FALSE]), "logit"))
   F  <- setdiff(seq_len(K), S)
@@ -644,6 +652,22 @@
   g <- sm$parameters$gamma
   S <- sm$frozen
   G <- nrow(g); K <- ncol(g)
+  if (!is.null(sm$fixed)) {
+    at <- 0L
+    for (q in seq_len(G)) {
+      F <- .gp_free(sm, q)
+      f <- !is.na(sm$fixed[q, ])
+      g[q, f] <- sm$fixed[q, f]
+      if (length(F) >= 2L) {
+        eta <- c(par[at + seq_len(length(F) - 1L)], 0)
+        at  <- at + length(F) - 1L
+        e   <- exp(eta - max(eta))
+        g[q, F] <- (1 - sum(sm$fixed[q, f])) * e / sum(e)
+      } else if (length(F) == 1L) g[q, F] <- 1 - sum(sm$fixed[q, f])
+    }
+    sm$parameters$gamma <- g
+    return(sm)
+  }
   if (!length(S)) {
     sm$parameters$gamma <- .qn_softmax_last(matrix(par, G, K - 1L, byrow = TRUE))
     return(sm)
@@ -759,7 +783,9 @@
     a <- .bayes_alpha(sm, "latent")
     if (!(a > 0)) return(function(sm) 0)
     wt <- a / (K * sm$n_groups)
-    return(function(sm) wt * sum(log(pmax(sm$parameters$gamma, 1e-300))))
+    # A fixed size is not estimated, so it carries no prior term.
+    return(function(sm) wt * sum(log(pmax(sm$parameters$gamma, 1e-300))[
+      if (is.null(sm$fixed)) TRUE else is.na(sm$fixed)]))
   }
   if (inherits(sm, "distal_categorical") && ncol(as.matrix(Y)) == 1L) {
     a <- .bayes_alpha(sm, "categorical")

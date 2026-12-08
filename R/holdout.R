@@ -92,7 +92,7 @@ holdout_fit <- function(object, newdata, group = NULL) {
     "class probabilities depend on a predictor or group"
   else if (!is.null(object$mm$xmat))
     "the growth factors depend on a predictor"
-  else if (inherits(object$mm, "group_blocks"))
+  else if (inherits(object$mm, "group_blocks") || .is_group_flat(object))
     "the items' parameters differ by group"
   .holdout_result(nc$X, ll, nc$ok, why)
 }

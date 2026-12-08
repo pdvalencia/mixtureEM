@@ -215,9 +215,36 @@ absolute_fit(h3)
 ```
 
 `B` and `C` parallel plus equal error rates for `D` give \(L^2\) = 3.65 on
-9 df (McCutcheon, 2002, Table 5, H3). His next model also makes `A` a
-perfect indicator for one class, which needs a fixed probability and a
-mirror in the same model. Neither route can write that yet.
+9 df (McCutcheon, 2002, Table 5, H3).
+
+A mirror across classes can also be written directly. A row with
+`mirror = TRUE` sets its cell to 1 minus the value of its label, so the
+label `d` on class 1 and its mirror on class 2 say "the two classes make
+the same mistake on `D`, in opposite directions". This route keeps the
+ordinary probabilities, so it combines with anything else the table says.
+McCutcheon's next model, H4, adds that the second class never sides with
+the friend in `A`, a fixed 0:
+
+```{r h4}
+h4_cons <- data.frame(
+  parameter = "probability",
+  item   = c("A", "B", "C", "B", "C", "D", "D"),
+  class  = c(2, 1, 1, 2, 2, 1, 2),
+  value  = c(0, NA, NA, NA, NA, NA, NA),
+  label  = c(NA, "bc1", "bc1", "bc2", "bc2", "d", "d"),
+  mirror = c(FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE)
+)
+h4 <- fit_mixture(ego, n_classes = 2, measurement = "binary",
+                  constraints = h4_cons, bayes_constants = plain, n_init = 20,
+                  random_state = 1, n_cores = 1, verbose = FALSE)
+measurement_summary(h4)
+absolute_fit(h4)
+```
+
+Five parameters and \(L^2\) = 3.66 on 10 df, with class 1's 0.852 on `D`
+mirrored by class 2's 0.148 (McCutcheon, 2002, Tables 5 and 6, H4). The
+`constrained` column marks the mirrored cell as `1 - d`. A mirror exists
+only for binary items, where "the other answer" is a single category.
 
 ## Recipe 4: a class that answers at random
 
@@ -287,6 +314,53 @@ bootstrap when it is close. Second, the model still fits badly
 from year to year. Models for change are in `vignette("lta")`. There, a
 random-responding status cannot yet be fixed at 0.5.
 
+## Recipe 5: the same scale in several groups
+
+Stouffer and Toby asked the same four questions in three versions: about
+the student (`ego`), about a hypothetical Mr. Smith (`smith`), and about
+the student's friend (`friend`). Dayton and Macready (2002) asked whether
+one scale describes all three. Their classes are response patterns:
+somebody of type 0011 sides with the friend in `C` and `D` only. Answering
+against one's pattern is an error, and the model has two error rates: a 1
+where the pattern says 0 (an *intrusion*) and a 0 where it says 1 (an
+*omission*). Every class's cells are written in terms of those two labels.
+
+With `group`, a row whose `group` is `NA` (or a table without a `group`
+column) speaks for every group, so the same two labels tie the error rates
+across the three versions as well. `group_effects = "measurement"` keeps
+the class sizes equal across versions too, which is their model M1\*\*:
+
+```{r scaling}
+pat <- rbind(c(0, 0, 0, 0), c(0, 0, 0, 1), c(0, 0, 1, 1), c(0, 1, 0, 1),
+             c(0, 1, 1, 1), c(1, 1, 0, 1), c(1, 1, 1, 1))
+cells <- expand.grid(class = 1:7, item = 1:4)
+scale_rows <- data.frame(
+  parameter = "probability",
+  item  = c("A", "B", "C", "D")[cells$item],
+  class = cells$class,
+  label = ifelse(pat[cbind(cells$class, cells$item)] == 1,
+                 "omission", "intrusion")
+)
+items_all <- stouffer_toby[, c("A", "B", "C", "D")]
+m1 <- fit_mixture(items_all, n_classes = 7, measurement = "binary",
+                  group = stouffer_toby$version,
+                  group_effects = "measurement", constraints = scale_rows,
+                  n_steps = 1, bayes_constants = plain, n_init = 20,
+                  random_state = 1, n_cores = 1, verbose = FALSE)
+absolute_fit(m1)
+```
+
+Eight parameters for three tables of 16 cells: \(L^2\) = 39.10 on 37 df.
+Here the "omission" cells are the probabilities of a 1 where the pattern
+says 1, so their shared value is 1 minus the omission rate; an omission
+rate equal to the intrusion rate would use `mirror = TRUE` instead of a
+second label (with pattern 1101 dropped, that is their M2\*\*). To give
+each version its own error rates, repeat the rows once per version with
+`group` set and the labels made version-specific. To say that a pattern
+cannot occur in one version, add a row like
+`data.frame(parameter = "prevalence", class = 6, group = "ego", value = 0)`
+and fit with `group_effects = "both"`.
+
 ## What a constraint table can say
 
 * `value` fixes a probability (for continuous items, a mean or a
@@ -298,9 +372,10 @@ random-responding status cannot yet be fixed at 0.5.
   the class the table describes as class 1.
 * An item with more than two categories names the `category` a fixed value
   belongs to (`?fit_mixture`, argument `constraints`).
-* Constraints are not available together with `group` yet, so a model that
-  holds the scaling classes equal across the three versions of the
-  Stouffer-Toby questionnaire cannot be written this way.
+* `mirror = TRUE` on a labelled row of a binary item makes that cell 1
+  minus the label's value.
+* With `group`, a `group` column says which group a row is about (`NA`:
+  all of them), and a `prevalence` row fixes a class's size in one group.
 
 Restricted models are tested like any other: `absolute_fit()` for how well
 the model reproduces the table, and `lr_test()` for two nested
@@ -319,6 +394,11 @@ Goodman, L. A. (2002). Latent class analysis: The empirical study of latent
 types, latent variables, and latent structures. In J. A. Hagenaars & A. L.
 McCutcheon (Eds.), *Applied Latent Class Analysis* (pp. 3-55). Cambridge
 University Press.
+
+Dayton, C. M., & Macready, G. B. (2002). Use of categorical and continuous
+covariates in latent class analysis. In J. A. Hagenaars & A. L. McCutcheon
+(Eds.), *Applied Latent Class Analysis* (pp. 213-233). Cambridge University
+Press.
 
 Langeheine, R., & van de Pol, F. (2002). Latent Markov chains. In J. A.
 Hagenaars & A. L. McCutcheon (Eds.), *Applied Latent Class Analysis* (pp.

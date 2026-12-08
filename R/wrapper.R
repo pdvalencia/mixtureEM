@@ -8,6 +8,8 @@ sort_model_classes <- function(model_state) {
   # A constraint table names its classes, so a constrained fit keeps the
   # numbering the table gives them (R/constraints.R).
   if (!is.null(model_state$mm$constraints)) return(model_state)
+  # So does a class whose size is fixed in a group (R/group_prevalence.R).
+  if (!is.null(model_state$sm$fixed)) return(model_state)
   # Located classes are numbered by their score, lowest first (R/located.R):
   # estimated scores can cross, and user scores can come in any order.
   loc_order <- NULL
@@ -632,11 +634,12 @@ measurement_summary.default <- function(object,
   if (!is.null(mm$constraints) && !is.null(tab)) {
     tab$constrained <- .constraints_row_labels(mm, nrow(tab))
     lab <- tab$constrained[!is.na(tab$constrained)]
+    # A mirrored cell ("1 - e") belongs to the tie of its label.
+    n_tie <- length(unique(sub("^1 - ", "", lab[lab != "fixed"])))
     cat(sprintf(paste0("\nConstrained: %d parameter%s fixed, %d held equal ",
                        "in %d tie%s (column `constrained`).\n"),
                 sum(lab == "fixed"), if (sum(lab == "fixed") == 1L) "" else "s",
-                sum(lab != "fixed"), length(unique(lab[lab != "fixed"])),
-                if (length(unique(lab[lab != "fixed"])) == 1L) "" else "s"))
+                sum(lab != "fixed"), n_tie, if (n_tie == 1L) "" else "s"))
   }
   if (!isTRUE(object$.ri_fit))
     .print_boundary_note(if (is.null(tab$constrained)) tab else
@@ -4239,6 +4242,26 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   what is left; a \code{label} with \code{category = NA} holds the item's
 #'   whole vector of category probabilities equal across classes.
 #'
+#'   A binary item's row may also carry \code{mirror = TRUE} with a
+#'   \code{label}: that cell is then 1 minus the label's value, which is how
+#'   an error rate is held equal in both directions (a false 1 where the
+#'   class's pattern says 0 as likely as a false 0 where it says 1). A
+#'   mirrored label needs at least one plain row.
+#'
+#'   With \code{group} on a binary or nominal model, a \code{group} column
+#'   names the group a row is about (a level of the grouping variable or its
+#'   number); \code{NA}, or no \code{group} column, means every group. A
+#'   \code{label} on such a row, or shared by rows of different groups, holds
+#'   the parameter equal across those groups, so partial invariance and the
+#'   multiple-group scaling models of Dayton and Macready (2002) are a few
+#'   rows. Items in \code{group_invariant_items} are held equal across groups
+#'   in every class; a row naming one group on such an item is refused. A row
+#'   \code{parameter = "prevalence"} with a \code{class}, a \code{group}
+#'   and a \code{value} fixes that class's size in that group (needs
+#'   \code{group_effects = "both"} or \code{"prevalence"}); its other classes
+#'   share what is left. A size fixed at 0 is how a class that cannot occur
+#'   in one group is written.
+#'
 #'   On a factor mixture (\code{factors}) the parameters are
 #'   \code{"loading"} (an indicator's loading on its factor; the first
 #'   indicator of each factor loads 1 and cannot be named), \code{"mean"}
@@ -4272,8 +4295,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'
 #'   Available for binary, continuous and nominal items, factor mixtures and
 #'   models with residual associations (also ordinal there), on single-group
-#'   models (multiple-group for a factor mixture) without
-#'   \code{predictors_items}; ordinal and count items follow.
+#'   models, and on multiple-group models with binary or nominal items or a
+#'   factor mixture, without \code{predictors_items}; ordinal and count items
+#'   follow.
 #' @param n_steps Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 #'   (bias-adjusted three-step; recommended when a structural model is
 #'   present). Defaults to 3 when \code{predictors} or \code{outcome} is
@@ -4598,6 +4622,12 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #' with factor mixture models. \emph{Psychological Methods}, \emph{10}(1),
 #' 21-39. \doi{10.1037/1082-989X.10.1.21} (the model behind \code{factors}).
 #'
+#' Dayton, C. M., & Macready, G. B. (2002). Use of categorical and
+#' continuous covariates in latent class analysis. In J. A. Hagenaars &
+#' A. L. McCutcheon (Eds.), \emph{Applied Latent Class Analysis} (pp.
+#' 213-233). Cambridge University Press (multiple-group scaling models
+#' through \code{constraints} with \code{group}).
+#'
 #' Vermunt, J. K., & Magidson, J. (2002). Latent class cluster analysis. In
 #' J. A. Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied Latent Class
 #' Analysis} (pp. 89-106). Cambridge University Press.
@@ -4845,10 +4875,33 @@ fit_mixture <- function(indicators = NULL,
     variances_equal <- FALSE
   }
 
-  if (!is.null(constraints) && ((!is.null(group) && is.null(factors)) ||
-                                 !is.null(predictors_items) ||
+  # A multiple-group fit takes the table on binary and nominal items, its
+  # rows naming a `group`, plus rows that fix a class's size in a group
+  # (R/group_constraints.R, R/group_prevalence.R).
+  cons_prev <- NULL
+  if (!is.null(constraints) && !is.null(group) && is.null(factors)) {
+    why <- c("a mixed `measurement`" = is.list(measurement),
+             "`residual_covariances`" = !is.null(lpa_cov),
+             "`residual_associations`" = !is.null(residual_associations),
+             "`located = TRUE`" = isTRUE(located),
+             "this `measurement`" = !(is.character(measurement) &&
+               length(measurement) == 1L &&
+               measurement %in% .group_cons_measurements))
+    if (any(why))
+      stop("`constraints` together with `group` covers binary and nominal ",
+           "(categorical) items so far; it is not available yet with ",
+           paste(names(why)[why], collapse = ", "), ".", call. = FALSE)
+    sp <- .group_cons_split(constraints)
+    constraints <- sp$items
+    cons_prev   <- sp$prev
+  }
+  if (!is.null(constraints) && (!is.null(predictors_items) ||
                                  !is.null(start_from) || !is.null(refine_from)))
-    stop("`constraints` is not available yet together with `group`, ",
+    stop("`constraints` is not available yet together with ",
+         "`predictors_items`, `start_from` or `refine_from`.", call. = FALSE)
+  if (!is.null(cons_prev) && (!is.null(predictors_items) ||
+                               !is.null(start_from) || !is.null(refine_from)))
+    stop("`constraints` is not available yet together with ",
          "`predictors_items`, `start_from` or `refine_from`.", call. = FALSE)
 
   if (legacy) {
@@ -4912,6 +4965,18 @@ fit_mixture <- function(indicators = NULL,
            "directly and has no slot for additional `predictors`. Fit the ",
            "unconstrained model with `predictors` and use add_covariates() ",
            "afterwards instead.", call. = FALSE)
+  }
+  # A class's size fixed in a group (`parameter = "prevalence"` rows): the
+  # per-group class probabilities of R/group_prevalence.R, with those cells
+  # held.
+  if (!is.null(cons_prev)) {
+    if (!group_effects %in% c("both", "prevalence"))
+      stop("A `prevalence` row fixes a class's size in one group, which needs ",
+           "class sizes that differ by group: `group_effects = \"both\"` or ",
+           "\"prevalence\".", call. = FALSE)
+    if (!is.null(predictors) || !is.null(group_prevalence_equal))
+      stop("`prevalence` rows in `constraints` are not available yet together ",
+           "with `predictors` or `group_prevalence_equal`.", call. = FALSE)
   }
 
   # --- Measurement model (single-type or mixed) -------------------------------
@@ -5009,8 +5074,19 @@ fit_mixture <- function(indicators = NULL,
   # structurally empty by construction. Everything reported about *missing data*
   # has to describe this one. See .fix_group_block_reporting().
   X_unpadded <- X_use
+  group_cons_pc <- NULL
   if (!is.null(group)) {
     group_info <- .lta_group_design(group, nrow(X_use))
+    # With the measurement model shared by the groups a row names no group.
+    if (!group_effects %in% c("both", "measurement") && !is.null(constraints) &&
+        "group" %in% names(constraints) && any(!is.na(constraints$group)))
+      stop(sprintf(paste0("Under `group_effects = \"%s\"` the item parameters ",
+                          "are the same in every group, so a row of ",
+                          "`constraints` names no `group`: drop that column ",
+                          "or set it to NA."), group_effects), call. = FALSE)
+    if (!group_effects %in% c("both", "measurement") && !is.null(constraints) &&
+        "group" %in% names(constraints))
+      constraints$group <- NULL
 
     if (group_effects %in% c("both", "measurement") && !is.null(lpa_cov)) {
       # Residual covariances: one structured-normal emission on the padded
@@ -5140,6 +5216,27 @@ fit_mixture <- function(indicators = NULL,
       X_use    <- gs$X
       ca       <- gs$spec
       cat_args <- ca$args
+    } else if (group_effects %in% c("both", "measurement") &&
+               !is.null(constraints)) {
+      # A constraint table: one emission on the padded data, its rows on each
+      # group's copies of the items (R/group_constraints.R). The search runs
+      # on the constraint surface from random starts.
+      if (!is.null(group_invariant_params))
+        stop("`group_invariant_params` describes continuous items; with ",
+             "`constraints` on categorical items use `group_invariant_items`.",
+             call. = FALSE)
+      item_names <- colnames(X_use) %||% paste0("Item", seq_len(ncol(X_use)))
+      inv <- if (is.null(group_invariant_items)) character(0) else
+        item_names[.resolve_invariance("partial", group_invariant_items,
+                                       item_names, measurement)$invariant_items]
+      G  <- nlevels(group_info$factor)
+      gc <- .group_cons_setup(constraints, X_use, group_info$factor, inv,
+                              n_classes, cats = cat_args$cats)
+      X_use       <- gc$X
+      constraints <- gc$constraints
+      if (!is.null(cat_args$cats)) cat_args$cats <- rep(cat_args$cats, G)
+      group_cons_pc <- list(X = X_unpadded, weights = weights, scale = 1 / G,
+                            rep = G)
     } else if (group_effects %in% c("both", "measurement")) {
       # Warm start (see R/group_blocks.R). The pooled measurement model is fitted
       # first, on the unpadded data, and replicated into every group block as one
@@ -5280,9 +5377,11 @@ fit_mixture <- function(indicators = NULL,
   # route above unchanged, so no existing fitted value moves and the 3-step
   # path, `ll_knownclass`, `analytical_wald_test()` and `add_covariates()` all
   # keep working exactly as before.
-  if (!is.null(group) && !is.null(group_prevalence_equal)) {
+  if (!is.null(group) && (!is.null(group_prevalence_equal) ||
+                          !is.null(cons_prev))) {
     n_groups <- nlevels(group_info$factor)
-    frozen <- if (isTRUE(group_prevalence_equal)) seq_len(n_classes)
+    frozen <- if (is.null(group_prevalence_equal)) integer(0)
+              else if (isTRUE(group_prevalence_equal)) seq_len(n_classes)
               else as.integer(group_prevalence_equal)
     if (anyNA(frozen) || any(frozen < 1L | frozen > n_classes))
       stop(sprintf(
@@ -5293,6 +5392,9 @@ fit_mixture <- function(indicators = NULL,
     Y_use <- as.integer(group_info$factor)
     group_extra_args <- utils::modifyList(
       group_extra_args, list(n_groups = n_groups, frozen = frozen))
+    if (!is.null(cons_prev))
+      group_extra_args$fixed <- .group_cons_prev_matrix(
+        cons_prev, levels(group_info$factor), n_classes)
 
     if (!is.null(start_from)) {
       if (!inherits(start_from, "mixture_model"))
@@ -5441,7 +5543,8 @@ fit_mixture <- function(indicators = NULL,
     bayes_constants = bayes_constants, warm_start = group_warm_start,
     dif = dif_spec, n_cores = n_cores,
     se = se, missing_predictors = missing_predictors,
-    constraints = constraints, step1_group = step1_group), dots))
+    constraints = constraints, step1_group = step1_group,
+    prior_centre = group_cons_pc), dots))
 
   # One start, and it was not a random one: `n_init` was set to zero above, and
   # a fit reporting "0 requested" would read as a fit that was never asked for
@@ -5461,7 +5564,8 @@ fit_mixture <- function(indicators = NULL,
     fit$group_effects <- group_effects
     fit <- .fix_group_block_reporting(fit, X_unpadded, group_info,
                                       padded = !is.null(lpa_cov$groups) ||
-                                        !is.null(ca$groups))
+                                        !is.null(ca$groups) ||
+                                        !is.null(group_cons_pc))
     fit <- .add_knownclass_scale(fit, group_info)
   }
 

@@ -726,6 +726,23 @@
     gm <- p$gamma
     G  <- nrow(gm)
     S  <- sm$frozen
+    # Sizes fixed in some groups (.qn_pack_gp()): a case of group q moves its
+    # group's free log-ratios by R_c - R_F q_c, q the free classes' shares.
+    if (!is.null(sm$fixed)) {
+      out <- list()
+      for (h in seq_len(G)) {
+        F <- .gp_free(sm, h)
+        if (length(F) < 2L) next
+        r  <- g == h
+        q  <- gm[h, F] / sum(gm[h, F])
+        RF <- rowSums(R[, F, drop = FALSE])
+        M  <- matrix(0, n, length(F) - 1L)
+        M[r, ] <- R[r, F[-length(F)], drop = FALSE] -
+          outer(RF[r], q[-length(F)])
+        out[[length(out) + 1L]] <- M
+      }
+      return(if (length(out)) do.call(cbind, out) else matrix(0, n, 0))
+    }
     if (length(S) == K)
       return(sweep(R[, -K, drop = FALSE], 2, gm[1L, -K], "-"))
     per_group <- function(E, m) {
@@ -947,7 +964,7 @@
       # Onto the constrained coordinates, as the scores (R/constraints.R).
       it <- .constraints_slot_items(cg)
       return(list(g = .constraints_collapse(out$g, cg),
-                  h = .constraints_collapse(out$h, cg),
+                  h = .constraints_collapse(out$h, cg, signed = FALSE),
                   item = it, part = rep("p", length(it))))
     }
     if (fam == "bernoulli_dif") {
@@ -966,7 +983,8 @@
       im <- .constraints_slot_items(cgs$means)
       iv <- .constraints_slot_items(cgs$covariances)
       return(list(g = c(numeric(length(im)), .constraints_collapse(gs, cgs$covariances)),
-                  h = c(numeric(length(im)), .constraints_collapse(hs, cgs$covariances)),
+                  h = c(numeric(length(im)),
+                        .constraints_collapse(hs, cgs$covariances, signed = FALSE)),
                   item = c(im, iv),
                   part = c(rep("mean", length(im)), rep("var", length(iv)))))
     }
@@ -1264,6 +1282,17 @@
     return(function(sm) {
       gm <- sm$parameters$gamma
       S  <- sm$frozen
+      if (!is.null(sm$fixed)) {
+        g <- h <- numeric(0)
+        for (q in seq_len(G)) {
+          F <- .gp_free(sm, q)
+          if (length(F) < 2L) next
+          qq <- gm[q, F[-length(F)]] / sum(gm[q, F])
+          g <- c(g, wt * (1 - length(F) * qq))
+          h <- c(h, -wt * length(F) * qq * (1 - qq))
+        }
+        return(list(g = g, h = h))
+      }
       if (length(S) == K) {
         q <- gm[1L, -K]
         return(list(g = wt * G * (1 - K * q), h = -wt * G * K * q * (1 - q)))

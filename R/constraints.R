@@ -96,13 +96,17 @@
     value     = suppressWarnings(as.numeric(col("value", NA_real_))),
     label     = as.character(col("label", NA_character_)),
     group     = as.character(col("group", NA_character_)),
+    mirror    = .constraints_mirror_col(col("mirror", FALSE)),
     stringsAsFactors = FALSE)
   # Linked categorical items (R/categorical_associations.R) read their own rows.
   if (inherits(mm, "cat_assoc")) return(cn)
   if (any(!is.na(cn$group)) && is.null(mm$fmm$groups))
     stop("`constraints` names a `group`, but this model has no groups; a ",
-         "`group` column belongs to a factor mixture fitted with `group =`.",
+         "`group` column belongs to a model fitted with `group =`.",
          call. = FALSE)
+  if (any(cn$parameter == "prevalence"))
+    stop("A `prevalence` row fixes a class's size in one group, so it needs ",
+         "a multiple-group fit (`group =`).", call. = FALSE)
   # On a factor mixture a row with no class, or on a kind of parameter the
   # classes share, stands for every class (.fmm_cons_expand()).
   if (.is_fmm(mm)) cn <- .fmm_cons_expand(cn, mm, K)
@@ -154,6 +158,7 @@
          "a `label` (to hold it equal to the other rows with that label).",
          call. = FALSE)
   cn$label[!has_l] <- NA_character_
+  if (any(cn$mirror)) .constraints_validate_mirror(cn, has_l, fam)
   if (any(cn$parameter == "probability" & has_v & (cn$value < 0 | cn$value > 1)))
     stop("A fixed probability must lie between 0 and 1.", call. = FALSE)
   # A residual variance beside random effects or factors may be fixed at
@@ -191,6 +196,42 @@
   cn
 }
 
+# The `mirror` column: TRUE on a labelled row whose parameter is 1 minus the
+# label's value. Missing means FALSE.
+.constraints_mirror_col <- function(x) {
+  if (is.null(x)) return(FALSE)
+  if (!is.logical(x))
+    stop("The `mirror` column of `constraints` must be TRUE or FALSE.",
+         call. = FALSE)
+  x[is.na(x)] <- FALSE
+  x
+}
+
+# A mirror ties a binary item's probability to 1 minus another's: an error
+# of intrusion equal to one of omission (Dayton & Macready, 1976, 2002), or
+# a class answering one way exactly as often as another answers the other.
+# Binary items only (a polytomous item has no single complement), on a
+# labelled row, and its label must also hold at least one plain row for the
+# mirror to be measured against.
+.constraints_validate_mirror <- function(cn, has_l, fam) {
+  if (fam != "bernoulli")
+    stop("`mirror` holds a binary item's probability at 1 minus another's, ",
+         "so it is available for binary items only.", call. = FALSE)
+  if (any(cn$mirror & !has_l))
+    stop("A row with `mirror = TRUE` needs a `label`: it is 1 minus the ",
+         "value of the rows sharing that label. To fix a value, give ",
+         "`value` without `mirror`.", call. = FALSE)
+  plain <- unique(cn$label[has_l & !cn$mirror])
+  bad <- setdiff(unique(cn$label[cn$mirror]), plain)
+  if (length(bad))
+    stop(sprintf(paste0("The label%s %s %s only mirrored rows; give at least ",
+                        "one row with that label and `mirror = FALSE`."),
+                 if (length(bad) > 1L) "s" else "",
+                 paste0("\"", bad, "\"", collapse = ", "),
+                 if (length(bad) > 1L) "have" else "has"), call. = FALSE)
+  invisible(NULL)
+}
+
 # The masks the engine reads, from a validated table: one grid per parameter
 # matrix of the family, constrained or not, each with `fixed` (value or NA),
 # `tie` (group id or NA) and `label` (the user's label, "fixed", or NA), all
@@ -219,6 +260,11 @@
     if (par == "variance" && isTRUE(mm$variances_equal))
       tie[] <- col(tie)
     g <- list(fixed = fixed, tie = tie, label = lab)
+    # A mirrored cell is 1 minus its tie's value (.constraints_validate_mirror()).
+    if (any(rows$mirror)) {
+      g$sign <- matrix(1, K, J)
+      g$sign[idx[rows$mirror, , drop = FALSE]] <- -1
+    }
     g$slot   <- .constraints_slots(g)
     g$n_slot <- max(c(0L, g$slot), na.rm = TRUE)
     out[[pars[[par]]]] <- g
@@ -248,6 +294,13 @@
     stop("`constraints` is not available yet on a model with several blocks ",
          "of items (mixed measurement, groups, occasions).", call. = FALSE)
   item_names <- colnames(X) %||% paste0("Item_", seq_len(ncol(X)))
+  # A multiple-group fit on the padded data (R/group_constraints.R): each
+  # column's item, and every copy of an item over the item's own categories.
+  gf <- attr(constraints, "group_flat")
+  if (!is.null(gf)) {
+    mm$group_flat <- gf[c("base", "items", "J", "G", "levels")]
+    if (!is.null(gf$cats)) mm$cats <- gf$cats
+  }
   # A polytomous table names categories, so the item's category count is
   # settled here, as init_params.multinoulli() would settle it.
   if (identical(.constraints_family(mm), "multinoulli")) {
@@ -258,6 +311,8 @@
   }
   cn <- .constraints_validate(constraints, item_names, K, mm)
   mm$constraints <- .constraints_build(cn, item_names, K, mm)
+  # Kept on the table, so a refit under it (.refit_cat_args()) keeps the layout.
+  if (!is.null(gf)) attr(mm$constraints$table, "group_flat") <- gf
   if (inherits(mm, "cat_assoc"))
     mm <- .ca_apply_map(mm, mm$constraints$lab, mm$constraints$fix)
   mm
@@ -274,7 +329,13 @@
     P <- mm$parameters[[nm]]
     if (is.null(P)) next
     ok <- !is.na(g$tie)
-    if (any(ok)) P[ok] <- stats::ave(P[ok], g$tie[ok])
+    # A mirrored cell is averaged on its mirror's scale and put back.
+    mi <- if (is.null(g$sign)) logical(length(P)) else g$sign < 0
+    if (any(ok)) {
+      P[mi] <- 1 - P[mi]
+      P[ok] <- stats::ave(P[ok], g$tie[ok])
+      P[mi] <- 1 - P[mi]
+    }
     f <- !is.na(g$fixed)
     P[f] <- g$fixed[f]
     mm$parameters[[nm]] <- P
@@ -290,8 +351,16 @@
   P <- num / den
   if (!all(is.na(g$tie))) {
     ok <- !is.na(g$tie)
-    P[ok] <- (rowsum(num[ok], g$tie[ok]) / rowsum(den[ok], g$tie[ok]))[
+    # A mirrored binary cell (`sign` -1) is a success of its tie when it is a
+    # 0, so it adds its zeros, den - num, to the pooled numerator, and takes
+    # 1 minus the pooled value: the exact maximiser of the tie's binomial
+    # terms, pseudo-counts included.
+    mi <- if (is.null(g$sign)) logical(length(num)) else g$sign < 0
+    nm <- num
+    nm[mi] <- den[mi] - num[mi]
+    P[ok] <- (rowsum(nm[ok], g$tie[ok]) / rowsum(den[ok], g$tie[ok]))[
       as.character(g$tie[ok]), 1]
+    P[mi] <- 1 - P[mi]
   }
   f <- !is.na(g$fixed)
   P[f] <- g$fixed[f]
@@ -344,15 +413,21 @@
 # logits) into one number per coordinate, and back. Tied cells hold one value,
 # so any member's will do; unpack writes the fixed values as they are and
 # passes the free coordinates through `back`, the packing's inverse transform.
+#
+# A mirrored binary cell (`g$sign` -1) sits at minus its tie's coordinate on
+# the logit scale, logit(1 - p) = -logit(p), so it packs and unpacks through
+# its sign; a grid without `sign` has none.
 .constraints_pack <- function(P, g) {
   ok <- !is.na(g$slot)
   v  <- numeric(g$n_slot)
+  if (!is.null(g$sign)) P <- P * g$sign
   v[g$slot[ok]] <- P[ok]
   v
 }
 .constraints_unpack <- function(v, g, P, back) {
   ok <- !is.na(g$slot)
-  P[ok] <- back(v[g$slot[ok]])
+  s  <- if (is.null(g$sign)) 1 else g$sign[ok]
+  P[ok] <- back(s * v[g$slot[ok]])
   f <- !is.na(g$fixed)
   P[f] <- g$fixed[f]
   P
@@ -360,10 +435,14 @@
 
 # Sum the per-cell columns of a score matrix (n x K*J, class fastest) onto the
 # packed coordinates, dropping the fixed cells. A vector is treated as one row.
-.constraints_collapse <- function(S, g) {
+# A mirrored cell's first derivative enters with its sign; a diagonal of second
+# derivatives (`signed = FALSE`) does not, since the sign squares away.
+.constraints_collapse <- function(S, g, signed = TRUE) {
   vec <- is.null(dim(S))
   if (vec) S <- matrix(S, nrow = 1L)
   ok <- !is.na(g$slot)
+  if (signed && !is.null(g$sign))
+    S <- sweep(S, 2L, as.vector(g$sign), "*")
   out <- t(rowsum(t(S[, ok, drop = FALSE]), g$slot[ok], reorder = TRUE))
   dimnames(out) <- NULL
   if (vec) as.vector(out) else out
@@ -398,9 +477,12 @@
   if (inherits(mm, "cat_assoc")) return(.ca_cons_row_labels(mm, n_rows))
   if (.is_fmm(mm)) return(.fmm_row_labels(mm, n_rows))
   out <- rep(NA_character_, n_rows)
-  lab <- unlist(lapply(mm$constraints$grids, function(g)
-    as.vector(if (is.null(mm$max_val)) g$label else
-      g$label[, .multinoulli_real_cols(mm), drop = FALSE])), use.names = FALSE)
+  lab <- unlist(lapply(mm$constraints$grids, function(g) {
+    L <- g$label
+    if (!is.null(g$sign)) L[g$sign < 0] <- paste("1 -", L[g$sign < 0])
+    as.vector(if (is.null(mm$max_val)) L else
+      L[, .multinoulli_real_cols(mm), drop = FALSE])
+  }), use.names = FALSE)
   k <- seq_len(min(n_rows, length(lab)))
   out[k] <- lab[k]
   out
@@ -432,21 +514,37 @@
 # classes, item, own-category columns, free and fixed positions and the mass
 # the fixed categories take. Items in their fitting order, groups in class
 # order within an item.
+#
+# A tie's members are (class, item) pairs: the classes of one item, or, on a
+# multiple-group fit's padded data (R/group_constraints.R), the copies of one
+# item in several groups. `ks` and `colsets` list them, one entry per member;
+# `cols` is the first member's columns, against which `free` and `fixed` are
+# positions (every member has the same categories).
 .constraints_cat_groups <- function(emis) {
   g <- emis$constraints$grids$pis
   K <- emis$n_components
-  out <- list()
-  for (j in seq_along(.multinoulli_cats(emis))) {
+  J <- length(.multinoulli_cats(emis))
+  first <- vapply(seq_len(J), function(j) .multinoulli_item_cols(emis, j)[1L], 1L)
+  out  <- list()
+  seen <- matrix(FALSE, K, J)
+  for (j in seq_len(J)) {
     cols <- .multinoulli_item_cols(emis, j)
-    seen <- integer(0)
     for (k in seq_len(K)) {
-      if (k %in% seen) next
-      t  <- g$tie[k, cols[1L]]
-      ks <- if (is.na(t)) k else which(g$tie[, cols[1L]] == t)
-      seen <- c(seen, ks)
+      if (seen[k, j]) next
+      t <- g$tie[k, cols[1L]]
+      if (is.na(t)) {
+        ks <- k; js <- j
+      } else {
+        hit <- which(g$tie[, first, drop = FALSE] == t, arr.ind = TRUE)
+        hit <- hit[order(hit[, 2L], hit[, 1L]), , drop = FALSE]
+        ks <- unname(hit[, 1L]); js <- unname(hit[, 2L])
+      }
+      seen[cbind(ks, js)] <- TRUE
       fx <- !is.na(g$fixed[k, cols])
       out[[length(out) + 1L]] <- list(
-        classes = ks, item = j, cols = cols, free = which(!fx),
+        classes = ks, ks = ks, item = j,
+        colsets = lapply(js, function(jj) .multinoulli_item_cols(emis, jj)),
+        cols = cols, free = which(!fx),
         fixed = which(fx), fvals = g$fixed[k, cols[fx]],
         mass = 1 - sum(g$fixed[k, cols[fx]]))
     }
@@ -464,7 +562,8 @@
 .constraints_mstep_cat <- function(emis, num) {
   P <- emis$parameters$pis
   for (gr in .constraints_cat_groups(emis)) {
-    cnt <- colSums(num[gr$classes, gr$cols, drop = FALSE])
+    cnt <- 0
+    for (m in seq_along(gr$ks)) cnt <- cnt + num[gr$ks[m], gr$colsets[[m]]]
     p <- numeric(length(gr$cols))
     p[gr$fixed] <- gr$fvals
     if (length(gr$free)) {
@@ -472,7 +571,7 @@
       p[gr$free] <- if (sum(f) > 0) gr$mass * f / sum(f) else
         gr$mass / length(gr$free)
     }
-    P[gr$classes, gr$cols] <- rep(p, each = length(gr$classes))
+    for (m in seq_along(gr$ks)) P[gr$ks[m], gr$colsets[[m]]] <- p
   }
   P
 }
@@ -511,7 +610,7 @@
       e <- exp(eta[gr$free] - max(eta[gr$free]))
       p[gr$free] <- gr$mass * e / sum(e)
     }
-    P[gr$classes, gr$cols] <- rep(p, each = length(gr$classes))
+    for (m in seq_along(gr$ks)) P[gr$ks[m], gr$colsets[[m]]] <- p
   }
   emis$parameters$pis <- P
   emis
@@ -530,11 +629,13 @@
     if (length(gr$free) < 2L) next
     r <- .constraints_cat_ref(pmax(P, 1e-12), gr)
     o <- setdiff(gr$free, r)
-    obs <- rowSums(Xo[, gr$cols[gr$free], drop = FALSE])
+    obs <- lapply(gr$colsets, function(cs) rowSums(Xo[, cs[gr$free], drop = FALSE]))
     for (c in o) {
       s <- 0
-      for (k in gr$classes)
-        s <- s + R[, k] * (Xo[, gr$cols[c]] - obs * P[k, gr$cols[c]] / gr$mass)
+      for (m in seq_along(gr$ks)) {
+        k <- gr$ks[m]; cs <- gr$colsets[[m]]
+        s <- s + R[, k] * (Xo[, cs[c]] - obs[[m]] * P[k, cs[c]] / gr$mass)
+      }
       cols[[length(cols) + 1L]] <- s
     }
     item <- c(item, rep(gr$item, length(o)))
@@ -550,11 +651,16 @@
     if (length(gr$free) < 2L) next
     r <- .constraints_cat_ref(pmax(P, 1e-12), gr)
     o <- setdiff(gr$free, r)
-    Mf <- sum(m[gr$cols[gr$free]])
     for (c in o) {
-      q <- P[gr$classes, gr$cols[c]] / gr$mass
-      g <- c(g, sum(A * (m[gr$cols[c]] - q * Mf)))
-      h <- c(h, sum(-A * Mf * q * (1 - q)))
+      gc <- hc <- 0
+      for (mm_ in seq_along(gr$ks)) {
+        cs <- gr$colsets[[mm_]]
+        Mf <- sum(m[cs[gr$free]])
+        q  <- P[gr$ks[mm_], cs[c]] / gr$mass
+        gc <- gc + A * (m[cs[c]] - q * Mf)
+        hc <- hc - A * Mf * q * (1 - q)
+      }
+      g <- c(g, gc); h <- c(h, hc)
     }
     item <- c(item, rep(gr$item, length(o)))
   }
@@ -580,7 +686,11 @@
     stop("A `category` in `constraints` is outside its item's categories.",
          call. = FALSE)
   if (any(has_l)) {
-    span <- tapply(cn$item[has_l], cn$label[has_l], function(i) length(unique(i)))
+    # On a multiple-group fit's padded data an item's copies in the groups
+    # are one item (R/group_constraints.R).
+    base <- mm$group_flat$base
+    it <- if (is.null(base)) cn$item else base[match(cn$item, item_names)]
+    span <- tapply(it[has_l], cn$label[has_l], function(i) length(unique(i)))
     if (any(span > 1L))
       stop("A tie on polytomous items holds one item's vector equal across ",
            "classes; it cannot span items.", call. = FALSE)

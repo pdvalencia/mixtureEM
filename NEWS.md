@@ -1,5 +1,37 @@
 # mixtureEM (development version)
 
+## Constraints on a multiple-group model, mirrored error rates and fixed class sizes per group
+
+* `fit_mixture(constraints = )` now works together with `group` on binary
+  and nominal items. A `group` column names the group a row is about (a
+  level of the grouping variable or its number); `NA`, or no `group`
+  column, means every group, so one label shared by rows of several groups
+  holds the parameter equal across them. Partial invariance is a few rows,
+  and `group_invariant_items` combine with the table. This writes Dayton
+  and Macready's (2002) multiple-group scaling models on the bundled
+  `stouffer_toby` data: all fifteen models of their Table 2 are fitted,
+  with intrusion and omission error rates tied within or across the three
+  versions and an unscalable class.
+* A new `mirror` column: a labelled row of a binary item with
+  `mirror = TRUE` is 1 minus the label's value, which holds an error rate
+  equal in both directions. McCutcheon's (2002) H4 (L² 3.66 on 10 df, as
+  printed) is now one table.
+* A row `parameter = "prevalence"` with a `class`, a `group` and a `value`
+  fixes that class's size in that group (with `group_effects = "both"` or
+  `"prevalence"`); the group's other classes share what is left. A size of
+  0 writes a class that cannot occur in one group (Dayton and Macready's
+  M3, L² 22.11 on 22 df).
+* Constrained multiple-group fits estimate every group's item parameters in
+  one table and reach the same fit as the group engine when the table
+  restricts nothing; multiple-group fits without `constraints` are
+  unchanged. `predict()` and `absolute_fit()` handle them per group. Not yet
+  available with continuous, ordinal or count items, mixed measurement,
+  `residual_covariances`, `residual_associations`, `located`,
+  `predictors_items`, `group_invariant_params`, `start_from` or
+  `refine_from`, nor `prevalence` rows with `predictors` or
+  `group_prevalence_equal`.
+* `print()` counts a mirrored cell in its label's tie.
+
 ## Fixed values on a latent transition model's items
 
 * `fit_lta(constraints = )` takes rows with a `value` as well as rows with

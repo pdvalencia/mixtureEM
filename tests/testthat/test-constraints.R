@@ -168,8 +168,7 @@ test_that("the table is checked before anything is fitted", {
       "needs a `value`")
   bad(data.frame(parameter = "probability", item = c("u1", "u1"), class = 1,
                  value = c(0, 1)), "more than once")
-  bad(.cn_table(), "not available yet together with `group`",
-      group = rep(1:2, length.out = nrow(X)))
+  bad(cbind(.cn_table(), group = 1), "fitted with `group =`")
   expect_error(suppressMessages(fit_mixture(
     matrix(rpois(200, 2), 100), n_classes = 2, measurement = "count",
     constraints = data.frame(parameter = "rate", item = "V1", class = 1,

@@ -163,7 +163,7 @@ predict.mixture_model <- function(object, newdata,
   ok <- rowSums(!is.na(X)) > 0L
   # A group-varying measurement model reads each case's items from its own
   # group's block, exactly as the estimation data were laid out.
-  if (inherits(object$mm, "group_blocks"))
+  if (inherits(object$mm, "group_blocks") || .is_group_flat(object))
     X <- .pad_group_blocks(X, gfac)
   ms <- object
   if (anyNA(X)) ms$mm <- .with_missing_emission(ms$mm)
@@ -326,7 +326,8 @@ predict.lta_model <- function(object, newdata,
 # columns `G<g>.<item>`; the first block carries every item once.
 .predict_item_names <- function(object) {
   nm <- colnames(object$data)
-  if (!inherits(object$mm, "group_blocks") || is.null(nm)) return(nm)
+  if (!(inherits(object$mm, "group_blocks") || .is_group_flat(object)) ||
+      is.null(nm)) return(nm)
   sub("^G1\\.", "", grep("^G1\\.", nm, value = TRUE))
 }
 

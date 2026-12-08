@@ -340,6 +340,10 @@ group_blocks_model <- function(n_components, n_items, n_groups,
   mg <- tryCatch(.em_prior_marginals(list(mm = proxy, sample_weights = pc$weights),
                                      as.matrix(pc$X)), error = function(e) NULL)
   if (is.null(mg)) return(mm)
+  # A multiple-group fit on the padded data (R/group_constraints.R): `pc$X`
+  # holds the J items once, and each group's copy of an item is centred on
+  # that item's marginal over every case.
+  if (!is.null(pc$rep)) mg <- lapply(mg, function(v) rep(v, pc$rep))
   mm$prior_marginals <- mg
   for (nm in c("categorical", "variances"))
     mm$bayes_constants[[nm]] <- .bayes_alpha(mm, nm) * pc$scale

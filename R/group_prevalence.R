@@ -28,9 +28,16 @@
 # groups; empty (the default) fits every group's prevalences freely, the
 # saturated model that is algebraically identical to the unconstrained
 # `covariate` route on group dummies.
-group_prevalence_model <- function(n_components, n_groups, frozen = integer(0), ...) {
+#
+# `fixed`, a G x K matrix (NA where free), holds a class at a given size in a
+# group: a scaling model with a response pattern that one group never shows
+# (Dayton & Macready, 2002, model M3), or a class known to be absent. Its
+# cells are not parameters; the group's other classes share what is left.
+# Not combined with `frozen` (the wrapper refuses the pair).
+group_prevalence_model <- function(n_components, n_groups, frozen = integer(0),
+                                   fixed = NULL, ...) {
   state <- list(n_components = n_components, n_groups = n_groups,
-               frozen = as.integer(frozen), parameters = list())
+               frozen = as.integer(frozen), fixed = fixed, parameters = list())
   class(state) <- c("group_prevalence", "emission")
   state
 }
@@ -65,8 +72,9 @@ group_prevalence_model <- function(n_components, n_groups, frozen = integer(0), 
 # each group and renormalise to whatever mass is left. `S = all classes`
 # collapses to `s = colSums(n_qc) / N`, i.e. every row equal to the pooled
 # share -- the identity the D_ALL benchmark checks.
-.group_prevalence_gamma <- function(n_qc, frozen) {
+.group_prevalence_gamma <- function(n_qc, frozen, fixed = NULL) {
   G <- nrow(n_qc); K <- ncol(n_qc)
+  if (!is.null(fixed)) return(.group_prevalence_fixed_gamma(n_qc, fixed))
   if (!length(frozen)) return(n_qc / rowSums(n_qc))
 
   N <- sum(n_qc)
@@ -92,12 +100,15 @@ init_params.group_prevalence <- function(model_state, X, resp, ...) {
   # onto the constraint surface immediately, the same discipline
   # init_params.blocks() follows for `invariant_items`.
   if (is.null(resp)) {
-    model_state$parameters$gamma <- matrix(1 / K, G, K)
+    model_state$parameters$gamma <- if (is.null(model_state$fixed))
+      matrix(1 / K, G, K) else
+      .group_prevalence_fixed_gamma(matrix(1, G, K), model_state$fixed)
     return(model_state)
   }
   alpha <- .bayes_alpha(model_state, "latent")
   n_qc <- .group_prevalence_counts(X, resp, NULL, K, G, alpha)
-  model_state$parameters$gamma <- .group_prevalence_gamma(n_qc, model_state$frozen)
+  model_state$parameters$gamma <- .group_prevalence_gamma(n_qc, model_state$frozen,
+                                                          model_state$fixed)
   model_state
 }
 
@@ -107,7 +118,8 @@ m_step.group_prevalence <- function(model_state, X, resp, weights = NULL, ...) {
   G <- model_state$n_groups
   alpha <- .bayes_alpha(model_state, "latent")
   n_qc <- .group_prevalence_counts(X, resp, weights, K, G, alpha)
-  model_state$parameters$gamma <- .group_prevalence_gamma(n_qc, model_state$frozen)
+  model_state$parameters$gamma <- .group_prevalence_gamma(n_qc, model_state$frozen,
+                                                          model_state$fixed)
   model_state
 }
 
@@ -120,9 +132,33 @@ log_likelihood.group_prevalence <- function(model_state, X, ...) {
 n_parameters.group_prevalence <- function(model_state, ...) {
   K <- model_state$n_components
   G <- model_state$n_groups
+  if (!is.null(model_state$fixed))
+    return(sum(pmax(rowSums(is.na(model_state$fixed)) - 1L, 0L)))
   nS <- length(model_state$frozen)
   if (nS < K) G * (K - 1) - nS * (G - 1) else K - 1
 }
+
+# With sizes fixed in some groups: each group's fixed classes at their
+# values, its free classes sharing the rest in proportion to their counts
+# (data plus pseudo-cases), the maximiser of sum n_qc log gamma_qc on that
+# surface. A group with every class fixed keeps its values.
+.group_prevalence_fixed_gamma <- function(n_qc, fixed) {
+  gm <- matrix(0, nrow(n_qc), ncol(n_qc))
+  for (q in seq_len(nrow(n_qc))) {
+    f  <- !is.na(fixed[q, ])
+    gm[q, f] <- fixed[q, f]
+    if (any(!f)) {
+      nf <- n_qc[q, !f]
+      gm[q, !f] <- (1 - sum(fixed[q, f])) *
+        (if (sum(nf) > 0) nf / sum(nf) else rep(1 / sum(!f), sum(!f)))
+    }
+  }
+  gm
+}
+
+# The free classes of group q under `fixed` (all classes without it).
+.gp_free <- function(sm, q)
+  if (is.null(sm$fixed)) seq_len(sm$n_components) else which(is.na(sm$fixed[q, ]))
 
 # ------------------------------------------------------------------------------
 # Anchoring a constrained fit to an unconstrained one
