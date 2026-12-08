@@ -142,8 +142,23 @@ status), \code{label} and, for continuous items, \code{parameter} (\code{"mean"}
 \code{"variance"}; omitted, both). Rows sharing a label are held equal; a
 label ties one item's parameter for one status, across two or more
 occasions. Use with \code{measurement_invariance = "partial"} and none of
-\code{invariant_items}, \code{invariant_statuses} or \code{invariant_params}. Fixed
-values are not available on occasions yet.}
+\code{invariant_items}, \code{invariant_statuses} or \code{invariant_params}.
+
+Rows with a \code{value} instead of a \code{label} fix a status's probability of a
+1 on a binary item: \code{block} names the occasion, or is \code{NA} (or absent)
+for every occasion. They work under any \code{measurement_invariance} and
+beside label rows. A cell held equal across occasions is one parameter
+there, so it is fixed at all of those occasions with one value or at
+none. A fixed cell costs no parameter, has no standard error and no
+prior term, and the statuses keep the numbers the table gives them
+(\code{order_by_size} is not applied). Two classic confirmatory models are
+written this way (Langeheine & van de Pol, 2002): a random-response
+status answering every item at 0.5, and the partially latent
+mover-stayer model, whose stayers are statuses fixed at 1 and 0 that
+\code{forbidden_transitions} keeps where they start. Not yet available on
+polytomous, ordinal or continuous items, or with \code{n_classes > 1},
+\code{mover_stayer}, \code{random_intercept}, \code{predictors_items}, \code{group} or
+\code{n_steps > 1}.}
 
 \item{transition_invariance}{Whether the transition probabilities are held
 equal across occasions. \code{"none"} (the default) estimates a separate matrix
@@ -886,6 +901,11 @@ Asparouhov, T., & Muthen, B. (2021). Auxiliary variables in mixture
 modeling: Using the BCH method in Mplus to estimate a distal outcome model
 and an arbitrary secondary model. \emph{Mplus Web Notes}, No. 21, version
 11.
+
+Langeheine, R., & van de Pol, F. (2002). Latent Markov chains. In J. A.
+Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied Latent Class Analysis}
+(pp. 304-341). Cambridge University Press - the random-response and
+partially latent mover-stayer models written with fixed values.
 
 Collins, L. M., & Lanza, S. T. (2010). \emph{Latent Class and Latent
 Transition Analysis: With Applications in the Social, Behavioral, and Health

@@ -660,6 +660,8 @@ NULL
   if (.step1_family(mm) %in% .step1_growth_families)
     return(.qn_pack_flat(mm)$par)
   if (inherits(mm, "blocks")) {
+    # Fixed cells (R/lta_fixed.R) are not packed here yet.
+    if (!is.null(mm$fixed_cells)) return(NULL)
     # Classes tied for some cells only: every block whole, the tied cells
     # folded onto one coordinate (.blocks_cell_map(), R/time_blocks.R).
     if (length(mm$status_groups)) {

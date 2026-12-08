@@ -1035,7 +1035,8 @@
   # analytic route covers it and left as EM produced it otherwise; the cell
   # packing of the blocks (.qn_pack_blocks_cells()) is graded for the
   # repeated-measures model only.
-  if (length(state$mm$status_groups)) return(.qn_lta_measurement_fixed(state))
+  if (length(state$mm$status_groups) || !is.null(state$mm$fixed_cells))
+    return(.qn_lta_measurement_fixed(state))
   .qn_lta_measurement_fixed(state) || !is.null(.qn_pack_mm(state$mm))
 }
 
@@ -1210,7 +1211,8 @@
   if (!analytic) red <- .qn_lta_reduction(state, structural_only = TRUE)
   if (is.null(red)) return(NULL)
   mm_free <- !analytic && !.qn_lta_measurement_fixed(state)
-  if (mm_free && length(state$mm$status_groups)) return(NULL)
+  if (mm_free && (length(state$mm$status_groups) ||
+                  !is.null(state$mm$fixed_cells))) return(NULL)
   pm <- if (mm_free) .qn_pack_mm(state$mm) else NULL
   if (mm_free && is.null(pm)) return(NULL)
   n_red <- length(red$r0)

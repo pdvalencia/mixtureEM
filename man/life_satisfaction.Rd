@@ -44,6 +44,15 @@ two-class latent class model with the same answer probabilities at every
 wave: \eqn{L^2} = 414.1 on 28 df (Langeheine & van de Pol, 2002, Table
 3), with the priors switched off. \code{vignette("confirmatory_lca")} writes
 that model and adds a random-responder class to it.
+
+As latent Markov chains, written with \code{\link[=fit_lta]{fit_lta()}}'s fixed values and the
+priors off, the table also reproduces the random-response model (three
+statuses, the third answering at 0.5, stationary transitions): \eqn{L^2}
+= 112.8 on 21 df, with 0.41 of the panel random at the first wave
+(Table 7); and the partially latent mover-stayer model (two stayer
+statuses fixed at 1 and 0 and kept in place by \code{forbidden_transitions}):
+\eqn{L^2} = 119.2 on 24 df with stationary transitions, 11.0 on 18 df
+without (Table 8).
 }
 
 \examples{

@@ -1,5 +1,24 @@
 # mixtureEM (development version)
 
+## Fixed values on a latent transition model's items
+
+* `fit_lta(constraints = )` takes rows with a `value` as well as rows with
+  a `label`: a status's probability of a 1 on a binary item is then fixed,
+  at one occasion (`block`) or at every occasion (`block = NA`), under any
+  `measurement_invariance`. A fixed cell costs no parameter, has no
+  standard error or prior term, is not flagged as a boundary estimate, and
+  the statuses keep the numbers the table gives them; `print()` names the
+  fixed cells. This writes two classic confirmatory latent Markov models
+  (Langeheine & van de Pol, 2002) on the bundled `life_satisfaction` panel:
+  a random-response status answering at 0.5 (L² 112.8, df 21, as printed)
+  and the partially latent mover-stayer model, whose stayers are statuses
+  fixed at 1 and 0 that `forbidden_transitions` keeps in place (119.2 on
+  24 df with stationary transitions, 11.0 on 18 df without, as printed).
+  Fits without fixed values are unchanged. Not yet available on
+  polytomous, ordinal or continuous items, on `fit_rmlca()`, or with
+  `n_classes > 1`, `mover_stayer`, `random_intercept`, `predictors_items`,
+  `group` or `n_steps > 1`.
+
 ## Two-step corrected standard errors with a step-1 parameter at the boundary
 
 * The two-step's corrected standard errors (Bakk & Kuha, 2018) add step 1's

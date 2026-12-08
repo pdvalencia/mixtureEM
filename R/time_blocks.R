@@ -256,7 +256,7 @@ init_params.blocks <- function(model_state, X, resp, random_state = NULL, ...) {
                           inv[src == s])
   }
   model_state <- .project_status_groups(model_state)
-  .project_invariant_params(model_state)
+  .blocks_fixed_enforce(.project_invariant_params(model_state))
 }
 
 #' @exportS3Method
@@ -377,7 +377,7 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
   if (length(model_state$status_groups))
     model_state <- .blocks_status_mstep(model_state, X, resp, weights,
                                         old_models, ...)
-  model_state
+  .blocks_fixed_enforce(model_state)
 }
 
 # ------------------------------------------------------------------------------
@@ -435,15 +435,24 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
        whole = whole)
 }
 
-# The groups of item j, whichever path it is on.
+# The groups of item j, whichever path it is on. A status whose cell is fixed
+# (R/lta_fixed.R) holds no free parameter, so it leaves its group, and a group
+# left with no status is dropped.
 .blocks_item_groups <- function(mm, j) {
   sg <- mm$status_groups[[j]]
-  if (!is.null(sg)) return(sg)
   K <- mm$n_components; Bn <- mm$n_blocks
-  if (j %in% mm$invariant_items)
-    return(list(list(grp = seq_len(Bn), ks = seq_len(K), means_only = FALSE)))
-  lapply(seq_len(Bn), function(b) list(grp = b, ks = seq_len(K),
-                                       means_only = FALSE))
+  if (is.null(sg))
+    sg <- if (j %in% mm$invariant_items)
+      list(list(grp = seq_len(Bn), ks = seq_len(K), means_only = FALSE))
+    else lapply(seq_len(Bn), function(b) list(grp = b, ks = seq_len(K),
+                                              means_only = FALSE))
+  fx <- mm$fixed_cells
+  if (is.null(fx)) return(sg)
+  sg <- lapply(sg, function(g) {
+    g$ks <- g$ks[is.na(fx[[g$grp[1L]]][g$ks, j])]
+    g
+  })
+  Filter(function(g) length(g$ks) > 0L, sg)
 }
 
 # Sets of statuses (classes) whose labels can be exchanged without changing
@@ -758,6 +767,12 @@ n_parameters.blocks <- function(model_state, ...) {
   cost <- per_item * ifelse(is_inv, 1L, model_state$n_blocks)
   # An item tied for some statuses only: each group costs one status's share
   # per status it holds; a means-only group keeps a variance per occasion.
+  # Fixed cells (R/lta_fixed.R, binary items): one parameter per status in
+  # each group of free cells.
+  if (!is.null(model_state$fixed_cells))
+    return(sum(vapply(seq_len(J), function(j) sum(vapply(
+      .blocks_item_groups(model_state, j), function(g) length(g$ks),
+      numeric(1))) * per_item[j] / model_state$n_components, numeric(1))))
   sg <- model_state$status_groups
   for (j in seq_along(sg)) if (!is.null(sg[[j]])) {
     per_status <- per_item[j] / model_state$n_components

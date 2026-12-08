@@ -97,8 +97,23 @@
 #'   `"variance"`; omitted, both). Rows sharing a label are held equal; a
 #'   label ties one item's parameter for one status, across two or more
 #'   occasions. Use with `measurement_invariance = "partial"` and none of
-#'   `invariant_items`, `invariant_statuses` or `invariant_params`. Fixed
-#'   values are not available on occasions yet.
+#'   `invariant_items`, `invariant_statuses` or `invariant_params`.
+#'
+#'   Rows with a `value` instead of a `label` fix a status's probability of a
+#'   1 on a binary item: `block` names the occasion, or is `NA` (or absent)
+#'   for every occasion. They work under any `measurement_invariance` and
+#'   beside label rows. A cell held equal across occasions is one parameter
+#'   there, so it is fixed at all of those occasions with one value or at
+#'   none. A fixed cell costs no parameter, has no standard error and no
+#'   prior term, and the statuses keep the numbers the table gives them
+#'   (`order_by_size` is not applied). Two classic confirmatory models are
+#'   written this way (Langeheine & van de Pol, 2002): a random-response
+#'   status answering every item at 0.5, and the partially latent
+#'   mover-stayer model, whose stayers are statuses fixed at 1 and 0 that
+#'   `forbidden_transitions` keeps where they start. Not yet available on
+#'   polytomous, ordinal or continuous items, or with `n_classes > 1`,
+#'   `mover_stayer`, `random_intercept`, `predictors_items`, `group` or
+#'   `n_steps > 1`.
 #' @param invariant_params For continuous items with `invariant_statuses`:
 #'   which of a tied status's parameters are held equal, `"means"` alone
 #'   (the variances estimated at each occasion) or `c("means", "covariances")`
@@ -772,6 +787,11 @@
 #' and an arbitrary secondary model. \emph{Mplus Web Notes}, No. 21, version
 #' 11.
 #'
+#' Langeheine, R., & van de Pol, F. (2002). Latent Markov chains. In J. A.
+#' Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied Latent Class Analysis}
+#' (pp. 304-341). Cambridge University Press - the random-response and
+#' partially latent mover-stayer models written with fixed values.
+#'
 #' Collins, L. M., & Lanza, S. T. (2010). \emph{Latent Class and Latent
 #' Transition Analysis: With Applications in the Social, Behavioral, and Health
 #' Sciences}. Wiley (chapters 7-8).
@@ -1330,6 +1350,22 @@ fit_lta <- function(indicators,
                                       as.integer(n_statuses),
                                       prep$n_times, constraints,
                                       prep$time_labels)
+  if (!is.null(spec$fixed_cells)) {
+    bad <- c(
+      "n_classes > 1"    = n_classes > 1,
+      "mover_stayer"     = isTRUE(mover_stayer),
+      "random_intercept" = !identical(random_intercept[1L], "none"),
+      "predictors_items" = !is.null(predictors_items) ||
+        !is.null(predictors_items_by_status),
+      "n_steps > 1"      = n_steps != 1L,
+      "group"            = !is.null(group),
+      "different numbers of statuses" = length(n_statuses) > 1L)
+    if (any(bad))
+      stop("Fixed values in `constraints` are not available yet together with ",
+           paste0("`", names(bad)[bad], "`", collapse = ", "), ". A stayer ",
+           "chain can be written as statuses of one chain with ",
+           "`forbidden_transitions`.", call. = FALSE)
+  }
   engine <- .longitudinal_measurement_spec(measurement, prep$X, prep$n_items,
                                            prep$n_times)
   prep$X <- engine$X
@@ -1764,7 +1800,7 @@ fit_lta <- function(indicators,
                                           max_val         = engine$max_val,
                                           cats            = engine$cats,
                                           sub_extra       = lta_cov$args),
-                        spec$status_groups),
+                        spec$status_groups, spec$fixed_cells),
     ri              = .lta_ri_init(random_intercept, n_quadrature, n_ri),
     dif             = if (is.null(predictors_items)) NULL else
       .lta_dif_init(predictors_items, n, K, prep$n_items, "predictors_items",
@@ -2615,7 +2651,7 @@ fit_lta <- function(indicators,
   # underneath a table that cannot be renumbered with them.
   keep_labels <- !is.null(forbidden_transitions) ||
     !is.null(Z_delta) || !is.null(Z_tau) || n_steps == 2L ||
-    !is.null(fixed_mm)
+    !is.null(fixed_mm) || !is.null(best$mm$fixed_cells)
   if (order_by_size && !keep_labels)
     best <- .sort_lta_statuses(best)
 
@@ -3849,8 +3885,9 @@ fit_lta <- function(indicators,
   ties
 }
 
-.with_status_groups <- function(mm, groups) {
+.with_status_groups <- function(mm, groups, fixed_cells = NULL) {
   mm$status_groups <- groups
+  mm$fixed_cells <- fixed_cells
   mm
 }
 
@@ -3865,6 +3902,25 @@ fit_lta <- function(indicators,
                                        item_names, measurement, K, Tn,
                                        constraints = NULL, time_labels = NULL,
                                        w = .tie_words("status")) {
+  # Fixed values (R/lta_fixed.R) sit on whatever invariance the rest of the
+  # call resolves to; the tie rows, if any, take the path below.
+  sp <- .lta_split_constraints(constraints)
+  if (!is.null(sp$fixed)) {
+    if (identical(w$unit, "class"))
+      stop("Fixed values (`value`) are not available on a ", w$model,
+           " yet; `constraints` here holds equalities across occasions ",
+           "(`label`).", call. = FALSE)
+    fixed <- .lta_fixed_cells(sp$fixed, item_names, K, Tn, time_labels,
+                              measurement, w)
+    out <- .resolve_status_invariance(time_invariance, invariant_items,
+                                      invariant_statuses, invariant_params,
+                                      item_names, measurement, K, Tn,
+                                      sp$ties, time_labels, w)
+    .lta_fixed_check_groups(fixed, out, item_names, K, Tn, w)
+    out$fixed_cells <- fixed
+    out$constraints <- constraints
+    return(out)
+  }
   if (!is.null(constraints)) {
     if (time_invariance != "partial" || !is.null(invariant_items) ||
         !is.null(invariant_statuses) || !is.null(invariant_params))

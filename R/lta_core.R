@@ -1611,7 +1611,8 @@
         g <- .lta_prior_occasions(state, gg$grp, j)
         if (!length(g)) next
         rows <- .lta_prior_rows(state, g[1], j)
-        use  <- if (partial) rows[rows %in% gg$ks] else rows
+        use  <- if (partial || !is.null(state$mm$fixed_cells))
+          rows[rows %in% gg$ks] else rows
         if (!length(use)) next
         p  <- pmin(pmax(state$mm$models[[g[1]]]$parameters$pis[use, j],
                         1e-300), 1 - 1e-300)
@@ -2050,7 +2051,7 @@
     stop("`refine_from` has a measurement model of a different shape from the ",
          "one this fit asks for, so its solution cannot be continued.",
          call. = FALSE)
-  state$mm <- mm
+  state$mm <- .blocks_fixed_enforce(mm)
 
   # An RI donor hands over its own random intercept too. The integrated `pis`
   # just copied are only its summary; the intercepts (or ordinal thresholds)

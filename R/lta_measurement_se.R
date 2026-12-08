@@ -161,6 +161,10 @@
   out$p_value  <- 2 * stats::pnorm(-abs(out$z))
   out$boundary <- out$parameter %in% c("probability", "inflation") &
     (out$estimate <= 1e-3 | out$estimate >= 1 - 1e-3)
+  # A value fixed by `constraints` (R/lta_fixed.R) was set, not estimated at
+  # the edge: no coordinate moves it, so its Jacobian row is zero.
+  if (!is.null(fit$mm$fixed_cells) && !is.null(G))
+    out$boundary[rowSums(abs(Gf)) == 0] <- FALSE
   rownames(out) <- NULL
   if (any(out$boundary))
     message(sprintf(paste0(

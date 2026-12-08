@@ -1293,13 +1293,15 @@ print.lta_model <- function(x, ...) {
               switch(lg$time_invariance,
                      full    = "held equal across occasions",
                      none    = "estimated separately at each occasion",
-                     partial = if (!is.null(lg$constraints))
+                     partial = if (length(.lta_tie_labels(lg$constraints)))
                        sprintf("%d status-item cells tied by `constraints`",
-                               length(unique(lg$constraints$label)))
+                               length(.lta_tie_labels(lg$constraints)))
                      else if (length(lg$invariant_statuses))
                        .lta_status_tie_text(lg)
                      else sprintf("%d of %d held equal across occasions",
                                   length(lg$invariant_items), lg$n_items))))
+  if (!is.null(x$mm$fixed_cells))
+    cat(sprintf("Fixed values       : %s\n", .lta_fixed_line(x$mm$fixed_cells)))
   if (!is.null(x$occasion_covariances))
     cat(sprintf("Within-status      : %s\n", .lta_cov_line(x$occasion_covariances)))
   cat(sprintf("Transitions        : %s\n",
