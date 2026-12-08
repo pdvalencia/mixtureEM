@@ -84,15 +84,11 @@
 # group). The two-step needs no table: it holds the measurement model fixed
 # and fits the class regression, the group's dummies included, on the full
 # likelihood, so with the group alone it returns step 1's own regression.
-# FIML predictors wait.
+# FIML predictors ride both: the ML three-step integrates each case's missing
+# predictors through its group's table (.fiml_eval()), the two-step through
+# its item likelihood; BCH stays refused (.fiml_check_predictors()).
 .group_step3_route_check <- function(steps, correction, missing_predictors,
                                      where = "fit_mixture(group = )") {
-  if (identical(missing_predictors, "fiml"))
-    stop(sprintf(paste0(
-      "%s with the group predicting the classes: `missing_predictors = ",
-      "\"fiml\"` is not available with it yet (the three-step corrects with ",
-      "a classification table per group, which FIML does not use yet). Use ",
-      "\"listwise\" or \"mean\"."), where), call. = FALSE)
   if (steps == 2L || correction %in% c("ML", "BCH")) return(invisible(TRUE))
   stop(sprintf(paste0(
     "%s with the group predicting the classes is estimated with the ",

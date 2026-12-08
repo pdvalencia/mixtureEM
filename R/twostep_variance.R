@@ -124,20 +124,57 @@
     if (frozen) function(v) list(mm = .step1_unpack(model_state, v)$mm) else
     function(v) list(mm = .step1_unpack_mm(mm, v))
 
+  # Exact form of the cross derivative. theta1 moves the likelihood only
+  # through A, theta2 only through B, so with post_ik the joint posterior,
+  #   d2 ll / d th1_a d th2_b = sum_i w_i sum_k post_ik (dA_ika - dA_ia.) dB_ikb,
+  # dA_ia. = sum_k post_ik dA_ika: each case's derivatives differenced on its
+  # own densities, then summed. A four-point second difference of the summed
+  # log-likelihood loses the cross term in rounding when it is tiny: at an
+  # item probability on the boundary the true term is of order e^-|logit|,
+  # the four-point value was rounding noise near 1e-7, and the step-1
+  # variance of that coordinate (near 1e19 there) turned it into corrected
+  # errors 6-342 times step 2's (RECORDS "D3 FIML on group fits").
   p1  <- length(th1)
   h1  <- .fd_hessian_step * pmax(1, abs(th1))
+  B0  <- B_at(th2)
+  L0  <- A0 + B0
+  post <- exp(L0 - logsumexp(L0, MARGIN = 1))
+  fin <- function(M) { M[!is.finite(M)] <- 0; M }  # a cell at -Inf both sides
+  dB  <- lapply(seq_len(p2), function(b)
+    w * post * fin((Bp[[b]] - Bm[[b]]) / (2 * h2[b])))
   H12 <- matrix(0, p1, p2)
   for (a in seq_len(p1)) {
     va <- th1; va[a] <- va[a] + h1[a]
     vb <- th1; vb[a] <- vb[a] - h1[a]
-    Ap <- A_of(un1(va))
-    Am <- A_of(un1(vb))
-    for (b in seq_len(p2)) {
-      H12[a, b] <- (ll(Ap, Bp[[b]]) - ll(Ap, Bm[[b]]) -
-                      ll(Am, Bp[[b]]) + ll(Am, Bm[[b]])) / (4 * h1[a] * h2[b])
-    }
+    dA <- fin((A_of(un1(va)) - A_of(un1(vb))) / (2 * h1[a]))
+    dA <- dA - rowSums(post * dA)
+    for (b in seq_len(p2)) H12[a, b] <- sum(dB[[b]] * dA)
   }
   list(H22 = H22, H12 = H12, S2 = S2)
+}
+
+# Step 1's variance with its boundary coordinates treated as known. An item
+# probability estimated at 1.000000 is a parameter on the edge of its space:
+# it has no standard error (no test asserts one), its information is far
+# below what the four-point second difference resolves at step h (rounding
+# error about eps |ll| / h^2), and step 1's Hessian is then not positive
+# definite, so .step1_variance() falls back to the outer product, whose
+# entry there is the inverse of a squared score of order e^-2|logit| (near
+# 1e19 on simulated group fits). Multiplied by the tiny cross term, that
+# entry decided the corrected errors (RECORDS "D3 FIML on group fits"). A
+# coordinate whose variance implies an information below that resolution,
+# variance > h^2 / (eps |ll|), is held fixed, as the three-step's table
+# derivative already holds it: on those fits every interior coordinate sat
+# three or more orders of magnitude below the line and every boundary one
+# eleven above it.
+.step1_drop_unresolved <- function(model_state, X, th1, w1, d1) {
+  V <- d1$V
+  L <- sum(abs(w1 * .step1_ll_case(model_state, X, th1)))
+  h <- .fd_hessian_step * pmax(1, abs(th1))
+  u <- which(!is.finite(diag(V)) |
+               diag(V) > h^2 / (.Machine$double.eps * max(L, 1)))
+  if (length(u)) { V[u, ] <- 0; V[, u] <- 0 }
+  V
 }
 
 # Variance-covariance matrix of a two-step covariate model.
@@ -216,8 +253,9 @@
                           "Hessian)."), p1, .step1_hessian_max))
   S1  <- .step1_case_scores(model_state, X, th1, w1)
   d1  <- .step1_variance(model_state, X, th1, S1, w1, d1_method)
+  S1v <- .step1_drop_unresolved(model_state, X, th1, w1, d1)
   nm  <- nrow(info$H12)
-  S11 <- d1$V[seq_len(nm), seq_len(nm), drop = FALSE]
+  S11 <- S1v[seq_len(nm), seq_len(nm), drop = FALSE]
 
   V1 <- V2 %*% t(info$H12) %*% S11 %*% info$H12 %*% V2
   V  <- V2 + V1
@@ -346,7 +384,7 @@
                           "Hessian)."), p1, .step1_hessian_max))
   S1  <- .step1_case_scores(model_state, X, th1, w1)
   d1  <- .step1_variance(model_state, X, th1, S1, w1, d1_method)
-  S11 <- d1$V
+  S11 <- .step1_drop_unresolved(model_state, X, th1, w1, d1)
   G   <- V2 %*% t(info$H12)
   V   <- V2 + G %*% S11 %*% t(G)
   V   <- (V + t(V)) / 2

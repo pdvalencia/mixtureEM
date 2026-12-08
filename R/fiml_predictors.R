@@ -311,9 +311,12 @@
   # likelihood under each class (`Lik`, rows rescaled; `shift` restores them).
   # A joint step 3 with distal outcomes (.fiml_nested_step3()) weighs each
   # class by the case's outcome density too (`Fo`, rows rescaled by `fshift`).
+  # With a table per group (a multiple-group fit, .cn_grouped()) each expanded
+  # row reads its case's group's table.
   Pf <- if (is.null(ctx$Fo)) P else P * ctx$Fo[ex$case, , drop = FALSE]
   G <- if (is.null(ctx$Lik))
-    rowsum(om * (Pf %*% ctx$Cn), ex$case, reorder = TRUE)  # n x K
+    rowsum(om * .cn_mult(Pf, .cn_rows(ctx$Cn, ex$case)), ex$case,
+           reorder = TRUE)                                # n x K
   else
     rowsum(om * rowSums(Pf * ctx$Lik[ex$case, , drop = FALSE]), ex$case,
            reorder = TRUE)                                # n x 1
@@ -337,7 +340,7 @@
   if (what == "value") return(sum(ctx$w * ll_case) + prior)
 
   # Posterior weight of each expanded row and class.
-  Rw   <- if (is.null(ctx$Lik)) (ctx$A1 / G) %*% t(ctx$Cn)  # n x K (true class)
+  Rw   <- if (is.null(ctx$Lik)) .cn_tmult(ctx$A1 / G, ctx$Cn)  # n x K (true class)
           else ctx$Lik / as.vector(G)
   qjk  <- om * Pf * Rw[ex$case, , drop = FALSE]          # N x K
   if (what == "posterior")
@@ -573,12 +576,15 @@
         } else {
           modal <- identical(assignment, "modal") && !two_step
           h1 <- .step1_fd_step * pmax(1, abs(th1))
+          # Step 1's posteriors with its own class regression where it had
+          # one (a multiple-group fit's, .step1_e()); the table rebuilt per
+          # group where step 3 used one per group.
           s3_of <- function(v) {
             ms <- .step1_unpack(model_state, v)
-            ms$sm <- NULL
-            r  <- exp(e_step(ms, X, NULL)$log_resp)
+            r  <- exp(.step1_e(ms, X)$log_resp)
             A  <- if (modal) A1 else r
             Cv <- if (is.null(Cn)) NULL
+                  else if (.cn_is_grouped(Cn)) .cn_grouped(r, A, w1, Cn$g)
                   else sweep(t(r * w1) %*% A, 1, colSums(r * w1), "/")
             cx <- ctx; cx$A1 <- A; cx$Cn <- Cv %||% diag(K)
             .fiml_eval(th, cx, "gradient")
@@ -613,7 +619,9 @@
                                 if (length(th1) <= .step1_hessian_max)
                                   "hessian" else "outer")
           J <- Hinv %*% Cmat
-          V <- V + J %*% d1$V %*% t(J)
+          V1 <- if (two_step) .step1_drop_unresolved(model_state, X, th1, w1, d1)
+                else d1$V
+          V <- V + J %*% V1 %*% t(J)
           method <- if (two_step)
             sprintf(paste("Two-step pseudo-ML (Bakk and Kuha, 2018; %s step 1;",
                           "FIML over missing predictors)"), d1$method)
@@ -928,10 +936,10 @@
           h1 <- .step1_fd_step * pmax(1, abs(th1))
           g_of <- function(t1) {
             ms <- .step1_unpack(model_state, t1)
-            ms$sm <- NULL
-            rr <- exp(e_step(ms, X, NULL)$log_resp)
+            rr <- exp(.step1_e(ms, X)$log_resp)
             A  <- if (modal) A1 else rr
-            Cv <- sweep(t(rr * w1) %*% A, 1, colSums(rr * w1), "/")
+            Cv <- if (.cn_is_grouped(Cn)) .cn_grouped(rr, A, w1, Cn$g)
+                  else sweep(t(rr * w1) %*% A, 1, colSums(rr * w1), "/")
             evaluate(th, TRUE, A, Cv)$gradient
           }
           Cmat <- vapply(seq_along(th1), function(m) {

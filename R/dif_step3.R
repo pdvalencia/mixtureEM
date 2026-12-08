@@ -115,8 +115,10 @@
     warning(msg, call. = FALSE)
     return(NULL)
   }
-  if (identical(missing_predictors, "fiml") || !is.null(target_class))
+  # FIML integrates a missing predictor through its case's own table
+  # (.fiml_eval()); the step-1 covariate itself is complete (step 1 used it).
+  if (!is.null(target_class))
     stop("A classification table per group is not available yet with ",
-         "`missing_predictors = \"fiml\"` or `target_class`.", call. = FALSE)
+         "`target_class`.", call. = FALSE)
   .pattern_index(Zd[, hit, drop = FALSE])$idx
 }

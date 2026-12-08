@@ -1048,8 +1048,10 @@ add_covariates <- function(fit, predictors,
 #' the classification error differs by group whenever the measurement model
 #' does (Vermunt & Magidson, 2021). `correction` is `"BCH"` (weights built
 #' group by group) or `"ML"`; the default is the one a lone outcome takes.
-#' The two-step, `mediators`, `confounders` and `missing_predictors =
-#' "fiml"` are not available on such a fit yet.
+#' A predictor missing for some cases can be integrated out
+#' (`missing_predictors = "fiml"`), each case through its own group's table.
+#' The two-step, `mediators` and `confounders` are not available on such a
+#' fit yet.
 #'
 #' @return A `mixture_model` with the distal-outcome model attached. Use
 #'   [summary()] for class-specific means or probabilities and their tests, and

@@ -1,5 +1,23 @@
 # mixtureEM (development version)
 
+## Two-step corrected standard errors with a step-1 parameter at the boundary
+
+* The two-step's corrected standard errors (Bakk & Kuha, 2018) add step 1's
+  uncertainty through the cross derivative of the joint log-likelihood in
+  the step-1 and step-2 parameters. That derivative was a four-point
+  second difference of the summed log-likelihood, which rounds away a
+  cross term as small as the one of an item probability estimated at
+  1.000000; step 1's variance of that probability is enormous, and the
+  product of the two inflated the corrected errors 6 to 342 times on
+  simulated multiple-group fits without priors, where the three-step's
+  stayed within 1.2 to 4.8 times its own. The cross derivative is now
+  taken case by case from the posterior (exact, by Fisher's identity), and
+  a step-1 parameter whose variance implies an information below what the
+  second difference can resolve is held fixed in the correction, as the
+  three-step already holds it. The two-step's ratios on the same fits are
+  1.3 to 4.2. Every other two-step fit's corrected errors move by about
+  one part in a million.
+
 ## A multiple-group fit is a three-step fit with a classification table per group
 
 * `fit_mixture(group = )` with `group_effects = "both"` (the default) or
@@ -31,8 +49,18 @@
   step 1's uncertainty, the group regression included. A distal outcome
   through `fit_mixture(group = , outcome = )` in one call is still refused,
   now with a message pointing to `add_outcome()`. Not yet available on such
-  a fit: `missing_predictors = "fiml"`, the two-step with an outcome,
-  `mediators` and `confounders`.
+  a fit: the two-step with an outcome, `mediators` and `confounders`.
+* `missing_predictors = "fiml"` works on such a fit, in `add_covariates()`,
+  in `add_outcome(predictors = )` and in the one call `fit_mixture(group = ,
+  predictors = )`: a case missing a predictor is kept, and the values it
+  could take are integrated through its own group's classification table
+  (ML three-step) or through its item likelihood (two-step). The
+  predictors' normal model conditions on the group, so a missing
+  predictor's distribution may differ by group. BCH still refuses it.
+  The same holds for a step 1 whose covariate acts on the items directly
+  (`predictors_items` beside `predictors`), whose step 3 corrects with a
+  table per value of that covariate: `missing_predictors = "fiml"` no
+  longer refuses it.
 * When every item is free in every group, which class of one group pairs
   with which class of another is fixed by the solution alone (permuting one
   group's classes leaves step 1's fit unchanged), and an outcome's class

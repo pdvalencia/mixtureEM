@@ -435,7 +435,10 @@ outcome, and the correction uses one classification table per group, as
 the classification error differs by group whenever the measurement model
 does (Vermunt & Magidson, 2021). \code{correction} is \code{"BCH"} (weights built
 group by group) or \code{"ML"}; the default is the one a lone outcome takes.
-The two-step, \code{mediators}, \code{confounders} and \code{missing_predictors = "fiml"} are not available on such a fit yet.
+A predictor missing for some cases can be integrated out
+(\code{missing_predictors = "fiml"}), each case through its own group's table.
+The two-step, \code{mediators} and \code{confounders} are not available on such a
+fit yet.
 }
 
 \examples{

@@ -174,17 +174,17 @@ test_that("add_covariates and add_outcome reject unusable fits", {
                 n_steps = 1, n_init = 3, random_state = 5)))
   expect_error(add_outcome(fit1, d$bmi), "one step")
 
-  # A group-as-predictor fit takes the ML and BCH three-steps and the
-  # two-step, not yet FIML predictors or an uncorrected step 3.
+  # A group-as-predictor fit takes the ML and BCH three-steps (FIML
+  # predictors with ML) and the two-step, not an uncorrected step 3.
   fitg <- suppressMessages(suppressWarnings(
     fit_mixture(d$items, n_classes = 2,
                 measurement = "binary",
                 group = d$grp,
                 group_effects = "prevalence", n_steps = 3, n_init = 3,
                 random_state = 5)))
-  expect_error(suppressMessages(add_covariates(fitg, d$covs,
+  expect_error(suppressMessages(add_covariates(fitg, d$covs, correction = "BCH",
                                                missing_predictors = "fiml")),
-               "table per group")
+               "BCH weights")
   expect_error(suppressMessages(add_covariates(fitg, d$covs, correction = "none")),
                "table per group")
 
@@ -566,12 +566,19 @@ test_that("a multiple-group fit's step 1 regresses the classes on the group", {
                tolerance = 1e-5)
   expect_true(all(startsWith(colnames(fa$step1_Y), "group:")))
 
-  expect_error(suppressMessages(fit_mixture(d$items, n_classes = 2,
-                                            measurement = "binary", group = d$grp,
-                                            predictors = d$covs, n_init = 2,
-                                            missing_predictors = "fiml",
-                                            random_state = 5, n_cores = 1)),
-               "table per group")
+  # FIML over a missing predictor rides the table per group: the one-call
+  # fit is add_covariates() on its step 1, every case kept.
+  cm <- d$covs
+  cm$age[seq(1, nrow(cm), by = 6)] <- NA
+  fc <- suppressMessages(fit_mixture(d$items, n_classes = 2,
+                                     measurement = "binary", group = d$grp,
+                                     predictors = cm, n_init = 3,
+                                     missing_predictors = "fiml",
+                                     random_state = 5, n_cores = 1))
+  fd <- suppressMessages(add_covariates(f3, cm, missing_predictors = "fiml"))
+  expect_equal(fc$sm$parameters$beta, fd$sm$parameters$beta, tolerance = 1e-6)
+  expect_equal(fc$step3_counts$fiml, sum(is.na(cm$age)))
+  expect_true(all(is.finite(sqrt(diag(fc$sm$parameters$V_robust)))))
 
   # The two-step holds the measurement model and refits the class regression
   # on the full likelihood: with the group alone that is step 1's own

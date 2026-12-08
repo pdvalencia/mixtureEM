@@ -184,6 +184,54 @@ local({
     expect_match(rc$sm$parameters$V_method, "corrected")
   })
 
+  test_that("fiml integrates a missing predictor through its group's table", {
+    dm <- s$d
+    set.seed(12)
+    dm$C1[runif(nrow(dm)) < ifelse(dm$Z == 1, .30, .10)] <- NA
+    f <- suppressMessages(add_covariates(fB, ~ Z + C1, data = dm,
+                                         correction = "ML", assignment = "modal",
+                                         missing_predictors = "fiml",
+                                         se = "hessian"))
+    expect_equal(f$step3_counts$fiml, sum(is.na(dm$C1)))
+    # Independent of R/fiml_predictors.R: one table per treatment group from
+    # step 1's posteriors, Gauss-Hermite over C1 | Z.
+    w  <- max.col(resp, ties.method = "first")
+    Tg <- lapply(0:1, function(z) { k <- dm$Z == z
+      sweep(t(resp[k, ]) %*% diag(3)[w[k], ], 1, colSums(resp[k, ]), "/") })
+    cw <- t(sapply(seq_along(w), function(i) Tg[[dm$Z[i] + 1]][, w[i]]))
+    nq <- 40; J <- matrix(0, nq, nq); b <- sqrt(seq_len(nq - 1) / 2)
+    J[cbind(1:(nq - 1), 2:nq)] <- b; J[cbind(2:nq, 1:(nq - 1))] <- b
+    e  <- eigen(J, symmetric = TRUE)
+    gx <- e$values * sqrt(2); gw <- e$vectors[1, ]^2
+    x <- dm$C1; h <- dm$Z; m <- is.na(x)
+    nll <- function(t) tryCatch(nll0(t), error = function(e) Inf)
+    nll0 <- function(t) {
+      S  <- matrix(c(exp(t[9]), t[10], 0, exp(t[11])), 2); S <- S %*% t(S)
+      pk <- function(xv, hv) { e1 <- exp(t[1] + t[2] * hv + t[3] * xv)
+        e2 <- exp(t[4] + t[5] * hv + t[6] * xv); cbind(e1, e2, 1) / (1 + e1 + e2) }
+      R  <- chol(S); E <- cbind(h, x) - matrix(t[7:8], length(x), 2, byrow = TRUE)
+      lf <- ifelse(m, stats::dnorm(h, t[7], sqrt(S[1, 1]), log = TRUE),
+                   -0.5 * rowSums(t(backsolve(R, t(E), transpose = TRUE))^2) -
+                     sum(log(diag(R))) - log(2 * pi))
+      cm <- t[8] + S[2, 1] / S[1, 1] * (h - t[7])
+      cs <- sqrt(S[2, 2] - S[2, 1]^2 / S[1, 1])
+      a  <- rowSums(pk(ifelse(m, 0, x), h) * cw)
+      a[m] <- Reduce(`+`, lapply(seq_len(nq), function(q)
+        gw[q] * rowSums(pk(cm[m] + cs * gx[q], h[m]) * cw[m, ])))
+      -sum(lf + log(a))
+    }
+    B  <- f$sm$parameters$beta
+    B  <- sweep(B, 2, B[3, ])
+    pm <- f$sm$parameters$predictor_model
+    L0 <- t(chol(pm$covariance))
+    t0 <- c(B[1, ], B[2, ], pm$mean, log(L0[1, 1]), L0[2, 1], log(L0[2, 2]))
+    expect_equal(unname(-nll(t0)), sum(f$lower_bound), tolerance = 1e-8)
+    o <- stats::optim(t0 + 0.02, nll, method = "BFGS",
+                      control = list(reltol = 1e-14, maxit = 1000))
+    expect_gte(o$value, nll(t0) - 1e-6)
+    expect_equal(unname(o$par[1:6]), unname(t0[1:6]), tolerance = 1e-3)
+  })
+
   test_that("a step 1 with direct effects but no effect on the class is refused", {
     fA <- suppressMessages(fit_mixture(s$Y, n_classes = 3, measurement = "binary",
                                        predictors_items = dif, data = s$d,

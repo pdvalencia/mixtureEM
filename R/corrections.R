@@ -430,7 +430,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   # model (a multiple-group fit's outcome, R/group_step3.R); add_covariates()
   # and add_outcome() set it.
   if (!is.null(model_state$step3_cn_groups)) {
-    if (!inherits(model_state$sm, c("covariate", "nested")) || fiml)
+    if (!inherits(model_state$sm, c("covariate", "nested")))
       stop("A classification table per group is available for a class ",
            "regression, alone or with distal outcomes.", call. = FALSE)
     C_row_norm <- .cn_grouped(resp_step1, A1, w_clean,
@@ -463,9 +463,10 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   # with no approximation. The cases come back (`cfull`) for the written-back
   # posteriors, which depend on each case's own row, and for the variance,
   # whose meat is the cases'. Not with zero weights (listwise-deleted cases)
-  # or a survey design, whose strata and clusters m_step() reads row by row.
+  # or a survey design, whose strata and clusters m_step() reads row by row,
+  # and not under FIML, which reads every case's own raw predictors.
   cfull <- NULL
-  if (is.null(grp) && inherits(model_state$sm, "covariate") &&
+  if (is.null(grp) && !fiml && inherits(model_state$sm, "covariate") &&
       !inherits(model_state$sm, "nested") && all(w_s > 0) &&
       !isTRUE(model_state$sm$has_survey_design) &&
       !isTRUE(model_state$has_survey_design)) {

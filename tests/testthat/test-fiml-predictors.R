@@ -225,6 +225,85 @@ test_that("the two-step sums a missing predictor against the item likelihood", {
   expect_true(all(sqrt(diag(g$sm$parameters$V_robust))[1:3] >= se[1:3] - 1e-8))
 })
 
+# A multiple-group fit whose items differ by group: the classification error
+# differs by group, so step 3 corrects with one table per group, and a case
+# missing x is integrated through its own group's table.
+.fiml_group_data <- function(n = 400, seed = 21) {
+  set.seed(seed)
+  g   <- 1L + (runif(n) < .5)
+  x   <- rnorm(n, .3 * (g == 2))
+  cls <- 1L + (runif(n) < plogis(-0.2 + 0.9 * x - 0.5 * (g == 2)))
+  p   <- rbind(c(.85, .8, .8, .2, .2), c(.15, .2, .25, .8, .85))
+  lp  <- qlogis(p[cls, ])
+  lp[, 4:5] <- lp[, 4:5] + ifelse(g == 2, 1.2, 0) * c(1, -1)[cls]
+  X   <- matrix(rbinom(n * 5, 1, plogis(lp)), n)
+  x[runif(n) < c(.10, .35)[g]] <- NA
+  list(X = X, g = g, Z = data.frame(x = x))
+}
+
+test_that("fiml on a multiple-group fit integrates through each group's table", {
+  d   <- .fiml_group_data()
+  fit <- suppressMessages(fit_mixture(d$X, n_classes = 2, measurement = "binary",
+                                      group = d$g, n_init = 5, random_state = 1,
+                                      n_cores = 1,
+                                      bayes_constants = list(categorical = 0,
+                                                             latent = 0)))
+  f <- suppressMessages(add_covariates(fit, d$Z, correction = "ML",
+                                       assignment = "modal", se = "hessian",
+                                       missing_predictors = "fiml"))
+  expect_equal(f$step3_counts$fiml, sum(is.na(d$Z$x)))
+  # Independent of R/fiml_predictors.R: the tables from step 1's posteriors
+  # (which condition on the group), Gauss-Hermite over x | group.
+  r  <- exp(.step1_e(fit, fit$data)$log_resp)
+  w  <- max.col(r, ties.method = "first")
+  Cg <- lapply(1:2, function(h) { k <- d$g == h
+    sweep(t(r[k, ]) %*% diag(2)[w[k], ], 1, colSums(r[k, ]), "/") })
+  cw <- t(sapply(seq_along(w), function(i) Cg[[d$g[i]]][, w[i]]))
+  nq <- 40; J <- matrix(0, nq, nq); b <- sqrt(seq_len(nq - 1) / 2)
+  J[cbind(1:(nq - 1), 2:nq)] <- b; J[cbind(2:nq, 1:(nq - 1))] <- b
+  e  <- eigen(J, symmetric = TRUE)
+  gx <- e$values * sqrt(2); gw <- e$vectors[1, ]^2
+  x  <- d$Z$x; h <- as.numeric(d$g == 2); m <- is.na(x)
+  nll <- function(t) tryCatch(nll0(t), error = function(e) Inf)
+  nll0 <- function(t) {
+    S  <- matrix(c(exp(t[6]), t[7], 0, exp(t[8])), 2); S <- S %*% t(S)
+    pk <- function(xv, hv) { p1 <- plogis(t[1] + t[2] * xv + t[3] * hv)
+      cbind(p1, 1 - p1) }
+    R  <- chol(S); E <- cbind(x, h) - matrix(t[4:5], length(x), 2, byrow = TRUE)
+    lf <- ifelse(m, stats::dnorm(h, t[5], sqrt(S[2, 2]), log = TRUE),
+                 -0.5 * rowSums(t(backsolve(R, t(E), transpose = TRUE))^2) -
+                   sum(log(diag(R))) - log(2 * pi))
+    cm <- t[4] + S[1, 2] / S[2, 2] * (h - t[5])
+    cs <- sqrt(S[1, 1] - S[1, 2]^2 / S[2, 2])
+    a  <- rowSums(pk(ifelse(m, 0, x), h) * cw)
+    a[m] <- Reduce(`+`, lapply(seq_len(nq), function(q)
+      gw[q] * rowSums(pk(cm[m] + cs * gx[q], h[m]) * cw[m, ])))
+    -sum(lf + log(a))
+  }
+  B  <- f$sm$parameters$beta
+  pm <- f$sm$parameters$predictor_model
+  L0 <- t(chol(pm$covariance))
+  t0 <- c(B[1, c("Intercept", "x", "group:2")], pm$mean,
+          log(L0[1, 1]), L0[2, 1], log(L0[2, 2]))
+  expect_equal(unname(-nll(t0)), sum(f$lower_bound), tolerance = 1e-8)
+  o <- stats::optim(t0 + 0.02, nll, method = "BFGS",
+                    control = list(reltol = 1e-14, maxit = 1000))
+  expect_equal(unname(o$par[1:3]), unname(t0[1:3]), tolerance = 1e-4)
+  expect_gte(o$value, nll(t0) - 1e-6)
+  se <- unname(sqrt(diag(solve(stats::optimHess(t0, nll))))[1:3])
+  expect_equal(unname(sqrt(diag(f$sm$parameters$V_robust))[
+    match(c("Intercept", "x", "group:2"), colnames(B))]), se, tolerance = 1e-4)
+
+  # The corrected errors and the two-step run on the same fit.
+  g <- suppressMessages(add_covariates(fit, d$Z, missing_predictors = "fiml"))
+  expect_match(g$sm$parameters$V_method, "Bakk-Oberski-Vermunt.*FIML")
+  expect_true(all(is.finite(sqrt(diag(g$sm$parameters$V_robust)))))
+  t2 <- suppressMessages(add_covariates(fit, d$Z, n_steps = 2,
+                                        missing_predictors = "fiml"))
+  expect_match(t2$sm$parameters$V_method, "pseudo-ML.*FIML")
+  expect_true(all(is.finite(sqrt(diag(t2$sm$parameters$V_robust)))))
+})
+
 test_that("the one-step maximises the joint likelihood with the items free", {
   d <- .fiml_bin_data(seed = 5)
   f <- suppressMessages(fit_mixture(d$X, n_classes = 2, measurement = "binary",
