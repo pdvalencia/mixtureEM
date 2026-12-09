@@ -489,6 +489,46 @@ test_that("measurement_summary() reports each variable's items under its own cla
   expect_equal(tab$overall[tab$item == "cs_item4"][1], mean(d$S[, 4]))
 })
 
+test_that("measurement_estimates() shows each variable's own items and classes, no padding", {
+  # Paired: a smaller y (2 classes, 3 items) beside x (3 classes, 4 items).
+  d <- sim_joint(400, 3, 2, 4, 3, seed = 41)
+  colnames(d$A) <- paste0("a", 1:4); colnames(d$S) <- paste0("s", 1:3)
+  f <- fit_joint_classes(d$A, d$S, n_x = 3, n_y = 2, n_init = 2,
+                         random_state = 3)
+  me <- suppressMessages(measurement_estimates(f, se = "hessian"))
+  expect_equal(nrow(me), 4 * 3 + 3 * 2)
+  expect_true(all(c("variable", "class") %in% names(me)))
+  expect_false(any(c("occasion", "status", "block") %in% names(me)))
+  expect_equal(unique(me$item[me$variable == "x"]), paste0("a", 1:4))
+  expect_equal(unique(me$item[me$variable == "y"]), paste0("s", 1:3))
+  expect_true(all(me$class[me$variable == "y"] <= 2))
+  tab <- measurement_summary(f)
+  expect_equal(me$estimate, tab$estimate[match(
+    paste(me$variable, me$item, me$class),
+    paste(tab$block, tab$item, tab$class))])
+  expect_equal(dim(attr(me, "vcov")), c(18L, 18L))
+  expect_equal(me$se, sqrt(diag(attr(me, "vcov"))), ignore_attr = TRUE)
+
+  # Stacked: a three-category item set beside binary items.
+  d <- sim_joint(400, 3, 2, 5, 4, seed = 30)
+  d$A[, 1:2] <- d$A[, 1:2] + rbinom(400 * 2, 1, 0.3)
+  g <- fit_joint_classes(d$A, d$S, n_x = 3, n_y = 2,
+                         measurement_x = "ordinal", measurement_y = "binary",
+                         n_init = 2, random_state = 7)
+  me <- suppressMessages(measurement_estimates(g, se = "hessian"))
+  tab <- measurement_summary(g)
+  key <- function(v, i, k, c) paste(v, i, k, ifelse(is.na(c), 2, c))
+  # The table lists both categories of a two-category item; the summary
+  # shows the second. Every summary row is in the table, at its value.
+  m <- match(key(tab$block, tab$item, tab$class, tab$category),
+             key(me$variable, me$item, me$class, me$category))
+  expect_false(anyNA(m))
+  expect_equal(me$estimate[m], tab$estimate)
+  expect_equal(nrow(me), 2 * 3 * 3 + 3 * 2 * 3 + 4 * 2 * 2)
+  expect_true(all(me$class[me$variable == "y"] <= 2))
+  expect_setequal(unique(me$item[me$variable == "y"]), paste0("cs_item", 1:4))
+})
+
 test_that("an argument fit_lta() does not take is refused, never ignored", {
   d <- sim_joint(120, 2, 2, 3, 3, seed = 5)
   # The names from before the x/y renaming used to fit 2 x 2 silently.

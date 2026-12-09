@@ -102,6 +102,10 @@ in step 1, and reports step 1's. Items with covariate effects
 Standard errors are available for binary, ordinal and continuous items;
 for \code{measurement = "categorical"} refit with \code{"ordinal"}, which with a
 threshold per status is the same model.
+
+For a \code{\link[=fit_joint_classes]{fit_joint_classes()}} model the table has a \code{variable} column
+(\code{"x"} or \code{"y"}) and a \code{class} column: each variable's items under its
+own classes, with the items' own names.
 }
 
 \examples{

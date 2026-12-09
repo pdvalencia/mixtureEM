@@ -80,6 +80,10 @@
 #' for `measurement = "categorical"` refit with `"ordinal"`, which with a
 #' threshold per status is the same model.
 #'
+#' For a [`fit_joint_classes()`] model the table has a `variable` column
+#' (`"x"` or `"y"`) and a `class` column: each variable's items under its
+#' own classes, with the items' own names.
+#'
 #' @param fit A model returned by [`fit_mixture()`] or [`fit_lta()`].
 #' @param se Which standard-error estimator: `"robust"` (default), `"hessian"`
 #'   or `"opg"`. See Details.
@@ -117,6 +121,8 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   se <- match.arg(se)
   if (inherits(fit, "higher_order"))
     return(.ho_measurement_estimates(fit, se))
+  if (inherits(fit, "joint_classes"))
+    return(.joint_measurement_estimates(fit, se))
   if (inherits(fit, "lta_model"))
     return(.lta_measurement_estimates(fit, se))
   if (inherits(fit, "mixture_regression"))

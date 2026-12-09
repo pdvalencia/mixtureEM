@@ -8,6 +8,12 @@
 * `link_models()` names a covariate passed as a bare vector after the
   variable itself (`predictors_initial = d$female` gives `female`), as
   `fit_mixture()` does, rather than after the argument. Only labels change.
+* `measurement_estimates()` on a `fit_joint_classes()` model lists each
+  variable's items under its own classes, in columns `variable` and
+  `class`, with the items' own names. It used to show the empty columns
+  and classes the model pads the smaller variable with, labelled by
+  occasion and status, and counted them as boundary estimates. The
+  estimates and standard errors themselves are unchanged.
 
 ## Constraints on a multiple-group model, mirrored error rates and fixed class sizes per group
 

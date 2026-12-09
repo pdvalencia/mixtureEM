@@ -19,7 +19,7 @@
 # same number. That covers full and partial invariance, ties by status and
 # constraint tables alike, and it cannot be fooled by two free parameters that
 # both sit at the same boundary.
-.lta_measurement_estimates <- function(fit, se) {
+.lta_measurement_estimates <- function(fit, se, quiet = FALSE) {
   if (!is.null(fit$dif))
     stop("Items with covariate effects (`predictors_items`) have no single ",
          "response probability per status; their coefficients and standard ",
@@ -34,7 +34,7 @@
       stop("The measurement model of this stepwise fit is step 1's, and step ",
            "1 carries no standard errors for it. See ",
            "measurement_summary(fit$step1).", call. = FALSE)
-    return(.lta_measurement_estimates(s1, se))
+    return(.lta_measurement_estimates(s1, se, quiet))
   }
   X <- fit$data
   if (is.null(X))
@@ -166,17 +166,20 @@
   if (!is.null(fit$mm$fixed_cells) && !is.null(G))
     out$boundary[rowSums(abs(Gf)) == 0] <- FALSE
   rownames(out) <- NULL
-  if (any(out$boundary))
-    message(sprintf(paste0(
-      "%d probabilit%s sit%s at the boundary (column `boundary`); %s ",
-      "standard error%s not interpretable. See ?measurement_estimates."),
-      sum(out$boundary), if (sum(out$boundary) == 1L) "y" else "ies",
-      if (sum(out$boundary) == 1L) "s" else "",
-      if (sum(out$boundary) == 1L) "its" else "their",
-      if (sum(out$boundary) == 1L) " is" else "s are"))
+  if (!isTRUE(quiet)) .boundary_note(sum(out$boundary))
   attr(out, "vcov")   <- Vr
   attr(out, "method") <- method
   out
+}
+
+# The note measurement_estimates() prints when `n` probabilities sit at 0 or 1.
+.boundary_note <- function(n) {
+  if (n < 1L) return(invisible())
+  message(sprintf(paste0(
+    "%d probabilit%s sit%s at the boundary (column `boundary`); %s ",
+    "standard error%s not interpretable. See ?measurement_estimates."),
+    n, if (n == 1L) "y" else "ies", if (n == 1L) "s" else "",
+    if (n == 1L) "its" else "their", if (n == 1L) " is" else "s are"))
 }
 
 # The layout's blocks with their column ranges in the packed vector.

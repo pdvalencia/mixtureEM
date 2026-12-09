@@ -414,6 +414,7 @@ fit_joint_classes <- function(x_items, y_items,
   # above names each column position once, after the first variable's items.
   fit$item_names_x <- colnames(A) %||% sprintf("ca_item%d", seq_len(Ja))
   fit$item_names_y <- colnames(S) %||% sprintf("cs_item%d", seq_len(Js))
+  fit$joint_measurement <- meas_xy
 
   # P(x, y), averaged over the cases. With covariates on both variables and
   # no association the reported `tau` is the plain average of y's
@@ -987,4 +988,78 @@ measurement_summary.joint_classes <- function(object, ...) {
   cat("=========================================================\n")
   tab$label <- NULL
   invisible(tab)
+}
+
+# measurement_estimates() on a joint model: the transition model's table in
+# this model's words. Occasion 1 is `x` and occasion 2 `y` (paired), or every
+# item sits in one block, `x`'s first (stacked); the padding -- a shorter
+# list's empty columns, a smaller variable's extra classes -- is dropped, and
+# the rows say `variable` and `class`, not occasion and status. Each column
+# gets a placeholder name for the table so a row can be traced to its column
+# position; a mixed pair's sub-models name their items by position within the
+# sub-model (`Item_j`), or not at all (continuous: K rows per item, in order).
+.joint_measurement_estimates <- function(fit, se) {
+  if (!identical(as.integer(fit$n_steps %||% 1L), 1L) &&
+      inherits(fit$step1, "lta_model")) {
+    s1 <- fit$step1
+    for (f in c("item_names_x", "item_names_y", "joint_measurement"))
+      s1[[f]] <- fit[[f]]
+    s1$n_steps <- 1L
+    class(s1) <- unique(c("joint_classes", class(s1)))
+    return(.joint_measurement_estimates(s1, se))
+  }
+  Ja <- fit$n_items_x; Js <- fit$n_items_y
+  Kx <- fit$n_x; Ky <- fit$n_y
+  stacked <- isTRUE(fit$joint_stacked)
+  nm0 <- fit$longitudinal$item_names
+  fit$longitudinal$item_names <- sprintf(".jc%d", seq_along(nm0))
+  tab <- .lta_measurement_estimates(fit, se, quiet = TRUE)
+  V <- attr(tab, "vcov"); method <- attr(tab, "method")
+  # Column position within one occasion's layout, for every row.
+  lab <- sub("@T[0-9]+$", "", tab$item)
+  pos <- rep(NA_integer_, nrow(tab))
+  ph  <- grepl("^[.]jc[0-9]+$", lab)
+  pos[ph] <- as.integer(sub("^[.]jc", "", lab[ph]))
+  if (!all(ph) && !is.null(tab$block)) {
+    # A mixed pair: from (sub-model, position within it) back to the column.
+    m1 <- fit$mm$models[[1L]]
+    own <- lapply(seq_len(Ja + Js), function(c) .item_owner(m1, c))
+    key <- vapply(own, function(o) paste(o$name, o$jl), "")
+    jl  <- rep(NA_integer_, nrow(tab))
+    gen <- grepl("^Item_[0-9]+$", lab)
+    jl[gen] <- as.integer(sub("^Item_", "", lab[gen]))
+    rest <- !ph & !gen
+    if (any(rest)) {
+      grp <- interaction(tab$block, tab$occasion, tab$parameter, drop = TRUE)
+      rk  <- stats::ave(seq_len(nrow(tab)), grp, FUN = seq_along)
+      nk  <- stats::ave(tab$status, grp, FUN = function(s) length(unique(s)))
+      jl[rest] <- (rk[rest] - 1L) %/% nk[rest] + 1L
+    }
+    pos[!ph] <- match(paste(tab$block, jl)[!ph], key)
+  }
+  side <- if (stacked) ifelse(pos <= Ja, "x", "y")
+          else ifelse(tab$occasion == "T1", "x", "y")
+  item <- if (stacked) ifelse(side == "x", pos, pos - Ja) else pos
+  occ_own <- ifelse(side == "x", "T1", "T2")
+  keep <- !is.na(pos) & item >= 1L &
+    item <= ifelse(side == "x", Ja, Js) &
+    tab$status <= ifelse(side == "x", Kx, Ky) &
+    (tab$occasion == "all" | tab$occasion == occ_own)
+  keep[is.na(keep)] <- FALSE
+  out <- tab[keep, , drop = FALSE]
+  sk <- side[keep]; ik <- item[keep]
+  nmx <- fit$item_names_x %||% sprintf("x_item%d", seq_len(Ja))
+  nmy <- fit$item_names_y %||% sprintf("y_item%d", seq_len(Js))
+  out$item <- ifelse(sk == "x", nmx[ik], nmy[ik])
+  out$occasion <- sk
+  names(out)[names(out) == "occasion"] <- "variable"
+  names(out)[names(out) == "status"] <- "class"
+  out$block <- NULL
+  by <- order(match(sk, c("x", "y")))
+  out <- out[by, , drop = FALSE]
+  rownames(out) <- NULL
+  .boundary_note(sum(out$boundary))
+  attr(out, "vcov") <- if (!is.null(V)) V[keep, keep, drop = FALSE][by, by, drop = FALSE]
+  attr(out, "method") <- method
+  out
 }
