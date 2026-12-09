@@ -284,9 +284,10 @@
 }
 
 # The prior's curvature on a joint model's packed vector (blocks in model
-# order, `lens` long each): the latent prior of a class regression block
-# and the Dirichlet prior of a categorical outcome without covariates, the
-# two priors the blocks' M-steps fit with. Zero elsewhere.
+# order, `lens` long each): the latent prior of a class regression block,
+# the Dirichlet prior of a categorical outcome without covariates and a
+# continuous outcome's variance prior, the priors the blocks' M-steps fit
+# with. Zero elsewhere.
 .nested_prior_hessian <- function(sm, Y, w, lens, lone = FALSE) {
   n_par <- sum(lens)
   Hp    <- matrix(0, n_par, n_par)
@@ -320,6 +321,26 @@
       # (.step3_cat_prior_hessian(), R/corrections.R).
       idx <- (ends[j] - lens[j] + 1L):ends[j]
       Hp[idx, idx] <- .nested_cat_prior_hessian(m)
+    } else if ((inherits(m, "distal_continuous") && nc == 1L) ||
+               inherits(m, "distal_continuous_pooled")) {
+      # A continuous outcome's variance prior (m_step.distal_continuous()),
+      # -(a / 2K) sum_k (log v_k + s^2 / v_k), on the natural-scale variances
+      # .nested_block_pack() carries last (after the means, or after the
+      # coefficients with covariates): curvature (a / 2K) (1 / v^2 - 2 s^2 /
+      # v^3) each, a for a shared variance. s^2 is the outcome's, column 1.
+      a <- .bayes_alpha(m, "variances")
+      if (a > 0) {
+        K  <- m$n_components
+        eq <- if (inherits(m, "distal_continuous_pooled"))
+          !identical(m$variances, "class_specific") else
+          identical(m$variances, "equal")
+        v  <- m$parameters$covariances[, 1L]
+        if (eq) v <- v[1L]
+        ak <- if (eq) a else a / K
+        s2 <- .distal_prior_s2(Y[, first, drop = FALSE], w)
+        iv <- ends[j] - length(v) + seq_along(v)
+        Hp[cbind(iv, iv)] <- (ak / 2) * (1 / v^2 - 2 * s2 / v^3)
+      }
     }
     first <- first + nc
   }

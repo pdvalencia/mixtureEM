@@ -1247,7 +1247,7 @@
   }
 }
 
-# The structural prior's gradient and curvature: .qn_sm_prior()'s three
+# The structural prior's gradient and curvature: .qn_sm_prior()'s four
 # terms. Every other structural model has no prior.
 .qn_sm_prior_builder <- function(sm, Y, w = NULL) {
   K <- sm$n_components
@@ -1325,6 +1325,27 @@
       P <- distal_forward(diag(K), B)[, -1L, drop = FALSE]   # K x (M - 1)
       list(g = (a / K) * as.vector(t(sweep(-P * sum(q), 2, q[-1L], "+"))),
            h = -(a / K) * sum(q) * as.vector(t(P * (1 - P))))
+    })
+  }
+  # A continuous outcome's variance prior over .qn_pack_sm()'s (means, log
+  # SDs s = log(v) / 2): -(a/2K)(log v + s^2/v) has gradient -(a/K)(1 - s^2/v)
+  # and curvature -(2a/K) s^2/v in s, summed over the classes when the
+  # variance is shared. The means carry none; nor, with covariates
+  # (distal_continuous_pooled), do the coefficients ahead of the log SDs.
+  pooled <- inherits(sm, "distal_continuous_pooled")
+  if ((inherits(sm, "distal_continuous") && NCOL(Y) == 1L) || pooled) {
+    a <- .bayes_alpha(sm, "variances")
+    if (!(a > 0)) return(zeros)
+    s2 <- .distal_prior_s2(Y, w)
+    return(function(sm) {
+      v  <- sm$parameters$covariances[, 1L]
+      eq <- if (pooled) !identical(sm$variances, "class_specific") else
+        identical(sm$variances, "equal")
+      if (eq) v <- v[1L]
+      ak <- if (eq) a else a / K
+      lead <- if (pooled) length(sm$parameters$beta_pooled) else K
+      list(g = c(numeric(lead), -ak * (1 - s2 / v)),
+           h = c(numeric(lead), -2 * ak * s2 / v))
     })
   }
   zeros

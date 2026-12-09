@@ -953,8 +953,9 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 }
 
 # The structural model's own log-prior, as a function of the structural model,
-# for a one-step fit: the covariate pseudo-rows, the group-cell Dirichlet and a
-# categorical outcome's pseudo-observations (.qn_sm_prior(), R/qn_pack.R).
+# for a one-step fit: the covariate pseudo-rows, the group-cell Dirichlet, a
+# categorical outcome's pseudo-observations and a continuous outcome's
+# variance prior (.qn_sm_prior(), R/qn_pack.R).
 # .em_log_prior() below leaves these out, so restarts used to be ranked and
 # stopped on an objective the finish does not climb. On a three-class fit with
 # a three-category outcome at the default priors, the ranking then preferred a
@@ -1041,7 +1042,11 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
       fam %in% .em_prior_zero_families &&
         zero(s, c("latent", .em_prior_family_const(fam)))
     }, TRUE)) &&
-    (is.null(model_state$sm) || zero(model_state$sm, c("latent", "categorical")))
+    (is.null(model_state$sm) ||
+       zero(model_state$sm, c("latent", "categorical",
+                              if (inherits(model_state$sm, c("distal_continuous",
+                                                             "distal_continuous_pooled")))
+                                "variances")))
 }
 
 # L-BFGS refinement after EM convergence — Penalised Maximum Likelihood (PM).

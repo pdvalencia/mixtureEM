@@ -339,22 +339,26 @@ test_that("a categorical outcome under a negative net weight stops at the logit 
 test_that("ML step 3 for a continuous outcome estimates the class sizes, under either variance", {
   # The textbook step 3 (Vermunt, 2010): modal assignment a_i, error matrix
   # C[k, s] = P(a = s | class k) from the step-1 posteriors, and an EM over the
-  # class sizes, means and variances together.
+  # class sizes, means and variances together. At the default priors the
+  # sizes take 1/K pseudo-cases per class and each variance 1/K pseudo-cases
+  # at the outcome's observed variance (divisor n); a shared variance takes 1.
   d    <- .sim_step3_data()
   fit0 <- suppressMessages(suppressWarnings(
     fit_mixture(d$items, n_classes = 2, measurement = "binary",
                 n_init = 5, random_state = 9)))
   post <- exp(fit0$log_resp)
   hand <- function(equal) {
-    K <- ncol(post); a <- max.col(post); y <- d$bmi
+    K <- ncol(post); a <- max.col(post); y <- d$bmi; n <- length(y)
+    s2 <- mean((y - mean(y))^2)
     C <- sweep(t(post) %*% diag(K)[a, ], 1, colSums(post), "/")
     pk <- rep(1 / K, K); mu <- c(24, 26); v <- rep(var(y), K)
     for (it in 1:4000) {
       f  <- sapply(1:K, function(k) pk[k] * C[k, a] * dnorm(y, mu[k], sqrt(v[k])))
       r  <- f / rowSums(f)
-      pk <- colMeans(r); mu <- colSums(r * y) / colSums(r)
+      pk <- (colSums(r) + 1 / K) / (n + 1); mu <- colSums(r * y) / colSums(r)
       ss <- colSums(r * outer(y, mu, "-")^2)
-      v  <- if (equal) rep(sum(ss) / length(y), K) else ss / colSums(r)
+      v  <- if (equal) rep((sum(ss) + s2) / (n + 1), K) else
+        (ss + s2 / K) / (colSums(r) + 1 / K)
     }
     list(mu = mu, v = v)
   }

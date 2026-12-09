@@ -2,6 +2,28 @@
 
 ## Smaller changes
 
+* A continuous outcome now carries the same weak variance prior as every
+  continuous indicator (`bayes_constants$variances`): `variances / K`
+  pseudo-cases per class at the outcome's observed variance, taken over the
+  cases that have it, with or without covariates of its own
+  (`outcome_covariates`, `add_outcome(covariates = )`). It applies wherever
+  the outcome is estimated: in one
+  step (`fit_mixture(outcome = , n_steps = 1)`), in two steps and in step 3
+  under `"ML"` or `"BCH"`. Before, the outcome alone was fitted by plain
+  maximum likelihood inside an otherwise penalised model, so the finish,
+  the ranking of restarts and the standard errors each saw a slightly
+  different objective. Under the default priors the outcome's variances
+  move by up to a few thousandths and the log-likelihood by about 1e-4; the
+  class means barely move. A plain maximum-likelihood fit with a continuous
+  outcome now needs `variances = 0` beside `categorical = 0` and
+  `latent = 0`.
+* The ML step 3 of a lone outcome (continuous or categorical) now gives the
+  class sizes it estimates the latent prior (`bayes_constants$latent`) that
+  every joint fit gives them, and its standard errors are taken from the
+  curvature of the penalised objective it maximises. Step-3 estimates move
+  by up to a few thousandths under the default priors.
+* With every `bayes_constant` at 0 (plain maximum likelihood) nothing
+  changes.
 * `fit_mixture_regression()` now also catches a class whose binomial or
   count coefficients run off along a direction the data cannot pin down
   when the fit stopped before that direction became numerically singular:

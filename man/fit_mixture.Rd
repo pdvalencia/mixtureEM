@@ -623,13 +623,17 @@ priors the estimator places on each block of parameters. Named
 \code{latent} (class weights and, in the transition models, the initial
 and transition probabilities), \code{categorical} (item-response
 probabilities), \code{poisson} (count rates), and \code{variances}
-(class-specific variances of continuous indicators, and the random-effect
-variances of a binary growth mixture, \code{fit_gmm(family =
-  "binomial")}); all default to \code{1}. Each is a number of
-pseudo-observations spread over the classes, so its influence shrinks as
-the sample grows. A plain maximum-likelihood binary growth mixture
-therefore needs \code{variances = 0} beside \code{categorical = 0} and
-\code{latent = 0}.
+(class-specific variances of continuous indicators and of a continuous
+\code{outcome}, and the random-effect variances of a binary growth
+mixture, \code{fit_gmm(family = "binomial")}); all default to \code{1}.
+Each is a number of pseudo-observations spread over the classes, so its
+influence shrinks as the sample grows. A plain maximum-likelihood fit with
+a continuous outcome, and a plain maximum-likelihood binary growth
+mixture, therefore need \code{variances = 0} beside \code{categorical = 0}
+and \code{latent = 0}. The same constants apply when an outcome is added
+later (\code{add_outcome()}, \code{add_covariates()}): its variance, and
+under \code{correction = "ML"} the class sizes step 3 estimates, carry
+them too.
 
 The default of one observation, and the fact that it is spread in agreement
 with each item's own observed marginal rather than uniformly over the

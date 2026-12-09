@@ -142,12 +142,19 @@ m_step.distal_continuous_pooled <- function(model_state, X, resp, weights = NULL
   #    This calculates the pooled error variance under the
   #    homoskedastic model, giving a single scalar shared across all classes.
   #    Using abs() inflates sigma^2 and, consequently, all SEs.
+  #    The variance prior of a lone continuous outcome
+  #    (m_step.distal_continuous()) applies unchanged: alpha / K pseudo-cases
+  #    per class (alpha for the shared variance) at the outcome's observed
+  #    variance -- its marginal one, not the residual one after the
+  #    covariates.
   preds  <- U %*% theta
   resids <- as.vector(Y_flat - preds)
+  po <- .bayes_alpha(model_state, "variances") / K
+  s2 <- if (po > 0) .distal_prior_s2(Y, weights) else 1
 
-  N_total <- sum(W_flat)
+  N_total <- sum(W_flat) + K * po
   sigma2  <- if (abs(N_total) > 1e-5)
-    sum(W_flat * resids^2) / N_total
+    (sum(W_flat * resids^2) + K * po * s2) / N_total
   else
     1e-5
   sigma2 <- max(sigma2, 1e-5)
@@ -157,8 +164,8 @@ m_step.distal_continuous_pooled <- function(model_state, X, resp, weights = NULL
   vars <- matrix(sigma2, nrow = K, ncol = 1)
   if (cls_spec) {
     cls  <- rep(seq_len(K), each = N_v)
-    Nk   <- as.vector(tapply(W_flat, cls, sum))
-    SSk  <- as.vector(tapply(W_flat * resids^2, cls, sum))
+    Nk   <- as.vector(tapply(W_flat, cls, sum)) + po
+    SSk  <- as.vector(tapply(W_flat * resids^2, cls, sum)) + po * s2
     vars <- matrix(pmax(ifelse(abs(Nk) > 1e-5, SSk / Nk, 1e-5), 1e-5),
                    nrow = K, ncol = 1)
   }

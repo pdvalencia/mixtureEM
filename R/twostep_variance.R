@@ -338,7 +338,7 @@
 # Variance-covariance matrix of a two-step distal outcome, on .qn_pack_sm()'s
 # vector theta2, with the same three `se` choices as the covariate case. Step
 # 2 maximises the joint likelihood plus the outcome's own prior
-# (.qn_sm_prior(), zero for a continuous outcome), so its curvature joins H22.
+# (.qn_sm_prior()), so its curvature joins H22.
 # Under "corrected", G = V2 I12' is d theta2_hat / d theta1 (the implicit
 # function of step 2's score equations), V = V2 + G S11 G', and `Vq` is the
 # joint covariance of (size logits, theta2): the sizes are step 1's, so their

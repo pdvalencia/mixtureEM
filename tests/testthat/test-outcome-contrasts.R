@@ -313,7 +313,9 @@ test_that("an ML step-3 outcome reports d and omega; BCH says it cannot", {
 
 test_that("BCH variances are the signed-weight maximum", {
   # With negative BCH weights an absolute-weight variance is not where the
-  # weighted log-likelihood peaks; the signed one is.
+  # weighted log-likelihood peaks; the signed one is. At the default priors
+  # each class's variance also takes 1/K pseudo-cases at the outcome's
+  # observed variance (divisor n).
   set.seed(8)
   n <- 300; z <- rbinom(n, 1, 0.5)
   items <- matrix(rbinom(n * 3, 1, ifelse(z == 1, 0.7, 0.3)), nrow = n)
@@ -326,7 +328,8 @@ test_that("BCH variances are the signed-weight maximum", {
   a <- .bch_weights(r, r, rep(1, n))
   expect_lt(min(a), 0)
   mu <- colSums(a * y) / colSums(a)
-  v  <- colSums(a * outer(y, mu, "-")^2) / colSums(a)
+  s2 <- mean((y - mean(y))^2)
+  v  <- (colSums(a * outer(y, mu, "-")^2) + s2 / 2) / (colSums(a) + 1 / 2)
   p  <- fb$sm$parameters
   expect_equal(sort(as.vector(p$covariances)), sort(v), tolerance = 1e-8)
 })

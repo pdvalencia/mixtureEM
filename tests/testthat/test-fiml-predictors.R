@@ -32,7 +32,7 @@ test_that("fiml maximises the integrated likelihood", {
   d   <- .fiml_data()
   fit <- fit_mixture(d$X, n_classes = 2, measurement = "binary", n_init = 5,
                      random_state = 1,
-                     bayes_constants = list(categorical = 0, latent = 0))
+                     bayes_constants = list(categorical = 0, latent = 0, variances = 0))
   f <- suppressMessages(add_covariates(fit, d$Z, correction = "ML",
                                        assignment = "modal", se = "hessian",
                                        missing_predictors = "fiml"))
@@ -132,7 +132,7 @@ test_that("a missing binary predictor is summed over its two values", {
   d   <- .fiml_bin_data()
   fit <- fit_mixture(d$X, n_classes = 2, measurement = "binary", n_init = 5,
                      random_state = 1,
-                     bayes_constants = list(categorical = 0, latent = 0))
+                     bayes_constants = list(categorical = 0, latent = 0, variances = 0))
   f <- suppressMessages(add_covariates(fit, d$Z, correction = "ML",
                                        assignment = "modal", se = "hessian",
                                        missing_predictors = "fiml"))
@@ -197,7 +197,7 @@ test_that("the two-step sums a missing predictor against the item likelihood", {
   d   <- .fiml_bin_data(seed = 5)
   fit <- fit_mixture(d$X, n_classes = 2, measurement = "binary", n_init = 5,
                      random_state = 1,
-                     bayes_constants = list(categorical = 0, latent = 0))
+                     bayes_constants = list(categorical = 0, latent = 0, variances = 0))
   f <- suppressMessages(add_covariates(fit, d$Z, steps = 2, se = "hessian",
                                        missing_predictors = "fiml"))
   expect_match(f$sm$parameters$V_method, "Two-step observed information")
@@ -309,7 +309,7 @@ test_that("the one-step maximises the joint likelihood with the items free", {
   f <- suppressMessages(fit_mixture(d$X, n_classes = 2, measurement = "binary",
          predictors = d$Z, n_steps = 1, n_init = 5, random_state = 1,
          se = "hessian", missing_predictors = "fiml",
-         bayes_constants = list(categorical = 0, latent = 0)))
+         bayes_constants = list(categorical = 0, latent = 0, variances = 0)))
   expect_match(f$sm$parameters$V_method, "one step; FIML")
   out <- capture.output(print(f))
   expect_true(any(grepl(sprintf("%d incomplete, FIML", sum(d$miss)), out)))
@@ -400,7 +400,7 @@ test_that("a joint outcome model sums a missing binary predictor", {
   y[sample(n, 30)] <- NA
   fit <- fit_mixture(d$X, n_classes = 2, measurement = "binary", n_init = 5,
                      random_state = 1,
-                     bayes_constants = list(categorical = 0, latent = 0))
+                     bayes_constants = list(categorical = 0, latent = 0, variances = 0))
   f <- suppressMessages(add_outcome(fit, y, predictors = d$Z,
                                     correction = "ML", assignment = "modal",
                                     se = "hessian",

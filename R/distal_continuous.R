@@ -36,8 +36,19 @@ m_step.distal_continuous <- function(model_state, X, resp, weights = NULL, ...) 
 
   K <- model_state$n_components
   means <- numeric(K)
-  vars <- numeric(K)
+  ss <- numeric(K)
+  nk <- numeric(K)
   ses <- numeric(K)
+
+  # The outcome carries the variance prior every continuous indicator does
+  # (m_step.gaussian_diag(), R/gaussian.R): alpha / K pseudo-cases per class
+  # at the outcome's observed variance (divisor n, sampling-weighted, over the
+  # cases that have it),
+  #   sigma^2_k = (SS_k + (alpha/K) s^2) / (N_k + alpha/K),
+  # and alpha = 0 is the plain weighted maximum below. .qn_sm_prior() prices
+  # the same term for the finish and the restart ranking.
+  prior_obs <- .bayes_alpha(model_state, "variances") / K
+  s2 <- if (prior_obs > 0) .distal_prior_s2(Y, weights) else 1
 
   for (k in 1:K) {
     W_k <- resp_v[, k]
@@ -54,7 +65,8 @@ m_step.distal_continuous <- function(model_state, X, resp, weights = NULL, ...) 
       # whose weights can be negative, and leave it off the maximum the
       # step-3 likelihood and its sandwich are taken at. The floor below holds
       # a signed estimate that comes out at or below zero.
-      var_k <- sum(W_k * resids^2) / Nk
+      ss[k] <- sum(W_k * resids^2)
+      nk[k] <- Nk
 
       # Robust Sandwich SE (Meat / Bread^2)
       meat <- sum((W_k * resids)^2)
@@ -62,30 +74,38 @@ m_step.distal_continuous <- function(model_state, X, resp, weights = NULL, ...) 
 
     } else {
       mu_k <- 0
-      var_k <- 1e-5
       se_k <- 1e-5
     }
 
     means[k] <- mu_k
-    vars[k] <- max(var_k, 1e-5)
     ses[k] <- se_k
   }
 
   # One shared variance: the class sums of squares pooled over the classes,
-  #   sigma^2 = sum_k sum_i w_ik (y_i - mu_k)^2 / sum_k sum_i w_ik,
-  # with the same signed weights as the class-specific form.
-  if (identical(model_state$variances, "equal")) {
-    A <- resp_v
-    den <- sum(A)
-    pooled <- if (den > 1e-5) sum(A * outer(Y_v, means, "-")^2) / den else 1e-5
-    vars[] <- max(pooled, 1e-5)
+  #   sigma^2 = (sum_k SS_k + alpha s^2) / (sum_k N_k + alpha),
+  # with the same signed weights as the class-specific form. A class with no
+  # weight keeps the floor (or, under the prior, the prior's centre).
+  vars <- if (identical(model_state$variances, "equal")) {
+    den <- sum(nk) + K * prior_obs
+    rep(if (den > 1e-5) (sum(ss) + K * prior_obs * s2) / den else 1e-5, K)
+  } else {
+    den <- nk + prior_obs
+    ifelse(den > 1e-5, (ss + prior_obs * s2) / pmax(den, 1e-5), 1e-5)
   }
+  vars <- pmax(vars, 1e-5)
 
   model_state$parameters$means <- matrix(means, nrow = K, ncol = 1)
   model_state$parameters$covariances <- matrix(vars, nrow = K, ncol = 1)
   model_state$parameters$ses <- matrix(ses, nrow = K, ncol = 1)
 
   return(model_state)
+}
+
+# The variance prior's centre for a continuous outcome: its observed variance,
+# divisor n, sampling-weighted, over the cases that have it (.marginal_var(),
+# R/gaussian.R, the items' centre). `weights` is one per case or NULL.
+.distal_prior_s2 <- function(Y, weights = NULL) {
+  .marginal_var(matrix(as.numeric(as.matrix(Y)[, 1L]), ncol = 1L), weights)
 }
 
 #' @exportS3Method

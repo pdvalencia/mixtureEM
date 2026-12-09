@@ -773,12 +773,29 @@
 #   group_prevalence   alpha / (K G) pseudo-cases in every group-by-class cell
 #                      (.group_prevalence_counts());
 #   distal_categorical alpha / K pseudo-observations per class at the
-#                      outcome's observed marginal (m_step.distal_pooled()).
+#                      outcome's observed marginal (m_step.distal_pooled());
+#   distal_continuous  the variance prior of a continuous item, alpha / K
+#                      pseudo-cases per class at the outcome's observed
+#                      variance (m_step.distal_continuous()),
+#                      -(alpha / 2K) sum_k (log v_k + s^2 / v_k); a shared
+#                      variance is stored once per class, so it carries alpha.
+#                      The same with covariates (distal_continuous_pooled:
+#                      s^2 is the outcome's marginal variance, column 1).
 #
 # The other outcome models carry no prior.
 .qn_sm_prior <- function(sm, Y, w = NULL) {
   K <- sm$n_components
   if (inherits(sm, "covariate")) return(.qn_covariate_prior(sm, Y, w))
+  if ((inherits(sm, "distal_continuous") && NCOL(Y) == 1L) ||
+      inherits(sm, "distal_continuous_pooled")) {
+    a <- .bayes_alpha(sm, "variances")
+    if (!(a > 0)) return(function(sm) 0)
+    s2 <- .distal_prior_s2(Y, w)
+    return(function(sm) {
+      v <- pmax(sm$parameters$covariances[, 1L], 1e-300)
+      -0.5 * (a / K) * sum(log(v) + s2 / v)
+    })
+  }
   if (inherits(sm, "group_prevalence")) {
     a <- .bayes_alpha(sm, "latent")
     if (!(a > 0)) return(function(sm) 0)

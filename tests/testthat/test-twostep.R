@@ -283,7 +283,10 @@ test_that("a distal two-step takes V2 from the joint likelihood and adds step 1'
   # With a distal outcome the class sizes are step 1's, so step 2's joint
   # log-likelihood is sum_i log sum_k pi_k P(x_i | k) f(y_i | k) with only the
   # outcome free. Its inverse observed information, by optimHess() on the
-  # natural (mean, variance) scale, is the se = "hessian" covariance.
+  # natural (mean, variance) scale, is the se = "hessian" covariance. Step 2
+  # maximises it plus the outcome's variance prior at the default constant,
+  # 1/K pseudo-cases per class at the outcome's observed variance, so the
+  # prior's curvature belongs in the information too.
   d  <- .ts_sim("binary", rho = 0.7)
   fh <- .ts_fit(d, "binary", "outcome", n_steps = 2, se = "hessian",
                 outcome_variances = "class_specific")
@@ -292,9 +295,11 @@ test_that("a distal two-step takes V2 from the joint likelihood and adds step 1'
   expect_match(fh$sm$parameters$V_method, "step 2 only")
   expect_match(fc$sm$parameters$V_method, "Two-step pseudo-ML")
   A   <- sweep(log_likelihood(fh$mm, d$X), 2, log(fh$weights), "+")
+  s2  <- mean((d$y - mean(d$y))^2)
   nll <- function(t) -sum(logsumexp(A + cbind(
     dnorm(d$y, t[1], sqrt(t[3]), log = TRUE),
-    dnorm(d$y, t[2], sqrt(t[4]), log = TRUE)), MARGIN = 1))
+    dnorm(d$y, t[2], sqrt(t[4]), log = TRUE)), MARGIN = 1)) +
+    0.25 * sum(log(t[3:4]) + s2 / t[3:4])
   p   <- fh$sm$parameters
   ref <- solve(optimHess(c(p$means, p$covariances), nll))
   # V_pmv is (sizes, means, variances); step 1 known leaves the size block zero.
@@ -322,10 +327,14 @@ test_that("a distal two-step with a covariate takes V2 from the joint likelihood
   expect_match(fc$sm$parameters$V_method, "Two-step pseudo-ML")
   p  <- fh$sm$parameters
   A  <- sweep(log_likelihood(f1$mm, d$X), 2, log(f1$weights), "+")
-  # (a1, a2, b1, b2, v): class intercepts, class slopes on z, one variance.
+  # (a1, a2, b1, b2, v): class intercepts, class slopes on z, one variance,
+  # which carries the default variance prior: one pseudo-case at the
+  # outcome's marginal variance.
+  s2  <- mean((d$y - mean(d$y))^2)
   nll <- function(t) -sum(logsumexp(A + cbind(
     dnorm(d$y, t[1] + t[3] * z, sqrt(t[5]), log = TRUE),
-    dnorm(d$y, t[2] + t[4] * z, sqrt(t[5]), log = TRUE)), MARGIN = 1))
+    dnorm(d$y, t[2] + t[4] * z, sqrt(t[5]), log = TRUE)), MARGIN = 1)) +
+    0.5 * (log(t[5]) + s2 / t[5])
   ref <- solve(optimHess(c(as.vector(p$beta_pooled), p$covariances[1]), nll))
   expect_equal(p$cov_theta, ref[1:4, 1:4], tolerance = 1e-3, ignore_attr = TRUE)
   expect_equal(as.vector(p$ses), sqrt(diag(ref))[1:4], tolerance = 1e-3)

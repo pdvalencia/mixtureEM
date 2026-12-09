@@ -508,6 +508,9 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
                                           "distal_continuous_pooled",
                                           "distal_continuous_regression"))
   if (cont_out) pi_step3 <- colSums(A1 * w_s) / sum(w_s)
+  # Being step 3's own parameters, the sizes carry the latent prior every
+  # joint fit gives them (.step3_prior_sizes()).
+  a_lat <- .bayes_alpha(model_state$sm, "latent")
 
   prev_ll <- -Inf
 
@@ -585,8 +588,8 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     prev_ll <- current_ll
 
     model_state$sm <- m_step(model_state$sm, Y_clean, W, weights = w_s)
-    if (cont_out) pi_step3 <- colSums(W * w_s) / sum(w_s)
-    if (cat_out)  pi_k_clean <- colSums(W * w_s) / sum(w_s)
+    if (cont_out) pi_step3 <- .step3_prior_sizes(W, w_s, a_lat)
+    if (cat_out)  pi_k_clean <- .step3_prior_sizes(W, w_s, a_lat)
   }
 
   # EM stops a lone class regression short of the maximum (gradient ~1e-2); a
@@ -671,12 +674,18 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
         if (it > 1 && abs(e$current_ll - prev) < tol) break
         prev <- e$current_ll
         sm <- m_step(sm, Y_clean, e$W, weights = w_s)
-        pi_step3 <<- colSums(e$W * w_s) / sum(w_s)
+        pi_step3 <<- .step3_prior_sizes(e$W, w_s, a_lat)
       }
       sm
     }
-    point <- function(sm) list(sm = sm, pi = pi_step3, ll = step3_e(sm)$current_ll)
-    first <- list(sm = model_state$sm, pi = pi_step3, ll = current_ll)
+    # The end points are ranked on the objective EM and the finish climb: the
+    # step-3 log-likelihood plus the outcome's and the sizes' log-priors.
+    lp3 <- .qn_sm_prior(model_state$sm, Y_clean, w_s)
+    penal <- function(sm, pk) lp3(sm) + (a_lat / K) * sum(log(pmax(pk, 1e-300)))
+    point <- function(sm) list(sm = sm, pi = pi_step3,
+                               ll = step3_e(sm)$current_ll + penal(sm, pi_step3))
+    first <- list(sm = model_state$sm, pi = pi_step3,
+                  ll = current_ll + penal(model_state$sm, pi_step3))
     pi0 <- colSums(A1 * w_s) / sum(w_s)
     y_obs <- Y_clean[!is.na(Y_clean[, 1]), 1]
     v_obs <- stats::var(y_obs)
@@ -1015,6 +1024,15 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   H    <- .fd_hessian_grad(grad, par, inner = TRUE, opg = function(hs)
     colSums(w * .qn_fd_scores(case_ll, par, idx, hs)^2))
   h    <- attr(H, "h")
+  # The curvature is the penalised objective's, as the estimate is its
+  # maximum: the sizes' latent prior and the outcome's own
+  # (.qn_sm_prior_builder(); none for an outcome with covariates).
+  hs <- .qn_sm_prior_builder(sm, Y, w)(sm)$h
+  Hp <- matrix(0, length(par), length(par))
+  Hp[ia, ia] <- .step3_size_prior_hessian(pk, .bayes_alpha(sm, "latent"))
+  if (length(hs) == length(par) - length(ia))
+    Hp[-ia, -ia] <- Hp[-ia, -ia] + diag(hs, length(hs))
+  H    <- H + Hp
   S    <- .qn_fd_scores(case_ll, par, idx, h / 10)
   # Solved on a unit diagonal, so that a covariate's units cannot make it
   # look singular (.pinv_scaled(), R/utils.R).
@@ -1104,8 +1122,11 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     Z   <- sweep(exp(ls - lsh), 2, sizes(th), "*") %*% Cn
     rowSums(A1 * log(pmax(Z, 1e-300))) + as.vector(lsh)
   }
+  # The outcome's prior and the sizes' latent prior, (alpha / K) sum log pi.
   lp <- .qn_sm_prior(sm, Y, w)
-  prior <- function(th) lp(.qn_unpack_sm(sm, th[-ia]))
+  al <- .bayes_alpha(sm, "latent")
+  prior <- function(th) lp(.qn_unpack_sm(sm, th[-ia])) +
+    (al / K) * sum(log(pmax(sizes(th), 1e-300)))
   v0 <- sum(w * case_ll(par0)) + prior(par0)
   # A categorical outcome's scores are exact (.step3_cat_derivs()); a
   # continuous one's are central differences. Either way the stopping rule is
@@ -1164,6 +1185,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
            v <- at(x)
            H <- .step3_cat_info(v$sm, Y, A1, Cn, w, x[ia], v$d, v$st)$H +
              .step3_cat_prior_hessian(v$sm, Y, K - 1L)
+           H[ia, ia] <- H[ia, ia] + .step3_size_prior_hessian(sizes(x), al)
            -H[free, free, drop = FALSE]
          })
   r  <- tryCatch(.qn_finish(case_ll, w, par0, prior = prior, kind = kind,
@@ -1211,7 +1233,10 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   pk  <- pmax(pk, 1e-12)
   ia  <- seq_len(K - 1L)
   inf <- .step3_cat_info(put(sm, theta0), Y, A1, Cn, w, log(pk[-K] / pk[K]))
-  B_inv <- .pinv_scaled(-inf$H)
+  # The penalised objective's curvature: the outcome's prior and the sizes'.
+  H <- inf$H + .step3_cat_prior_hessian(put(sm, theta0), Y, K - 1L)
+  H[ia, ia] <- H[ia, ia] + .step3_size_prior_hessian(pk, .bayes_alpha(sm, "latent"))
+  B_inv <- .pinv_scaled(-H)
   if (identical(se, "hessian")) {
     V <- B_inv
     method <- "Observed information (step 3)"
@@ -1345,6 +1370,23 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     H[i, i] <- -(a / K) * (diag(p, M - 1L) - tcrossprod(p))
   }
   H
+}
+
+# A lone outcome's ML step 3 estimates the class sizes itself, so they carry
+# the latent prior every joint fit gives them, (alpha / K) sum_k log pi_k:
+# alpha / K pseudo-cases per class. The M-step's sizes under it, with W the
+# step-3 E-step's weights and w the cases' weights; alpha = 0 is the plain
+# weighted share.
+.step3_prior_sizes <- function(W, w, alpha) {
+  K <- ncol(W)
+  (colSums(W * w) + alpha / K) / (sum(w) + alpha)
+}
+
+# That prior's Hessian over the K - 1 size logits, the last class the
+# reference: -alpha (diag(p) - p p') on classes 1..K-1.
+.step3_size_prior_hessian <- function(pk, alpha) {
+  p <- pmax(pk, 1e-12)[-length(pk)]
+  -alpha * (diag(p, length(p)) - tcrossprod(p))
 }
 
 # The posterior shares of .step3_cat_derivs()'s classes: J = pi_k f_ik (each
