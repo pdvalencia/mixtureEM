@@ -257,3 +257,93 @@ local({
     expect_error(suppressMessages(add_covariates(fC, ~ Z, data = s$d)), "one step")
   })
 })
+
+# On a multiple-group fit whose classes differ in size by group, step 3 keeps
+# the group beside the treatment, with a table per group. Unless the treatment
+# is the group, the class regression carries the treatment, the group and
+# their product, and the effect is averaged over the groups' mix.
+local({
+  s <- .causal_class_data(n = 900, seed = 8)
+  set.seed(3)
+  grp <- sample(1:2, nrow(s$Y), TRUE)
+  s$Y[grp == 2, 5:6] <- rbinom(sum(grp == 2) * 2, 1, .7)   # items differ by group
+  s$d$grp <- grp
+  p0 <- list(latent = 0, categorical = 0, poisson = 0, variances = 0)
+  fg <- suppressMessages(fit_mixture(s$Y, n_classes = 3, measurement = "binary",
+                                     group = grp, n_init = 5, random_state = 1,
+                                     n_cores = 1, bayes_constants = p0))
+  r <- suppressMessages(add_covariates(fg, ~ Z, data = s$d,
+                                       confounders = ~ C1 + C2, se = "robust"))
+  beta <- r$sm$parameters$beta
+  shares <- as.vector(table(grp)) / length(grp)
+
+  test_that("the group joins the treatment in step 3 and in the propensities", {
+    expect_equal(ncol(beta), 4L)
+    expect_true(any(grepl(":group:", colnames(beta))))
+    g <- stats::glm(Z ~ C1 + C2 + factor(grp), binomial, data = s$d)
+    p <- ifelse(s$d$Z == 1, fitted(g), 1 - fitted(g))
+    expect_equal(r$treatment_effect$weights, (1 / p) * nrow(s$d) / sum(1 / p),
+                 tolerance = 1e-6)
+    expect_equal(r$treatment_effect$groups$shares, shares)
+    expect_true(any(grepl("Averaged over the groups",
+                          utils::capture.output(print(r)))))
+  })
+
+  test_that("step 3 maximises the weighted objective with step 1's table per group", {
+    resp <- exp(.step1_e(fg, fg$data)$log_resp)
+    w  <- r$treatment_effect$weights
+    M  <- cbind(1, s$d$Z, grp == 2, s$d$Z * (grp == 2))
+    tabs <- function(ww) lapply(1:2, function(h) {
+      i <- grp == h
+      sweep(t(resp[i, ] * ww[i]) %*% resp[i, ], 1, colSums(resp[i, ] * ww[i]), "/")
+    })
+    obj <- function(b, Cn) {
+      B <- rbind(matrix(b, 2, 4, byrow = TRUE), 0)
+      Th <- exp(M %*% t(B)); Th <- Th / rowSums(Th)
+      Z <- Th
+      for (h in 1:2) Z[grp == h, ] <- Th[grp == h, ] %*% Cn[[h]]
+      sum(w * resp * log(Z))
+    }
+    b0 <- as.vector(t(sweep(beta, 2, beta[3, ])[1:2, ]))
+    gr <- function(Cn) vapply(seq_along(b0), function(j) {
+      e <- replace(numeric(8), j, 1e-6)
+      (obj(b0 + e, Cn) - obj(b0 - e, Cn)) / 2e-6
+    }, numeric(1))
+    expect_lt(max(abs(gr(tabs(rep(1, length(w)))))), 1e-3)
+    expect_gt(max(abs(gr(tabs(w)))), 1e-2)
+  })
+
+  test_that("the effect is the class shares averaged over the groups, with delta SEs", {
+    eff <- function(b) {
+      B <- matrix(b, 3, 4, byrow = TRUE)
+      P <- function(z) Reduce(`+`, lapply(1:2, function(h) {
+        x <- c(1, z, h == 2, z * (h == 2))
+        e <- exp(drop(B %*% x)); shares[h] * e / sum(e)
+      }))
+      P(1) - P(0)
+    }
+    b <- as.vector(t(beta))
+    a <- r$treatment_effect$ate
+    expect_equal(a$estimate, eff(b), tolerance = 1e-10)
+    J <- vapply(seq_along(b), function(j) {
+      e <- replace(numeric(12), j, 1e-6); (eff(b + e) - eff(b - e)) / 2e-6
+    }, numeric(3))
+    expect_equal(a$se, sqrt(diag(J %*% r$sm$parameters$V_robust %*% t(J))),
+                 tolerance = 1e-5)
+  })
+
+  test_that("a treatment that is the group needs no more columns, and empty cells stop", {
+    rg <- suppressMessages(add_covariates(fg, ~ grp, data = s$d,
+                                          confounders = ~ C1, se = "robust"))
+    expect_equal(ncol(rg$sm$parameters$beta), 2L)
+    expect_true(rg$treatment_effect$groups$treatment_is_group)
+    g <- stats::glm(I(grp == 2) ~ C1, binomial, data = s$d)
+    p <- ifelse(grp == 2, fitted(g), 1 - fitted(g))
+    expect_equal(rg$treatment_effect$weights, (1 / p) * nrow(s$d) / sum(1 / p),
+                 tolerance = 1e-6)
+    d <- s$d; d$Z[grp == 2] <- 0
+    expect_error(suppressMessages(add_covariates(fg, ~ Z, data = d,
+                                                 confounders = ~ C1)),
+                 "every group")
+  })
+})

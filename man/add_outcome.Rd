@@ -445,7 +445,8 @@ blocks in one covariance, with step 1's uncertainty under \code{se = "corrected"
 one model with the mediator and the outcomes, corrected with a table per
 group (three-step only), and \code{\link[=mediation_effects]{mediation_effects()}} reads the paths as on
 any fit. \code{confounders} (the class as a cause) is not available on such a
-fit yet.
+fit yet; \code{\link[=add_covariates]{add_covariates()}}'s \code{confounders} (a treatment's effect on the
+classes) is.
 }
 
 \examples{

@@ -2,6 +2,17 @@
 
 ## Smaller changes
 
+* `add_covariates(confounders = )`, a treatment's average effect on class
+  membership, now works on a multiple-group fit whose classes differ in size
+  by group, with any treatment. The group stays in step 3 and each group
+  gets its own classification table. When the treatment is the group itself
+  nothing more is needed; otherwise the group also enters the propensity
+  model, the classes are regressed on the treatment, the group and their
+  product (so the effect may differ by group), and the printed effect is the
+  class shares averaged over the groups' mix in the data. Every treatment
+  level must occur in every group. Before, the call stopped.
+* `print()` on an `add_covariates()` fit of a multiple-group model no longer
+  fails; the by-group class sizes it points to are step 1's.
 * `add_outcome(mediators = )` now works on a multiple-group fit whose
   classes differ in size by group. As with a lone outcome there, the classes
   are regressed on the group (and any `predictors`) in the same step-3 model

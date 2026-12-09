@@ -63,9 +63,14 @@
   if (.fit_has_design(fit))
     stop("`confounders` is not available yet on a fit with sampling weights ",
          "or a survey design.", call. = FALSE)
-  if (!is.null(fit$group_effects) || !is.null(fit$group))
-    stop("`confounders` is not available yet on a multiple-group model.",
-         call. = FALSE)
+  # A multiple-group fit is taken when its step 1 regresses the classes on
+  # the group (R/group_step3.R); the group then stays in step 3 beside the
+  # treatment, with a table per group (.class_causal_group_design()).
+  if ((!is.null(fit$group_effects) || !is.null(fit$group)) &&
+      !(!is.null(fit$step1_sm) && .group_predicts_class(fit)))
+    stop(paste0("`confounders` on a multiple-group model needs the classes ",
+                "to differ in size by group (`group_effects = \"both\"` or ",
+                "\"prevalence\")."), call. = FALSE)
   invisible(TRUE)
 }
 
@@ -155,15 +160,27 @@
 # differences from the reference level with delta-method standard errors from
 # the step-3 covariance. `beta` is K x D (intercept, then the treatment's
 # dummies), `V` its K*D covariance in class-major order.
-.class_causal_effects <- function(beta, V, lev) {
+.class_causal_effects <- function(beta, V, lev, gd = NULL) {
   K <- nrow(beta); D <- ncol(beta); L <- length(lev)
-  X <- cbind(1, diag(L)[, -1L, drop = FALSE])
-  P <- softmax_rows(X %*% t(beta))
-  # dP[l, t] / d beta[k, d] = P[l, t] (1{t = k} - P[l, k]) X[l, d]
+  # One design row per treatment level and group: the treatment's dummies,
+  # then (on a multiple-group fit, `gd`) the group's dummies and their
+  # products with the treatment's, treatment-major. A level's class shares are
+  # its rows' shares averaged over the groups' mix `gd$shares`, the
+  # standardised effect; with no groups that is the one row.
+  H  <- if (is.null(gd)) 1L else length(gd$shares)
+  wh <- if (is.null(gd)) 1 else gd$shares
+  Et <- diag(L)[, -1L, drop = FALSE]
+  Eg <- diag(H)[, -1L, drop = FALSE]
+  Xs <- lapply(seq_len(L), function(l) t(vapply(seq_len(H), function(h)
+    c(1, Et[l, ], if (H > 1L) c(Eg[h, ], as.vector(outer(Eg[h, ], Et[l, ])))),
+    numeric(D))))
+  Ps <- lapply(Xs, function(X) softmax_rows(X %*% t(beta)))
+  P  <- t(vapply(Ps, function(p) colSums(p * wh), numeric(K)))
+  # dP[l, t] / d beta[k, d] = sum_h w_h P[lh, t] (1{t = k} - P[lh, k]) X[lh, d]
   jac <- function(l, t) {
     g <- matrix(0, K, D)
     for (k in seq_len(K))
-      g[k, ] <- P[l, t] * ((t == k) - P[l, k]) * X[l, ]
+      g[k, ] <- colSums(wh * Ps[[l]][, t] * ((t == k) - Ps[[l]][, k]) * Xs[[l]])
     as.vector(t(g))                    # class-major: (k - 1) D + d
   }
   rows <- list()
@@ -180,13 +197,57 @@
   list(proportions = P, ate = do.call(rbind, rows))
 }
 
+# On a multiple-group fit (R/group_step3.R; `Gd` its group dummies, one row
+# per case) the class regression of step 3 keeps the group beside the
+# treatment, as every step 3 on such a fit does. When the treatment is the
+# group itself (the same partition of the cases), its dummies are the
+# group's and nothing more is needed. Otherwise the columns are the
+# treatment's dummies `Td`, the group's, and every product of the two, so
+# the treatment's effect is free to differ by group, and the effect on the
+# class shares is the standardised one: each level's shares averaged over
+# the groups' mix in the step-3 sample (.class_causal_effects()). The group
+# also joins the confounders of the propensity model. A treatment level
+# missing from a group leaves that group's effect without data (no overlap)
+# and stops.
+.class_causal_group_design <- function(z, name, Gd, Td = NULL) {
+  gi <- .group_index_from_dummies(Gd)
+  zi <- as.integer(z)
+  same <- all(tapply(gi, zi, function(x) all(x == x[1L]))) &&
+          all(tapply(zi, gi, function(x) all(x == x[1L])))
+  if (same) return(list(same = TRUE))
+  tab <- table(z, gi)
+  if (any(tab == 0L)) {
+    ij <- which(tab == 0L, arr.ind = TRUE)[1L, ]
+    glev <- c("the reference group",
+              sub("^group:", "group ", colnames(Gd)))[ij[2L]]
+    stop(sprintf(paste0("No case in %s has %s = %s, so the treatment's effect ",
+                        "there has no data. Each treatment level must occur ",
+                        "in every group."),
+                 glev, name, levels(z)[ij[1L]]), call. = FALSE)
+  }
+  shares <- as.vector(table(factor(gi, seq_len(ncol(Gd) + 1L)))) / length(gi)
+  if (is.null(Td)) return(list(same = FALSE, shares = shares))
+  lv <- attr(Td, "covariate_levels")
+  Td <- as.matrix(Td); Gm <- as.matrix(Gd)
+  Pr <- do.call(cbind, lapply(seq_len(ncol(Td)), function(a)
+    Td[, a] * Gm))
+  colnames(Pr) <- as.vector(outer(colnames(Gm), colnames(Td),
+                                  function(g, t) paste0(t, ":", g)))
+  cols <- cbind(Td, Gm, Pr)
+  attr(cols, "covariate_terms") <- c(rep(name, ncol(Td)), rep("group", ncol(Gm)),
+                                     rep(paste0(name, ":group"), ncol(Pr)))
+  if (!is.null(lv)) attr(cols, "covariate_levels") <- lv
+  list(same = FALSE, cols = cols, shares = shares)
+}
+
 # After the step 3: read the coefficients off the fit and attach the effect
 # and its diagnostics as `fit$treatment_effect`.
-.attach_class_causal <- function(fit, tr, ps, Cmat) {
+.attach_class_causal <- function(fit, tr, ps, Cmat, gd = NULL) {
   sm   <- fit$sm
   beta <- sm$parameters$beta
   V    <- sm$parameters$V_robust %||% NULL
-  eff  <- .class_causal_effects(beta, V, levels(tr$z))
+  eff  <- .class_causal_effects(beta, V, levels(tr$z),
+                                if (isFALSE(gd$same)) gd)
   lev  <- levels(tr$z)
   overlap <- do.call(rbind, lapply(seq_along(lev), function(l) {
     p <- ps$P[, l]
@@ -210,7 +271,11 @@
     se_method   = sm$parameters$V_method %||% NA_character_,
     # One classification table per treatment group when step 1 let the
     # treatment act on the items (R/dif_step3.R); otherwise the one table.
-    tables      = if (is.null(fit$step3_cn_groups)) "pooled" else "per group")
+    tables      = if (is.null(fit$step3_cn_groups)) "pooled" else "per group",
+    # A multiple-group fit: whether the treatment is the group, and else the
+    # groups' shares the effect is averaged over.
+    groups      = if (!is.null(gd))
+      list(treatment_is_group = gd$same, shares = gd$shares))
   fit
 }
 
@@ -226,7 +291,10 @@
     cat(sprintf("  %-14s Class %-2d %+7.3f (s.e. %.3f, p %s)\n",
                 a$contrast[i], a$class[i], a$estimate[i], a$se[i],
                 format.pval(a$p[i], digits = 2, eps = 1e-3)))
-  if (identical(te$tables, "per group"))
+  if (isFALSE(te$groups$treatment_is_group)) {
+    cat("Averaged over the groups' mix; the effect may differ by group.\n")
+    cat("Classification error corrected with a table per group.\n")
+  } else if (identical(te$tables, "per group"))
     cat("Classification error corrected with a table per treatment group.\n")
   cat("Assumes no unmeasured confounding and overlap.\n")
   flags <- character()

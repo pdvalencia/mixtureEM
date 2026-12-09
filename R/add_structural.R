@@ -348,9 +348,17 @@
 #'   table, which stays step 1's. Standard errors treat the weights as known
 #'   (the propensity model's own uncertainty is left out, so they run
 #'   slightly narrow). Three-step ML only, on a model from [fit_mixture()]
-#'   without sampling weights, groups or `target_class`. When the treatment
-#'   also changes how people answer some items, see "When a predictor also
-#'   acts on the items" below.
+#'   without sampling weights or `target_class`. On a multiple-group fit
+#'   whose classes differ in size by group (`group_effects = "both"` or
+#'   `"prevalence"`), the group stays in step 3 and each group gets its own
+#'   classification table. When the treatment is the group itself, nothing
+#'   more is needed. Any other treatment is regressed on the confounders and
+#'   the group, and the classes on the treatment, the group and their
+#'   product, so the treatment's effect may differ by group. The effect
+#'   printed is then each level's class shares averaged over the groups' mix
+#'   in the data (standardisation), and every treatment level must occur in
+#'   every group. When the treatment also changes how people answer some
+#'   items, see "When a predictor also acts on the items" below.
 #' @param ... Currently unused.
 #' @param steps Old name of `n_steps`; still accepted.
 #'
@@ -605,13 +613,20 @@ add_covariates <- function(fit, predictors,
   # A treatment's effect on class membership, adjusted for confounders by
   # inverse propensity weights (R/causal_class.R).
   causal_tr <- NULL
+  causal_gd <- NULL
   if (!is.null(confounders)) {
     .check_class_causal_args(fit, steps, correction, corr_set, target_class,
                              mp_set)
     causal_tr <- .class_causal_treatment(predictors, data, fit,
                                          predictors_expr)
     causal_C  <- .causal_confounders(confounders, data, fit)
-    causal_ps <- .class_causal_propensities(causal_tr$z, causal_C)
+    # A multiple-group fit keeps its group in step 3 (R/group_step3.R); unless
+    # the treatment is the group, the group joins the propensity model too.
+    causal_gd <- if (!is.null(fit$step1_sm) && .group_predicts_class(fit))
+      .class_causal_group_design(causal_tr$z, causal_tr$name, fit$step1_Y)
+    causal_ps <- .class_causal_propensities(
+      causal_tr$z, if (isFALSE(causal_gd$same))
+        cbind(causal_C, as.matrix(fit$step1_Y)) else causal_C)
     predictors <- stats::setNames(data.frame(causal_tr$z),
                                   causal_tr$name)
     predictors_expr <- NULL
@@ -657,10 +672,14 @@ add_covariates <- function(fit, predictors,
   if (group_s1) {
     .group_step3_route_check(steps, correction, missing_predictors,
                              where = "add_covariates() on a multiple-group fit")
-    if (!is.null(causal_tr))
-      stop("`confounders` is not available on a multiple-group fit.",
-           call. = FALSE)
-    Y_use <- .cbind_covariates(Y_use, fit$step1_Y)
+    # With `confounders` the treatment's dummies stand for the group when
+    # the two are one partition; otherwise the group and the products join
+    # them (R/causal_class.R).
+    if (is.null(causal_tr))
+      Y_use <- .cbind_covariates(Y_use, fit$step1_Y)
+    else if (!causal_gd$same)
+      Y_use <- .class_causal_group_design(causal_tr$z, causal_tr$name,
+                                          fit$step1_Y, Td = Y_use)$cols
     fit$step3_cn_groups <- .group_index_from_dummies(fit$step1_Y)
   } else {
     fit$step3_cn_groups <- .dif_step3_groups(fit, Y_use, !is.null(causal_tr),
@@ -674,7 +693,8 @@ add_covariates <- function(fit, predictors,
                          covariate_target = tc,
                          step3_weights = if (!is.null(causal_tr)) causal_ps$w)
   if (!is.null(causal_tr))
-    out <- .attach_class_causal(out, causal_tr, causal_ps, causal_C)
+    out <- .attach_class_causal(out, causal_tr, causal_ps, causal_C,
+                                causal_gd)
   # The call that rebuilds this step from the measurement model, which
   # report_methods() prints after the measurement model's own call.
   out$step3_call <- match.call()
@@ -1059,7 +1079,8 @@ add_covariates <- function(fit, predictors,
 #' one model with the mediator and the outcomes, corrected with a table per
 #' group (three-step only), and [mediation_effects()] reads the paths as on
 #' any fit. `confounders` (the class as a cause) is not available on such a
-#' fit yet.
+#' fit yet; [add_covariates()]'s `confounders` (a treatment's effect on the
+#' classes) is.
 #'
 #' @return A `mixture_model` with the distal-outcome model attached. Use
 #'   [summary()] for class-specific means or probabilities and their tests, and

@@ -179,9 +179,17 @@ n_parameters.group_prevalence <- function(model_state, ...) {
   # reference), rather than expanding to one row per case only to drop the
   # duplicates -- a case's row depends on nothing but its own group.
   G <- length(gi$levels)
+  beta <- object$sm$parameters$beta
+  # A step 3 on a group fit (add_covariates(): the group beside other
+  # predictors) has more columns than the group's; the by-group sizes are
+  # then step 1's, as the pooled sizes printed beside them are.
+  if (ncol(beta) != G) {
+    beta <- object$step1_sm$parameters$beta
+    if (is.null(beta) || ncol(beta) != G) return(NULL)
+  }
   D <- matrix(0, G, G - 1L)
   if (G > 1L) for (i in 2:G) D[i, i - 1L] <- 1
-  softmax_rows(cbind(1, D) %*% t(object$sm$parameters$beta))
+  softmax_rows(cbind(1, D) %*% t(beta))
 }
 
 # `start_from`: run one fit anchored at another fit's solution, with the random

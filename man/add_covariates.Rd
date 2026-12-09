@@ -107,9 +107,17 @@ multiply the ML step 3's contributions only, never the classification
 table, which stays step 1's. Standard errors treat the weights as known
 (the propensity model's own uncertainty is left out, so they run
 slightly narrow). Three-step ML only, on a model from \code{\link[=fit_mixture]{fit_mixture()}}
-without sampling weights, groups or \code{target_class}. When the treatment
-also changes how people answer some items, see "When a predictor also
-acts on the items" below.}
+without sampling weights or \code{target_class}. On a multiple-group fit
+whose classes differ in size by group (\code{group_effects = "both"} or
+\code{"prevalence"}), the group stays in step 3 and each group gets its own
+classification table. When the treatment is the group itself, nothing
+more is needed. Any other treatment is regressed on the confounders and
+the group, and the classes on the treatment, the group and their
+product, so the treatment's effect may differ by group. The effect
+printed is then each level's class shares averaged over the groups' mix
+in the data (standardisation), and every treatment level must occur in
+every group. When the treatment also changes how people answer some
+items, see "When a predictor also acts on the items" below.}
 
 \item{...}{Currently unused.}
 
