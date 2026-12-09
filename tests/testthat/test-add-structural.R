@@ -661,8 +661,17 @@ test_that("the two-step with an outcome on a multiple-group fit estimates the gr
   expect_true(all(is.finite(dc)) && all(dc >= dh - 1e-10) && any(dc > dh))
   expect_equal(o2$sm$models$distal$parameters$ses[, 1],
                unname(sqrt(dc[grep("^distal", names(dc))][1:2])), tolerance = 1e-10)
-  expect_error(add_outcome(f3, d$bmi, n_steps = 2, predictors = d$covs),
-               "group as the only class predictor")
+  # Further class predictors join the group, in the same joint model.
+  op <- suppressWarnings(suppressMessages(add_outcome(f3, d$bmi, n_steps = 2,
+                                                       predictors = d$covs,
+                                                       se = "hessian")))
+  expect_true(all(c("age", "group:b") %in%
+                    colnames(op$sm$models$predictor$parameters$beta)))
+  ll <- sum(logsumexp(log_likelihood(op$mm, as.matrix(op$data)) +
+                        log_likelihood(op$sm, op$Y), MARGIN = 1))
+  expect_equal(op$metrics$ll, ll, tolerance = 1e-8)
+  expect_gt(op$metrics$ll, oh$metrics$ll)
+  expect_true(all(is.finite(diag(op$sm$parameters$vcov_joint))))
 })
 
 test_that("a multiple-group fit takes a mediator, the group on the class and a table per group", {

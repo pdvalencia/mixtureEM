@@ -27,7 +27,7 @@
   three-step, without a classification table. The standard errors come from
   one covariance over the class regression and the outcome; under the
   default `se = "corrected"` they include step 1's uncertainty (Bakk and
-  Kuha, 2018). Further class predictors still need the three-step.
+  Kuha, 2018). Further `predictors` join the group in the same model.
 * The multiple-group vignette is now `vignette("multiple_group_lca")`,
   titled "Multiple-Group Latent Class Analysis", since it covers more than
   the grade comparison; `vignette("mglca_yrbs")` is gone. Its General Social

@@ -1074,7 +1074,7 @@ add_covariates <- function(fit, predictors,
 #' group's effect on the classes together with the outcome, by maximising
 #' the full likelihood (Bakk & Kuha, 2018); its standard errors cover both
 #' blocks in one covariance, with step 1's uncertainty under `se =
-#' "corrected"`. It takes the group as the only class predictor so far.
+#' "corrected"`. Further `predictors` join the group in the same model.
 #' `mediators` work the same way: the class regression on the group sits in
 #' one model with the mediator and the outcomes, corrected with a table per
 #' group (three-step only), and [mediation_effects()] reads the paths as on
@@ -1386,12 +1386,9 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   # group's effect on the class and the outcome estimated together (route
   # (b), the three-step's model on these fits; DECISIONS "The group two-step
   # with an outcome").
-  if (steps == 2L && (is.null(group_Z) || !is.null(predictors)))
-    stop(if (is.null(group_Z))
-           "`predictors` with a distal outcome is available for the three-step (`n_steps = 3`) only."
-         else paste0("The two-step with an outcome on a multiple-group fit takes ",
-                     "the group as the only class predictor so far; use the ",
-                     "three-step (`n_steps = 3`) with `predictors`."),
+  # The class predictors may include the user's own beside the group.
+  if (steps == 2L && is.null(group_Z))
+    stop("`predictors` with a distal outcome is available for the three-step (`n_steps = 3`) only.",
          call. = FALSE)
   if (steps == 2L) correction <- "none"
   if (correction == "none" && steps == 3L)

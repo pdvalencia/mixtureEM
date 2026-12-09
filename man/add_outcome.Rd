@@ -440,7 +440,7 @@ A predictor missing for some cases can be integrated out
 The two-step (\code{n_steps = 2}) holds step 1's items and estimates the
 group's effect on the classes together with the outcome, by maximising
 the full likelihood (Bakk & Kuha, 2018); its standard errors cover both
-blocks in one covariance, with step 1's uncertainty under \code{se = "corrected"}. It takes the group as the only class predictor so far.
+blocks in one covariance, with step 1's uncertainty under \code{se = "corrected"}. Further \code{predictors} join the group in the same model.
 \code{mediators} work the same way: the class regression on the group sits in
 one model with the mediator and the outcomes, corrected with a table per
 group (three-step only), and \code{\link[=mediation_effects]{mediation_effects()}} reads the paths as on
