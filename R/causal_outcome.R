@@ -75,9 +75,14 @@
   if (.fit_has_design(fit))
     stop("`causal` is not available yet on a fit with sampling weights or a ",
          "survey design.", call. = FALSE)
-  if (!is.null(fit$group_effects) || !is.null(fit$group))
-    stop("`causal` is not available yet on a multiple-group model.",
-         call. = FALSE)
+  # A multiple-group fit whose group predicts the classes (R/group_step3.R)
+  # is taken: the group joins the confounders and each group gets its own
+  # classification table (.add_causal_outcome()).
+  if ((!is.null(fit$group_effects) || !is.null(fit$group)) &&
+      !(!is.null(fit$step1_sm) && .group_predicts_class(fit)))
+    stop(paste0("`causal` on a multiple-group model needs the classes to ",
+                "differ in size by group: `group_effects = \"both\"` or ",
+                "\"prevalence\"."), call. = FALSE)
   invisible(causal)
 }
 
@@ -316,14 +321,34 @@
   if (sum(ok) < 2L * K)
     stop("Too few cases with an observed outcome.", call. = FALSE)
 
-  resp <- exp(fit$log_resp)
+  # A multiple-group fit (R/group_step3.R): step 1's posteriors condition on
+  # the group, the group pushes people into classes and may move the outcome,
+  # so it is a confounder: add_covariates() puts it in the propensity model
+  # by itself, and the BCH rows come from one classification table per group,
+  # as the classification error differs by group.
+  grp_fit <- !is.null(fit$step1_sm) && .group_predicts_class(fit)
+  groups  <- if (grp_fit) .group_index_from_dummies(fit$step1_Y)
+  resp <- exp(if (grp_fit) .step1_e(fit, fit$data)$log_resp else fit$log_resp)
   n    <- nrow(resp)
   ps   <- .causal_propensities(fit, Z)
   P    <- ps$P
   A    <- if (need == "modal") get_modal_resp(resp) else resp
+  if (grp_fit && need == "modal") {
+    # A class no case of some group is assigned to leaves that group's modal
+    # table singular: the correction has nothing to invert there.
+    empty <- which(rowsum(A, groups) == 0, arr.ind = TRUE)
+    if (nrow(empty))
+      stop(sprintf(paste0("No case in %s is assigned to class %d, so that ",
+                          "group's classification table cannot be inverted. ",
+                          "Use causal = \"ps_covariate\" or \"class_ipw\" ",
+                          "(proportional assignment)."),
+                   c("the reference group", sub("^group:", "group ",
+                     colnames(fit$step1_Y)))[empty[1L, 1L]], empty[1L, 2L]),
+           call. = FALSE)
+  }
   # The classification table from step 1 alone, over every case: a case with a
   # missing outcome still tells how well the classes are measured.
-  B    <- .bch_weights(resp, A, rep(1, n))
+  B    <- .bch_weights(resp, A, rep(1, n), groups)
 
   # The propensity weights, applied AFTER the BCH inversion (see the header).
   wts <- switch(causal,
@@ -371,7 +396,9 @@
     weights    = wts,
     weight_summary = weight_summary,
     overlap    = overlap,
-    balance    = .causal_balance(Z, B, if (is.null(wts)) NULL else W),
+    balance    = .causal_balance(if (grp_fit) cbind(Z, as.matrix(fit$step1_Y))
+                                 else Z, B, if (is.null(wts)) NULL else W),
+    tables     = if (grp_fit) "per group" else "pooled",
     propensity_fit = ps$fit,
     coef       = est$coef,
     n          = n,
@@ -408,6 +435,8 @@ print.causal_outcome <- function(x, digits = 3, ...) {
   cat(sprintf("Had everyone been in class t rather than class 1; %d cases%s.\n",
               x$n_used, if (x$n_used < x$n)
                 sprintf(", %d without the outcome", x$n - x$n_used) else ""))
+  if (identical(x$tables, "per group"))
+    cat("The group is among the confounders; a classification table per group.\n")
   cat("Assumes no unmeasured confounding and overlap.\n\n")
   tab <- x$ate
   tab$estimate <- round(tab$estimate, digits); tab$se <- round(tab$se, digits)

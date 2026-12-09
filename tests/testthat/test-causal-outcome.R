@@ -130,9 +130,68 @@ local({
     g <- rep(c("a", "b"), length.out = nrow(s$Y))
     gfit <- suppressMessages(fit_mixture(s$Y, n_classes = 2,
                                          measurement = "binary", group = g,
-                                         group_effects = "prevalence",
+                                         group_effects = "measurement",
                                          n_init = 2, random_state = 1))
     expect_error(add_outcome(gfit, ~ z, data = s$d, confounders = ~ C1),
-                 "multiple-group")
+                 "differ in size by group")
+  })
+})
+
+# On a multiple-group fit whose classes differ in size by group, the group is
+# among the confounders (add_covariates() puts it in the propensity model by
+# itself) and the BCH rows come from one classification table per group.
+local({
+  s <- .causal_data(n = 900, seed = 5)
+  set.seed(4)
+  grp <- sample(1:2, nrow(s$Y), TRUE)
+  s$Y[grp == 2, 4:5] <- rbinom(sum(grp == 2) * 2, 1, .7)   # items differ by group
+  s$d$grp <- grp
+  s$d$z[5] <- NA
+  p0 <- list(latent = 0, categorical = 0, poisson = 0, variances = 0)
+  fg <- suppressMessages(fit_mixture(s$Y, n_classes = 3, measurement = "binary",
+                                     group = grp, n_init = 5, random_state = 1,
+                                     n_cores = 1, bayes_constants = p0))
+  resp <- exp(.step1_e(fg, fg$data)$log_resp)
+  ok <- !is.na(s$d$z)
+
+  test_that("bray and class_ipw use a table per group, built from every case", {
+    r <- add_outcome(fg, ~ z, data = s$d, confounders = ~ C1, causal = "bray")
+    expect_identical(r$tables, "per group")
+    # The propensity model is the class on the confounder and the group.
+    g <- suppressMessages(add_covariates(fg, s$d["C1"], correction = "ML",
+                                         assignment = "proportional"))
+    expect_true(any(startsWith(colnames(g$Y), "group:")))
+    expect_equal(r$propensities, exp(log_likelihood(g$sm, g$Y)),
+                 tolerance = 1e-8, ignore_attr = TRUE)
+    A <- get_modal_resp(resp)
+    B <- matrix(0, nrow(A), 3)
+    for (h in 1:2) {
+      i <- grp == h
+      C <- sweep(t(A[i, ]) %*% resp[i, ], 2, colSums(resp[i, ]), "/")
+      B[i, ] <- A[i, ] %*% t(solve(C))
+    }
+    w <- 1 / rowSums(r$propensities * resp)
+    mu <- colSums((B * w * s$d$z)[ok, ]) / colSums((B * w)[ok, ])
+    expect_equal(unname(r$means), mu, tolerance = 1e-10)
+    # One pooled table gives another answer.
+    Bp <- .bch_weights(resp, A, rep(1, nrow(A)))
+    expect_gt(max(abs(colSums((Bp * w * s$d$z)[ok, ]) / colSums((Bp * w)[ok, ]) - mu)),
+              1e-3)
+    ri <- add_outcome(fg, ~ z, data = s$d, confounders = ~ C1,
+                      causal = "class_ipw")
+    Bq <- .bch_weights(resp, resp, rep(1, nrow(A)), grp)
+    W <- (Bq / ri$propensities)[ok, ]
+    expect_equal(unname(ri$means), colSums(W * s$d$z[ok]) / colSums(W),
+                 tolerance = 1e-10)
+  })
+
+  test_that("ps_covariate runs, and the group sits in the balance table", {
+    r <- add_outcome(fg, ~ z, data = s$d, confounders = ~ C1)
+    expect_identical(r$method, "ps_covariate")
+    expect_true(any(startsWith(r$balance$confounder, "group:")))
+    out <- utils::capture.output(print(r))
+    expect_true(any(grepl("a classification table per group", out)))
+    rb <- add_outcome(fg, ~ zb, data = s$d, confounders = ~ C1)
+    expect_true(all(rb$means > 0 & rb$means < 1))
   })
 })

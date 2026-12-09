@@ -918,7 +918,8 @@ add_covariates <- function(fit, predictors,
 #'   `"ps_covariate"` misses, and `"bray"` is the check. Standard errors are the
 #'   case-clustered sandwich with the BCH and propensity weights treated as
 #'   known, so they leave out step 1's and the propensity model's own
-#'   uncertainty and run slightly narrow. Not yet available with
+#'   uncertainty and run slightly narrow. On a multiple-group fit, see the
+#'   section below. Not yet available with
 #'   `covariates`, `predictors`, `mediators`, `n_steps = 2`, sampling weights,
 #'   or a model other than one from [fit_mixture()].
 #' @param ... Currently unused.
@@ -1078,9 +1079,14 @@ add_covariates <- function(fit, predictors,
 #' `mediators` work the same way: the class regression on the group sits in
 #' one model with the mediator and the outcomes, corrected with a table per
 #' group (three-step only), and [mediation_effects()] reads the paths as on
-#' any fit. `confounders` (the class as a cause) is not available on such a
-#' fit yet; [add_covariates()]'s `confounders` (a treatment's effect on the
-#' classes) is.
+#' any fit. `confounders` with `causal` (the class as a cause of the
+#' outcome) take the group as one more confounder: it enters the propensity
+#' model beside the named confounders, the BCH weights come from one
+#' classification table per group, and the effect is averaged over the whole
+#' sample. The group also appears in `$balance`. A multiple-group fit whose
+#' classes have the same size in every group (`group_effects =
+#' "measurement"`) is refused there. [add_covariates()]'s `confounders` (a
+#' treatment's effect on the classes) work on these fits too.
 #'
 #' @return A `mixture_model` with the distal-outcome model attached. Use
 #'   [summary()] for class-specific means or probabilities and their tests, and

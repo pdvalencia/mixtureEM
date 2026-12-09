@@ -32,9 +32,19 @@
   titled "Multiple-Group Latent Class Analysis", since it covers more than
   the grade comparison; `vignette("mglca_yrbs")` is gone. Its General Social
   Survey section now names every item's categories. No estimate changes.
-* `add_outcome(confounders = )` on a multiple-group fit now stops with a
-  message saying the causal estimators are not available there yet. Before,
-  it went ahead and ignored the groups.
+* `add_outcome(confounders = , causal = )`, the average effect of class
+  membership on an outcome, now works on a multiple-group fit whose classes
+  differ in size by group. The group is one more confounder: it enters the
+  propensity model beside the named confounders and appears in `$balance`.
+  The BCH weights come from one classification table per group, built from
+  every case, including those missing the outcome. All three estimators are
+  available, and the effect is averaged over the whole sample. A
+  multiple-group fit with the same class sizes in every group
+  (`group_effects = "measurement"`) is refused. Before, the call went ahead
+  and ignored the groups. On seven simulated data sets with a known effect,
+  the per-group tables recovered it more closely than one pooled table in 32
+  of 42 set, outcome and estimator combinations, and in all six at
+  n = 30,000.
 * `link_models()` names a covariate passed as a bare vector after the
   variable itself (`predictors_initial = d$female` gives `female`), as
   `fit_mixture()` does, rather than after the argument. Only labels change.
@@ -151,8 +161,7 @@
   continuous outcome, ML for a categorical one). Its standard errors carry
   step 1's uncertainty, the group regression included. A distal outcome
   through `fit_mixture(group = , outcome = )` in one call is still refused,
-  now with a message pointing to `add_outcome()`. Not yet available on such
-  a fit: the two-step with an outcome, `mediators` and `confounders`.
+  now with a message pointing to `add_outcome()`.
 * `missing_predictors = "fiml"` works on such a fit, in `add_covariates()`,
   in `add_outcome(predictors = )` and in the one call `fit_mixture(group = ,
   predictors = )`: a case missing a predictor is kept, and the values it
