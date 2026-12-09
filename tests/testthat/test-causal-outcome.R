@@ -127,5 +127,12 @@ local({
     d3 <- s$d; d3$k <- factor(sample(letters[1:3], nrow(d3), TRUE))
     expect_error(add_outcome(fit, ~ k, data = d3, confounders = ~ C1,
                              causal = "bray"), "3 categories")
+    g <- rep(c("a", "b"), length.out = nrow(s$Y))
+    gfit <- suppressMessages(fit_mixture(s$Y, n_classes = 2,
+                                         measurement = "binary", group = g,
+                                         group_effects = "prevalence",
+                                         n_init = 2, random_state = 1))
+    expect_error(add_outcome(gfit, ~ z, data = s$d, confounders = ~ C1),
+                 "multiple-group")
   })
 })

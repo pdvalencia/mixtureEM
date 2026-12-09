@@ -1,5 +1,11 @@
 # mixtureEM (development version)
 
+## Smaller changes
+
+* `add_outcome(confounders = )` on a multiple-group fit now stops with a
+  message saying the causal estimators are not available there yet. Before,
+  it went ahead and ignored the groups.
+
 ## Constraints on a multiple-group model, mirrored error rates and fixed class sizes per group
 
 * `fit_mixture(constraints = )` now works together with `group` on binary

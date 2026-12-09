@@ -75,6 +75,9 @@
   if (.fit_has_design(fit))
     stop("`causal` is not available yet on a fit with sampling weights or a ",
          "survey design.", call. = FALSE)
+  if (!is.null(fit$group_effects) || !is.null(fit$group))
+    stop("`causal` is not available yet on a multiple-group model.",
+         call. = FALSE)
   invisible(causal)
 }
 
