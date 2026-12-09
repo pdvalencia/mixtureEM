@@ -424,3 +424,27 @@ test_that("a latent class growth model gets one answer through both doors", {
   expect_equal(.step1_counts(b)$incomplete, b$missing_data$n_incomplete)
   expect_gt(b$missing_data$n_incomplete, 0)
 })
+
+test_that("a direction the data cannot pin down is lost even above the eigenvalue cut", {
+  # No event where the third column is active: its slope has no finite
+  # maximum, but at 15 the scaled information is still far from singular.
+  set.seed(2)
+  n <- 400; x <- seq(-2, 2, length.out = n)
+  Xb <- cbind(1, x, pmin(x + 1, 0))
+  y <- as.numeric(x > 0 & runif(n) < .5)
+  s <- list(y = y, obs = rep(TRUE, n), family = "binomial")
+  lost <- function(b, y) {
+    s$y <- y
+    eta <- drop(Xb %*% b); mu <- plogis(eta)
+    I <- crossprod(Xb, mu * (1 - mu) * Xb); d <- sqrt(diag(I))
+    list(eig = min(eigen(I / outer(d, d), symmetric = TRUE)$values),
+         n = .mr_lost_directions(I, d, Xb, eta, rep(1, n), s, NA))
+  }
+  r <- lost(c(0, 0, 15), y)
+  expect_gt(r$eig, 1e-6)
+  expect_gte(r$n, 1L)
+  # Events everywhere: the maximum is finite and nothing is lost.
+  y2 <- stats::rbinom(n, 1, stats::plogis(x))
+  b2 <- stats::coef(stats::glm.fit(Xb, y2, family = stats::binomial()))
+  expect_identical(lost(b2, y2)$n, 0L)
+})

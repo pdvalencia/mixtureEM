@@ -1405,7 +1405,17 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
 # information for that outcome, X' diag(r mu (1 - mu)) X (r mu for a count),
 # scaled to a unit diagonal: a runaway class has a smallest eigenvalue near
 # 1e-9, a well-estimated one far above 1e-6 even with correlated terms
-# (A41 stress set S3: 6e-9 against 0.30). Returns one row per flagged
+# (A41 stress set S3: 6e-9 against 0.30). How small the eigenvalue gets
+# depends on how far the fit ran along the ridge before it stopped (S13's
+# class stopped at an intercept of -27 with 2e-5), so a direction is also
+# lost when the data cannot pin it down: moving the class's coefficients
+# along it until the linear predictor changes by 10 logits on some of the
+# class's rows costs less than 0.5 in the class's posterior-weighted
+# log-likelihood of that outcome (a likelihood ratio of 1, the data's
+# one-standard-error interval is wider than 10 logits). As EM's bound gives
+# LL(new) - LL(old) >= Q(new) - Q(old), the full likelihood loses even less.
+# On S13 the runaway direction costs 0.26, the next 301; the weakest
+# identified class (13 effective events) 4.4. Returns one row per flagged
 # (outcome, class), with `n_lost`, the number of such directions.
 .mr_runaway <- function(mm, R) {
   sp <- mm$spec
@@ -1425,11 +1435,40 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
       I <- crossprod(Xb, v * Xb)
       d <- sqrt(diag(I))
       nd <- if (any(!is.finite(d) | d <= 0)) ncol(Xb) else
-        sum(eigen(I / outer(d, d), symmetric = TRUE, only.values = TRUE)$values < 1e-6)
+        .mr_lost_directions(I, d, Xb, eta, Rr[s$obs, k], s, p$alpha[k])
       if (nd > 0L) out[nrow(out) + 1L, ] <- list(o, k, nd)
     }
   }
   out
+}
+
+# How many of a class's directions the data do not pin down (.mr_runaway()):
+# from the smallest scaled-information eigenvalue up, each one below 1e-6 or
+# whose 10-logit move costs less than 0.5 in the class's weighted
+# log-likelihood; the count stops at the first identified direction.
+.mr_lost_directions <- function(I, d, Xb, eta, w, s, alpha) {
+  y <- s$y[s$obs]
+  q <- function(e) sum(w * switch(s$family,
+    binomial = y * e - log1p(exp(e)),
+    poisson  = y * e - exp(e),
+    negbin   = y * e - (y + 1 / alpha) * log1p(alpha * exp(e))))
+  ev <- eigen(I / outer(d, d), symmetric = TRUE)
+  act <- w > .01
+  if (!any(act)) act <- rep(TRUE, length(w))
+  q0 <- q(eta)
+  n <- 0L
+  for (j in rev(seq_along(ev$values))) {
+    lost <- ev$values[j] < 1e-6
+    if (!lost) {
+      du <- drop(Xb %*% (ev$vectors[, j] / d))
+      m <- max(abs(du[act]))
+      lost <- is.finite(m) && m > 0 &&
+        max(q(eta + du * (10 / m)), q(eta - du * (10 / m))) > q0 - 0.5
+    }
+    if (!lost) break
+    n <- n + 1L
+  }
+  n
 }
 
 # The same, as a mask over the finish's packed coordinates (.qn_pack_mixreg()

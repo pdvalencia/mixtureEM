@@ -2,6 +2,15 @@
 
 ## Smaller changes
 
+* `fit_mixture_regression()` now also catches a class whose binomial or
+  count coefficients run off along a direction the data cannot pin down
+  when the fit stopped before that direction became numerically singular:
+  moving the class's coefficients along it until the linear predictor
+  changes by 10 logits must cost at least 0.5 in log-likelihood. Such
+  coefficients get no standard error and the fit warns, as before for the
+  more extreme cases. On the stress sets this flags a hazard class with no
+  early events (one direction) and a sparse binary class (two directions)
+  that were missed; fits without such a class are unchanged.
 * `add_covariates(confounders = )`, a treatment's average effect on class
   membership, now works on a multiple-group fit whose classes differ in size
   by group, with any treatment. The group stays in step 3 and each group
