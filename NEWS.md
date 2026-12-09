@@ -2,6 +2,14 @@
 
 ## Smaller changes
 
+* `add_outcome(n_steps = 2)` now works on a multiple-group fit whose
+  classes differ in size by group. Step 1's items are held, and the group's
+  effect on the classes is estimated together with the outcome by maximising
+  the full likelihood, so the two-step on these fits is the same model as the
+  three-step, without a classification table. The standard errors come from
+  one covariance over the class regression and the outcome; under the
+  default `se = "corrected"` they include step 1's uncertainty (Bakk and
+  Kuha, 2018). Further class predictors still need the three-step.
 * `add_outcome(confounders = )` on a multiple-group fit now stops with a
   message saying the causal estimators are not available there yet. Before,
   it went ahead and ignored the groups.

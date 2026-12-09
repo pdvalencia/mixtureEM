@@ -283,6 +283,49 @@
   list(score = score, hessian = hessian)
 }
 
+# The prior's curvature on a joint model's packed vector (blocks in model
+# order, `lens` long each): the latent prior of a class regression block
+# and the Dirichlet prior of a categorical outcome without covariates, the
+# two priors the blocks' M-steps fit with. Zero elsewhere.
+.nested_prior_hessian <- function(sm, Y, w, lens, lone = FALSE) {
+  n_par <- sum(lens)
+  Hp    <- matrix(0, n_par, n_par)
+  ends  <- cumsum(lens)
+  first <- 1L
+  for (j in seq_along(sm$models)) {
+    m  <- sm$models[[j]]
+    nc <- if (lone) ncol(Y) else sm$columns_per_model[[names(sm$models)[j]]]
+    if (inherits(m, "covariate")) {
+      B    <- m$parameters$beta
+      lay  <- .nested_cov_target(m)
+      a    <- if (is.null(lay)) .covariate_anchor(B) else lay$ref
+      nonref <- setdiff(seq_len(nrow(B)), a)
+      Bord <- sweep(B[c(nonref, a), , drop = FALSE], 2, B[a, ], "-")
+      Zm   <- .covariate_design(m, Y[, first:(first + nc - 1L), drop = FALSE])
+      idx  <- (ends[j] - lens[j] + 1L):ends[j]
+      Hpj  <- .covariate_prior_derivs(Bord, Zm, .bayes_alpha(m, "latent"),
+                                      w)$hessian
+      # A target model's packed vector is the free subset of Bord's layout.
+      if (!is.null(lay)) {
+        D   <- ncol(B)
+        pos <- match(lay$keep, as.vector(t(outer((nonref - 1L) * D,
+                                                 seq_len(D), "+"))))
+        Hpj <- Hpj[pos, pos, drop = FALSE]
+      }
+      Hp[idx, idx] <- Hpj
+    } else if (inherits(m, "distal_categorical") && nc == 1L) {
+      # A categorical outcome without covariates is fitted with its
+      # Dirichlet prior (m_step.distal_pooled()), so its curvature joins the
+      # bread too, as for a lone categorical outcome
+      # (.step3_cat_prior_hessian(), R/corrections.R).
+      idx <- (ends[j] - lens[j] + 1L):ends[j]
+      Hp[idx, idx] <- .nested_cat_prior_hessian(m)
+    }
+    first <- first + nc
+  }
+  Hp
+}
+
 # Compute the joint covariance and write each block's share back where that
 # block's own readers look for it: V_robust on the covariate block (K*D layout,
 # zeros on the anchor), cov_theta/ses/var_ses on a pooled continuous outcome,
@@ -342,40 +385,7 @@
   # are packed in their natural order with the anchor dropped
   # (.nested_block_pack()), which is the helper's order once the anchor is
   # moved last.
-  Hp    <- matrix(0, n_par, n_par)
-  ends  <- cumsum(lens)
-  first <- 1L
-  for (j in seq_along(sm$models)) {
-    m  <- sm$models[[j]]
-    nc <- if (lone) ncol(Y) else sm$columns_per_model[[names(sm$models)[j]]]
-    if (inherits(m, "covariate")) {
-      B    <- m$parameters$beta
-      lay  <- .nested_cov_target(m)
-      a    <- if (is.null(lay)) .covariate_anchor(B) else lay$ref
-      nonref <- setdiff(seq_len(nrow(B)), a)
-      Bord <- sweep(B[c(nonref, a), , drop = FALSE], 2, B[a, ], "-")
-      Zm   <- .covariate_design(m, Y[, first:(first + nc - 1L), drop = FALSE])
-      idx  <- (ends[j] - lens[j] + 1L):ends[j]
-      Hpj  <- .covariate_prior_derivs(Bord, Zm, .bayes_alpha(m, "latent"),
-                                      w)$hessian
-      # A target model's packed vector is the free subset of Bord's layout.
-      if (!is.null(lay)) {
-        D   <- ncol(B)
-        pos <- match(lay$keep, as.vector(t(outer((nonref - 1L) * D,
-                                                 seq_len(D), "+"))))
-        Hpj <- Hpj[pos, pos, drop = FALSE]
-      }
-      Hp[idx, idx] <- Hpj
-    } else if (inherits(m, "distal_categorical") && nc == 1L) {
-      # A categorical outcome without covariates is fitted with its
-      # Dirichlet prior (m_step.distal_pooled()), so its curvature joins the
-      # bread too, as for a lone categorical outcome
-      # (.step3_cat_prior_hessian(), R/corrections.R).
-      idx <- (ends[j] - lens[j] + 1L):ends[j]
-      Hp[idx, idx] <- .nested_cat_prior_hessian(m)
-    }
-    first <- first + nc
-  }
+  Hp <- .nested_prior_hessian(sm, Y, w, lens, lone)
   H <- H + Hp
 
   # Inverted on a unit diagonal (.pinv_scaled()), so that a covariate's units

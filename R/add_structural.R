@@ -1050,8 +1050,12 @@ add_covariates <- function(fit, predictors,
 #' group by group) or `"ML"`; the default is the one a lone outcome takes.
 #' A predictor missing for some cases can be integrated out
 #' (`missing_predictors = "fiml"`), each case through its own group's table.
-#' The two-step, `mediators` and `confounders` are not available on such a
-#' fit yet.
+#' The two-step (`n_steps = 2`) holds step 1's items and estimates the
+#' group's effect on the classes together with the outcome, by maximising
+#' the full likelihood (Bakk & Kuha, 2018); its standard errors cover both
+#' blocks in one covariance, with step 1's uncertainty under `se =
+#' "corrected"`. It takes the group as the only class predictor so far.
+#' `mediators` and `confounders` are not available on such a fit yet.
 #'
 #' @return A `mixture_model` with the distal-outcome model attached. Use
 #'   [summary()] for class-specific means or probabilities and their tests, and
@@ -1342,10 +1346,19 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                                assignment, max_iter,
                                missing_predictors = "listwise",
                                group_Z = NULL) {
-  if (steps == 2L)
-    stop("`predictors` with a distal outcome is available for the three-step ",
-         "(`n_steps = 3`) only.", call. = FALSE)
-  if (correction == "none")
+  # The two-step of a multiple-group fit: step 1's item parameters held, the
+  # group's effect on the class and the outcome estimated together (route
+  # (b), the three-step's model on these fits; DECISIONS "The group two-step
+  # with an outcome").
+  if (steps == 2L && (is.null(group_Z) || !is.null(predictors)))
+    stop(if (is.null(group_Z))
+           "`predictors` with a distal outcome is available for the three-step (`n_steps = 3`) only."
+         else paste0("The two-step with an outcome on a multiple-group fit takes ",
+                     "the group as the only class predictor so far; use the ",
+                     "three-step (`n_steps = 3`) with `predictors`."),
+         call. = FALSE)
+  if (steps == 2L) correction <- "none"
+  if (correction == "none" && steps == 3L)
     stop(paste0(
       "`correction = \"none\"` is not yet available when `predictors` and an ",
       "outcome are estimated together; use `correction = \"ML\"` or \"BCH\"."),

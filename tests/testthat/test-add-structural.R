@@ -636,6 +636,35 @@ test_that("a multiple-group fit takes a distal outcome and BCH, a table per grou
   expect_null(suppressMessages(add_outcome(f0, d$bmi, correction = "BCH"))$step3_cn_groups)
 })
 
+test_that("the two-step with an outcome on a multiple-group fit estimates the group's effect with it", {
+  d  <- .sim_step3_data(n = 400)
+  f3 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     group = d$grp, n_init = 3, random_state = 5,
+                                     n_cores = 1))
+  o2 <- suppressWarnings(suppressMessages(add_outcome(f3, d$bmi, n_steps = 2)))
+  expect_s3_class(o2$sm, "nested")
+  expect_equal(o2$n_steps, 2L)
+  # Step 1's items are held where they were.
+  expect_identical(o2$mm$parameters, f3$mm$parameters)
+  expect_true(all(startsWith(colnames(o2$sm$models$predictor$parameters$beta)[-1],
+                             "group:")))
+  expect_true(all(abs(sort(o2$sm$models$distal$parameters$means[, 1]) - c(25, 27)) < 0.6))
+  # The reported log-likelihood is the joint model's own at its estimates.
+  ll <- sum(logsumexp(log_likelihood(o2$mm, as.matrix(o2$data)) +
+                        log_likelihood(o2$sm, o2$Y), MARGIN = 1))
+  expect_equal(o2$metrics$ll, ll, tolerance = 1e-8)
+  # One covariance over both blocks; step 1's uncertainty only adds to step 2's.
+  expect_match(o2$sm$parameters$V_method, "Bakk and Kuha")
+  oh <- suppressWarnings(suppressMessages(add_outcome(f3, d$bmi, n_steps = 2,
+                                                       se = "hessian")))
+  dc <- diag(o2$sm$parameters$vcov_joint); dh <- diag(oh$sm$parameters$vcov_joint)
+  expect_true(all(is.finite(dc)) && all(dc >= dh - 1e-10) && any(dc > dh))
+  expect_equal(o2$sm$models$distal$parameters$ses[, 1],
+               unname(sqrt(dc[grep("^distal", names(dc))][1:2])), tolerance = 1e-10)
+  expect_error(add_outcome(f3, d$bmi, n_steps = 2, predictors = d$covs),
+               "group as the only class predictor")
+})
+
 test_that("an explicit se an outcome's route cannot honour is named, and every section names its SEs", {
   d <- .sim_step3_data()
   f0 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",

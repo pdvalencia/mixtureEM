@@ -57,7 +57,7 @@
 # class sizes and theta1 is .step1_pack()'s vector, sizes included.
 .twostep_information <- function(model_state, X, Y, w, pack = .step1_pack_sm,
                                  unpack = .step1_unpack_sm, h2 = NULL,
-                                 round = 1L, cross = TRUE) {
+                                 round = 1L, cross = TRUE, block = NULL) {
   mm <- model_state$mm
   sm <- model_state$sm
   th2 <- pack(sm)
@@ -86,10 +86,22 @@
   dim(S2) <- c(nrow(X), p2)
 
   # H22: the four-point second difference of .step1_fd_hessian(), with the
-  # measurement densities held fixed.
+  # measurement densities held fixed. A joint structural model's class-specific
+  # log-density is the sum of its blocks' (`block`, the block of each
+  # coordinate), so a pair of coordinates in two different blocks moves it by
+  # the two single moves added: those corners are read off the single
+  # perturbations above instead of a pass each over the data.
+  B0  <- if (!is.null(block)) B_at(th2)
   H22 <- matrix(0, p2, p2)
   for (a in seq_len(p2)) {
     for (b in a:p2) {
+      if (!is.null(block) && block[a] != block[b]) {
+        H22[a, b] <- H22[b, a] <-
+          (ll(A0, Bp[[a]] + Bp[[b]] - B0) - ll(A0, Bp[[a]] + Bm[[b]] - B0) -
+             ll(A0, Bm[[a]] + Bp[[b]] - B0) + ll(A0, Bm[[a]] + Bm[[b]] - B0)) /
+          (4 * h2[a] * h2[b])
+        next
+      }
       ea <- numeric(p2); ea[a] <- h2[a]
       eb <- numeric(p2); eb[b] <- h2[b]
       H22[a, b] <- H22[b, a] <-
@@ -107,7 +119,7 @@
     if (length(attr(hr, "refined")))
       return(.twostep_information(model_state, X, Y, w, pack, unpack,
                                   h2 = as.vector(hr), round = round + 1L,
-                                  cross = cross))
+                                  cross = cross, block = block))
   }
 
   # The cross block costs two passes of the measurement model per step-1
@@ -445,6 +457,81 @@
   sm
 }
 
+# Variance of a two-step joint model: a class regression and a distal outcome
+# in one nested structural model (a multiple-group fit's two-step with an
+# outcome, R/add_structural.R), every block estimated together with the
+# measurement model held at step 1. theta2 is the blocks' packed vectors in
+# model order (.nested_block_pack()); the class regression supplies the class
+# probabilities, so theta1 is the item parameters alone, as for a class
+# regression by itself (.twostep_covariate_vcov()). Same three `se` choices.
+# The result is written where each block's readers look
+# (.nested_write_vcov(), R/step3_joint.R), the whole as `vcov_joint`.
+.twostep_nested_vcov <- function(model_state, X, Y, w, se = "corrected",
+                                 w1 = w) {
+  sm <- model_state$sm
+  if (!all(vapply(sm$models, .nested_packable, logical(1)))) return(NULL)
+  lens <- lengths(lapply(sm$models, .nested_block_pack))
+  ends <- cumsum(lens)
+  pk <- function(s) unlist(lapply(s$models, .nested_block_pack),
+                           use.names = FALSE)
+  un <- function(s, v) {
+    for (j in seq_along(s$models))
+      s$models[[j]] <- .nested_block_unpack(
+        s$models[[j]], v[(ends[j] - lens[j] + 1L):ends[j]])
+    s
+  }
+  info <- .twostep_information(model_state, X, Y, w, pk, un,
+                               cross = !se %in% c("hessian", "robust"),
+                               block = rep(seq_along(lens), lens))
+  Hp <- .nested_prior_hessian(sm, Y, w, lens)
+  V2 <- .pinv_scaled(-(info$H22 + Hp))
+  V2 <- (V2 + t(V2)) / 2
+  out <- function(V, method) list(V = (V + t(V)) / 2, lens = lens,
+                                  method = method)
+
+  if (identical(se, "hessian"))
+    return(out(V2, "Two-step observed information (step 2 only; joint model)"))
+
+  if (identical(se, "robust")) {
+    survey <- isTRUE(model_state$has_survey_design) &&
+      length(model_state$strata) == nrow(X) &&
+      length(model_state$cluster) == nrow(X)
+    wtype <- model_state$weight_type %||% "sampling"
+    S2 <- info$S2 * (.meat_weights(w, wtype) / pmax(w, 1e-300))
+    D2 <- V2 %*% (.score_meat(S2, model_state$strata, model_state$cluster,
+                              survey, n = .meat_n(w, wtype)) - Hp) %*% V2
+    return(out(D2, sprintf("Two-step sandwich (%s; joint model)",
+                           if (survey) "survey-linearized" else "robust")))
+  }
+
+  th1 <- .step1_pack(model_state)
+  if (is.null(info$H12) || is.null(th1) || !length(th1)) {
+    r <- out(V2, paste("Two-step observed information (step 2 only; joint",
+                       "model); step-1 term unavailable for this measurement",
+                       "model"))
+    r$step1_unavailable <- TRUE
+    return(r)
+  }
+  p1 <- length(th1)
+  d1_method <- if (p1 <= .step1_hessian_max) "hessian" else "outer"
+  if (d1_method == "outer")
+    message(sprintf(paste("Step-1 variance for the two-step standard errors",
+                          "uses the outer-product estimator: the measurement",
+                          "model has %d parameters (limit %d for the numerical",
+                          "Hessian)."), p1, .step1_hessian_max))
+  S1  <- .step1_case_scores(model_state, X, th1, w1)
+  d1  <- .step1_variance(model_state, X, th1, S1, w1, d1_method)
+  S1v <- .step1_drop_unresolved(model_state, X, th1, w1, d1)
+  nm  <- nrow(info$H12)
+  S11 <- S1v[seq_len(nm), seq_len(nm), drop = FALSE]
+  G   <- V2 %*% t(info$H12)
+  out(V2 + G %*% S11 %*% t(G),
+      sprintf("Two-step pseudo-ML (Bakk and Kuha, 2018; %s step 1; joint model)%s",
+              d1$method,
+              if (isTRUE(d1$fallback))
+                "; step-1 Hessian was not positive definite" else ""))
+}
+
 # Compute and attach the two-step variance to the structural sub-model, the
 # way .attach_step3_covariate_vcov() does for the third step: a class
 # regression's on `V_robust`, a lone distal outcome's through
@@ -453,6 +540,23 @@
 .attach_twostep_covariate_vcov <- function(model_state, X, Y, w, se = "corrected",
                                            w1 = w) {
   if (identical(se, "none")) return(model_state)
+  if (inherits(model_state$sm, "nested")) {
+    res <- tryCatch(
+      .twostep_nested_vcov(model_state, X, Y, w, se = se, w1 = w1),
+      error = function(e) {
+        warning(sprintf(
+          "Two-step standard errors fell back to the M-step's: %s",
+          conditionMessage(e)), call. = FALSE)
+        NULL
+      })
+    if (is.null(res)) return(model_state)
+    if (identical(se, "corrected") && isTRUE(res$step1_unavailable))
+      .warn_step1_unavailable(model_state$mm,
+                              reported = "step 2's observed information",
+                              instead  = "hessian")
+    return(.nested_write_vcov(model_state, model_state$sm, res$V, res$lens,
+                              Y, w, res$method))
+  }
   if (.twostep_distal_ok(model_state$sm, Y)) {
     res <- tryCatch(
       .twostep_distal_vcov(model_state, X, Y, w, se = se, w1 = w1),

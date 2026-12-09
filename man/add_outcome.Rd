@@ -437,8 +437,11 @@ does (Vermunt & Magidson, 2021). \code{correction} is \code{"BCH"} (weights buil
 group by group) or \code{"ML"}; the default is the one a lone outcome takes.
 A predictor missing for some cases can be integrated out
 (\code{missing_predictors = "fiml"}), each case through its own group's table.
-The two-step, \code{mediators} and \code{confounders} are not available on such a
-fit yet.
+The two-step (\code{n_steps = 2}) holds step 1's items and estimates the
+group's effect on the classes together with the outcome, by maximising
+the full likelihood (Bakk & Kuha, 2018); its standard errors cover both
+blocks in one covariance, with step 1's uncertainty under \code{se = "corrected"}. It takes the group as the only class predictor so far.
+\code{mediators} and \code{confounders} are not available on such a fit yet.
 }
 
 \examples{
