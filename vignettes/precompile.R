@@ -16,7 +16,7 @@
 
 precomputed <- c("count_trajectories", "higher_order", "joint_classes",
                  "liang_park_lpa", "lta",
-                 "mglca_yrbs", "mixture_regression", "rilta")
+                 "mixture_regression", "multiple_group_lca", "rilta")
 
 knit_precomputed <- function(name, src_dir = "vignettes", out_dir = src_dir) {
   src <- normalizePath(file.path(src_dir, paste0(name, ".Rmd.orig")), mustWork = TRUE)

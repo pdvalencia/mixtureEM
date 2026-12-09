@@ -10,6 +10,10 @@
   one covariance over the class regression and the outcome; under the
   default `se = "corrected"` they include step 1's uncertainty (Bakk and
   Kuha, 2018). Further class predictors still need the three-step.
+* The multiple-group vignette is now `vignette("multiple_group_lca")`,
+  titled "Multiple-Group Latent Class Analysis", since it covers more than
+  the grade comparison; `vignette("mglca_yrbs")` is gone. Its General Social
+  Survey section now names every item's categories. No estimate changes.
 * `add_outcome(confounders = )` on a multiple-group fit now stops with a
   message saying the causal estimators are not available there yet. Before,
   it went ahead and ignored the groups.

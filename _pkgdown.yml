@@ -20,7 +20,7 @@ articles:
   - growth_mixture
   - count_trajectories
   - survey_lca
-  - mglca_yrbs
+  - multiple_group_lca
 - title: Reference
   navbar: ~
   contents:

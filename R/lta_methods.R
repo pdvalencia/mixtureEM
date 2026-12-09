@@ -598,7 +598,7 @@ lta_g2 <- function(object) {
 # `"both"` pair at the default (3-step) settings returned a statistic of
 # -26.29 on df = 12, negative because the two models' *step-3* likelihoods
 # do not nest the way the underlying mixtures do. A 1-step fit with the same
-# `sm` -- every call in `mglca_yrbs.Rmd` -- is unaffected: there `ll` is the
+# `sm` -- every call in `multiple_group_lca.Rmd` -- is unaffected: there `ll` is the
 # joint EM's own log-likelihood, exactly what the test needs, which is also
 # what `.joint_pack()` (R/step3_variance.R) requires before it will touch the
 # structural block at all.

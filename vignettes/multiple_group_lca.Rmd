@@ -1,22 +1,16 @@
 ---
-title: "Multiple-Group LCA: Do the Classes Differ by Grade?"
+title: "Multiple-Group Latent Class Analysis"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Multiple-Group LCA: Do the Classes Differ by Grade?}
+  %\VignetteIndexEntry{Multiple-Group Latent Class Analysis}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r, include = FALSE}
-knitr::opts_chunk$set(
-  collapse = TRUE,
-  comment = "#>",
-  fig.width = 7,
-  fig.height = 5
-)
-```
 
-```{r setup}
+
+
+``` r
 library(mixtureEM)
 ```
 
@@ -60,11 +54,15 @@ design in play.
 `grade` is a factor with levels 9 through 12, with no missing values in the
 bundled sample:
 
-```{r data}
+
+``` r
 data(yrbs2005)
 items <- yrbs2005[, 3:14]
 grade <- yrbs2005$grade
 table(grade)
+#> grade
+#>    9   10   11   12 
+#> 3332 3470 3529 3509
 ```
 
 ## Step 1: do the items mean the same thing in every grade?
@@ -74,37 +72,73 @@ item-response probabilities across grades — that pooling *is* the
 measurement-invariance assumption — while letting each grade have its own class
 sizes:
 
-```{r baseline, cache = TRUE}
+
+``` r
 set.seed(1)
 m_free <- fit_mixture(items, n_classes = 5, measurement = "binary",
                       group = grade, group_effects = "prevalence",
                       n_init = 20, max_iter = 2000, n_steps = 1)
 m_free
+#> =========================================================
+#>                   LATENT MIXTURE MODEL                   
+#> =========================================================
+#> Classes Estimated  : 5
+#> Estimation Method  : 1-step
+#> Converged          : TRUE (in 73 iterations)
+#> Observations       : 13840 (3802 incomplete, FIML)
+#> Missing Data       : 7186 / 166080 cells (4.3%) in 12 items — FIML (MAR assumption)
+#> ---------------------------------------------------------
+#>   Log-Likelihood : -48032.86
+#>   Parameters     : 76
+#>   AIC            : 96217.72
+#>   BIC            : 96790.41
+#>   SABIC          : 96548.89
+#>   Rel. Entropy   : 0.8046
+#>   Best solution  : found by 6 of 20 starts
+#>   (Known-class scale, counting the grouping variable's own proportions: metrics$ll_knownclass = -67215.74, metrics$n_params_knownclass = 79.)
+#> ---------------------------------------------------------
+#> Class Weights (Sizes, pooled across groups):
+#>   Class 1: 66.06%
+#>   Class 2: 13.17%
+#>   Class 3: 10.13%
+#>   Class 4: 5.91%
+#>   Class 5: 4.73%
+#>   (Prevalence varies by group; see class_sizes(model) for the by-group breakdown.)
+#> =========================================================
+#> Type summary(model) for structural parameters or measurement_summary(model) for item parameters.
 ```
 
 A four-group, five-class fit on this many cases is materially more expensive per
 start than the package's other vignettes; the solution above was reached by
-`r m_free$n_replicated` of the `r m_free$n_starts` starts that ran to
+6 of the 20 starts that ran to
 convergence.
 
 `group_effects = "both"` frees the item-response probabilities by grade as well
 as the class sizes, and comparing the two by likelihood ratio tests exactly the
 assumption the invariant model is making:
 
-```{r invariance, cache = TRUE}
+
+``` r
 set.seed(1)
 m_both <- fit_mixture(items, n_classes = 5, measurement = "binary",
                       group = grade, group_effects = "both",
                       n_init = 20, max_iter = 2000, n_steps = 1)
 lr_test(m_free, m_both)
+#> 
+#> Likelihood-ratio test for nested models
+#> ---------------------------------------------------------
+#>   Restricted : LL =  -48032.8623   parameters = 76
+#>   Full       : LL =  -47528.7781   parameters = 256
+#>   -2 x diff  : 1008.1685   df = 180   p = < 1e-16
+#>   The restriction is rejected: the full model fits significantly better.
 ```
 
 `lr_test()` takes the restricted model first and the full model second —
 reversing the order is an error.
 
 `m_both`'s search is worth reading before its likelihood is: only
-`r m_both$n_replicated` of its `r m_both$n_starts` converged starts reached the
-solution reported above, against `r m_free$n_replicated` for `m_free`. 256
+2 of its 21 converged starts reached the
+solution reported above, against 6 for `m_free`. 256
 parameters spread across five classes and four grades is a much harder surface
 to search than the models later in this vignette, and a peak that few starts
 reach is one that twenty starts can miss altogether. Refit with
@@ -149,8 +183,33 @@ than as good enough to interpret.
 
 ## The five classes
 
-```{r label-check}
+
+``` r
 measurement_summary(m_free)
+#> =========================================================
+#>              MEASUREMENT MODEL PARAMETERS                
+#> =========================================================
+#> 
+#> CATEGORICAL PROBABILITIES
+#> Indicator             | Overall | Class 1 | Class 2 | Class 3 | Class 4 | Class 5
+#> --------------------------------------------------------------------------------- 
+#> smoked_before_13      |   0.154 |   0.037 |   0.125 |   0.629 |   0.639 |   0.257
+#> smoked_daily_30d      |   0.120 |   0.018 |   0.283 |   0.246 |   0.653 |   0.170
+#> drove_drinking        |   0.105 |   0.005 |   0.442 |   0.107 |   0.452 |   0.131
+#> first_drink_before_13 |   0.255 |   0.134 |   0.175 |   0.771 |   0.683 |   0.430
+#> binge_drink_30d       |   0.247 |   0.078 |   0.745 |   0.437 |   0.788 |   0.213
+#> marijuana_before_13   |   0.089 |   0.005 |   0.026 |   0.378 |   0.549 |   0.263
+#> cocaine_ever          |   0.083 |   0.004 |   0.182 |   0.069 |   0.838 |   0.030
+#> glue_ever             |   0.116 |   0.053 |   0.151 |   0.256 |   0.564 |   0.037
+#> meth_ever             |   0.058 |   0.004 |   0.087 |   0.030 |   0.692 |   0.008
+#> ecstasy_ever          |   0.061 |   0.004 |   0.100 |   0.048 |   0.624 |   0.067
+#> sex_before_13         |   0.074 |   0.016 |   0.001 |   0.141 |   0.288 |   0.701
+#> sex_4plus_partners    |   0.170 |   0.060 |   0.312 |   0.123 |   0.558 |   0.928
+#> 
+#> Missing data: 7186 of 166080 cells (4.3%) across 12 items, handled via FIML (MAR assumption).
+#> 
+#> At the boundary: sex_before_13 in class 2. These probabilities have run to 0 or 1, so the class is defined partly by an item every case in it gives the same answer to, and their standard errors are not interpretable. There are two ways on: read it substantively, since an item every member of a class answers identically is often the finding rather than a fault; or, if that parameter needs a standard error, refit with a stronger prior than the default of 1 - `bayes_constants = list(categorical = 2)` - which holds the estimate off the edge at the cost of shrinking it slightly toward the item's marginal.
+#> =========================================================
 ```
 
 This fit is unweighted and grouped, and its classes do not read the same way
@@ -164,12 +223,15 @@ of everything else. There is no single "high risk across everything" class in
 this solution. In size order, the five classes are **Low Risk, Binge Drinkers,
 Early Experimenters, High Risk,** and **Sexual Risk-Takers**:
 
-```{r plot, fig.cap = "Probability of each health-risk behavior in the five classes, pooled across grades."}
+
+``` r
 class_labels <- c("Low Risk", "Binge Drinkers", "Early Experimenters",
                   "High Risk", "Sexual Risk-Takers")
 plot(m_free, class_labels = class_labels,
      main = "Health-risk behavior classes by grade\n(YRBS 2005, unweighted)")
 ```
+
+![Probability of each health-risk behavior in the five classes, pooled across grades.](multiple_group_lca-plot-1.png)
 
 Class 2 (Binge Drinkers) stands out on `drove_drinking` and `binge_drink_30d`
 specifically; class 3 (Early Experimenters) stands out on the two early-onset
@@ -185,12 +247,20 @@ share the same class sizes as well, which is the null hypothesis that
 prevalence does not differ by grade at all — Clogg and Goodman's homogeneous
 model:
 
-```{r constrained, cache = TRUE}
+
+``` r
 set.seed(1)
 m_none <- fit_mixture(items, n_classes = 5, measurement = "binary",
                       group = grade, group_effects = "none",
                       n_init = 5, max_iter = 2000, n_steps = 1)
 lr_test(m_none, m_free)
+#> 
+#> Likelihood-ratio test for nested models
+#> ---------------------------------------------------------
+#>   Restricted : LL =  -48345.2587   parameters = 64
+#>   Full       : LL =  -48032.8623   parameters = 76
+#>   -2 x diff  : 624.7928   df = 12   p = < 1e-16
+#>   The restriction is rejected: the full model fits significantly better.
 ```
 
 With four grades and five classes there are (4 - 1) x (5 - 1) = 12 free
@@ -205,9 +275,12 @@ convention that models the grouping variable as a latent class observed
 without error and so adds its multinomial term — as opposed to `metrics$ll`,
 which conditions on the group.
 
-```{r ll-knownclass}
+
+``` r
 m_free$metrics$ll_knownclass
+#> [1] -67215.74
 m_none$metrics$ll_knownclass
+#> [1] -67528.13
 ```
 
 ## Step 3: which class's prevalence differs by grade?
@@ -250,7 +323,8 @@ rather than joining it, and for a reason: the restriction only means something
 once the classes have been anchored by the unrestricted solution, so a random
 search that could land in a differently labelled basin would defeat it.
 
-```{r per-class, cache = TRUE}
+
+``` r
 per_class <- lapply(1:5, function(k)
   lr_test(fit_mixture(items, n_classes = 5, measurement = "binary",
                       group = grade, group_effects = "prevalence",
@@ -261,6 +335,12 @@ data.frame(class = class_labels,
            dG2 = vapply(per_class, function(t) t$statistic, numeric(1)),
            df = vapply(per_class, function(t) t$df, numeric(1)),
            p_value = vapply(per_class, function(t) t$p_value, numeric(1)))
+#>                 class         dG2 df       p_value
+#> 1            Low Risk  61.2475764  3  3.181757e-13
+#> 2      Binge Drinkers 468.0496546  3 4.002394e-101
+#> 3 Early Experimenters 176.4257982  3  5.215390e-38
+#> 4           High Risk   0.4158324  3  9.369528e-01
+#> 5  Sexual Risk-Takers   5.6715481  3  1.287307e-01
 ```
 
 Each row matches Collins and Lanza's Table 5.24 to about one decimal (61.3,
@@ -280,14 +360,20 @@ Americans who oppose abortion do so out of a conservative sexual morality,
 out of "pro-life" values, or both, and whether the answer changed between the
 1978 and 1983 General Social Surveys. `abortion_attitudes` rebuilds his
 table from the survey files: `abortion` has three categories (not even after
-rape, after rape only, for any reason), `euthanasia` two and `premarital`
-four.
+rape, after rape only, for any reason), `euthanasia` two (yes, no) and
+`premarital` four (always wrong, almost always wrong, wrong only sometimes,
+not wrong at all). The summaries below print them as categories 1, 2, ... in
+that order.
 
-```{r gss-data}
+
+``` r
 data(abortion_attitudes)
 att  <- abortion_attitudes[c("abortion", "euthanasia", "premarital")]
 year <- abortion_attitudes$year
 table(year)
+#> year
+#> 1978 1983 
+#> 1373 1389
 ```
 
 The fits below switch the priors off (`bayes_constants`), so that their
@@ -295,14 +381,45 @@ The fits below switch the priors off (`bayes_constants`), so that their
 classes that are free to differ between the years in every respect, Clogg
 and Goodman's heterogeneous model, with two and then three classes:
 
-```{r gss-heterogeneous, cache = TRUE}
+
+``` r
 no_prior <- list(categorical = 0, latent = 0)
 het <- lapply(2:3, function(k)
   fit_mixture(att, n_classes = k, measurement = "categorical",
               group = year, group_effects = "both", n_steps = 1,
               bayes_constants = no_prior, n_init = 50, random_state = 1))
 absolute_fit(het[[1]])
+#> =========================================================
+#>                   ABSOLUTE FIT                           
+#> =========================================================
+#> Multiple-group fit: 2 groups of 24 cells, one table per group,
+#> summed (per group in `$by_group`).
+#> Table: 48 cells, 48 observed response patterns
+#> Free parameters: 26   df: 20
+#> 
+#> Statistic               Value    p-value
+#> ---------------------------------------- 
+#> L-squared             83.1651     0.0000
+#> X-squared             80.4072     0.0000
+#> Cressie-Read          81.0574     0.0000
+#> Dissimilarity          0.0710           
+#> =========================================================
 absolute_fit(het[[2]])
+#> =========================================================
+#>                   ABSOLUTE FIT                           
+#> =========================================================
+#> Multiple-group fit: 2 groups of 24 cells, one table per group,
+#> summed (per group in `$by_group`).
+#> Table: 48 cells, 48 observed response patterns
+#> Free parameters: 40   df: 6
+#> 
+#> Statistic               Value    p-value
+#> ---------------------------------------- 
+#> L-squared             15.9120     0.0142
+#> X-squared             15.4172     0.0172
+#> Cressie-Read          15.5268     0.0165
+#> Dissimilarity          0.0228           
+#> =========================================================
 ```
 
 `absolute_fit()` compares each year's observed table with the one the model
@@ -321,22 +438,72 @@ people in both years, at least as far as abortion goes?
 `group_invariant_items` holds the abortion item's probabilities equal across
 the years and leaves everything else free:
 
-```{r gss-partial, cache = TRUE}
+
+``` r
 abortion_same <- fit_mixture(att, n_classes = 3, measurement = "categorical",
                              group = year, group_effects = "both",
                              group_invariant_items = "abortion", n_steps = 1,
                              bayes_constants = no_prior, n_init = 50,
                              random_state = 1)
 lr_test(abortion_same, het[[2]])
+#> 
+#> Likelihood-ratio test for nested models
+#> ---------------------------------------------------------
+#>   Restricted : LL =   -7784.3677   parameters = 34
+#>   Full       : LL =   -7782.3760   parameters = 40
+#>   -2 x diff  : 3.9833   df = 6   p = 0.6789
+#>   The restriction is not rejected; prefer the more parsimonious model.
 ```
 
 The restriction costs almost nothing (\(L^2\) rises from 15.91 to 19.90 on 6
 more df; McCutcheon has 19.91). The three classes mean the same thing about
 abortion in 1978 and in 1983:
 
-```{r gss-classes}
+
+``` r
 measurement_summary(abortion_same)
+#> =========================================================
+#>              MEASUREMENT MODEL PARAMETERS                
+#> =========================================================
+#> 
+#> Categorical Probabilities: G1
+#> Indicator            | Class 1 | Class 2 | Class 3
+#> -------------------------------------------------- 
+#> abortion (Cat 1)     |   0.044 |   0.038 |   0.588
+#> abortion (Cat 2)     |   0.376 |   0.688 |   0.412
+#> abortion (Cat 3)     |   0.580 |   0.274 |   0.000
+#> euthanasia (Cat 1)   |   0.826 |   0.611 |   0.205
+#> euthanasia (Cat 2)   |   0.174 |   0.389 |   0.795
+#> premarital (Cat 1)   |   0.000 |   0.428 |   0.619
+#> premarital (Cat 2)   |   0.021 |   0.222 |   0.121
+#> premarital (Cat 3)   |   0.174 |   0.324 |   0.084
+#> premarital (Cat 4)   |   0.804 |   0.026 |   0.176
+#> 
+#> Categorical Probabilities: G2
+#> Indicator            | Class 1 | Class 2 | Class 3
+#> -------------------------------------------------- 
+#> abortion (Cat 1)     |   0.044 |   0.038 |   0.588
+#> abortion (Cat 2)     |   0.376 |   0.688 |   0.412
+#> abortion (Cat 3)     |   0.580 |   0.274 |   0.000
+#> euthanasia (Cat 1)   |   0.853 |   0.700 |   0.290
+#> euthanasia (Cat 2)   |   0.147 |   0.300 |   0.710
+#> premarital (Cat 1)   |   0.000 |   0.391 |   0.612
+#> premarital (Cat 2)   |   0.026 |   0.208 |   0.072
+#> premarital (Cat 3)   |   0.302 |   0.229 |   0.150
+#> premarital (Cat 4)   |   0.672 |   0.172 |   0.167
+#> 
+#> The Overall column, holding the observed marginal for each item, is omitted above: this fit either does not store its raw indicators - in which case refitting with the current version enables it - or holds item parameters that cannot be matched to them by name, as a multiple-group measurement model does.
+#> 
+#> At the boundary: abortion in class 3 (G1); premarital in class 1 (G1); abortion in class 3 (G2); premarital in class 1 (G2). These probabilities have run to 0 or 1, so the class is defined partly by an item every case in it gives the same answer to, and their standard errors are not interpretable. There are two ways on: read it substantively, since an item every member of a class answers identically is often the finding rather than a fault; or, if that parameter needs a standard error, refit with a stronger prior than the default of 1 - `bayes_constants = list(categorical = 2)` - which holds the estimate off the edge at the cost of shrinking it slightly toward the item's marginal.
+#> =========================================================
 attr(class_sizes(abortion_same), "by_group")
+#>   group class proportion n_expected n_modal
+#> 1  1978     1  0.4257904   584.6102     591
+#> 2  1983     1  0.4649199   645.7738     794
+#> 3  1978     2  0.3397970   466.5413     462
+#> 4  1983     2  0.2992262   415.6252     298
+#> 5  1978     3  0.2344126   321.8485     320
+#> 6  1983     3  0.2358539   327.6011     297
 ```
 
 The classes are McCutcheon's three. The largest is pro-choice: almost
