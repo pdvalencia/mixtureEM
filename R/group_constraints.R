@@ -133,6 +133,109 @@
        layout = list(base = base, items = items, J = J, G = G, levels = lv))
 }
 
+# ------------------------------------------------------------------------------
+# The warm start
+# ------------------------------------------------------------------------------
+#
+# A constrained group model whose table ties nothing across groups is
+# separable: each group's items, labels and class sizes are its own, so the
+# joint optimum is the groups' own optima side by side, and a search over the
+# joint surface from random starts has to find G optima at once (Dayton and
+# Macready's M_1G, 8 classes in 3 groups, took hundreds of starts). Each group
+# is therefore fitted alone under its own rows of the table, and the fits are
+# copied into their padded columns as one extra start. Where the table does
+# tie across groups the same start is put on the tie surface (each tie at the
+# average of its cells), which is a start, not an answer; it competes with
+# the random ones on the objective like any other, so it can only add.
+
+# The rows of the user's item table that apply to group `g` (an `NA` group
+# applies to every group), without the `group` column: a single-group table.
+.group_cons_sub_table <- function(constraints, g, lv) {
+  if (is.null(constraints) || !nrow(constraints)) return(NULL)
+  if (!"group" %in% names(constraints)) return(constraints)
+  on_g <- vapply(.group_cons_which(constraints$group, lv),
+                 function(x) g %in% x, logical(1))
+  sub <- constraints[on_g, , drop = FALSE]
+  sub$group <- NULL
+  rownames(sub) <- NULL
+  if (nrow(sub)) sub else NULL
+}
+
+# The classes the table names in each group: their numbering there is fixed
+# by it. The others are matched to group 1's by their profiles; a group the
+# table says nothing about has all its classes matched.
+.group_cons_pinned <- function(constraints, K, lv) {
+  G <- length(lv)
+  if (is.null(constraints) || !nrow(constraints))
+    return(rep(list(integer(0)), G))
+  lapply(seq_len(G), function(g) {
+    sub <- .group_cons_sub_table(constraints, g, lv)
+    if (is.null(sub)) return(integer(0))
+    k <- suppressWarnings(as.integer(sub$class))
+    sort(unique(k[!is.na(k) & k >= 1L & k <= K]))
+  })
+}
+
+# The `warm_start` function fit_em() expects. `group_fits` holds, per group,
+# the fitted single-group emission `mm`, its class sizes `weights` and its
+# case count `n` (NULL where a group could not be fitted: then there is no
+# warm start); `J` is the items per group, `pinned` the classes the table
+# names in each group (.group_cons_pinned()). The class sizes go in as well: a
+# start with every class at 1 / K hands a class that is empty in one group a
+# share of its cases at the first E-step and climbs away from the groups'
+# optima. A class regression on the group (`group_effects = "both"`) gets the
+# coefficients that reproduce each group's sizes; a common class size
+# (`"measurement"`) the case-weighted average.
+.group_cons_warm <- function(group_fits, G, J, pinned) {
+  # Forced now: the caller's data and table are padded right after this call.
+  force(group_fits); force(G); force(J); force(pinned)
+  if (!length(group_fits) || any(vapply(group_fits, is.null, logical(1))))
+    return(NULL)
+  function(model_state, X, Y) {
+    mm <- init_params(model_state$mm, X, NULL)
+    P  <- mm$parameters$pis
+    K  <- nrow(P)
+    M  <- if (!is.null(mm$cats)) as.integer(mm$max_val) else 1L
+    if (ncol(P) != G * J * M) return(NULL)
+    ref  <- group_fits[[1L]]$mm$parameters$pis
+    W <- matrix(NA_real_, G, K)
+    for (g in seq_len(G)) {
+      Pg <- group_fits[[g]]$mm$parameters$pis
+      wg <- group_fits[[g]]$weights
+      if (!identical(dim(Pg), c(K, J * M)) || length(wg) != K) return(NULL)
+      free <- setdiff(seq_len(K), pinned[[g]])
+      if (g > 1L && length(free) > 1L) {
+        perm <- try(align_classes(ref[free, , drop = FALSE],
+                                  Pg[free, , drop = FALSE]), silent = TRUE)
+        if (!inherits(perm, "try-error")) {
+          o <- seq_len(K); o[free] <- free[perm]
+          Pg <- Pg[o, , drop = FALSE]; wg <- wg[o]
+        }
+      }
+      P[, (g - 1L) * J * M + seq_len(J * M)] <- Pg
+      W[g, ] <- wg
+    }
+    mm$parameters$pis <- P
+    n <- vapply(group_fits, function(f) as.numeric(f$n), numeric(1))
+    out <- list(weights = colSums(W * n) / sum(n),
+                mm = .constraints_enforce(mm))
+    sm <- model_state$sm
+    if (inherits(sm, "covariate") && !is.null(Y) && G > 1L) {
+      # Dummy coding with the first group as reference (.group_gamma_matrix()),
+      # the last class the anchor: row K of beta stays zero.
+      sm <- init_params(sm, Y, NULL)
+      if (identical(dim(sm$parameters$beta), c(K, G))) {
+        L <- log(pmax(W, 1e-10))
+        L <- L - L[, K]
+        D <- cbind(1, rbind(0, diag(G - 1L)))
+        sm$parameters$beta <- t(solve(D, L))
+        out$sm <- sm
+      }
+    }
+    out
+  }
+}
+
 # The G x K matrix of fixed class sizes (NA = free) that `prevalence` rows
 # describe: `class`, `group` (NA for every group) and `value`.
 .group_cons_prev_matrix <- function(rows, lv, K) {

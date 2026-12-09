@@ -27,9 +27,12 @@
 .gc_align <- function(f) {
   me <- measurement_estimates(f, se = "hessian")
   me <- me[me$parameter == "probability", ]
-  # Class 1 is the one answering y1 more often in group A.
-  a <- me$estimate[me$block == "G1" & me$item == "y1"]
-  if (a[1] < a[2]) me$class <- 3L - me$class
+  # Class 1 is the one answering y1 more often, in each group: nothing ties
+  # the groups' classes together, so their numbering across groups is free.
+  for (b in unique(me$block)) {
+    a <- me$estimate[me$block == b & me$item == "y1"]
+    if (a[1] < a[2]) me$class[me$block == b] <- 3L - me$class[me$block == b]
+  }
   me[order(me$block, me$item, me$class), "estimate"]
 }
 
@@ -167,4 +170,43 @@ test_that("a fixed class size keeps its class number when nothing else is constr
                    constraints = tab, n_steps = 1, n_init = 5, random_state = 1)
   expect_equal(f$sm$parameters$gamma[2, 1], 0)
   expect_equal(f$metrics$n_params, 30 + 2 + 1)
+})
+
+test_that("a table that ties nothing across groups reaches the groups' own maxima", {
+  # Dayton and Macready's (2002) M_1G on the three versions: seven scale
+  # classes with an intrusion and an omission error per version, and an
+  # unscalable class. Nothing is shared across versions, so the maximum is
+  # the versions' own maxima side by side, which the per-group warm start
+  # supplies; random starts alone needed hundreds to find it.
+  data(stouffer_toby)
+  pats <- c("0000", "0001", "0011", "0101", "0111", "1101", "1111")
+  lv <- levels(factor(stouffer_toby$version))
+  rows <- list()
+  for (g in lv) for (k in seq_along(pats)) {
+    bits <- as.integer(strsplit(pats[k], "")[[1]])
+    rows[[length(rows) + 1]] <- data.frame(
+      parameter = "probability", item = c("A", "B", "C", "D"), class = k,
+      group = g, label = paste0(ifelse(bits == 1, "o_", "i_"), g))
+  }
+  tab <- do.call(rbind, rows)
+  plain <- list(categorical = 0, latent = 0)
+  X <- stouffer_toby[c("A", "B", "C", "D")]
+  f <- suppressWarnings(fit_mixture(X, n_classes = 8, measurement = "binary",
+                                    group = stouffer_toby$version,
+                                    constraints = tab, bayes_constants = plain,
+                                    n_steps = 1, n_init = 20, random_state = 1,
+                                    n_cores = 1, verbose = FALSE))
+  own <- vapply(lv, function(g) {
+    on <- stouffer_toby$version == g
+    sub <- tab[tab$group == g, setdiff(names(tab), "group")]
+    suppressWarnings(fit_mixture(X[on, ], n_classes = 8,
+                                 measurement = "binary", constraints = sub,
+                                 bayes_constants = plain, n_init = 20,
+                                 random_state = 1, n_cores = 1,
+                                 verbose = FALSE))$metrics$ll
+  }, numeric(1))
+  expect_equal(f$metrics$ll, sum(own), tolerance = 1e-6)
+  af <- suppressMessages(absolute_fit(f))
+  expect_equal(af$df, 6)
+  expect_lt(abs(af$g2 - 3.132), 1.5e-3)
 })

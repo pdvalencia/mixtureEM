@@ -5232,6 +5232,37 @@ fit_mixture <- function(indicators = NULL,
       G  <- nlevels(group_info$factor)
       gc <- .group_cons_setup(constraints, X_use, group_info$factor, inv,
                               n_classes, cats = cat_args$cats)
+      # Warm start: each group fitted alone under its own rows of the table
+      # (R/group_constraints.R), side by side as one extra start beside the
+      # random ones. A table that ties nothing across groups is separable, and
+      # its optimum is then exactly the groups' optima side by side.
+      g_idx <- as.integer(group_info$factor)
+      group_mms <- lapply(seq_len(G), function(g) {
+        rows <- which(g_idx == g)
+        if (length(rows) < 2L * n_classes) return(NULL)
+        args <- c(list(X = X_use[rows, , drop = FALSE], Y = NULL,
+                       n_components = n_classes,
+                       measurement = measurement_engine, structural = NULL,
+                       n_steps = 1, correction = "none", n_init = n_init,
+                       max_iter = max_iter, random_state = random_state,
+                       order_by_size = FALSE, weights = weights[rows],
+                       weight_type = weight_type, strata = strata[rows],
+                       cluster = cluster[rows], refine = refine,
+                       bayes_constants = bayes_constants, se = se,
+                       n_cores = n_cores,
+                       constraints = .group_cons_sub_table(
+                         constraints, g, levels(group_info$factor)),
+                       prior_centre = list(X = X_use, weights = weights,
+                                           scale = 1 / G)),
+                  cat_args, list(...))
+        out <- try(suppressWarnings(suppressMessages(
+          do.call(fit_mixture_internal, args))), silent = TRUE)
+        if (inherits(out, "try-error")) NULL
+        else list(mm = out$mm, weights = out$weights, n = length(rows))
+      })
+      group_warm_start <- .group_cons_warm(group_mms, G, ncol(X_use),
+                                           .group_cons_pinned(constraints,
+                                             n_classes, levels(group_info$factor)))
       X_use       <- gc$X
       constraints <- gc$constraints
       if (!is.null(cat_args$cats)) cat_args$cats <- rep(cat_args$cats, G)

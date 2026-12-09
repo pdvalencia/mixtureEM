@@ -14,6 +14,13 @@
   and classes the model pads the smaller variable with, labelled by
   occasion and status, and counted them as boundary estimates. The
   estimates and standard errors themselves are unchanged.
+* A multiple-group model with `constraints` now also starts from each
+  group fitted alone under its own rows of the table, set side by side,
+  beside the random starts. Where the table ties nothing across groups the
+  model's maximum is exactly those groups' maxima together, so the search
+  finds it with far fewer starts: Dayton and Macready's (2002) M_1G
+  (L² 3.13 on 6 df) is now reached with 50 starts, where it took several
+  hundred. Fits that already reached their maximum are unchanged.
 
 ## Constraints on a multiple-group model, mirrored error rates and fixed class sizes per group
 
