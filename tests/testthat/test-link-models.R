@@ -39,6 +39,9 @@ test_that("link_models() fits the saturated K1 x K2 table", {
   cov <- link_models(list(a, b), predictors_initial = x,
                      predictors_transition = x, standard_errors = FALSE)
   expect_equal(cov$n_parameters, 5L + 2L + 1L)
+  # A bare vector is named after the variable passed, not the argument.
+  expect_true(any(grepl("\\bx\\b", names(cov$coefficients))))
+  expect_false(any(grepl("predictors_", names(cov$coefficients))))
 })
 
 test_that("the corrected standard errors add each model's step-1 uncertainty", {

@@ -5,6 +5,9 @@
 * `add_outcome(confounders = )` on a multiple-group fit now stops with a
   message saying the causal estimators are not available there yet. Before,
   it went ahead and ignored the groups.
+* `link_models()` names a covariate passed as a bare vector after the
+  variable itself (`predictors_initial = d$female` gives `female`), as
+  `fit_mixture()` does, rather than after the argument. Only labels change.
 
 ## Constraints on a multiple-group model, mirrored error rates and fixed class sizes per group
 

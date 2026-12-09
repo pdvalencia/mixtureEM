@@ -31,9 +31,9 @@
 # Convert a user-supplied predictor argument into a numeric design matrix with
 # an intercept, reusing prepare_covariates() so that factors are dummy-coded and
 # column names survive for display.
-.lta_design <- function(predictors, n, label) {
+.lta_design <- function(predictors, n, label, expr = NULL) {
   if (is.null(predictors)) return(NULL)
-  Z <- prepare_covariates(.as_named_covariates(predictors, NULL, label))
+  Z <- prepare_covariates(.as_named_covariates(predictors, expr, label))
   Z <- complete_covariates(as.matrix(Z))
   if (nrow(Z) != n)
     stop(sprintf("`%s` must have one row per case.", label), call. = FALSE)

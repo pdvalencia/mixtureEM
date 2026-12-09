@@ -163,6 +163,8 @@ link_models <- function(models,
                         strata                = NULL,
                         cluster               = NULL,
                         standard_errors       = NULL) {
+  init_expr   <- substitute(predictors_initial)
+  trans_expr  <- substitute(predictors_transition)
   call        <- match.call()
   correction  <- match.arg(correction)
   # `se = FALSE` skips them; `standard_errors` is its old, logical form.
@@ -205,12 +207,13 @@ link_models <- function(models,
     d
   })
 
-  prep <- function(x, label) {
+  # A bare vector is named after the expression the user passed for it.
+  prep <- function(x, label, expr) {
     if (is.null(x)) return(NULL)
-    .lta_design(x, n, label)[, -1L, drop = FALSE]
+    .lta_design(x, n, label, expr)[, -1L, drop = FALSE]
   }
-  Zd <- prep(predictors_initial, "predictors_initial")
-  Zt <- prep(predictors_transition, "predictors_transition")
+  Zd <- prep(predictors_initial, "predictors_initial", init_expr)
+  Zt <- prep(predictors_transition, "predictors_transition", trans_expr)
   fit <- .link_step3(W, D, Zd, Zt,
                      weights, n_init = n_init, random_state = random_state,
                      standard_errors = standard_errors, labels = labels,
