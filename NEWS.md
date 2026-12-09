@@ -2,6 +2,13 @@
 
 ## Smaller changes
 
+* `add_outcome(mediators = )` now works on a multiple-group fit whose
+  classes differ in size by group. As with a lone outcome there, the classes
+  are regressed on the group (and any `predictors`) in the same step-3 model
+  as the mediator and the outcomes, and the correction uses one
+  classification table per group, under `"BCH"` (the default) or `"ML"`.
+  `mediation_effects()` reads the result as on any other fit. Before, the
+  call stopped.
 * `add_outcome(n_steps = 2)` now works on a multiple-group fit whose
   classes differ in size by group. Step 1's items are held, and the group's
   effect on the classes is estimated together with the outcome by maximising

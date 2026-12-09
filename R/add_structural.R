@@ -1055,7 +1055,11 @@ add_covariates <- function(fit, predictors,
 #' the full likelihood (Bakk & Kuha, 2018); its standard errors cover both
 #' blocks in one covariance, with step 1's uncertainty under `se =
 #' "corrected"`. It takes the group as the only class predictor so far.
-#' `mediators` and `confounders` are not available on such a fit yet.
+#' `mediators` work the same way: the class regression on the group sits in
+#' one model with the mediator and the outcomes, corrected with a table per
+#' group (three-step only), and [mediation_effects()] reads the paths as on
+#' any fit. `confounders` (the class as a cause) is not available on such a
+#' fit yet.
 #'
 #' @return A `mixture_model` with the distal-outcome model attached. Use
 #'   [summary()] for class-specific means or probabilities and their tests, and
@@ -1241,9 +1245,20 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   # corrects with a classification table per group.
   group_s1 <- !is.null(fit$step1_sm) && .group_predicts_class(fit)
   if (group_s1) {
-    if (!is.null(mediators))
-      stop("`mediators` is not available yet on a multiple-group fit.",
-           call. = FALSE)
+    if (!is.null(mediators)) {
+      .group_step3_route_check(steps, if (correction == "auto") "BCH" else correction,
+                               missing_predictors,
+                               where = "add_outcome() on a multiple-group fit")
+      out <- .add_mediation_outcome(fit, outcome, mediators, mediators_expr,
+                                    covariates, cov_expr, predictors,
+                                    predictors_expr, data, outcome_type, slopes,
+                                    variances, correction, steps, se, assignment,
+                                    max_iter, missing_predictors, mediator_slopes,
+                                    outcome_expr, mediator_type,
+                                    group_Z = fit$step1_Y)
+      out$step3_call <- match.call()
+      return(out)
+    }
     # The default correction is the one a lone outcome takes: BCH for a
     # continuous outcome, ML for a categorical one. With `predictors` (or
     # several outcomes) it is the joint model's, ML.
@@ -1476,7 +1491,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
                                    variances, correction, steps, se,
                                    assignment, max_iter, missing_predictors,
                                    mediator_slopes, outcome_expr = NULL,
-                                   mediator_type = "auto") {
+                                   mediator_type = "auto", group_Z = NULL) {
   if (steps == 2L)
     stop("`mediators` is available for the three-step (`n_steps = 3`) only.",
          call. = FALSE)
@@ -1539,10 +1554,18 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     }
     Z <- prepare_covariates(
       .as_named_covariates(predictors, predictors_expr, "predictor"))
-  } else {
+  } else if (is.null(group_Z)) {
     # No predictors: the class regression is its intercept alone, which is the
     # class sizes, estimated in step 3 as the correction requires.
     Z <- matrix(1, n_rows, 1L, dimnames = list(NULL, "Intercept"))
+  } else Z <- NULL
+  if (!is.null(group_Z)) {
+    # A multiple-group fit (R/group_step3.R): the group's dummies, one row per
+    # case kept, join the class predictors after the user's own, and each
+    # group gets its own classification table, as in .add_joint_outcome().
+    if (!is.null(Z)) Z <- .align_structural_rows(Z, fit, "predictors")
+    Z <- .cbind_covariates(Z, group_Z)
+    fit$step3_cn_groups <- .group_index_from_dummies(group_Z)
   }
 
   # Each variable continuous or binary (recoded 0/1).
@@ -1613,7 +1636,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   n_z <- if (is.null(Zc)) 0L else ncol(as.matrix(Zc))
   blocks <- list(
     predictor = list(model = "predict_class", n_columns = ncol(Z),
-                     intercept = !is.null(predictors)),
+                     intercept = !is.null(predictors) || !is.null(group_Z)),
     mediation = list(model = "mediation_path", n_columns = ncol(dep) + n_z,
                      n_outcomes = ncol(Yo), n_mediators = ncol(M),
                      mediator_slopes = mediator_slopes, variances = variances,

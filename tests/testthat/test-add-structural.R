@@ -665,6 +665,41 @@ test_that("the two-step with an outcome on a multiple-group fit estimates the gr
                "group as the only class predictor")
 })
 
+test_that("a multiple-group fit takes a mediator, the group on the class and a table per group", {
+  d  <- .sim_step3_data(n = 400)
+  f3 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     group = d$grp, n_init = 3, random_state = 5,
+                                     n_cores = 1))
+  m <- d$bmi - 25 + rnorm(400)
+  y <- 0.5 * m + d$covs$age + rnorm(400)
+  om <- suppressMessages(add_outcome(f3, y, mediators = m, correction = "ML",
+                                     assignment = "modal", se = "robust"))
+  expect_true(all(startsWith(colnames(om$sm$models$predictor$parameters$beta)[-1],
+                             "group:")))
+  expect_equal(om$step3_cn_groups, f3$step3_cn_groups)
+  # The reported log-likelihood is the step-3 model's own, with each case's
+  # assigned class read through its group's table.
+  r <- exp(.step1_e(f3, f3$data)$log_resp)
+  W <- max.col(r, ties.method = "first")
+  g <- om$step3_cn_groups
+  tabs <- lapply(1:2, function(h) {
+    i <- g == h
+    t(sapply(1:2, function(k) sapply(1:2, function(s) sum(r[i & W == s, k])) / sum(r[i, k])))
+  })
+  lsm <- log_likelihood(om$sm, om$Y)
+  dw  <- vapply(seq_along(W), function(i) tabs[[g[i]]][, W[i]], numeric(2))
+  expect_equal(sum(om$lower_bound), sum(log(rowSums(exp(lsm) * t(dw)))),
+               tolerance = 1e-8)
+  ef <- mediation_effects(om)
+  expect_true(all(is.finite(ef$estimate)) && all(is.finite(ef$se)))
+  # BCH (the default) and the corrected SEs run on the same fit.
+  ob <- suppressMessages(add_outcome(f3, y, mediators = m))
+  expect_match(ob$sm$parameters$V_method, "corrected")
+  expect_true(all(is.finite(diag(ob$sm$parameters$vcov_joint))))
+  expect_error(suppressMessages(add_outcome(f3, y, mediators = m, n_steps = 2)),
+               "three-step")
+})
+
 test_that("an explicit se an outcome's route cannot honour is named, and every section names its SEs", {
   d <- .sim_step3_data()
   f0 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
