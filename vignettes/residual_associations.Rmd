@@ -60,16 +60,14 @@ published tables, and uses 20 random starts.
 
 ```{r specs}
 plain <- list(categorical = 0, latent = 0)
-lca <- function(...)
-  fit_mixture(leading_crowd, n_classes = 2, measurement = "binary",
-              bayes_constants = plain, n_init = 20, random_state = 1,
-              n_cores = 1, verbose = FALSE, ...)
 ```
 
 ## One class variable fails
 
 ```{r one}
-one <- lca()
+one <- fit_mixture(leading_crowd, n_classes = 2, measurement = "binary",
+                   bayes_constants = plain, n_init = 20, random_state = 1,
+                   n_cores = 1, verbose = FALSE)
 absolute_fit(one)
 ```
 
@@ -110,8 +108,15 @@ the classes (`associations_equal = FALSE`) or held equal in both.
 
 ```{r free}
 bd <- c("principles_1957", "principles_1958")
-by_class <- lca(residual_associations = bd, associations_equal = FALSE)
-equal    <- lca(residual_associations = bd)
+by_class <- fit_mixture(leading_crowd, n_classes = 2, measurement = "binary",
+                        residual_associations = bd,
+                        associations_equal = FALSE,
+                        bayes_constants = plain, n_init = 20, random_state = 1,
+                        n_cores = 1, verbose = FALSE)
+equal    <- fit_mixture(leading_crowd, n_classes = 2, measurement = "binary",
+                        residual_associations = bd,
+                        bayes_constants = plain, n_init = 20, random_state = 1,
+                        n_cores = 1, verbose = FALSE)
 absolute_fit(by_class)
 absolute_fit(equal)
 ```
