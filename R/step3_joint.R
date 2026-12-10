@@ -94,25 +94,19 @@
   as.vector(t(p$beta_pooled))
 }
 
-# The Hessian of a categorical outcome's Dirichlet prior, (alpha / K) sum_k
-# sum_m q_m log P_km (.qn_sm_prior()), over the block's packed coefficients:
-# beta_pooled row-major (.nested_block_pack()), so class k's M - 1 logits sit
-# at (m - 1) K + k. In class k it is -(alpha / K) (diag(p_k) - p_k p_k'),
-# p_k the class's probabilities of categories 2..M; it does not involve q.
-# Zero without the prior.
-.nested_cat_prior_hessian <- function(m) {
-  B <- m$parameters$beta_pooled
-  K <- m$n_components; M <- m$max_val
-  H <- matrix(0, length(B), length(B))
-  a <- .bayes_alpha(m, "categorical")
-  if (!(a > 0) || ncol(B) != K) return(H)
-  P <- distal_forward(diag(K), B)
-  for (k in seq_len(K)) {
-    pk <- P[k, -1L]
-    i  <- (seq_len(M - 1L) - 1L) * K + k
-    H[i, i] <- -(a / K) * (diag(pk, M - 1L) - tcrossprod(pk))
-  }
-  H
+# The Hessian of a categorical outcome's Dirichlet prior (.qn_sm_prior(),
+# R/distal_cat_prior.R), with or without covariates, over the block's packed
+# coefficients: .nested_block_pack() stores them in .distal_reader_order(),
+# so the as.vector() Hessian is permuted to it. `Y` the block's columns
+# (outcome, then its covariates), `w` the case weights. Zero without the
+# prior.
+.nested_cat_prior_hessian <- function(m, Y, w = NULL) {
+  n <- length(if (inherits(m, "distal_pooled")) m$parameters$beta_pooled else
+    m$parameters$betas)
+  s <- .distal_cat_prior_setup(m, Y, w)
+  if (is.null(s)) return(matrix(0, n, n))
+  o <- .distal_reader_order(m)
+  .distal_cat_prior_derivs(m, s)$H[o, o, drop = FALSE]
 }
 
 .nested_block_unpack <- function(m, par) {
@@ -314,13 +308,14 @@
         Hpj <- Hpj[pos, pos, drop = FALSE]
       }
       Hp[idx, idx] <- Hpj
-    } else if (inherits(m, "distal_categorical") && nc == 1L) {
-      # A categorical outcome without covariates is fitted with its
-      # Dirichlet prior (m_step.distal_pooled()), so its curvature joins the
-      # bread too, as for a lone categorical outcome
+    } else if (inherits(m, c("distal_pooled", "distal_regression"))) {
+      # A categorical outcome is fitted with its Dirichlet prior
+      # (m_step.distal_pooled(), m_step.distal_regression()), so its
+      # curvature joins the bread too, as for a lone categorical outcome
       # (.step3_cat_prior_hessian(), R/corrections.R).
       idx <- (ends[j] - lens[j] + 1L):ends[j]
-      Hp[idx, idx] <- .nested_cat_prior_hessian(m)
+      Hp[idx, idx] <- .nested_cat_prior_hessian(
+        m, Y[, first:(first + nc - 1L), drop = FALSE], w)
     } else if ((inherits(m, "distal_continuous") && nc == 1L) ||
                inherits(m, "distal_continuous_pooled")) {
       # A continuous outcome's variance prior (m_step.distal_continuous()),

@@ -332,10 +332,10 @@ test_that("a categorical outcome's prior curvature enters the joint step 3", {
   par <- mixtureEM:::.nested_block_pack(m)
   f  <- function(v) pr(mixtureEM:::.nested_block_unpack(m, v))
   Hn <- mixtureEM:::.step1_fd_hessian(f, par)
-  Ha <- mixtureEM:::.nested_cat_prior_hessian(m)
+  Ha <- mixtureEM:::.nested_cat_prior_hessian(m, as.matrix(as.integer(y3)))
   expect_true(any(abs(Ha) > 1e-3))
   expect_lt(max(abs(Ha - Hn)), 1e-5)
   # With the prior off the term is zero, and plain ML is unchanged.
   m0 <- m; m0$bayes_constants <- list(categorical = 0)
-  expect_true(all(mixtureEM:::.nested_cat_prior_hessian(m0) == 0))
+  expect_true(all(mixtureEM:::.nested_cat_prior_hessian(m0, as.matrix(as.integer(y3))) == 0))
 })

@@ -78,6 +78,14 @@ init_params.distal_regression <- function(model_state, X, resp,
 m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) {
   Y <- .validate_distal_Y(X[, 1], "distal_regression m_step")
   if (is.null(Y)) return(model_state)  # constant outcome - skip
+  # The categorical prior (R/distal_cat_prior.R): in each class, one
+  # pseudo-observation at every distinct covariate pattern, alpha/(K U0) each,
+  # with the outcome's observed marginal as its response. A pattern's design
+  # row is that of every case at it, so its weight is shared out over those
+  # cases' rows rather than appended. Part of the objective each class's
+  # Newton step maximises, not of the data whose curvature `hessians`
+  # describes, so the final curvature leaves it out.
+  pr_s <- .distal_cat_prior_setup(model_state, X, weights)
 
   Z_raw <- complete_covariates(X[, -1, drop = FALSE])
   Z     <- cbind(1, Z_raw)
@@ -94,12 +102,18 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
   # scaled to match and back (the note in m_step.distal_pooled()).
   sc <- c(1, .covariate_sds(Z_raw))
   Z  <- sweep(Z, 2, sc, "/")
+  a_row <- if (!is.null(pr_s)) (pr_s$wt * pr_s$share)[valid_Y] else 0
 
   for (k in seq_len(K)) {
     W_k        <- resp[valid_Y, k]
     Z_valid    <- Z[valid_Y, , drop = FALSE]
     Y_oh_valid <- Y_oh[valid_Y, , drop = FALSE]
     Nk_eff     <- sum(W_k)
+    # The Newton step's weights and weighted responses: the data's plus the
+    # prior's.
+    W_fit  <- W_k + a_row
+    WY_fit <- W_k * Y_oh_valid
+    if (!is.null(pr_s)) WY_fit <- WY_fit + outer(a_row, pr_s$q)
 
     beta_k <- model_state$parameters$betas[k, , ]
     # t(as.matrix(vector)) transposes incorrectly when D=1: gives 1x(M-1)
@@ -124,7 +138,7 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
         # Gradient
         G <- matrix(0, nrow = M - 1, ncol = D)
         for (m in 2:M) {
-          diff       <- W_k * (Y_oh_valid[, m] - P[, m])
+          diff       <- WY_fit[, m] - W_fit * P[, m]
           G[m - 1, ] <- crossprod(Z_valid, diff)
         }
         G_flat <- as.vector(t(G))
@@ -135,7 +149,7 @@ m_step.distal_regression <- function(model_state, X, resp, weights = NULL, ...) 
         for (m in 2:M) {
           for (m_prime in 2:M) {
             kronecker <- if (m == m_prime) 1 else 0
-            r     <- W_k * P[, m] * (kronecker - P[, m_prime])
+            r     <- W_fit * P[, m] * (kronecker - P[, m_prime])
             sub_H <- -crossprod(Z_valid, Z_valid * r)
             idx_m       <- ((m - 2) * D + 1):((m - 1) * D)
             idx_m_prime <- ((m_prime - 2) * D + 1):((m_prime - 1) * D)

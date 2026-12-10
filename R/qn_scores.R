@@ -1312,19 +1312,12 @@
       list(g = g, h = h)
     })
   }
-  if (inherits(sm, "distal_categorical") && ncol(as.matrix(Y)) == 1L) {
-    a <- .bayes_alpha(sm, "categorical")
-    y <- .validate_pooled_Y(as.matrix(Y)[, 1], "distal_categorical prior")
-    if (!(a > 0) || is.null(y)) return(zeros)
-    ok <- !is.na(y)
-    wc <- if (is.null(w)) rep(1, length(y)) else w
-    q  <- colSums(distal_one_hot(y[ok], sm$max_val) * wc[ok]) / sum(wc[ok])
+  if (inherits(sm, c("distal_pooled", "distal_regression"))) {
+    s <- .distal_cat_prior_setup(sm, Y, w)
+    if (is.null(s)) return(zeros)
     return(function(sm) {
-      B <- sm$parameters$beta_pooled
-      if (ncol(B) != K) return(NULL)
-      P <- distal_forward(diag(K), B)[, -1L, drop = FALSE]   # K x (M - 1)
-      list(g = (a / K) * as.vector(t(sweep(-P * sum(q), 2, q[-1L], "+"))),
-           h = -(a / K) * sum(q) * as.vector(t(P * (1 - P))))
+      d <- .distal_cat_prior_derivs(sm, s, hessian = FALSE)
+      list(g = d$g, h = d$h)
     })
   }
   # A continuous outcome's variance prior over .qn_pack_sm()'s (means, log

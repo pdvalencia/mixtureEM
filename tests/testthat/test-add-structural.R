@@ -322,6 +322,9 @@ test_that("a categorical outcome under a negative net weight stops at the logit 
   y <- rbinom(n, 1, 0.3)
   r <- cbind(rep(1, n), ifelse(y == 1, -0.01, 1))
   m <- init_params(distal_pooled_model(2), cbind(y, z), r, random_state = 1)
+  # Without the outcome's prior, whose pseudo-observations would enter the
+  # score below.
+  m$bayes_constants <- list(categorical = 0)
   t0 <- proc.time()[["elapsed"]]
   m <- m_step(m, cbind(y, z), r)
   expect_lt(proc.time()[["elapsed"]] - t0, 2)

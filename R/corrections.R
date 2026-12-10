@@ -1184,7 +1184,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
          information = function(x, free) {
            v <- at(x)
            H <- .step3_cat_info(v$sm, Y, A1, Cn, w, x[ia], v$d, v$st)$H +
-             .step3_cat_prior_hessian(v$sm, Y, K - 1L)
+             .step3_cat_prior_hessian(v$sm, Y, K - 1L, w)
            H[ia, ia] <- H[ia, ia] + .step3_size_prior_hessian(sizes(x), al)
            -H[free, free, drop = FALSE]
          })
@@ -1234,7 +1234,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   ia  <- seq_len(K - 1L)
   inf <- .step3_cat_info(put(sm, theta0), Y, A1, Cn, w, log(pk[-K] / pk[K]))
   # The penalised objective's curvature: the outcome's prior and the sizes'.
-  H <- inf$H + .step3_cat_prior_hessian(put(sm, theta0), Y, K - 1L)
+  H <- inf$H + .step3_cat_prior_hessian(put(sm, theta0), Y, K - 1L, w)
   H[ia, ia] <- H[ia, ia] + .step3_size_prior_hessian(pk, .bayes_alpha(sm, "latent"))
   B_inv <- .pinv_scaled(-H)
   if (identical(se, "hessian")) {
@@ -1349,26 +1349,18 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
 }
 
 # The Hessian of the outcome prior .qn_sm_prior() prices for a categorical
-# outcome without covariates, (alpha / K) sum_k sum_m q_m log P_km, over
-# (`off` size logits, as.vector(beta_pooled)): class k's intercept block is
-# -(alpha / K) (diag(P_k) - P_k P_k') over categories 2..M, since the q_m sum
-# to one. Zero for every other outcome model, which carries no prior.
-.step3_cat_prior_hessian <- function(sm, Y, off) {
+# outcome (R/distal_cat_prior.R), over (`off` size logits, then as.vector()
+# of its coefficients). Zero for every other outcome model, which carries no
+# such prior. `w` the case weights the prior's marginal is taken under.
+.step3_cat_prior_hessian <- function(sm, Y, off, w = NULL) {
   B  <- if (inherits(sm, "distal_pooled")) sm$parameters$beta_pooled else
     sm$parameters$betas
   np <- off + length(B)
   H  <- matrix(0, np, np)
-  if (!inherits(sm, "distal_categorical") || NCOL(Y) != 1L || !length(B))
-    return(H)
-  a <- .bayes_alpha(sm, "categorical")
-  if (!(a > 0)) return(H)
-  K <- sm$n_components; M <- sm$max_val
-  P <- distal_forward(diag(K), B)
-  for (k in seq_len(K)) {
-    p <- P[k, -1L]
-    i <- off + (k - 1L) * (M - 1L) + seq_len(M - 1L)
-    H[i, i] <- -(a / K) * (diag(p, M - 1L) - tcrossprod(p))
-  }
+  if (!length(B)) return(H)
+  s <- .distal_cat_prior_setup(sm, Y, w)
+  if (is.null(s)) return(H)
+  H[off + seq_along(B), off + seq_along(B)] <- .distal_cat_prior_derivs(sm, s)$H
   H
 }
 

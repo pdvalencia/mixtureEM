@@ -772,8 +772,10 @@
 #                      pattern (.fit_mnl(), R/covariate.R);
 #   group_prevalence   alpha / (K G) pseudo-cases in every group-by-class cell
 #                      (.group_prevalence_counts());
-#   distal_categorical alpha / K pseudo-observations per class at the
-#                      outcome's observed marginal (m_step.distal_pooled());
+#   categorical        alpha / K pseudo-observations per class at the
+#     outcome          outcome's observed marginal, spread over the distinct
+#                      covariate patterns when it has covariates
+#                      (R/distal_cat_prior.R);
 #   distal_continuous  the variance prior of a continuous item, alpha / K
 #                      pseudo-cases per class at the outcome's observed
 #                      variance (m_step.distal_continuous()),
@@ -804,18 +806,10 @@
     return(function(sm) wt * sum(log(pmax(sm$parameters$gamma, 1e-300))[
       if (is.null(sm$fixed)) TRUE else is.na(sm$fixed)]))
   }
-  if (inherits(sm, "distal_categorical") && ncol(as.matrix(Y)) == 1L) {
-    a <- .bayes_alpha(sm, "categorical")
-    y <- .validate_pooled_Y(as.matrix(Y)[, 1], "distal_categorical prior")
-    if (!(a > 0) || is.null(y)) return(function(sm) 0)
-    ok <- !is.na(y)
-    wc <- if (is.null(w)) rep(1, length(y)) else w
-    M  <- sm$max_val
-    q  <- colSums(distal_one_hot(y[ok], M) * wc[ok]) / sum(wc[ok])
-    return(function(sm) {
-      P <- distal_forward(diag(K), sm$parameters$beta_pooled)
-      (a / K) * sum(sweep(log(pmax(P, 1e-300)), 2, q, "*"))
-    })
+  if (inherits(sm, c("distal_pooled", "distal_regression"))) {
+    s <- .distal_cat_prior_setup(sm, Y, w)
+    if (is.null(s)) return(function(sm) 0)
+    return(function(sm) .distal_cat_prior_value(sm, s))
   }
   function(sm) 0
 }

@@ -78,7 +78,6 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
   L     <- K + D_cov
   N     <- nrow(X)
 
-  w_case <- if (is.null(weights)) rep(1, N) else weights
   if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
 
   if (D_cov == 0L) {
@@ -106,6 +105,10 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
     Y_oh_valid <- Y_oh_flat[valid_Y_flat, , drop = FALSE]
   }
   n_data     <- nrow(U_valid)
+  W_data     <- W_valid
+  # The loop works on the weighted responses W * Y and the weights W, which
+  # the prior adds to below.
+  WY_valid   <- W_valid * Y_oh_valid
 
   # Dirichlet prior on the class-specific response probabilities, in the same
   # alpha/K pseudo-observations form the categorical measurement M-step uses, so
@@ -113,25 +116,26 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
   # Without it a class in which no member gives a particular response drives its
   # intercept to minus infinity instead of to a large finite logit.
   #
-  # The prior enters as K extra observations, one per class, each carrying
-  # alpha/K weight and the outcome's observed marginal distribution in place of
-  # a one-hot response: the existing gradient and Hessian sums then pick it up
-  # unchanged. That equivalence holds because the design row of a pseudo-
-  # observation is the class indicator itself, which is only true when there are
-  # no covariates -- with covariates there is no non-arbitrary place in
-  # covariate space to put them, so the prior is confined to the no-covariate
-  # (distal_categorical) engine.
-  if (inherits(model_state, "distal_categorical") && D_cov == 0L) {
-    alpha     <- alpha %||% .bayes_alpha(model_state, "categorical")
-    prior_obs <- alpha / K
-    obs_Y     <- !is.na(Y)
-    if (prior_obs > 0 && any(obs_Y)) {
-      q <- colSums(distal_one_hot(Y[obs_Y], M) * w_case[obs_Y]) / sum(w_case[obs_Y])
-      U_prior <- matrix(0, nrow = K, ncol = L)
-      U_prior[cbind(seq_len(K), seq_len(K))] <- 1
-      U_valid    <- rbind(U_valid, U_prior)
-      W_valid    <- c(W_valid, rep(prior_obs, K))
-      Y_oh_valid <- rbind(Y_oh_valid, matrix(q, nrow = K, ncol = M, byrow = TRUE))
+  # The prior enters as observations carrying the outcome's observed marginal
+  # distribution in place of a one-hot response, so the existing gradient and
+  # Hessian sums pick it up unchanged: one per class at the class indicator,
+  # alpha/K each, without covariates; with covariates, one per class at each
+  # distinct covariate pattern, alpha/(K U0) each (R/distal_cat_prior.R).
+  # With covariates a pattern's row is the design row of every case at that
+  # pattern, so its weight is shared out over those cases' rows instead of
+  # being appended: the sums are the same and the rows do not double.
+  pr_s <- .distal_cat_prior_setup(model_state, X, weights)
+  if (!is.null(pr_s) && !is.null(alpha)) pr_s$wt <- alpha / (K * nrow(pr_s$Zp))
+  if (!is.null(pr_s) && pr_s$wt > 0) {
+    if (D_cov == 0L) {
+      pr <- .distal_cat_prior_rows(pr_s)
+      U_valid  <- rbind(U_valid, pr$U)
+      W_valid  <- c(W_valid, pr$w)
+      WY_valid <- rbind(WY_valid, pr$w * pr$Y)
+    } else {
+      a_row    <- rep(pr_s$wt * pr_s$share, K)[valid_Y_flat]
+      W_valid  <- W_valid + a_row
+      WY_valid <- WY_valid + outer(a_row, pr_s$q)
     }
   }
 
@@ -155,7 +159,7 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
 
     G <- matrix(0, nrow = M - 1, ncol = L)
     for (m in 2:M) {
-      diff       <- W_valid * (Y_oh_valid[, m] - P[, m])
+      diff       <- WY_valid[, m] - W_valid * P[, m]
       G[m - 1, ] <- crossprod(U_valid, diff)
     }
     G_flat <- as.vector(t(G))
@@ -208,7 +212,7 @@ m_step.distal_pooled <- function(model_state, X, resp, weights = NULL,
   # ----------------------------------------------------------------
   beta_mat <- sweep(beta_mat, 2, sc, "/")
   U_final <- sweep(U_valid[seq_len(n_data), , drop = FALSE], 2, sc, "*")
-  W_final <- W_valid[seq_len(n_data)]
+  W_final <- W_data
   P_final <- if (is.null(P_at_final)) distal_forward(U_final, beta_mat) else
     P_at_final[seq_len(n_data), , drop = FALSE]
   H_final <- matrix(0, nrow = (M - 1) * L, ncol = (M - 1) * L)

@@ -2,6 +2,19 @@
 
 ## Smaller changes
 
+* A categorical outcome with covariates of its own (`outcome_covariates`,
+  `add_outcome(covariates = )`, pooled or class-specific `slopes`) now
+  carries the categorical prior (`bayes_constants$categorical`) that the
+  same outcome without covariates already carried: `categorical / K`
+  pseudo-observations per class at the outcome's observed distribution,
+  spread evenly over the distinct covariate patterns of the cases that
+  observe the outcome. It applies wherever the outcome is estimated: in one
+  step, in two steps and in step 3 under `"ML"` or `"BCH"`, and its
+  curvature enters the standard errors. Before, such an outcome alone was
+  fitted by plain maximum likelihood inside an otherwise penalised model.
+  Under the default priors its coefficients move by up to a few
+  thousandths on moderate classes and by up to 0.1-0.2 when a class is
+  small; with `categorical = 0` nothing changes.
 * A distal outcome fitted in one step (`fit_mixture(outcome = ,
   n_steps = 1)`) now gets standard errors from the whole model's observed
   information (the sandwich under `se = "robust"` or a survey design) when
