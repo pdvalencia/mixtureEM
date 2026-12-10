@@ -775,12 +775,11 @@ add_covariates <- function(fit, predictors,
 #'   model and class sizes are held fixed and the outcome model is estimated
 #'   by maximising the full likelihood, every case's class probabilities
 #'   recomputed under the joint model at each iteration. No classification
-#'   step, no correction. See `n_steps` in [fit_mixture()]. Without
-#'   `covariates`, the two-step's standard errors carry step 1's
-#'   uncertainty under `se = "corrected"` (Bakk and Kuha, 2018), the class
-#'   sizes included; `"hessian"` gives step 2's observed information alone
-#'   and `"robust"` its sandwich. An outcome with `covariates` keeps the
-#'   M-step's standard errors.
+#'   step, no correction. See `n_steps` in [fit_mixture()]. The two-step's
+#'   standard errors carry step 1's uncertainty under `se = "corrected"`
+#'   (Bakk and Kuha, 2018), the class sizes included, with or without
+#'   `covariates`; `"hessian"` gives step 2's observed information alone
+#'   and `"robust"` its sandwich.
 #' @param se Standard-error estimator passed on to the third step:
 #'   `"corrected"` (default), `"robust"`, or `"hessian"` (replaced by
 #'   `"robust"`, with a message, on a fit with a survey design). It governs the

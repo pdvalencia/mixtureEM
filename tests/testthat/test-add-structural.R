@@ -728,8 +728,12 @@ test_that("an explicit se an outcome's route cannot honour is named, and every s
   out <- utils::capture.output(summary(fb))
   i <- grep("CONTINUOUS DISTAL OUTCOME", out)
   expect_match(out[i + 1L], "^Standard errors: ")
-  expect_message(fit_mixture(d$items, n_classes = 2, measurement = "binary",
-                             outcome = d$covs$sexo, n_steps = 1, se = "robust",
-                             n_init = 2, random_state = 5, n_cores = 1),
-                 "one-step standard errors are the M-step's")
+  # A one-step categorical outcome honours `se`: "robust" is the sandwich,
+  # without a note; an explicit "corrected" says there is no step 1.
+  one <- function(se) fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                  outcome = d$covs$sexo, n_steps = 1, se = se,
+                                  n_init = 2, random_state = 5, n_cores = 1)
+  fr <- expect_no_message(one("robust"), message = "M-step")
+  expect_equal(fr$sm$parameters$V_method, "Sandwich (one step)")
+  expect_message(one("corrected"), "no step 1 to correct for")
 })

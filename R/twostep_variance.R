@@ -642,23 +642,24 @@
   model_state
 }
 
-# The one-step continuous distal outcome's variance, by the same route: the
-# class means are estimated jointly with the measurement model, so their
+# The one-step distal outcome's variance, by the same route: the outcome's
+# parameters are estimated jointly with the measurement model, so their
 # covariance is read off the whole model's observed information (sandwich
 # under `se = "robust"` or a survey design). The M-step's standard errors,
-# which the means kept before, treat each case's class as known and
-# understate them (0.15-0.81 of the observed-information ones on the factor
-# mixture stress sets, 0.67-0.81 on a latent class model of survey items).
-# Written by
-# .store_twostep_distal(), so `Sigma_mu`, `ses` and the effect-size matrix
-# `V_pmv` sit where the step-3 readers look. The growth models keep their own
-# route (.onestep_growth_vcov(), R/outcome_contrasts.R), and a distal outcome
-# with covariates or beside a class regression keeps the M-step's.
+# which they kept before, treat each case's class as known and understate
+# them: 0.15-0.81 of the observed-information ones for a continuous outcome
+# on the factor mixture stress sets, 0.60-0.97 for a categorical outcome or
+# one with covariates. Every outcome .twostep_distal_ok() covers: continuous
+# or categorical, with or without covariates, pooled or class-specific
+# slopes. Written by .store_twostep_distal(), so `Sigma_mu` / `ses` /
+# `V_pmv`, the coefficients' `ses` / `cov_theta`, or a categorical outcome's
+# Hessian(s) sit where the readers look. The growth models keep their own
+# route (.onestep_growth_vcov(), R/outcome_contrasts.R).
 .attach_onestep_distal_vcov <- function(model_state, X, Y, se = "corrected") {
   sm <- model_state$sm
   mm <- model_state$mm
   K  <- model_state$n_components
-  if (!inherits(sm, "distal_continuous") || K < 2L) return(model_state)
+  if (is.null(sm) || !.twostep_distal_ok(sm, Y) || K < 2L) return(model_state)
   growth <- inherits(mm, c("lcga", "binary_growth")) ||
     (inherits(mm, "structured_normal") && is.null(mm$fmm) && !.is_lpa_cov(mm))
   if (growth) return(model_state)

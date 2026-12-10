@@ -328,6 +328,79 @@ test_that("BCH reports the case-clustered sandwich; a one-step fit the observed 
   expect_true(all(diag(o1$sm$parameters$V_robust)[free] >= diag(q)[free] * 0.999))
 })
 
+test_that("a one-step categorical outcome's SEs are the whole model's, as for one more item", {
+  # A binary outcome with no covariates fitted in one step is the same model
+  # as a latent class model with the outcome as a seventh item, so its class
+  # logits must carry that item's standard errors (on the probability scale,
+  # p (1 - p) times the logit's), from code that knows nothing of outcomes.
+  set.seed(5); n <- 500; cl <- sample(2, n, TRUE, c(.6, .4))
+  X <- matrix(rbinom(n * 6, 1, ifelse(rep(cl, 6) == 1, .8, .25)), n)
+  u <- rbinom(n, 1, c(.3, .7)[cl])
+  ml <- list(categorical = 0, latent = 0)
+  f7 <- fit_mixture(cbind(X, u), n_classes = 2, measurement = "binary",
+                    n_init = 3, random_state = 1, bayes_constants = ml)
+  me <- measurement_estimates(f7, se = "hessian")
+  me <- me[me$parameter == "probability" & me$item %in% "u", ]
+  fo <- suppressMessages(fit_mixture(X, n_classes = 2, measurement = "binary",
+                                     outcome = u + 1, outcome_type = "categorical",
+                                     n_steps = 1, n_init = 3, random_state = 1,
+                                     bayes_constants = ml))
+  p <- fo$sm$parameters
+  expect_match(p$V_method, "^Observed information \\(one step\\)")
+  expect_equal(fo$metrics$ll, f7$metrics$ll, tolerance = 1e-8)
+  a  <- p$beta_pooled[1, ]
+  pr <- plogis(a)
+  k  <- vapply(pr, function(q) which.min(abs(me$estimate - q)), 1L)
+  expect_equal(pr, me$estimate[k], tolerance = 1e-5)
+  se <- sqrt(diag(.pinv_scaled(-p$hessian)))
+  expect_equal(pr * (1 - pr) * se, me$se[k], tolerance = 1e-4)
+})
+
+test_that("one-step outcomes with categories or covariates take the whole model's SEs, sorted with their classes", {
+  set.seed(21); n <- 600; cl <- sample(3, n, TRUE, c(.2, .5, .3))
+  X <- matrix(rbinom(n * 6, 1, c(.85, .5, .15)[rep(cl, 6)]), n)
+  v <- data.frame(v = rnorm(n))
+  u3 <- vapply(cl, function(k) sample(3, 1, prob = list(c(.6, .3, .1), c(.2, .5, .3),
+                                                         c(.1, .3, .6))[[k]]), 1L)
+  zv <- c(0, 1, -.5)[cl] + c(.5, -.3, .8)[cl] * v$v + rnorm(n)
+  fit <- function(...) suppressMessages(fit_mixture(
+    X, n_classes = 3, measurement = "binary", n_steps = 1, n_init = 3,
+    random_state = 2, ...))
+  # Every shape reports the one-step estimator.
+  fr <- fit(outcome = u3, outcome_type = "categorical", outcome_covariates = v,
+            slopes = "class_specific", order_by_size = FALSE)
+  fp <- fit(outcome = u3, outcome_type = "categorical", outcome_covariates = v,
+            order_by_size = FALSE)
+  fz <- fit(outcome = zv, outcome_covariates = v, slopes = "class_specific")
+  for (f in list(fr, fp, fz))
+    expect_match(f$sm$parameters$V_method, "^Observed information \\(one step\\)")
+  expect_equal(as.vector(fz$sm$parameters$ses),
+               sqrt(diag(fz$sm$parameters$cov_theta)), tolerance = 1e-10)
+
+  # Sorting the classes by size carries each class's covariance with it:
+  # the per-class Hessians and the all-class covariance of a class-specific
+  # outcome, and every category block of a pooled one.
+  srt <- sort_model_classes
+  o <- order(fr$weights, decreasing = TRUE)
+  expect_false(identical(o, seq_len(3)))
+  expect_false(identical(order(fp$weights, decreasing = TRUE), seq_len(3)))
+  sr <- srt(fr); pr <- fr$sm$parameters; ps <- sr$sm$parameters
+  for (j in 1:3) {
+    expect_equal(ps$betas[j, , ], pr$betas[o[j], , ])
+    expect_equal(ps$hessians[[j]], pr$hessians[[o[j]]])
+  }
+  nk <- nrow(pr$V_outcome) / 3
+  io <- unlist(lapply(o, function(k) (k - 1) * nk + seq_len(nk)))
+  expect_equal(ps$V_outcome, pr$V_outcome[io, io])
+  op <- order(fp$weights, decreasing = TRUE)
+  sp <- srt(fp)
+  se_of <- function(f) sqrt(diag(.pinv_scaled(-f$sm$parameters$hessian)))
+  L  <- ncol(fp$sm$parameters$beta_pooled)
+  blk <- c(op, 4:L)
+  expect_equal(se_of(sp), se_of(fp)[c(blk, L + blk)], tolerance = 1e-8)
+  expect_equal(sp$sm$parameters$beta_pooled, fp$sm$parameters$beta_pooled[, blk])
+})
+
 test_that("the Hessian-based standard errors invert the free block, never the padded matrix", {
   # m_step.covariate() stores the K*D Hessian with the anchor class's block
   # padded by a -1e8 diagonal. pinv()'s cutoff is relative to the largest

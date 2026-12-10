@@ -250,15 +250,32 @@ sort_model_classes <- function(model_state) {
       # This hessian is K x K (or larger) and is indexed by class in the
       # pre-sort order.  After sort_model_classes reorders beta_pooled, the
       # hessian must be permuted to match so that Sigma = pinv(-H) is aligned.
+      # Its layout is beta_pooled's read row by row (.distal_reader_order()):
+      # one block of L = K + D per non-reference category, the class
+      # intercepts leading each block, so every block is permuted.
       if (!is.null(sm$parameters[["hessian"]]) &&
           inherits(sm, c("distal_pooled", "distal_regression"))) {
         H_sm  <- sm$parameters$hessian
         K_sm  <- sm$n_components
-        L_sm  <- nrow(H_sm)
-        D_sm  <- L_sm - K_sm
-        idx_h <- c(new_order,
-                   if (D_sm > 0) (K_sm + seq_len(D_sm)) else integer(0))
+        L_sm  <- ncol(sm$parameters$beta_pooled %||% matrix(0, 0, nrow(H_sm)))
+        if (L_sm < K_sm || nrow(H_sm) %% L_sm != 0L) L_sm <- nrow(H_sm)
+        blk   <- c(new_order,
+                   if (L_sm > K_sm) (K_sm + seq_len(L_sm - K_sm)) else integer(0))
+        idx_h <- unlist(lapply(seq_len(nrow(H_sm) %/% L_sm), function(m)
+          (m - 1L) * L_sm + blk))
         sm$parameters$hessian <- H_sm[idx_h, idx_h, drop = FALSE]
+      }
+      # A class-specific categorical outcome keeps one Hessian per class and
+      # the covariance over all classes in class blocks (.store_categorical_vcov()).
+      if (inherits(sm, "distal_regression")) {
+        if (length(sm$parameters[["hessians"]]) == length(new_order))
+          sm$parameters$hessians <- sm$parameters$hessians[new_order]
+        Vo <- sm$parameters[["V_outcome"]]
+        if (!is.null(Vo) && nrow(Vo) %% length(new_order) == 0L) {
+          nk <- nrow(Vo) %/% length(new_order)
+          io <- unlist(lapply(new_order, function(k) (k - 1L) * nk + seq_len(nk)))
+          sm$parameters$V_outcome <- Vo[io, io, drop = FALSE]
+        }
       }
       if (!is.null(sm$parameters[["betas"]])) {
         if (length(dim(sm$parameters$betas)) == 3) {
@@ -1638,7 +1655,8 @@ class_assignments.default <- function(object,
 }
 
 # One short message when an explicit `se` cannot be honoured on an outcome's
-# route (`route`: "none", "onestep", "bch_hessian"); silent on the default.
+# route (`route`: "none", "onestep", "onestep_corrected", "bch_hessian");
+# silent on the default.
 .note_se_not_honoured <- function(se, se_set, route) {
   if (!isTRUE(se_set)) return(invisible(NULL))
   msg <- switch(route,
@@ -1648,8 +1666,10 @@ class_assignments.default <- function(object,
       "(`se = \"%s\"` was not applied to it)."), se),
     onestep = sprintf(paste0(
       "This outcome's one-step standard errors are the M-step's: `se = \"%s\"` ",
-      "is applied to a lone continuous outcome only, and there is no step 1 ",
-      "to correct for."), se),
+      "was not applied to it."), se),
+    onestep_corrected = paste0(
+      "A one-step fit has no step 1 to correct for: `se = \"corrected\"` ",
+      "reports the whole model's observed information."),
     bch_hessian = paste0(
       "BCH has no likelihood to take an observed information from, so ",
       "`se = \"hessian\"` reports the sandwich."),
@@ -5662,8 +5682,10 @@ fit_mixture <- function(indicators = NULL,
   if (!is.null(outcome)) {
     if (isTRUE(fit$n_steps == 1L)) {
       d <- if (inherits(fit$sm, "nested")) fit$sm$models$distal else fit$sm
-      if (identical(se, "corrected") || is.null(d$parameters[["V_method"]]))
+      if (is.null(d$parameters[["V_method"]]))
         .note_se_not_honoured(se, se_set, "onestep")
+      else if (identical(se, "corrected"))
+        .note_se_not_honoured(se, se_set, "onestep_corrected")
     } else {
       .note_outcome_se(fit, se, se_set)
     }

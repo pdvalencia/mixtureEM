@@ -2,6 +2,23 @@
 
 ## Smaller changes
 
+* A distal outcome fitted in one step (`fit_mixture(outcome = ,
+  n_steps = 1)`) now gets standard errors from the whole model's observed
+  information (the sandwich under `se = "robust"` or a survey design) when
+  it is categorical or has covariates of its own (`outcome_covariates`,
+  pooled or class-specific `slopes`), as a lone continuous outcome already
+  did. Before, these outcomes reported the M-step's standard errors, which
+  treat each case's class as known: 0.60-0.97 of the correct values on
+  simulated factor mixtures with two and three classes, with and without
+  missing outcomes. Estimates do not change. `summary()` names the
+  estimator ("Observed information (one step)").
+* Sorting the classes by size now carries a categorical outcome's
+  covariance with them in every block: each non-reference category of a
+  pooled outcome (before, only the first category's class intercepts were
+  reordered), and the per-class covariances of an outcome with
+  class-specific slopes (before, not reordered, so a one-step fit could
+  print one class's standard errors beside another class's coefficients).
+
 * A continuous outcome now carries the same weak variance prior as every
   continuous indicator (`bayes_constants$variances`): `variances / K`
   pseudo-cases per class at the outcome's observed variance, taken over the
