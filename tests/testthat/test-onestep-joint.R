@@ -117,3 +117,15 @@ test_that("the cases the door refuses say why", {
     n_steps = 1, missing_predictors = "fiml", n_init = 2, n_cores = 1)),
     "fiml")
 })
+
+test_that("print() reports the outcome's gaps, not an empty items line", {
+  s <- .oj_sim()
+  out <- capture.output(print(.oj_fit(s, outcome = s$d$y)))
+  expect_false(any(grepl("^Missing Data", out)))
+  expect_true(any(grepl("^Missing Outcome +: 25 cases, kept", out)))
+  f1 <- suppressMessages(fit_mixture(s$X, n_classes = 2, measurement = "binary",
+                                     outcome = s$d$y, n_steps = 1, n_init = 2,
+                                     random_state = 1, n_cores = 1))
+  expect_identical(f1$missing_data$structural_handled_by, "FIML outcome")
+  expect_false(any(grepl("NA$", capture.output(print(f1)))))
+})

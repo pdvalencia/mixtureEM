@@ -2974,8 +2974,12 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   # handled by FIML inside the structural likelihood.
   y_any_missing <- !is.null(Y) && anyNA(Y)
   y_n_missing   <- if (!is.null(Y)) sum(is.na(Y)) else 0L
-  y_out_missing <- nested_sm && n_steps == 1 &&
-    any(.rows_missing_outcome(structural, Y))
+  # Cases a one-step model keeps with no outcome value: the outcome's term
+  # is masked for them (FIML), and print() reports how many there are.
+  n_out_missing <- if (n_steps == 1 && !is.null(Y) && !is.null(structural))
+    sum(.rows_missing_outcome(structural, Y)) else 0L
+  y_out_missing <- nested_sm && n_out_missing > 0L
+  cov_na <- length(cov_cols) > 0L && anyNA(Y[, cov_cols, drop = FALSE])
   struct_handled <- if (nested_sm) {
     h <- c(if (listwise_cov) "listwise deletion on predictors" else if (
              length(cov_cols) && anyNA(Y[, cov_cols, drop = FALSE]))
@@ -2992,8 +2996,14 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
       "FIML over the missing predictors"
     else if (class_reg)
       "endogenous-constrained-x (Sterba, 2014)"
-    else
-      "endogenous-constrained-x covariates; FIML outcome"
+    else {
+      # Only the parts that actually have gaps: an outcome alone, without
+      # covariates or with complete ones, is not a covariate rule's business.
+      out_na <- anyNA(Y[, setdiff(seq_len(ncol(Y)), cov_cols), drop = FALSE])
+      h <- c(if (cov_na) "endogenous-constrained-x covariates",
+             if (out_na) "FIML outcome")
+      if (length(h)) paste(h, collapse = "; ") else NA_character_
+    }
   } else NA_character_
 
   missing_data <- list(
@@ -3006,6 +3016,7 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
     handled_by       = if (anyNA(X)) "FIML (MAR assumption)" else NA_character_,
     y_any_missing    = y_any_missing,
     y_n_missing      = y_n_missing,
+    n_outcome_missing = n_out_missing,
     structural_handled_by = struct_handled,
     # Cases removed for having no observed indicator at all. Kept separate from
     # the FIML summary above, which describes only the analysed cases.
@@ -5819,13 +5830,18 @@ print.mixture_model <- function(x, ...) {
     cat(sprintf("Measurement Model  : group-varying, %d groups x %d items\n",
                 gb$n_groups, gb$n_items))
   }
-  if (!is.null(x$missing_data) && isTRUE(x$missing_data$any_missing)) {
-    md <- x$missing_data
+  # The items' line only when an item has a gap; a one-step model's outcome
+  # gaps get their own line, since those cases stay in the model too.
+  md <- x$missing_data
+  if (!is.null(md) && isTRUE(md$any_missing) && md$n_missing > 0L)
     cat(sprintf("Missing Data       : %d / %d cells (%.1f%%) in %d item%s \u2014 %s\n",
                 md$n_missing, md$n_cells, 100 * md$prop_missing,
                 md$n_items_affected, if (md$n_items_affected == 1L) "" else "s",
                 md$handled_by))
-  }
+  if (!is.null(md) && (md$n_outcome_missing %||% 0L) > 0L)
+    cat(sprintf("Missing Outcome    : %d case%s, kept \u2014 FIML (MAR assumption)\n",
+                md$n_outcome_missing,
+                if (md$n_outcome_missing == 1L) "" else "s"))
   if (identical(x$weight_type, "frequency"))
     cat(sprintf("Case Weights       : frequency counts (%s cases in %d rows)\n",
                 format(x$n_eff), length(x$sample_weights)))

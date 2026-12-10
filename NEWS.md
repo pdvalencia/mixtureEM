@@ -27,6 +27,12 @@
 
 ## Smaller changes
 
+* `print()` of a one-step fit whose outcome has gaps while its items are
+  complete no longer shows `Missing Data : 0 / ... cells (0.0%) in 0 items
+  — NA`. The items' line appears only when an item has a gap, and a new
+  `Missing Outcome` line counts the cases kept without an outcome value.
+  `$missing_data$structural_handled_by` no longer names a covariate rule
+  for an outcome that has no covariates. Nothing numerical changes.
 * A categorical outcome with covariates of its own (`outcome_covariates`,
   `add_outcome(covariates = )`, pooled or class-specific `slopes`) now
   carries the categorical prior (`bayes_constants$categorical`) that the
