@@ -2894,10 +2894,24 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   fiml_y <- identical(missing_predictors, "fiml") && length(cov_cols) > 0L &&
     anyNA(Y[, cov_cols, drop = FALSE])
   if (fiml_y) {
-    if (nested_sm)
-      stop("`missing_predictors = \"fiml\"` is not available yet for a model ",
-           "with both a class regression and an outcome. Use \"listwise\" or ",
-           "\"mean\".", call. = FALSE)
+    # Beside an outcome only the class regression's columns are integrated
+    # over: an outcome covariate must be complete (its likelihood conditions
+    # on it), and the outcome's own gaps are masked by its likelihood.
+    Yf <- Y
+    if (nested_sm) {
+      nco <- vapply(structural, function(b) as.integer(b$n_columns), 1L)
+      jcd <- which(vapply(structural, function(b)
+        isTRUE(b$model %in% c("covariate", "predict_class")), logical(1)))
+      pc  <- (cumsum(nco)[jcd] - nco[jcd] + 1L):cumsum(nco)[jcd]
+      Yf  <- Y[, pc, drop = FALSE]
+      attr(Yf, "covariate_terms")  <- .covariate_terms(Y)[pc]
+      attr(Yf, "covariate_levels") <- attr(Y, "covariate_levels")
+      oc <- setdiff(cov_cols, pc)
+      if (length(oc) && anyNA(Y[, oc, drop = FALSE]))
+        stop("`missing_predictors = \"fiml\"` integrates over the class ",
+             "predictors only; an outcome covariate with missing values needs ",
+             "\"listwise\" or \"mean\".", call. = FALSE)
+    }
     if (!class_reg)
       stop("`missing_predictors = \"fiml\"` covers the class-membership ",
            "regression (`predictors`) only so far. Use \"listwise\" or ",
@@ -2905,8 +2919,9 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
     if (!is.null(dif))
       stop("`missing_predictors = \"fiml\"` is not available with ",
            "`predictors_items` yet. Use \"listwise\".", call. = FALSE)
-    .fiml_check_predictors(Y, correction, as.integer(n_steps),
-                           list(...)$covariate_target)
+    .fiml_check_predictors(Yf, correction, as.integer(n_steps),
+                           list(...)$covariate_target %||%
+                             (if (nested_sm) structural$predictor$covariate_target))
   }
   n_fiml_1 <- if (fiml_y && n_steps == 1)
     sum(!stats::complete.cases(Y[, cov_cols, drop = FALSE])) else 0L
@@ -3776,9 +3791,10 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   one model in which the predictors explain class membership and the
 #'   classes explain the outcome, its standard errors the whole model's
 #'   observed information (\code{se = "robust"} or a survey design: the
-#'   sandwich). \code{target_class} works there too. Not yet available
-#'   that way with \code{group}, \code{missing_predictors = "fiml"} or
-#'   \code{predictors_items}. For a stepwise estimate, which keeps the
+#'   sandwich). \code{target_class} works there too, and so does
+#'   \code{missing_predictors = "fiml"} for the class predictors (an
+#'   outcome covariate must be complete). Not yet available that way with
+#'   \code{group} or \code{predictors_items}. For a stepwise estimate, which keeps the
 #'   classes the measurement model alone defines, fit the measurement model
 #'   and call \code{add_outcome(fit, outcome, predictors = )}.
 #' @param outcome_covariates Optional covariates that adjust the distal
@@ -5009,8 +5025,6 @@ fit_mixture <- function(indicators = NULL,
          "on it.", call. = FALSE)
   if (joint_onestep) {
     why <- c("`group`" = !is.null(group),
-             "`missing_predictors = \"fiml\"`" =
-               identical(missing_predictors, "fiml"),
              "`predictors_items`" = !is.null(predictors_items))
     if (any(why))
       stop("A one-step model with both `predictors` and `outcome` is not ",

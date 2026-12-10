@@ -137,9 +137,10 @@ With \code{predictors} as well, only \code{n_steps = 1} fits both here:
 one model in which the predictors explain class membership and the
 classes explain the outcome, its standard errors the whole model's
 observed information (\code{se = "robust"} or a survey design: the
-sandwich). \code{target_class} works there too. Not yet available
-that way with \code{group}, \code{missing_predictors = "fiml"} or
-\code{predictors_items}. For a stepwise estimate, which keeps the
+sandwich). \code{target_class} works there too, and so does
+\code{missing_predictors = "fiml"} for the class predictors (an
+outcome covariate must be complete). Not yet available that way with
+\code{group} or \code{predictors_items}. For a stepwise estimate, which keeps the
 classes the measurement model alone defines, fit the measurement model
 and call \code{add_outcome(fit, outcome, predictors = )}.}
 

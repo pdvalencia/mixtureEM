@@ -718,11 +718,22 @@
   V <- if (robust) v$robust else v$hessian
   if (is.null(V) || anyNA(V)) return(model_state)
   lens <- lengths(lapply(sm$models, .nested_block_pack))
-  method <- if (!robust) "Observed information (one step)"
-            else if (isTRUE(model_state$has_survey_design))
-              "Sandwich (one step, survey-linearized)" else "Sandwich (one step)"
+  # With missing predictors integrated out (R/fiml_predictors.R) the
+  # objective is the FIML one (.reported_vcov() reads it), and the effect
+  # sizes' class sizes average each case's expanded rows over its missing
+  # values, as the joint step 3 does.
+  fiml <- .fiml_onestep_fit(st)
+  rows <- if (fiml) {
+    pf <- .fiml_onestep_problem(st)
+    pf$rows(pf$par)
+  }
+  tag <- if (fiml) "; FIML over missing predictors" else ""
+  method <- paste0(if (!robust) "Observed information (one step"
+                   else if (isTRUE(model_state$has_survey_design))
+                     "Sandwich (one step, survey-linearized"
+                   else "Sandwich (one step", tag, ")")
   out <- .nested_write_vcov(model_state, sm, (V + t(V)) / 2, lens, Y,
-                            model_state$sample_weights, method)
+                            model_state$sample_weights, method, rows = rows)
   # Each outcome block says so too, where summary() reads an outcome's label.
   for (nm in names(out$sm$models))
     out$sm$models[[nm]]$parameters$V_method <- method

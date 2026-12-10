@@ -1052,9 +1052,67 @@
     cx
   }
 
-  alpha <- .bayes_alpha(sm, "latent")
+  # A class regression beside distal outcomes (a nested structural model,
+  # fit_mixture(predictors =, outcome =, n_steps = 1)): the predictors are
+  # the class regression's columns, and every class is weighted by the
+  # case's outcome densities as well (`Fo`, as .fiml_nested_step3() does;
+  # an outcome's own covariates are complete). The outcome parameters join
+  # the vector between the measurement block and the structural one, on
+  # their natural scale (`isv` marks the variances), with each block's prior
+  # (.qn_sm_prior()). Without them `no` is 0 and nothing below changes.
+  nested <- inherits(sm, "nested")
+  Z <- Y; jc <- NULL; jo <- integer(0); mods <- list(); Yo <- list()
+  lo <- integer(0); eo <- integer(0); isv <- logical(0)
+  set_o <- function(v) mods
+  logf  <- function(v) NULL
+  prior_o <- function(v) 0
+  if (nested) {
+    cl <- .fiml_nested_cols(sm)
+    jc <- cl$jc
+    jo <- setdiff(seq_along(sm$models), jc)
+    tm <- .covariate_terms(Y)
+    Z  <- Y[, cl$predictor, drop = FALSE]
+    attr(Z, "covariate_terms")  <- tm[cl$predictor]
+    attr(Z, "covariate_levels") <- attr(Y, "covariate_levels")
+    Yo   <- lapply(jo, function(j) Y[, cl$blocks[[j]], drop = FALSE])
+    mods <- sm$models[jo]
+    lo  <- lengths(lapply(mods, .nested_block_pack))
+    eo  <- cumsum(lo)
+    isv <- unlist(lapply(mods, .fiml_outcome_scale), use.names = FALSE)
+    set_o <- function(v) {
+      ms <- mods
+      for (j in seq_along(ms))
+        ms[[j]] <- .nested_block_unpack(ms[[j]], v[(eo[j] - lo[j] + 1L):eo[j]])
+      ms
+    }
+    logf <- function(v) {
+      ms <- set_o(v)
+      Reduce(`+`, lapply(seq_along(ms), function(j)
+        log_likelihood(ms[[j]], Yo[[j]])))
+    }
+    pri <- lapply(seq_along(mods), function(j)
+      .qn_sm_prior(mods[[j]], Yo[[j]], w))
+    prior_o <- function(v) {
+      ms <- set_o(v)
+      sum(vapply(seq_along(ms), function(j) pri[[j]](ms[[j]]), numeric(1)))
+    }
+  }
+  no  <- sum(lo)
+  io  <- na + seq_len(no)
+  v0  <- unlist(lapply(mods, .nested_block_pack), use.names = FALSE)
+  prior_o_on <- no > 0L && prior_o(v0) != 0
+  with_fo <- function(cx, v) {
+    if (!no) return(cx)
+    lf <- logf(v)
+    sh <- lf[, 1L]
+    for (k in seq_len(K)[-1L]) sh <- pmax(sh, lf[, k])
+    cx$Fo <- exp(lf - sh); cx$fshift <- sh
+    cx
+  }
+
+  alpha <- .bayes_alpha(if (nested) sm$models[[jc]] else sm, "latent")
   a0  <- par0[im]
-  ctx <- .fiml_context(Y, NULL, NULL, w, alpha,
+  ctx <- .fiml_context(Z, NULL, NULL, w, alpha,
                        loglik = llu(a0)[iu, , drop = FALSE])
   hs  <- function(a) 1e-5 * pmax(1, abs(a))
 
@@ -1077,10 +1135,16 @@
   # first) and what the fit writes back.
   evaluate <- function(th, full = TRUE) {
     a  <- th[seq_len(na)]
-    s  <- th[-seq_len(na)]
+    v  <- th[io]
+    s  <- th[-c(seq_len(na), io)]
+    if (no && any(v[isv] <= 0)) {
+      if (!full) return(-Inf)
+      stop("a variance is not positive", call. = FALSE)
+    }
     mm <- mm_at(a)
-    cx <- with_lik(ctx, log_likelihood(mm, Xu)[iu, , drop = FALSE])
-    if (!full) return(.fiml_eval(s, cx, "value") + pri_at(a))
+    cx <- with_fo(with_lik(ctx, log_likelihood(mm, Xu)[iu, , drop = FALSE]), v)
+    po <- if (prior_o_on) prior_o(v) else 0
+    if (!full) return(.fiml_eval(s, cx, "value") + pri_at(a) + po)
     r  <- .fiml_eval(s, cx, "all")
     h  <- hs(a)
     Sm <- if (an_scores) .qn_mm_scores(mm, X, r$post) else {
@@ -1099,9 +1163,28 @@
         am <- a; am[j] <- am[j] - h[j]
         (pri_at(ap) - pri_at(am)) / (2 * h[j])
       }, numeric(1))
-    list(value = r$value + pri_at(a),
-         gradient = c(colSums(w * Sm) + gp, r$gradient),
-         scores = cbind(Sm, r$scores), gp = gp, post = r$post,
+    # The outcome block: by Fisher's identity each case's posterior-weighted
+    # derivative of its outcome log-densities, by central differences of
+    # those densities alone (they do not involve the predictors).
+    So <- NULL; gpo <- numeric(0)
+    if (no) {
+      hv <- 1e-5 * pmax(1, abs(v))
+      So <- vapply(seq_len(no), function(j) {
+        ap <- v; ap[j] <- ap[j] + hv[j]
+        am <- v; am[j] <- am[j] - hv[j]
+        rowSums(r$post * (logf(ap) - logf(am))) / (2 * hv[j])
+      }, numeric(n))
+      dim(So) <- c(n, no)
+      gpo <- if (!prior_o_on) numeric(no) else vapply(seq_len(no), function(j) {
+        ap <- v; ap[j] <- ap[j] + hv[j]
+        am <- v; am[j] <- am[j] - hv[j]
+        (prior_o(ap) - prior_o(am)) / (2 * hv[j])
+      }, numeric(1))
+    }
+    list(value = r$value + pri_at(a) + po,
+         gradient = c(colSums(w * Sm) + gp,
+                      if (no) colSums(w * So) + gpo, r$gradient),
+         scores = cbind(Sm, So, r$scores), gp = gp, post = r$post,
          ll_case = r$ll_case)
   }
 
@@ -1118,7 +1201,10 @@
        par0 = par0, kind = kind, Xu = Xu, iu = iu, mm_at = mm_at, llu = llu,
        prior_on = prior_on, pri_at = pri_at, with_lik = with_lik,
        alpha = alpha, ctx = ctx, evaluate = evaluate, nw = nw, fn = fn,
-       gr = gr, grad = grad, hess = hess)
+       gr = gr, grad = grad, hess = hess,
+       nested = nested, jc = jc, jo = jo, no = no, io = io, isv = isv,
+       set_o = set_o, logf = logf, prior_o = prior_o,
+       prior_o_on = prior_o_on, with_fo = with_fo, v0 = v0, Z = Z)
 }
 
 .fiml_onestep <- function(model_state, X, Y, se, starts = NULL,
@@ -1133,12 +1219,20 @@
   pri_at <- jt$pri_at; with_lik <- jt$with_lik; alpha <- jt$alpha
   ctx <- jt$ctx; evaluate <- jt$evaluate; nw <- jt$nw; fn <- jt$fn
   gr <- jt$gr; grad <- jt$grad; hess <- jt$hess
+  # Beside distal outcomes (a nested structural model): their parameters sit
+  # at `io`, between the measurement block and the structural one. `no` is 0
+  # for a lone class regression.
+  nested <- jt$nested; jc <- jt$jc; jo <- jt$jo; no <- jt$no; io <- jt$io
+  isv <- jt$isv; set_o <- jt$set_o; prior_o <- jt$prior_o
+  prior_o_on <- jt$prior_o_on; with_fo <- jt$with_fo; Z <- jt$Z
   rm(jt)
+  ia <- seq_len(na)
 
   # Each start: its measurement model packed, and the structural block
-  # maximised with it held there (the two-step FIML estimate at that
-  # measurement model). The starts are ranked on that value and the leading
-  # `n_finish` are taken to the joint maximum; the best of those is the fit.
+  # maximised with it (and its outcome blocks) held there (the two-step FIML
+  # estimate at that measurement model). The starts are ranked on that value
+  # and the leading `n_finish` are taken to the joint maximum; the best of
+  # those is the fit.
   if (is.null(starts)) starts <- list(list(mm = model_state$mm, sm = sm))
   Yc <- complete_covariates(as.matrix(Y))
   first_pass <- lapply(starts, function(cd) tryCatch({
@@ -1146,10 +1240,16 @@
     lay <- .qn_mixture_layout(sc, Yc)
     a   <- lay$par[lay$idx$mm]
     if (length(a) != na) stop("packing")
-    b0  <- cd$sm$parameters$beta
+    v   <- if (nested) unlist(lapply(cd$sm$models[jo], .nested_block_pack),
+                              use.names = FALSE) else numeric(0)
+    if (length(v) != no) stop("packing")
+    b0  <- if (nested) cd$sm$models[[jc]]$parameters$beta
+           else cd$sm$parameters$beta
     b0  <- sweep(b0, 2, b0[K, ], "-")
-    f0  <- .fiml_maximise(with_lik(ctx, llu(a)[iu, , drop = FALSE]), b0)
-    list(th = c(a, f0$theta), value = f0$value + pri_at(a))
+    f0  <- .fiml_maximise(with_fo(with_lik(ctx, llu(a)[iu, , drop = FALSE]), v),
+                          b0)
+    list(th = c(a, v, f0$theta),
+         value = f0$value + pri_at(a) + if (prior_o_on) prior_o(v) else 0)
   }, error = function(e) NULL))
   first_pass <- Filter(Negate(is.null), first_pass)
   if (!length(first_pass))
@@ -1161,10 +1261,22 @@
   # by Newton steps, which need the Hessian (2p gradients). Near the maximum
   # the Hessian barely moves, so one is reused for the steps and it is taken
   # again only at the end, for the variance, if the point moved.
+  # An outcome's variances climb on the log scale, where every step is
+  # admissible (the identity when there are none).
+  iv <- io[isv]
+  to_u   <- function(t) { t[iv] <- log(t[iv]); t }
+  from_u <- function(u) { u[iv] <- exp(u[iv]); u }
+  fn_u <- function(u) fn(from_u(u))
+  gr_u <- function(u) {
+    t <- from_u(u)
+    g <- gr(t)
+    g[iv] <- g[iv] * t[iv]
+    g
+  }
   climbed <- lapply(first_pass[top], function(fp) {
-    o <- stats::optim(fp$th, fn, gr, method = "BFGS",
+    o <- stats::optim(to_u(fp$th), fn_u, gr_u, method = "BFGS",
                       control = list(maxit = 1000L, reltol = 1e-12))
-    list(theta = o$par, value = -o$value * nw,
+    list(theta = from_u(o$par), value = -o$value * nw,
          bfgs_ok = isTRUE(o$convergence == 0))
   })
   vf  <- vapply(climbed, `[[`, numeric(1), "value")
@@ -1193,12 +1305,13 @@
   vf[which.max(vf)] <- cur
   th  <- fin$theta
   r   <- evaluate(th)
-  a   <- th[seq_len(na)]
-  s   <- th[-seq_len(na)]
+  a   <- th[ia]
+  v   <- th[io]
+  s   <- th[-c(ia, io)]
   q   <- .fiml_unpack(s, ctx)
   D   <- ctx$p + 1L
   nb  <- (K - 1L) * D
-  ib  <- na + seq_len(nb)
+  ib  <- na + no + seq_len(nb)
   converged <- isTRUE(o$convergence == 0) &&
     max(abs(r$gradient)) < 1e-4 * max(1, nw / 1000)
 
@@ -1227,6 +1340,10 @@
         for (j in which(kind == "scale")) Im[j, j] <- Im[j, j] - 2 * r$gp[j]
         Ip[seq_len(na), seq_len(na)] <- Im
       }
+      if (prior_o_on) {
+        Ho <- .step1_fd_hessian(prior_o, v, step = 1e-4)
+        Ip[io, io] <- -(Ho + t(Ho)) / 2
+      }
       if (alpha > 0 && nrow(ctx$U))
         Ip[ib, ib] <- -.covariate_prior_derivs(q$beta, ctx$U, alpha,
                                                NULL)$hessian
@@ -1236,16 +1353,29 @@
       else "Sandwich (one step; FIML over missing predictors)"
     }
     V <- (V + t(V)) / 2
-    Vb <- matrix(0, K * D, K * D)
-    Vb[seq_len(nb), seq_len(nb)] <- V[ib, ib, drop = FALSE]
-    sm$parameters$V_robust <- Vb
-    sm$parameters$V_method <- method
+    # Beside an outcome the blocks' covariance is taken after the class
+    # sort, in the reported order (.attach_onestep_nested_vcov(), which reads
+    # this objective through .fiml_onestep_problem()); the predictor model's
+    # own block below does not depend on the class order.
+    if (!nested) {
+      Vb <- matrix(0, K * D, K * D)
+      Vb[seq_len(nb), seq_len(nb)] <- V[ib, ib, drop = FALSE]
+      sm$parameters$V_robust <- Vb
+      sm$parameters$V_method <- method
+    }
   }
 
-  sm$parameters$beta <- q$beta
-  sm$parameters$predictor_model <- .fiml_predictor_block(
-    s, ctx, if (!is.null(V)) V[-seq_len(na), -seq_len(na), drop = FALSE],
-    Y, nb, converged)
+  pm <- .fiml_predictor_block(
+    s, ctx, if (!is.null(V)) V[-c(ia, io), -c(ia, io), drop = FALSE],
+    Z, nb, converged)
+  if (nested) {
+    sm$models[[jc]]$parameters$beta <- q$beta
+    sm$models[[jc]]$parameters$predictor_model <- pm
+    sm$models[jo] <- set_o(v)
+  } else {
+    sm$parameters$beta <- q$beta
+    sm$parameters$predictor_model <- pm
+  }
   model_state$mm  <- mm_at(a)
   model_state$sm  <- sm
   post <- r$post / rowSums(r$post)
@@ -1309,9 +1439,17 @@
 # would give the ordinary one-step code (which completes them).
 .fiml_onestep_fit <- function(fit) {
   identical(fit$missing_predictors, "fiml") &&
-    identical(as.integer(fit$n_steps), 1L) && inherits(fit$sm, "covariate") &&
-    !is.null(fit$Y) && anyNA(fit$Y) &&
-    !is.null(fit$sm$parameters$predictor_model)
+    identical(as.integer(fit$n_steps), 1L) && !is.null(fit$Y) &&
+    anyNA(fit$Y) && !is.null(.fiml_cov_block(fit$sm)$parameters$predictor_model)
+}
+
+# The class regression of `sm`: itself, or a nested model's covariate block
+# (a class regression beside distal outcomes). NULL for anything else.
+.fiml_cov_block <- function(sm) {
+  if (inherits(sm, "covariate")) return(sm)
+  if (!inherits(sm, "nested")) return(NULL)
+  jc <- which(vapply(sm$models, inherits, logical(1), "covariate"))
+  if (length(jc) == 1L) sm$models[[jc]] else NULL
 }
 
 # A fitted one-step FIML model's objective in the shape .reported_vcov()
@@ -1324,29 +1462,52 @@
   jp <- .fiml_joint(fit, X, fit$Y)
   K  <- jp$K
   na <- jp$na
-  beta <- fit$sm$parameters$beta
+  ia <- seq_len(na)
+  io <- jp$io
+  cb <- .fiml_cov_block(fit$sm)
+  beta <- cb$parameters$beta
   beta <- sweep(beta, 2, beta[K, ], "-")
   D  <- ncol(beta)
-  pm <- fit$sm$parameters$predictor_model
+  pm <- cb$parameters$predictor_model
   gam <- if (!is.null(pm$categorical))
     rbind(0, unname(pm$categorical$coefficients))
   s  <- .fiml_pack(unname(beta), unname(pm$mean), unname(pm$covariance), gam)
   U  <- jp$ctx$U
   beta_prior <- function(b) if (jp$alpha > 0 && nrow(U))
     (jp$alpha / (K * nrow(U))) * sum(log(softmax_rows(U %*% t(b)))) else 0
+  # Beside distal outcomes the vector is (measurement, outcomes, structural)
+  # and the state's nested model takes the outcome blocks and the class
+  # regression back (.fiml_joint()).
   unpack <- function(x) {
     st <- fit
-    st$mm <- jp$mm_at(x[seq_len(na)])
-    st$sm$parameters$beta <- .fiml_unpack(x[-seq_len(na)], jp$ctx)$beta
+    st$mm <- jp$mm_at(x[ia])
+    b  <- .fiml_unpack(x[-c(ia, io)], jp$ctx)$beta
+    if (jp$nested) {
+      st$sm$models[[jp$jc]]$parameters$beta <- b
+      st$sm$models[jp$jo] <- jp$set_o(x[io])
+    } else st$sm$parameters$beta <- b
     st
   }
-  list(fiml = TRUE, par = c(jp$par0[jp$im], s),
-       kind = c(jp$kind, rep("free", length(s))), w = jp$w,
-       lay = list(idx = list(mm = seq_len(na), sm = na + seq_len((K - 1L) * D)),
+  list(fiml = TRUE, par = c(jp$par0[jp$im], jp$v0, s),
+       kind = c(jp$kind, rep("free", jp$no + length(s))), w = jp$w,
+       lay = list(idx = list(mm = ia, sm = na + jp$no + seq_len((K - 1L) * D)),
                   has_sm = TRUE),
        unpack = unpack,
        scores = function(x) jp$evaluate(x)$scores,
-       prior = function(x) jp$pri_at(x[seq_len(na)]) +
-         beta_prior(.fiml_unpack(x[-seq_len(na)], jp$ctx)$beta),
-       prior_sm = NULL)
+       prior = function(x) jp$pri_at(x[ia]) +
+         (if (jp$prior_o_on) jp$prior_o(x[io]) else 0) +
+         beta_prior(.fiml_unpack(x[-c(ia, io)], jp$ctx)$beta),
+       prior_sm = NULL,
+       # The expanded rows' class probabilities at `x`, each weighted by its
+       # share of its case's posterior (the effect sizes' P(k | z_i) averaged
+       # over a case's missing values: .nested_effect_size_inputs()).
+       rows = function(x) {
+         cx <- jp$with_fo(jp$with_lik(jp$ctx,
+                 log_likelihood(jp$mm_at(x[ia]), jp$Xu)[jp$iu, , drop = FALSE]),
+                 x[io])
+         rw  <- .fiml_eval(x[-c(ia, io)], cx, "posterior")$rows
+         tot <- as.vector(rowsum(rw$weight, rw$case, reorder = TRUE))
+         rw$w <- jp$w[rw$case] * rw$weight / tot[rw$case]
+         rw
+       })
 }

@@ -22,7 +22,13 @@
 * Without `n_steps = 1` the combination still stops, now with a message
   naming both routes: one step here, or the stepwise
   `add_outcome(fit, outcome, predictors = )`. Not yet available in one step
-  with `group`, `missing_predictors = "fiml"` or `predictors_items`.
+  with `group` or `predictors_items`.
+* `missing_predictors = "fiml"` works beside the outcome: a case with a
+  missing class predictor stays in, its class membership averaged over the
+  values that predictor could take, with the outcome's evidence about the
+  case's class weighed in as well. The predictors' own model is reported
+  and counted in the parameters, and the effect sizes average over the same
+  values. A covariate of the outcome itself must still be complete.
 * `target_class` works beside the outcome as it does alone: the predictors
   move one class's odds against all the others, every other class's slopes
   are held at zero against a non-target reference, those slopes carry no

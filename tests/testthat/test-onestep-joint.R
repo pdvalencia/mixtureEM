@@ -111,11 +111,67 @@ test_that("the cases the door refuses say why", {
                "n_steps = 1")
   expect_error(.oj_fit(s, outcome = s$d$y, group = rep(1:2, length.out = 500)),
                "`group`")
-  zz <- s$d["z"]; zz$z[1:5] <- NA
+  vv <- s$d["v"]; vv$v[1:5] <- NA
   expect_error(suppressMessages(fit_mixture(
-    s$X, n_classes = 2, measurement = "binary", predictors = zz, outcome = s$d$y,
-    n_steps = 1, missing_predictors = "fiml", n_init = 2, n_cores = 1)),
-    "fiml")
+    s$X, n_classes = 2, measurement = "binary", predictors = s$d["z"],
+    outcome = s$d$y, outcome_covariates = vv, n_steps = 1,
+    missing_predictors = "fiml", n_init = 2, n_cores = 1)),
+    "outcome covariate")
+})
+
+test_that("missing predictors beside an outcome are integrated out in one step", {
+  s <- .oj_sim(n = 300, seed = 5)
+  zz <- s$d["z"]; miss <- c(1:40, 101:120); zz$z[miss] <- NA
+  bc <- list(categorical = 0, latent = 0, variances = 0)
+  f <- suppressMessages(fit_mixture(
+    s$X, n_classes = 2, measurement = "binary", predictors = zz,
+    outcome = s$d$y, n_steps = 1, missing_predictors = "fiml",
+    bayes_constants = bc, se = "hessian", n_init = 3, random_state = 1,
+    n_cores = 1))
+  expect_identical(f$missing_predictors, "fiml")
+  expect_match(f$sm$parameters$V_method, "FIML over missing predictors")
+  m  <- f$sm$models
+  B  <- m$predictor$parameters$beta
+  pm <- m$predictor$parameters$predictor_model
+  mu <- unname(pm$mean); sz <- sqrt(unname(pm$covariance)[1, 1])
+  th <- f$mm$parameters$pis
+  fx <- sapply(1:2, function(k)
+    apply(s$X, 1, function(r) prod(ifelse(r == 1, th[k, ], 1 - th[k, ]))))
+  my <- m$distal$parameters$means[, 1]; vy <- m$distal$parameters$covariances[1, 1]
+  fy <- sapply(1:2, function(k)
+    ifelse(is.na(s$d$y), 1, dnorm(s$d$y, my[k], sqrt(vy))))
+  g  <- fx * fy
+  pk <- function(z) {
+    e <- cbind(1, z) %*% t(B); e <- exp(e - apply(e, 1, max)); e / rowSums(e)
+  }
+  # The integrated log-likelihood written out: a case with z observed
+  # contributes its normal density times the mixture; one missing z, that
+  # integrated over z's normal (stats::integrate, independent of the
+  # package's quadrature).
+  ll <- vapply(seq_len(nrow(s$X)), function(i) {
+    if (!is.na(zz$z[i]))
+      return(dnorm(zz$z[i], mu, sz, log = TRUE) + log(sum(pk(zz$z[i]) * g[i, ])))
+    log(stats::integrate(function(z) dnorm(z, mu, sz) *
+      as.vector(pk(z) %*% g[i, ]), mu - 12 * sz, mu + 12 * sz,
+      rel.tol = 1e-12)$value)
+  }, numeric(1))
+  expect_equal(f$metrics$ll, sum(ll), tolerance = 1e-7)
+  # A stationary point of that objective (no priors here), and every
+  # reported standard error finite.
+  pr <- .fiml_onestep_problem(f)
+  expect_lt(max(abs(colSums(pr$scores(pr$par)))), 1e-3)
+  expect_true(all(is.finite(diag(vcov(f)))))
+  expect_true(all(is.finite(m$distal$parameters$ses)))
+  expect_true(all(is.finite(m$distal$parameters$pk_step3)))
+  # The predictor model is counted with the rest.
+  expect_equal(f$metrics$n_params, 6L * 2L + 2L + 2L + 1L + 2L)
+  # The defaults (priors on, default standard errors) run the same route.
+  d <- suppressMessages(fit_mixture(
+    s$X, n_classes = 2, measurement = "binary", predictors = zz,
+    outcome = s$d$y, n_steps = 1, missing_predictors = "fiml", n_init = 3,
+    random_state = 1, n_cores = 1))
+  expect_true(all(is.finite(diag(vcov(d)))))
+  expect_no_error(capture.output(summary(d), outcome_contrasts(d)))
 })
 
 test_that("print() reports the outcome's gaps, not an empty items line", {

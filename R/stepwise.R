@@ -371,7 +371,7 @@
   if (identical(as.integer(model_state$n_steps), 1L) &&
       identical(model_state$missing_predictors, "fiml"))
     n_params <- n_params +
-      (model_state$sm$parameters$predictor_model$n_parameters %||% 0L)
+      (.fiml_cov_block(model_state$sm)$parameters$predictor_model$n_parameters %||% 0L)
   ll       <- sum(model_state$sample_weights * model_state$lower_bound)
   resp     <- exp(model_state$log_resp)
   abs_ent  <- sum(model_state$sample_weights * (-resp * log(resp + 1e-15)))
