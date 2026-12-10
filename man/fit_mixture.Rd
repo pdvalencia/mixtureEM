@@ -137,8 +137,8 @@ With \code{predictors} as well, only \code{n_steps = 1} fits both here:
 one model in which the predictors explain class membership and the
 classes explain the outcome, its standard errors the whole model's
 observed information (\code{se = "robust"} or a survey design: the
-sandwich). Not yet available that way with \code{group},
-\code{missing_predictors = "fiml"}, \code{target_class} or
+sandwich). \code{target_class} works there too. Not yet available
+that way with \code{group}, \code{missing_predictors = "fiml"} or
 \code{predictors_items}. For a stepwise estimate, which keeps the
 classes the measurement model alone defines, fit the measurement model
 and call \code{add_outcome(fit, outcome, predictors = )}.}
@@ -367,7 +367,8 @@ random restarts decide which class takes the free slope, and
 \code{summary()} says which one did. Here it is a one-step fit
 (\code{n_steps = 1}, the default here; for the three-step, pass
 \code{target_class} to \code{\link{add_covariates}()}), and not with \code{group},
-\code{predictors_items} or \code{constraints}. With two classes it
+\code{predictors_items} or \code{constraints}. Beside an
+\code{outcome} (one step) the class regression is the same. With two classes it
 changes nothing, since "class \emph{k} vs the rest" is then the ordinary
 logit.}
 

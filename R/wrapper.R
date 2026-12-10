@@ -3776,8 +3776,8 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   one model in which the predictors explain class membership and the
 #'   classes explain the outcome, its standard errors the whole model's
 #'   observed information (\code{se = "robust"} or a survey design: the
-#'   sandwich). Not yet available that way with \code{group},
-#'   \code{missing_predictors = "fiml"}, \code{target_class} or
+#'   sandwich). \code{target_class} works there too. Not yet available
+#'   that way with \code{group}, \code{missing_predictors = "fiml"} or
 #'   \code{predictors_items}. For a stepwise estimate, which keeps the
 #'   classes the measurement model alone defines, fit the measurement model
 #'   and call \code{add_outcome(fit, outcome, predictors = )}.
@@ -4010,7 +4010,8 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   \code{summary()} says which one did. Here it is a one-step fit
 #'   (\code{n_steps = 1}, the default here; for the three-step, pass
 #'   \code{target_class} to \code{\link{add_covariates}()}), and not with \code{group},
-#'   \code{predictors_items} or \code{constraints}. With two classes it
+#'   \code{predictors_items} or \code{constraints}. Beside an
+#'   \code{outcome} (one step) the class regression is the same. With two classes it
 #'   changes nothing, since "class \emph{k} vs the rest" is then the ordinary
 #'   logit.
 #' @param refine_from A fitted model of the same shape whose solution this fit
@@ -5010,7 +5011,6 @@ fit_mixture <- function(indicators = NULL,
     why <- c("`group`" = !is.null(group),
              "`missing_predictors = \"fiml\"`" =
                identical(missing_predictors, "fiml"),
-             "`target_class`" = !is.null(target_class),
              "`predictors_items`" = !is.null(predictors_items))
     if (any(why))
       stop("A one-step model with both `predictors` and `outcome` is not ",
@@ -5576,8 +5576,13 @@ fit_mixture <- function(indicators = NULL,
                               start_from, n_init_set)
     n_steps <- 1L; steps_set <- TRUE
     if (!is.null(tc)) {
-      group_extra_args <- utils::modifyList(group_extra_args,
-                                            list(covariate_target = tc))
+      # Beside an outcome the class regression is the nested model's
+      # `predictor` block, which builds itself from its own entry.
+      if (is.list(structural_engine))
+        structural_engine$predictor$covariate_target <- tc
+      else
+        group_extra_args <- utils::modifyList(group_extra_args,
+                                              list(covariate_target = tc))
       if (!is.null(start_from)) {
         group_warm_start <- .mixture_refine_warm_start(start_from)
         n_init <- 0L

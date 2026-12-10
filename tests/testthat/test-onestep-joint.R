@@ -129,3 +129,56 @@ test_that("print() reports the outcome's gaps, not an empty items line", {
   expect_identical(f1$missing_data$structural_handled_by, "FIML outcome")
   expect_false(any(grepl("NA$", capture.output(print(f1)))))
 })
+
+test_that("target_class beside an outcome holds the other slopes and stands at its maximum", {
+  set.seed(20261210)
+  n <- 600; x <- rnorm(n)
+  P <- rbind(c(.85, .8, .8, .2, .2), c(.2, .25, .8, .8, .75),
+             c(.15, .1, .15, .2, .15))
+  eta <- cbind(-.3 + x, 0, 0); pr <- exp(eta) / rowSums(exp(eta))
+  z <- apply(pr, 1, function(p) sample.int(3, 1, prob = p))
+  u <- t(sapply(z, function(k) rbinom(5, 1, P[k, ])))
+  y <- c(0, 1.2, 2.4)[z] + rnorm(n); y[sample(n, 40)] <- NA
+  fit <- function(...) suppressMessages(fit_mixture(
+    u, n_classes = 3, measurement = "binary", predictors = data.frame(x = x),
+    outcome = y, n_steps = 1, n_init = 4, random_state = 1, n_cores = 1, ...))
+  f  <- fit(target_class = 1L)
+  g  <- fit(bayes_constants = list(categorical = 0, latent = 0, variances = 0),
+            target_class = 1L)
+  fr <- fit(bayes_constants = list(categorical = 0, latent = 0, variances = 0))
+  m  <- g$sm$models
+  t  <- m$predictor$target
+  B  <- m$predictor$parameters$beta
+  expect_false(is.null(t))
+  # The non-target classes share one slope (zero against each other).
+  expect_equal(diff(B[-t, "x"]), 0)
+  expect_equal(g$metrics$n_params, fr$metrics$n_params - 1L)
+  expect_gte(fr$metrics$ll, g$metrics$ll - 1e-6)
+  # The log-likelihood written out from the fitted parameters.
+  pk <- exp(cbind(1, x) %*% t(B)); pk <- pk / rowSums(pk)
+  th <- g$mm$parameters$pis
+  fx <- sapply(1:3, function(k)
+    apply(u, 1, function(r) prod(ifelse(r == 1, th[k, ], 1 - th[k, ]))))
+  mu <- m$distal$parameters$means[, 1]; vy <- m$distal$parameters$covariances[1, 1]
+  fy <- sapply(1:3, function(k) ifelse(is.na(y), 1, dnorm(y, mu[k], sqrt(vy))))
+  expect_equal(g$metrics$ll, sum(log(rowSums(pk * fx * fy))), tolerance = 1e-8)
+  # Under the default priors: a stationary point of the penalised objective
+  # over the free coordinates, and the fixed slopes carry no variance.
+  st <- f; st$frozen <- NULL
+  pr <- .qn_mixture_problem(st, f$data, f$Y)
+  h  <- 1e-5
+  gr <- vapply(seq_along(pr$par), function(j) {
+    a <- pr$par; a[j] <- a[j] + h; b <- pr$par; b[j] <- b[j] - h
+    (pr$value(a) - pr$value(b)) / (2 * h)
+  }, numeric(1))
+  expect_lt(max(abs(gr)), 1e-3)
+  expect_equal(length(pr$par), f$metrics$n_params)
+  V  <- vcov(f)
+  tf <- f$sm$models$predictor$target
+  fixed <- grep(":x$", rownames(V), value = TRUE)
+  fixed <- fixed[fixed != sprintf("Class %d:x", tf)]
+  expect_true(all(V[fixed, ] == 0))
+  expect_true(all(is.finite(diag(V))))
+  out <- capture.output(summary(f))
+  expect_true(any(grepl(sprintf("Class %d vs the rest", tf), out)))
+})

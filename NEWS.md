@@ -22,8 +22,11 @@
 * Without `n_steps = 1` the combination still stops, now with a message
   naming both routes: one step here, or the stepwise
   `add_outcome(fit, outcome, predictors = )`. Not yet available in one step
-  with `group`, `missing_predictors = "fiml"`, `target_class` or
-  `predictors_items`.
+  with `group`, `missing_predictors = "fiml"` or `predictors_items`.
+* `target_class` works beside the outcome as it does alone: the predictors
+  move one class's odds against all the others, every other class's slopes
+  are held at zero against a non-target reference, those slopes carry no
+  variance, and `start_from` keeps the named class's number.
 
 ## Smaller changes
 

@@ -620,16 +620,21 @@
   eta <- Z %*% t(B)
   P  <- exp(eta - .row_max(eta)); P <- P / rowSums(P)
   pk <- colSums(w * P) / sw
-  free <- setdiff(seq_len(K), .covariate_anchor(B))
-  # Columns in .nested_block_pack()'s order: row-major over the free rows.
-  Jb <- matrix(0, K, length(free) * D)
-  for (r in seq_along(free)) {
-    jr <- free[r]
-    for (k in seq_len(K)) {
-      g <- w * P[, k] * ((k == jr) - P[, jr])
-      Jb[k, (r - 1L) * D + seq_len(D)] <- colSums(g * Z) / sw
-    }
+  # Columns in .nested_block_pack()'s order: the class-major K*D vector
+  # centred on the anchor, row-major over the free rows -- or, for a target
+  # class regression, centred on its reference class and cut to its free
+  # coefficients (`keep`, .covariate_layout(), R/covariate.R).
+  lay  <- .nested_cov_target(m)
+  anc  <- if (!is.null(lay)) lay$ref else .covariate_anchor(B)
+  free <- setdiff(seq_len(K), anc)
+  Jf <- matrix(0, K, K * D)
+  for (jr in free) for (k in seq_len(K)) {
+    g <- w * P[, k] * ((k == jr) - P[, jr])
+    Jf[k, (jr - 1L) * D + seq_len(D)] <- colSums(g * Z) / sw
   }
+  Jb <- Jf[, if (!is.null(lay)) lay$keep
+             else as.vector(t(outer((free - 1L) * D, seq_len(D), "+"))),
+           drop = FALSE]
   for (j in seq_along(sm$models)) {
     o <- sm$models[[j]]
     if (!inherits(o, "distal_continuous") ||
