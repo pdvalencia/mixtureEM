@@ -967,6 +967,10 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 .em_sm_prior <- function(model_state, Y) {
   zero <- function(sm) 0
   if (is.null(Y) || is.null(model_state$sm)) return(zero)
+  # The multiple-group two-step with an outcome (a nested model with the
+  # measurement held) ranks its starts on the unpenalised step-2 objective.
+  if (inherits(model_state$sm, "nested") && length(model_state$frozen))
+    return(zero)
   w  <- model_state$sample_weights
   wt <- if (!is.null(w) && any(w != 1)) w else NULL
   tryCatch(.qn_sm_prior(model_state$sm, Y, wt), error = function(e) zero)

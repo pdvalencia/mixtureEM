@@ -691,8 +691,19 @@
   sm
 }
 
+# A nested structural model's blocks read consecutive column slices of its
+# data (R/nested.R): the slice of each block, in model order.
+.nested_sm_cols <- function(sm) {
+  n   <- as.integer(sm$columns_per_model[names(sm$models)])
+  end <- cumsum(n)
+  Map(function(e, k) seq_len(k) + e - k, end, n)
+}
+
 .qn_pack_sm <- function(sm) {
   p <- sm$parameters
+  # A class regression beside an outcome (fit_mixture(predictors =, outcome =,
+  # n_steps = 1)): the blocks' packings one after another.
+  if (inherits(sm, "nested")) return(.qn_join(lapply(sm$models, .qn_pack_sm)))
   if (inherits(sm, "covariate")) {
     v <- .step1_pack_sm(sm)
     return(if (is.null(v)) NULL else .qn_part(v, "logit"))
@@ -732,6 +743,15 @@
 
 .qn_unpack_sm <- function(sm, par) {
   p <- sm$parameters
+  if (inherits(sm, "nested")) {
+    at <- 0L
+    for (nm in names(sm$models)) {
+      n <- .qn_len(.qn_pack_sm(sm$models[[nm]]))
+      sm$models[[nm]] <- .qn_unpack_sm(sm$models[[nm]], par[at + seq_len(n)])
+      at <- at + n
+    }
+    return(sm)
+  }
   if (inherits(sm, "covariate")) return(.step1_unpack_sm(sm, par))
   if (inherits(sm, "group_prevalence")) return(.qn_unpack_gp(sm, par))
   K <- sm$n_components
@@ -787,6 +807,15 @@
 # The other outcome models carry no prior.
 .qn_sm_prior <- function(sm, Y, w = NULL) {
   K <- sm$n_components
+  # A nested model: each block's own term on its own columns, summed. The
+  # class regression's carries the class-size prior, as it does alone.
+  if (inherits(sm, "nested")) {
+    cols <- .nested_sm_cols(sm)
+    fs <- Map(function(m, j) .qn_sm_prior(m, Y[, j, drop = FALSE], w),
+              sm$models, cols)
+    return(function(sm) sum(vapply(seq_along(fs), function(i)
+      fs[[i]](sm$models[[i]]), numeric(1))))
+  }
   if (inherits(sm, "covariate")) return(.qn_covariate_prior(sm, Y, w))
   if ((inherits(sm, "distal_continuous") && NCOL(Y) == 1L) ||
       inherits(sm, "distal_continuous_pooled")) {

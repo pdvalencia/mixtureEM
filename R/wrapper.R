@@ -2871,9 +2871,15 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   # step 1 and leaves it out of the structural model only (`struct_keep`,
   # read by the step-2 and step-3 estimators). A missing distal outcome is
   # not a missing covariate: its likelihood masks it.
-  class_reg   <- !is.null(structural) &&
-    structural %in% c("covariate", "predict_class")
-  cov_cols    <- if (is.character(structural))
+  # A nested structural model (a class regression beside an outcome) is
+  # a class regression too, and its covariate columns are walked block by
+  # block (.structural_covariate_cols()).
+  nested_sm   <- is.list(structural)
+  class_reg   <- !is.null(structural) && if (nested_sm)
+    any(vapply(structural, function(b)
+      isTRUE(b$model %in% c("covariate", "predict_class")), logical(1)))
+  else structural %in% c("covariate", "predict_class")
+  cov_cols    <- if (is.character(structural) || nested_sm)
     .structural_covariate_cols(structural, Y)
   struct_keep <- if (!is.null(cov_cols))
     do.call(.predictor_keep, c(
@@ -2888,6 +2894,10 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   fiml_y <- identical(missing_predictors, "fiml") && length(cov_cols) > 0L &&
     anyNA(Y[, cov_cols, drop = FALSE])
   if (fiml_y) {
+    if (nested_sm)
+      stop("`missing_predictors = \"fiml\"` is not available yet for a model ",
+           "with both a class regression and an outcome. Use \"listwise\" or ",
+           "\"mean\".", call. = FALSE)
     if (!class_reg)
       stop("`missing_predictors = \"fiml\"` covers the class-membership ",
            "regression (`predictors`) only so far. Use \"listwise\" or ",
@@ -2964,7 +2974,15 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   # handled by FIML inside the structural likelihood.
   y_any_missing <- !is.null(Y) && anyNA(Y)
   y_n_missing   <- if (!is.null(Y)) sum(is.na(Y)) else 0L
-  struct_handled <- if (listwise_cov && !class_reg) {
+  y_out_missing <- nested_sm && n_steps == 1 &&
+    any(.rows_missing_outcome(structural, Y))
+  struct_handled <- if (nested_sm) {
+    h <- c(if (listwise_cov) "listwise deletion on predictors" else if (
+             length(cov_cols) && anyNA(Y[, cov_cols, drop = FALSE]))
+             "endogenous-constrained-x predictors (Sterba, 2014)",
+           if (y_out_missing) "FIML outcome")
+    if (length(h)) paste(h, collapse = "; ") else NA_character_
+  } else if (listwise_cov && !class_reg) {
     if (y_any_missing) "listwise deletion on covariates; FIML outcome"
     else "listwise deletion on covariates"
   } else if (listwise_cov) {
@@ -3223,6 +3241,10 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   # Class sorting, display names, and combined-model metrics (see
   # .finalize_model_state in R/stepwise.R).
   model_state <- .finalize_model_state(model_state, X, Y, order_by_size)
+  # A class regression beside an outcome, in one step: the whole model's
+  # variance, taken in the sorted class order it is reported in.
+  if (n_steps == 1 && inherits(model_state$sm, "nested"))
+    model_state <- .attach_onestep_nested_vcov(model_state, X, Y, se)
   if (n_steps %in% c(2L, 3L) && !is.null(Y))
     model_state <- .attach_step3_counts(model_state, structural, Y,
                                         missing_predictors)
@@ -3725,7 +3747,10 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   probabilities are free to differ, gives a warning naming it.
 #' @param predictors Optional covariates that predict latent class membership.
 #'   Supplying this fits a class-membership regression (the "predict class"
-#'   structural model). Mutually exclusive with \code{outcome}. Besides a
+#'   structural model). Together with an \code{outcome}, it needs
+#'   \code{n_steps = 1}: the class regression and the outcome are then
+#'   estimated with the classes in one model, and their standard errors are
+#'   that whole model's (see \code{outcome}). Besides a
 #'   matrix, data frame, or bare vector, \code{predictors} can be a one-sided
 #'   formula (e.g. \code{~ grade * factor(year)}) evaluated against
 #'   \code{data}; a factor's dummies and an interaction's several columns are
@@ -3736,7 +3761,15 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #' @param data Data frame that a formula \code{predictors} is evaluated
 #'   against. Ignored unless \code{predictors} is a formula.
 #' @param outcome Optional distal outcome caused by the latent classes.
-#'   Mutually exclusive with \code{predictors}.
+#'   With \code{predictors} as well, only \code{n_steps = 1} fits both here:
+#'   one model in which the predictors explain class membership and the
+#'   classes explain the outcome, its standard errors the whole model's
+#'   observed information (\code{se = "robust"} or a survey design: the
+#'   sandwich). Not yet available that way with \code{group},
+#'   \code{missing_predictors = "fiml"}, \code{target_class} or
+#'   \code{predictors_items}. For a stepwise estimate, which keeps the
+#'   classes the measurement model alone defines, fit the measurement model
+#'   and call \code{add_outcome(fit, outcome, predictors = )}.
 #' @param outcome_covariates Optional covariates that adjust the distal
 #'   \code{outcome}.
 #' @param outcome_type One of \code{"auto"}, \code{"continuous"}, or
@@ -4953,11 +4986,27 @@ fit_mixture <- function(indicators = NULL,
     stop("`indicators` is required: the matrix of measurement items that ",
          "define the latent classes.", call. = FALSE)
 
-  if (!is.null(predictors) && !is.null(outcome))
-    stop("Specify either `predictors` (to model class membership) or ",
-         "`outcome` (a distal outcome), not both in one model. To estimate ",
-         "both together, fit the unconditional model and call ",
-         "add_outcome(fit, outcome, predictors = ) on it.", call. = FALSE)
+  # Class predictors and a distal outcome together: one model in one step
+  # (a nested class regression + outcome, R/nested.R), or stepwise through
+  # add_outcome(fit, outcome, predictors = ).
+  joint_onestep <- !is.null(predictors) && !is.null(outcome)
+  if (joint_onestep && !(steps_set && identical(as.integer(n_steps), 1L)))
+    stop("`predictors` and `outcome` together are estimated in one step: pass ",
+         "`n_steps = 1`. To estimate them stepwise instead, fit the ",
+         "unconditional model and call add_outcome(fit, outcome, predictors = ) ",
+         "on it.", call. = FALSE)
+  if (joint_onestep) {
+    why <- c("`group`" = !is.null(group),
+             "`missing_predictors = \"fiml\"`" =
+               identical(missing_predictors, "fiml"),
+             "`target_class`" = !is.null(target_class),
+             "`predictors_items`" = !is.null(predictors_items))
+    if (any(why))
+      stop("A one-step model with both `predictors` and `outcome` is not ",
+           "available yet with ", paste(names(why)[why], collapse = ", "),
+           ". Fit the measurement model and use add_outcome(fit, outcome, ",
+           "predictors = ) on it.", call. = FALSE)
+  }
   if (!is.null(outcome_covariates) && is.null(outcome))
     stop("`outcome_covariates` requires an `outcome`.", call. = FALSE)
   if (!is.null(group) && group_effects %in% c("both", "prevalence") &&
@@ -5406,6 +5455,18 @@ fit_mixture <- function(indicators = NULL,
     structural_engine <- "predict_class"
     Y_use             <- prepare_covariates(
       .as_named_covariates(predictors, predictors_expr, "predictor"))
+    if (joint_onestep) {
+      # The class regression and the outcome side by side, as the joint step
+      # 3 builds them (.joint_outcome_blocks(), R/add_structural.R).
+      spec <- .build_outcome_spec(outcome, outcome_covariates, outcome_type,
+                                  slopes, outcome_cov_expr)
+      .check_joint_outcome_engine(spec$engine)
+      spec <- .apply_outcome_variances(
+        spec, if (startsWith(spec$engine, "categorical")) "equal"
+              else outcome_variances)
+      structural_engine <- .joint_outcome_blocks(ncol(Y_use), list(spec))
+      Y_use <- .cbind_covariates(Y_use, spec$Y)
+    }
 
   } else if (!is.null(outcome)) {
     outcome_spec         <- .build_outcome_spec(outcome, outcome_covariates,
@@ -5681,7 +5742,9 @@ fit_mixture <- function(indicators = NULL,
   fit$random_state <- random_state
   if (!is.null(outcome)) {
     if (isTRUE(fit$n_steps == 1L)) {
-      d <- if (inherits(fit$sm, "nested")) fit$sm$models$distal else fit$sm
+      # A nested model (class regression beside the outcome) keeps the
+      # whole model's label at its top (.nested_write_vcov()).
+      d <- fit$sm
       if (is.null(d$parameters[["V_method"]]))
         .note_se_not_honoured(se, se_set, "onestep")
       else if (identical(se, "corrected"))
@@ -6865,6 +6928,7 @@ print.mixture_comparison <- function(x, columns = c("default", "all"), ...) {
 #' @export
 coef.mixture_model <- function(object, ref_class = 1, covariate_names = NULL,
                                exponentiate = TRUE, ...) {
+  object <- .class_regression_view(object)
   if (is.null(object$sm) || !inherits(object$sm, "covariate"))
     .stop_no_covariates("coef", object)
   K     <- object$n_components

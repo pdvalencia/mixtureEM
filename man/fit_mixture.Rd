@@ -117,7 +117,10 @@ probabilities are free to differ, gives a warning naming it.}
 
 \item{predictors}{Optional covariates that predict latent class membership.
 Supplying this fits a class-membership regression (the "predict class"
-structural model). Mutually exclusive with \code{outcome}. Besides a
+structural model). Together with an \code{outcome}, it needs
+\code{n_steps = 1}: the class regression and the outcome are then
+estimated with the classes in one model, and their standard errors are
+that whole model's (see \code{outcome}). Besides a
 matrix, data frame, or bare vector, \code{predictors} can be a one-sided
 formula (e.g. \code{~ grade * factor(year)}) evaluated against
 \code{data}; a factor's dummies and an interaction's several columns are
@@ -130,7 +133,15 @@ anyway).}
 against. Ignored unless \code{predictors} is a formula.}
 
 \item{outcome}{Optional distal outcome caused by the latent classes.
-Mutually exclusive with \code{predictors}.}
+With \code{predictors} as well, only \code{n_steps = 1} fits both here:
+one model in which the predictors explain class membership and the
+classes explain the outcome, its standard errors the whole model's
+observed information (\code{se = "robust"} or a survey design: the
+sandwich). Not yet available that way with \code{group},
+\code{missing_predictors = "fiml"}, \code{target_class} or
+\code{predictors_items}. For a stepwise estimate, which keeps the
+classes the measurement model alone defines, fit the measurement model
+and call \code{add_outcome(fit, outcome, predictors = )}.}
 
 \item{outcome_covariates}{Optional covariates that adjust the distal
 \code{outcome}.}

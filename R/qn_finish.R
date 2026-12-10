@@ -646,6 +646,11 @@
     parts$weights <- .qn_part(log(wts[-K] / wts[K]), "logit")
   }
   if (has_sm) {
+    # A nested structural model is finished in one step only; the
+    # multiple-group two-step with an outcome (measurement held, R/stepwise.R)
+    # keeps its EM end point.
+    if (inherits(model_state$sm, "nested") && length(model_state$frozen))
+      return(NULL)
     ps <- .qn_pack_sm(model_state$sm)
     if (is.null(ps)) return(NULL)
     parts$sm <- ps
@@ -887,6 +892,20 @@
     resp  <- exp(e$log_resp)
     st$sm <- if (is.null(wt)) m_step(st$sm, Y, resp) else
       m_step(st$sm, Y, resp, weights = wt)
+    e <- e_step(st, X, Yp)
+  } else if (lay$has_sm && inherits(st$sm, "nested")) {
+    # The class regression beside an outcome supplies the class probabilities,
+    # so only the outcome blocks get the rebuilding M-step; the regression's
+    # own would refit it at the posteriors and move it off the finished point.
+    resp <- exp(e$log_resp)
+    cols <- .nested_sm_cols(st$sm)
+    for (j in seq_along(st$sm$models)) {
+      m <- st$sm$models[[j]]
+      if (inherits(m, c("covariate", "group_prevalence"))) next
+      Yj <- Y[, cols[[j]], drop = FALSE]
+      st$sm$models[[j]] <- if (is.null(wt)) m_step(m, Yj, resp) else
+        m_step(m, Yj, resp, weights = wt)
+    }
     e <- e_step(st, X, Yp)
   }
   st$log_resp    <- e$log_resp

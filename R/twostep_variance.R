@@ -687,6 +687,48 @@
   model_state
 }
 
+# The one-step variance of a class regression beside an outcome (a nested
+# structural model, fit_mixture(predictors =, outcome =, n_steps = 1)): every
+# block is estimated jointly with the measurement model, so the covariance
+# of the blocks' parameters is read off the whole model's observed
+# information (sandwich under `se = "robust"` or a survey design), as for
+# either block alone. Reported in .nested_block_pack()'s layout (the class
+# regression against its anchor class, variances on their own scale) and
+# written by .nested_write_vcov() (R/step3_joint.R), so the class regression's
+# `V_robust`, the outcome's fields and `vcov_joint` sit where the joint
+# step 3's readers look. Run after sort_model_classes(), so the anchor and
+# class order are the reported ones. Where it cannot be computed each block
+# keeps its M-step's standard errors.
+.attach_onestep_nested_vcov <- function(model_state, X, Y, se = "corrected") {
+  sm <- model_state$sm
+  K  <- model_state$n_components
+  if (!inherits(sm, "nested") || K < 2L ||
+      !all(vapply(sm$models, .nested_packable, logical(1))))
+    return(model_state)
+  st <- model_state
+  st$data <- X; st$Y <- Y; st$n_steps <- 1L
+  pk <- function(s) unlist(lapply(s$models, .nested_block_pack),
+                           use.names = FALSE)
+  reported <- function(fit, s, logits) data.frame(estimate = pk(s$sm))
+  v <- tryCatch(suppressWarnings(
+         .reported_vcov(st, reported, "joint structural model",
+                        drop_walls = TRUE, prior = TRUE)),
+       error = function(e) NULL)
+  robust <- identical(se, "robust") || .fit_has_design(model_state)
+  V <- if (robust) v$robust else v$hessian
+  if (is.null(V) || anyNA(V)) return(model_state)
+  lens <- lengths(lapply(sm$models, .nested_block_pack))
+  method <- if (!robust) "Observed information (one step)"
+            else if (isTRUE(model_state$has_survey_design))
+              "Sandwich (one step, survey-linearized)" else "Sandwich (one step)"
+  out <- .nested_write_vcov(model_state, sm, (V + t(V)) / 2, lens, Y,
+                            model_state$sample_weights, method)
+  # Each outcome block says so too, where summary() reads an outcome's label.
+  for (nm in names(out$sm$models))
+    out$sm$models[[nm]]$parameters$V_method <- method
+  out
+}
+
 # ==============================================================================
 # The same variance for a latent transition model
 # ==============================================================================

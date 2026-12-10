@@ -1375,6 +1375,37 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   spec
 }
 
+# The outcome shapes that can sit beside a class regression in one nested
+# structural model: a categorical outcome with class-specific slopes (every
+# covariate's) is the class-as-mediator model when the treatment is also a
+# predictor, X -> class -> outcome, with X's direct effect differing by class.
+.check_joint_outcome_engine <- function(engine) {
+  if (!engine %in% c("continuous_outcome", "continuous_outcome_adjusted",
+                     "categorical_outcome", "categorical_outcome_adjusted",
+                     "categorical_outcome_moderated"))
+    stop("This outcome specification is not available alongside ",
+         "`predictors`.", call. = FALSE)
+  invisible(engine)
+}
+
+# The nested structural model of a class regression on `n_pred` columns and
+# one block per outcome spec (.build_outcome_spec()), named `predictor`,
+# `distal`, `distal2`, ...: the names every reader of a joint fit looks for.
+# Its data are the predictors, then each outcome's columns, in that order.
+# Shared by the joint step 3 (.add_joint_outcome()) and the one-step
+# fit_mixture(predictors =, outcome =).
+.joint_outcome_blocks <- function(n_pred, specs) {
+  blocks <- list(predictor = list(model = "predict_class", n_columns = n_pred))
+  nm     <- c("distal", if (length(specs) > 1L)
+    paste0("distal", seq_len(length(specs) - 1L) + 1L))
+  for (j in seq_along(specs))
+    blocks[[nm[j]]] <- list(model = specs[[j]]$engine,
+                            n_columns = ncol(specs[[j]]$Y),
+                            moderated = specs[[j]]$moderated,
+                            variances = specs[[j]]$variances)
+  blocks
+}
+
 # add_outcome() with `predictors`: the class-membership regression and every
 # distal outcome in one step-3 model. The outcomes are not independent pieces
 # here the way they are without predictors -- each one's likelihood carries
@@ -1437,14 +1468,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
       names(o) <- names(outs)[j]
     }
     s <- .build_outcome_spec(o, covariates, outcome_type, slopes, cov_expr)
-    # A categorical outcome with class-specific slopes (every covariate's) is
-    # the class-as-mediator model when the treatment is also a predictor:
-    # X -> class -> outcome, with X's direct effect differing by class.
-    if (!s$engine %in% c("continuous_outcome", "continuous_outcome_adjusted",
-                         "categorical_outcome", "categorical_outcome_adjusted",
-                         "categorical_outcome_moderated"))
-      stop("This outcome specification is not available alongside ",
-           "`predictors`.", call. = FALSE)
+    .check_joint_outcome_engine(s$engine)
     # A categorical outcome has no residual variance, so `variances` speaks
     # only to the continuous outcomes among several.
     if (startsWith(s$engine, "categorical") && length(outs) > 1L) {
@@ -1454,15 +1478,7 @@ add_outcome <- function(fit, outcome, covariates = NULL,
   })
 
   n_g    <- if (is.null(group_Z)) 0L else ncol(group_Z)
-  blocks <- list(predictor = list(model = "predict_class",
-                                  n_columns = n_z + n_g))
-  nm     <- c("distal", if (length(specs) > 1L)
-    paste0("distal", seq_len(length(specs) - 1L) + 1L))
-  for (j in seq_along(specs))
-    blocks[[nm[j]]] <- list(model = specs[[j]]$engine,
-                            n_columns = ncol(specs[[j]]$Y),
-                            moderated = specs[[j]]$moderated,
-                            variances = specs[[j]]$variances)
+  blocks <- .joint_outcome_blocks(n_z + n_g, specs)
   if (n_g) {
     # A multiple-group fit's group dummies (R/group_step3.R), already one row
     # per case kept, join the class predictors after the user's own; each

@@ -239,6 +239,12 @@ test_that("structural-model scores equal central differences", {
   one(.sc_fm(X, measurement = "binary", outcome = yc, outcome_covariates = z,
              slopes = "class_specific", n_steps = 1),
       "distal categorical, class-specific slopes")
+  # A class regression beside an outcome: the nested model's blocks.
+  one(.sc_fm(X, measurement = "binary", predictors = zf, outcome = y,
+             n_steps = 1), "predictors beside a continuous outcome")
+  one(.sc_fm(X, measurement = "binary", predictors = z, outcome = yc,
+             outcome_covariates = zf, n_steps = 1),
+      "predictors beside a categorical outcome with covariates")
 })
 
 test_that("a frozen measurement block is left out", {

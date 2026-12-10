@@ -707,6 +707,14 @@
   p <- sm$parameters
   K <- sm$n_components
   n <- nrow(R)
+  # A nested model's log-density is the sum of its blocks', each on its own
+  # columns, so its scores are theirs side by side.
+  if (inherits(sm, "nested")) {
+    S <- Map(function(m, j) .qn_sm_scores(m, Y[, j, drop = FALSE], R),
+             sm$models, .nested_sm_cols(sm))
+    if (any(vapply(S, is.null, logical(1)))) return(NULL)
+    return(do.call(cbind, S))
+  }
   if (inherits(sm, "covariate")) {
     Z  <- complete_covariates(as.matrix(Y))
     Zm <- if (isTRUE(sm$intercept)) cbind(1, Z) else Z
@@ -1254,6 +1262,12 @@
   zeros <- function(sm) {
     n <- length(.qn_pack_sm(sm)$par)
     list(g = numeric(n), h = numeric(n))
+  }
+  if (inherits(sm, "nested")) {
+    fs <- Map(function(m, j) .qn_sm_prior_builder(m, Y[, j, drop = FALSE], w),
+              sm$models, .nested_sm_cols(sm))
+    return(function(sm) .qn_gh_join(lapply(seq_along(fs), function(i)
+      fs[[i]](sm$models[[i]]))))
   }
   if (inherits(sm, "covariate")) {
     a <- .bayes_alpha(sm, "latent")

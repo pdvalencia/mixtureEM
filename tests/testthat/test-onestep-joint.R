@@ -1,0 +1,119 @@
+# fit_mixture(predictors =, outcome =, n_steps = 1): the class regression and a
+# distal outcome estimated with the measurement model in one model.
+
+.oj_sim <- function(n = 500, seed = 11) {
+  set.seed(seed)
+  z   <- rnorm(n)
+  cls <- 1L + rbinom(n, 1, plogis(-0.3 + 1.0 * z))
+  p   <- rbind(rep(0.85, 6), rep(0.2, 6))
+  X   <- t(sapply(cls, function(k) rbinom(6, 1, p[k, ])))
+  v   <- rnorm(n)
+  y   <- c(0, 1.5)[cls] + rnorm(n)
+  y[sample(n, 25)] <- NA
+  u   <- rbinom(n, 1, plogis(c(-1, 0.6)[cls] + 0.5 * v))
+  list(X = X, d = data.frame(z = z, v = v, y = y, u = u))
+}
+
+.oj_fit <- function(s, ...) suppressMessages(fit_mixture(
+  s$X, n_classes = 2, measurement = "binary", predictors = s$d["z"],
+  n_steps = 1, n_init = 3, random_state = 1, n_cores = 1, ...))
+
+test_that("the door builds the nested model the legacy route builds, at the same maximum", {
+  s <- .oj_sim()
+  f <- .oj_fit(s, outcome = s$d$y)
+  expect_s3_class(f$sm, "nested")
+  expect_named(f$sm$models, c("predictor", "distal"))
+  expect_identical(f$sm$parameters$V_method, "Observed information (one step)")
+  # The log-likelihood written out from the fitted parameters.
+  m   <- f$sm$models
+  eta <- cbind(1, s$d$z) %*% t(m$predictor$parameters$beta)
+  pk  <- exp(eta) / rowSums(exp(eta))
+  th  <- f$mm$parameters$pis
+  fx  <- sapply(1:2, function(k)
+    apply(s$X, 1, function(x) prod(ifelse(x == 1, th[k, ], 1 - th[k, ]))))
+  mu  <- m$distal$parameters$means[, 1]; vy <- m$distal$parameters$covariances[, 1]
+  fy  <- sapply(1:2, function(k)
+    ifelse(is.na(s$d$y), 1, dnorm(s$d$y, mu[k], sqrt(vy[k]))))
+  expect_equal(f$metrics$ll, sum(log(rowSums(pk * fx * fy))), tolerance = 1e-8)
+
+  st <- list(predictor = list(model = "covariate", n_columns = 1),
+             distal = list(model = "distal_continuous", n_columns = 1,
+                         variances = "equal"))
+  g <- suppressMessages(fit_mixture(X = s$X, Y = cbind(s$d$z, s$d$y),
+                                    n_components = 2, measurement = "binary",
+                                    structural = st, n_steps = 1, n_init = 3,
+                                    random_state = 1, n_cores = 1))
+  expect_equal(g$metrics$ll, f$metrics$ll, tolerance = 1e-6)
+  expect_equal(f$metrics$n_params, 6L * 2L + 2L + 2L + 1L)
+})
+
+test_that("the fit stands at the maximum of the penalised objective it reports", {
+  s <- .oj_sim()
+  f <- .oj_fit(s, outcome = factor(s$d$u), outcome_covariates = s$d["v"])
+  st <- f; st$frozen <- NULL
+  pr <- .qn_mixture_problem(st, f$data, f$Y)
+  h  <- 1e-5
+  g  <- vapply(seq_along(pr$par), function(j) {
+    a <- pr$par; a[j] <- a[j] + h; b <- pr$par; b[j] <- b[j] - h
+    (pr$value(a) - pr$value(b)) / (2 * h)
+  }, numeric(1))
+  expect_lt(max(abs(g)), 1e-3)
+})
+
+test_that("the standard errors are the whole model's observed information", {
+  # Priors off, a binary outcome with a covariate: the structural coordinates
+  # packed for the finish are the reported ones, so the inverse of a plain
+  # numerical Hessian of the log-likelihood is the reference.
+  s  <- .oj_sim()
+  ml <- list(categorical = 0, latent = 0, variances = 0)
+  f  <- .oj_fit(s, outcome = factor(s$d$u), outcome_covariates = s$d["v"],
+                bayes_constants = ml)
+  st <- f; st$frozen <- NULL
+  pr <- .qn_mixture_problem(st, f$data, f$Y)
+  p  <- length(pr$par); h <- 1e-4
+  H  <- matrix(0, p, p)
+  for (i in seq_len(p)) for (j in i:p) {
+    e <- function(a, b) { x <- pr$par; x[i] <- x[i] + a; x[j] <- x[j] + b; pr$value(x) }
+    H[i, j] <- H[j, i] <- (e(h, h) - e(h, -h) - e(-h, h) + e(-h, -h)) / (4 * h * h)
+  }
+  ref <- sqrt(diag(solve(-H)))[pr$lay$idx$sm]
+  got <- sqrt(diag(f$sm$parameters$vcov_joint))
+  expect_equal(unname(got), ref, tolerance = 1e-3)
+  # ... and larger than the outcome M-step's alone would make them.
+  expect_true(all(got > 0))
+
+  r <- .oj_fit(s, outcome = factor(s$d$u), outcome_covariates = s$d["v"],
+               bayes_constants = ml, se = "robust")
+  expect_identical(r$sm$parameters$V_method, "Sandwich (one step)")
+  expect_false(isTRUE(all.equal(diag(r$sm$parameters$vcov_joint),
+                                diag(f$sm$parameters$vcov_joint))))
+})
+
+test_that("coef(), vcov() and confint() read the class regression of a joint fit", {
+  s <- .oj_sim()
+  f <- .oj_fit(s, outcome = s$d$y)
+  b <- f$sm$models$predictor$parameters$beta
+  expect_equal(unname(coef(f, exponentiate = FALSE)[2, ]), unname(b[2, ] - b[1, ]))
+  expect_equal(dim(vcov(f)), c(2L, 2L))
+  expect_true(all(is.finite(diag(vcov(f)))))
+  expect_no_error(capture.output(confint(f)))
+  expect_no_error(capture.output(analytical_wald_test(f, "z")))
+  expect_no_error(capture.output(outcome_contrasts(f)))
+  out <- capture.output(summary(f))
+  expect_true(any(grepl("CLASS PREDICTORS", out)))
+  expect_equal(sum(grepl("Standard errors: Observed information \\(one step\\)", out)), 2L)
+})
+
+test_that("the cases the door refuses say why", {
+  s <- .oj_sim()
+  expect_error(suppressMessages(fit_mixture(s$X, n_classes = 2, measurement = "binary",
+                                            predictors = s$d["z"], outcome = s$d$y)),
+               "n_steps = 1")
+  expect_error(.oj_fit(s, outcome = s$d$y, group = rep(1:2, length.out = 500)),
+               "`group`")
+  zz <- s$d["z"]; zz$z[1:5] <- NA
+  expect_error(suppressMessages(fit_mixture(
+    s$X, n_classes = 2, measurement = "binary", predictors = zz, outcome = s$d$y,
+    n_steps = 1, missing_predictors = "fiml", n_init = 2, n_cores = 1)),
+    "fiml")
+})

@@ -1,5 +1,30 @@
 # mixtureEM (development version)
 
+## Class predictors and a distal outcome in one step
+
+* `fit_mixture(predictors = , outcome = , n_steps = 1)` now fits the
+  measurement model, the regression of the classes on the predictors and
+  the outcome's dependence on the classes as one model. The outcome may be
+  continuous or categorical, with or without `outcome_covariates` (pooled
+  slopes; class-specific `slopes` for a categorical outcome), with missing
+  values on it handled in the likelihood. Before, the two arguments could
+  not be combined in `fit_mixture()`, and the legacy `structural = list(...)`
+  route to the same model stopped with an error before fitting.
+* Its standard errors, for the class regression and the outcome alike, are
+  the whole model's observed information (the sandwich under
+  `se = "robust"` or a survey design), and the fit is finished at the exact
+  maximum of the objective it reports, priors included. `summary()`,
+  `coef()`, `vcov()`, `confint()`, `analytical_wald_test()` and
+  `outcome_contrasts()` read it as they read a lone class regression or
+  outcome; `coef()`, `vcov()`, `confint()` and `analytical_wald_test()` now
+  also read the class regression of the stepwise joint model from
+  `add_outcome(predictors = )`, which they refused before.
+* Without `n_steps = 1` the combination still stops, now with a message
+  naming both routes: one step here, or the stepwise
+  `add_outcome(fit, outcome, predictors = )`. Not yet available in one step
+  with `group`, `missing_predictors = "fiml"`, `target_class` or
+  `predictors_items`.
+
 ## Smaller changes
 
 * A categorical outcome with covariates of its own (`outcome_covariates`,

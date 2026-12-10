@@ -62,6 +62,7 @@
 #' @export
 confint.mixture_model <- function(object, parm = NULL, level = 0.95,
                                   boot_results = NULL, ref_class = 1, ...) {
+  object <- .class_regression_view(object)
   if (is.null(object$sm) || !inherits(object$sm, "covariate"))
     .stop_no_covariates("confint", object)
 
@@ -240,6 +241,7 @@ confint.mixture_model <- function(object, parm = NULL, level = 0.95,
 #'
 #' @export
 vcov.mixture_model <- function(object, ...) {
+  object <- .class_regression_view(object)
   if (is.null(object$sm) || !inherits(object$sm, "covariate"))
     .stop_no_covariates("vcov", object)
 
@@ -327,6 +329,17 @@ print.mixture_confint <- function(x, ...) {
   }
   cat("=========================================================\n")
   invisible(x)
+}
+
+# A class regression beside an outcome (a nested structural model: the
+# one-step fit_mixture(predictors =, outcome =) or the joint step 3 of
+# add_outcome(predictors =)) is reported from its `predictor` block, which
+# holds the coefficients and their covariance as a lone one would.
+.class_regression_view <- function(object) {
+  sm <- object$sm
+  if (inherits(sm, "nested") && inherits(sm$models$predictor, "covariate"))
+    object$sm <- sm$models$predictor
+  object
 }
 
 # coef(), vcov(), confint() and analytical_wald_test() report the class
