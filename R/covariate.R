@@ -520,6 +520,18 @@ covariate_model <- function(n_components, tol = 1e-6, max_iter = 500, intercept 
   .one_hot_memo("covariate_design", X, NULL, NULL, function() cbind(1, X))
 }
 
+# Switches the generalised-EM M-step (`gem`, read by m_step.covariate()) on or
+# off on a structural model's class regression, alone or as a nested block.
+.set_class_reg_gem <- function(sm, on) {
+  if (is.null(sm)) return(sm)
+  set <- function(b) { b$gem <- if (isTRUE(on)) TRUE; b }
+  if (inherits(sm, "nested")) {
+    for (nm in names(sm$models))
+      if (inherits(sm$models[[nm]], "covariate")) sm$models[[nm]] <- set(sm$models[[nm]])
+  } else if (inherits(sm, "covariate")) sm <- set(sm)
+  sm
+}
+
 #' @exportS3Method
 m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
   # Missing covariates are completed under the class-invariant Gaussian marginal
@@ -558,8 +570,12 @@ m_step.covariate <- function(model_state, X, resp, weights = NULL, ...) {
     start <- start[perm, , drop = FALSE]
     start <- sweep(start, 2, start[K, ], "-")
   }
+  # `gem`: a generalised-EM M-step, one halved Newton step from the last
+  # estimate (set by fit_mixture_internal() on a multiple-group one-step
+  # search; the finish takes the end point to the exact maximum).
   mnl        <- .fit_mnl(X_mat, resp[, perm, drop = FALSE], weights = w_vec,
-                         augment = alpha > 0, alpha = alpha, newton = TRUE,
+                         augment = alpha > 0, alpha = alpha,
+                         newton = if (isTRUE(model_state$gem)) "one" else TRUE,
                          start = start, fixed = fixed)
   beta_final <- mnl$beta[perm, , drop = FALSE]
   prob       <- mnl$prob[, perm, drop = FALSE]

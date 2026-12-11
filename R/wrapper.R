@@ -3218,11 +3218,32 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   if (!is.null(coll) && inherits(model_state$mm, c("binary_growth", "lcga")))
     model_state$mm$row_counts <- coll$count
 
+  # A multiple-group measurement model with a class regression beside an
+  # outcome in one step (the group, `predictors`, or both): each EM
+  # iteration refits the regression by Newton's method on every case, and a
+  # start needs a hundred or more of them: with every start run to
+  # convergence a 20-start fit took 90 s at n = 30,000, against 7 s for the
+  # same groups without the class regression. It takes the two-stage search
+  # the slow emissions use:
+  # every start for 20 iterations, the best fifth (at least four) on to
+  # convergence, the warm start always among them.
+  if (n_steps == 1 && inherits(model_state$mm, "group_blocks") && nested_sm &&
+      isTRUE(class_reg) && is.null(model_state$mm$em_stage1))
+  {
+    model_state$mm$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L)
+    # Inside the search the class regression takes one Newton step per EM
+    # iteration (a generalised EM, as the latent transition regressions do);
+    # the finish takes the end point to the exact maximum, and the flag is
+    # cleared on the fit returned.
+    model_state$sm <- .set_class_reg_gem(model_state$sm, TRUE)
+  }
+
   if (n_steps == 1) {
     if (n_fiml_1 > 0L) model_state$keep_end_states <- TRUE
     model_state <- fit_em(model_state, X_em, Y_em, n_init, max_iter, random_state,
                           refine = refine, warm_start = warm_start,
                           n_cores = n_cores)
+    model_state$sm <- .set_class_reg_gem(model_state$sm, FALSE)
     model_state <- .expand_patterns(model_state, coll, X, Y_one)
     if (n_fiml_1 > 0L) {
       starts <- .fiml_onestep_starts(model_state, ms_pre, X, Y, cov_cols,
@@ -3877,8 +3898,12 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   group, the same model as \code{fit_mixture(group = , predictors = )}.
 #'   \code{\link{add_outcome}} on it relates a distal outcome to the classes
 #'   with the group kept as a class predictor, in one joint step-3 model, so
-#'   the class sizes stay those of each group (a distal outcome is added this
-#'   way, not through \code{outcome} in the same call). Note that when every
+#'   the class sizes stay those of each group. The same model can be fitted
+#'   in one call with \code{outcome} and \code{n_steps = 1}: the group's
+#'   dummies join the class regression after any \code{predictors}, and the
+#'   items, the class regression and the outcome are estimated together.
+#'   Without \code{n_steps = 1} a group fit with an \code{outcome} is refused
+#'   and pointed to \code{add_outcome()}. Note that when every
 #'   item is free in every group, which class of one group pairs with which
 #'   class of another is set by the solution alone, and a distal outcome's
 #'   class means pool the classes as paired; check the item profiles group by
@@ -5023,22 +5048,36 @@ fit_mixture <- function(indicators = NULL,
          "`n_steps = 1`. To estimate them stepwise instead, fit the ",
          "unconditional model and call add_outcome(fit, outcome, predictors = ) ",
          "on it.", call. = FALSE)
+  # A group that predicts the classes is a class predictor too: beside an
+  # outcome, in one step, its dummies join the nested model's class
+  # regression after the user's own predictors, as add_outcome() puts them
+  # on a group fit (.add_joint_outcome(group_Z =)).
+  group_in_class <- !is.null(group) &&
+    group_effects %in% c("both", "prevalence")
+  if (!joint_onestep && group_in_class && !is.null(outcome) && steps_set &&
+      identical(as.integer(n_steps), 1L))
+    joint_onestep <- TRUE
   if (joint_onestep) {
-    why <- c("`group`" = !is.null(group),
-             "`predictors_items`" = !is.null(predictors_items))
+    why <- c("`predictors_items`" = !is.null(predictors_items),
+             "`group_prevalence_equal`" = group_in_class &&
+               !is.null(group_prevalence_equal),
+             "`prevalence` rows in `constraints`" = group_in_class &&
+               !is.null(cons_prev),
+             "`target_class` and `group`" = !is.null(target_class) &&
+               !is.null(group))
     if (any(why))
-      stop("A one-step model with both `predictors` and `outcome` is not ",
+      stop("A one-step model with a class regression and an `outcome` is not ",
            "available yet with ", paste(names(why)[why], collapse = ", "),
            ". Fit the measurement model and use add_outcome(fit, outcome, ",
            "predictors = ) on it.", call. = FALSE)
   }
   if (!is.null(outcome_covariates) && is.null(outcome))
     stop("`outcome_covariates` requires an `outcome`.", call. = FALSE)
-  if (!is.null(group) && group_effects %in% c("both", "prevalence") &&
-      !is.null(outcome))
+  if (group_in_class && !is.null(outcome) && !joint_onestep)
     stop("A distal outcome on a multiple-group fit whose group predicts the ",
          "classes is added in step 3: fit the model with `group` first, then ",
-         "call add_outcome(fit, outcome) on it.", call. = FALSE)
+         "call add_outcome(fit, outcome) on it. Pass `n_steps = 1` to ",
+         "estimate everything in one step instead.", call. = FALSE)
 
   if (!is.null(group_invariant_params) &&
       !group_effects %in% c("both", "measurement"))
@@ -5480,20 +5519,24 @@ fit_mixture <- function(indicators = NULL,
     structural_engine <- "predict_class"
     Y_use             <- prepare_covariates(
       .as_named_covariates(predictors, predictors_expr, "predictor"))
-    if (joint_onestep) {
-      # The class regression and the outcome side by side, as the joint step
-      # 3 builds them (.joint_outcome_blocks(), R/add_structural.R).
-      spec <- .build_outcome_spec(outcome, outcome_covariates, outcome_type,
-                                  slopes, outcome_cov_expr)
-      .check_joint_outcome_engine(spec$engine)
-      spec <- .apply_outcome_variances(
-        spec, if (startsWith(spec$engine, "categorical")) "equal"
-              else outcome_variances)
-      structural_engine <- .joint_outcome_blocks(ncol(Y_use), list(spec))
-      Y_use <- .cbind_covariates(Y_use, spec$Y)
-    }
-
-  } else if (!is.null(outcome)) {
+  }
+  if (joint_onestep) {
+    # The class regression and the outcome side by side, as the joint step
+    # 3 builds them (.joint_outcome_blocks(), R/add_structural.R). The
+    # group's dummies sit between the predictors and the outcome: the
+    # nested layout reads the class regression's columns first.
+    spec <- .build_outcome_spec(outcome, outcome_covariates, outcome_type,
+                                slopes, outcome_cov_expr)
+    .check_joint_outcome_engine(spec$engine)
+    spec <- .apply_outcome_variances(
+      spec, if (startsWith(spec$engine, "categorical")) "equal"
+            else outcome_variances)
+    Gz <- if (group_in_class) group_info$design
+    n_pred <- (if (is.null(Y_use)) 0L else ncol(Y_use)) +
+      (if (is.null(Gz)) 0L else ncol(Gz))
+    structural_engine <- .joint_outcome_blocks(n_pred, list(spec))
+    Y_use <- .cbind_covariates(Y_use, Gz, spec$Y)
+  } else if (is.null(predictors) && !is.null(outcome)) {
     outcome_spec         <- .build_outcome_spec(outcome, outcome_covariates,
                                                  outcome_type, slopes,
                                                  outcome_cov_expr)
@@ -5557,7 +5600,7 @@ fit_mixture <- function(indicators = NULL,
       group_warm_start <- .group_prevalence_warm_start(start_from)
       n_init <- 0L
     }
-  } else if (!is.null(group) && group_effects %in% c("both", "prevalence")) {
+  } else if (group_in_class && !joint_onestep) {
     structural_engine <- "predict_class"
     Y_use <- if (is.null(Y_use)) group_info$design
              else .cbind_covariates(Y_use, group_info$design)

@@ -1489,7 +1489,10 @@
     st
   }
   list(fiml = TRUE, par = c(jp$par0[jp$im], jp$v0, s),
-       kind = c(jp$kind, rep("free", jp$no + length(s))), w = jp$w,
+       kind = c(jp$kind,
+                unlist(lapply(fit$sm$models[jp$jo], .nested_block_kind),
+                       use.names = FALSE),
+                rep("free", length(s))), w = jp$w,
        lay = list(idx = list(mm = ia, sm = na + jp$no + seq_len((K - 1L) * D)),
                   has_sm = TRUE),
        unpack = unpack,

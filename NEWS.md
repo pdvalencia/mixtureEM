@@ -22,7 +22,19 @@
 * Without `n_steps = 1` the combination still stops, now with a message
   naming both routes: one step here, or the stepwise
   `add_outcome(fit, outcome, predictors = )`. Not yet available in one step
-  with `group` or `predictors_items`.
+  with `predictors_items`.
+* `group` works beside the outcome in one step. With `group_effects =
+  "both"` or `"prevalence"` the group's dummies join the class regression
+  after any `predictors`, the same class regression `add_outcome()` fits on
+  a group fit, now estimated with the group's item parameters; `predictors`
+  may be left out, so `fit_mixture(group = , outcome = , n_steps = 1)` is
+  the one-call form of fitting a group model and adding its outcome.
+  `group_effects = "measurement"` keeps the class sizes pooled. Without
+  `n_steps = 1` a group fit with an outcome still points to `add_outcome()`,
+  now naming the one-step route too. `missing_predictors = "fiml"`
+  integrates a missing predictor here as without `group`. `target_class`,
+  `group_prevalence_equal` and `prevalence` rows in `constraints` are not
+  yet available in this model.
 * `missing_predictors = "fiml"` works beside the outcome: a case with a
   missing class predictor stays in, its class membership averaged over the
   values that predictor could take, with the outcome's evidence about the
@@ -36,6 +48,27 @@
 
 ## Smaller changes
 
+* A one-step multiple-group fit with a class regression beside a distal
+  outcome (the group, `predictors`, or both) searches in two stages:
+  every start for 20 iterations, the best fifth (at least four) on to
+  convergence beside the warm start, the class regression taking one
+  Newton step per EM iteration until the finish. On 30,000 cases in two
+  groups a fit with a predictor and a distal outcome went from 92 to 16
+  seconds at eight cores. On twenty simulated data sets, with and without
+  gaps, the maxima, estimates and standard errors are those of the search
+  that runs every start to convergence; the count of starts that reached
+  the reported solution is now out of the starts run to convergence.
+* The prior of a multiple-group fit's items keeps the groups' stacked data
+  and their marginals between iterations instead of rebuilding them, and a
+  staged search runs its warm start beside the shortlisted starts instead
+  of after them. Neither moves a number.
+* A one-step joint fit whose categorical outcome leaves a category
+  impossible in some class, with another logit of that class measured from
+  it (a flat direction that stopped inside the wall), reported no standard
+  errors for the class regression or the outcome. Such a logit is now held
+  as fixed, as a logit at the wall already was. Under
+  `missing_predictors = "fiml"` neither rule reached the outcome's logits
+  at all, so a walled one did the same; they now apply there too.
 * `print()` of a one-step fit whose outcome has gaps while its items are
   complete no longer shows `Missing Data : 0 / ... cells (0.0%) in 0 items
   — NA`. The items' line appears only when an item has a gap, and a new

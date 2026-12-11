@@ -229,8 +229,12 @@ such a fit yet.
 group, the same model as \code{fit_mixture(group = , predictors = )}.
 \code{\link{add_outcome}} on it relates a distal outcome to the classes
 with the group kept as a class predictor, in one joint step-3 model, so
-the class sizes stay those of each group (a distal outcome is added this
-way, not through \code{outcome} in the same call). Note that when every
+the class sizes stay those of each group. The same model can be fitted
+in one call with \code{outcome} and \code{n_steps = 1}: the group's
+dummies join the class regression after any \code{predictors}, and the
+items, the class regression and the outcome are estimated together.
+Without \code{n_steps = 1} a group fit with an \code{outcome} is refused
+and pointed to \code{add_outcome()}. Note that when every
 item is free in every group, which class of one group pairs with which
 class of another is set by the solution alone, and a distal outcome's
 class means pool the classes as paired; check the item profiles group by

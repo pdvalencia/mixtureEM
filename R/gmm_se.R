@@ -319,6 +319,11 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
 
 .rv_cache <- new.env(parent = emptyenv())
 
+# Observed information on a logit below which .reported_vcov_core() holds it
+# as fixed (drop_walls): a coordinate this flat would have a standard error
+# above 10^4 on the logit scale, i.e. none.
+.rv_flat_logit_info <- 1e-8
+
 # The packed-coordinate covariance pieces of .reported_vcov(): the step sizes
 # `h`, the inverse information `Hi`, the inverse outer-product `Bi` and the
 # sandwich's meat.
@@ -437,8 +442,14 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # flat along it, so leaving it in makes the whole information singular and
   # takes every other standard error down with it. It gets a zero row and
   # column, i.e. no sampling variance.
+  # A logit the data carry no information about is held the same way: in a
+  # class where a categorical outcome's reference category has probability
+  # ~0, its other logits are all measured from nothing, and one may stop
+  # inside the wall (-12 against a wall of 25) with the likelihood flat
+  # along it all the same.
   keep <- if (drop_walls) !.qn_wall_hit(par, pr$kind) & !.lcga_runaway(pr, sum(w)) &
-            !.mr_runaway_mask(pr, fit)
+            !.mr_runaway_mask(pr, fit) &
+            !(pr$kind == "logit" & abs(diag(info)) < .rv_flat_logit_info)
           else rep(TRUE, p)
   # Judged and inverted on a unit diagonal and scaled back, so that whether
   # the information counts as singular does not depend on a covariate's units

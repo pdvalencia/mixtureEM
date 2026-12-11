@@ -109,8 +109,12 @@ test_that("the cases the door refuses say why", {
   expect_error(suppressMessages(fit_mixture(s$X, n_classes = 2, measurement = "binary",
                                             predictors = s$d["z"], outcome = s$d$y)),
                "n_steps = 1")
-  expect_error(.oj_fit(s, outcome = s$d$y, group = rep(1:2, length.out = 500)),
-               "`group`")
+  g <- rep(1:2, length.out = 500)
+  expect_error(.oj_fit(s, outcome = s$d$y, group = g, target_class = 1),
+               "`target_class` and `group`")
+  expect_error(suppressMessages(fit_mixture(
+    s$X, n_classes = 2, measurement = "binary", group = g, outcome = s$d$y)),
+    "n_steps = 1")
   vv <- s$d["v"]; vv$v[1:5] <- NA
   expect_error(suppressMessages(fit_mixture(
     s$X, n_classes = 2, measurement = "binary", predictors = s$d["z"],
@@ -237,4 +241,75 @@ test_that("target_class beside an outcome holds the other slopes and stands at i
   expect_true(all(is.finite(diag(V))))
   out <- capture.output(summary(f))
   expect_true(any(grepl(sprintf("Class %d vs the rest", tf), out)))
+})
+
+test_that("a group that predicts the classes joins the class regression beside an outcome", {
+  # Two groups with their own class sizes, one shared measurement model
+  # ("prevalence"), so the likelihood can be written out by hand.
+  set.seed(20261211)
+  n <- 500; g <- rep(1:2, length.out = n); z <- rnorm(n)
+  eta <- cbind(0, -0.4 + 0.9 * z + 1.1 * (g == 2))
+  cls <- 1L + rbinom(n, 1, plogis(eta[, 2]))
+  p   <- rbind(rep(0.85, 6), rep(0.2, 6))
+  X   <- t(sapply(cls, function(k) rbinom(6, 1, p[k, ])))
+  y   <- c(0, 1.5)[cls] + rnorm(n); y[sample(n, 20)] <- NA
+  fit <- function(...) suppressMessages(fit_mixture(
+    X, n_classes = 2, measurement = "binary", group = g, outcome = y,
+    n_steps = 1, n_init = 3, random_state = 1, n_cores = 1, ...))
+  lik <- function(f, Z) {
+    m  <- f$sm$models
+    pk <- exp(Z %*% t(m$predictor$parameters$beta)); pk <- pk / rowSums(pk)
+    th <- f$mm$parameters$pis
+    fx <- sapply(1:2, function(k)
+      apply(X, 1, function(x) prod(ifelse(x == 1, th[k, ], 1 - th[k, ]))))
+    mu <- m$distal$parameters$means[, 1]; vy <- m$distal$parameters$covariances[1, 1]
+    fy <- sapply(1:2, function(k) ifelse(is.na(y), 1, dnorm(y, mu[k], sqrt(vy))))
+    sum(log(rowSums(pk * fx * fy)))
+  }
+  # The group's dummy sits after the user's predictors, before the outcome.
+  f <- fit(predictors = data.frame(z = z), group_effects = "prevalence")
+  expect_s3_class(f$sm, "nested")
+  expect_identical(colnames(f$sm$models$predictor$parameters$beta),
+                   c("Intercept", "z", "group:2"))
+  expect_equal(f$metrics$ll, lik(f, cbind(1, z, g == 2)), tolerance = 1e-8)
+  expect_equal(f$metrics$n_params, 6L * 2L + 3L + 3L)
+  expect_true(all(is.finite(diag(vcov(f)))))
+  expect_true(any(grepl("group:2", capture.output(summary(f)))))
+  # With no other predictor the group is the class regression.
+  h <- fit(group_effects = "prevalence")
+  expect_identical(colnames(h$sm$models$predictor$parameters$beta),
+                   c("Intercept", "group:2"))
+  expect_equal(h$metrics$ll, lik(h, cbind(1, g == 2)), tolerance = 1e-8)
+  # Items free by group: one item block per group, the same regression.
+  b <- fit(predictors = data.frame(z = z))
+  expect_equal(b$metrics$n_params, 2L * 6L * 2L + 3L + 3L)
+  expect_identical(colnames(b$sm$models$predictor$parameters$beta),
+                   c("Intercept", "z", "group:2"))
+  expect_gte(b$metrics$ll, f$metrics$ll - 1e-6)
+})
+
+test_that("a group fit integrates a missing predictor beside a categorical outcome", {
+  set.seed(20261210); n <- 600
+  g <- sample(1:2, n, TRUE); x <- rnorm(n)
+  cl <- 1 + (runif(n) < plogis(-0.3 + 0.8 * x + 0.5 * (g == 2)))
+  p <- rbind(c(.9, .85, .9, .15, .1, .15), c(.1, .15, .15, .85, .9, .85))
+  U <- t(sapply(seq_len(n), function(i) rbinom(6, 1, p[cl[i], ])))
+  u <- ifelse(cl == 1, sample(1:2, n, TRUE, c(.6, .4)), sample(1:3, n, TRUE, c(.2, .3, .5)))
+  x[sample(n, 90)] <- NA
+  f <- suppressWarnings(fit_mixture(U, n_classes = 2, measurement = "binary", group = g,
+    predictors = data.frame(x = x), outcome = factor(u), outcome_type = "categorical",
+    n_steps = 1, n_init = 3, random_state = 1, missing_predictors = "fiml",
+    se = "hessian"))
+  expect_true(f$converged)
+  V <- f$sm$models$predictor$parameters$V_robust
+  expect_equal(dim(V), c(6L, 6L))
+  # The anchor class's coefficients are held at zero and carry no variance.
+  expect_true(all(is.finite(V)))
+  expect_equal(sum(diag(V) > 0), 3L)
+  # The outcome's class intercepts are logits to the SE rules (walls, flat
+  # directions), as they are without missing predictors.
+  pr <- .fiml_onestep_problem(f)
+  io <- length(pr$lay$idx$mm) + seq_along(.nested_block_pack(f$sm$models$distal))
+  expect_identical(pr$kind[io], rep("logit", 4L))
+  expect_true(all(pr$kind[-c(pr$lay$idx$mm, io)] == "free"))
 })

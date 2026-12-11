@@ -778,15 +778,20 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   # Built only if a prior term reads it: with the constants at zero no term
   # does, and the stacked copy was most of this function's cost every
   # iteration of a multiple-group fit.
+  # The stack and its marginals are functions of the data alone, kept per
+  # data (.one_hot_memo()) as the status-tie branch below keeps its own:
+  # rebuilt on every call they were 12% of a multiple-group fit with a class
+  # regression (n = 30,000, every EM iteration prices the prior).
   if (length(inv) || pooled) {
-    delayedAssign("X_pool", .strip_block_prefix(.stack_blocks(X, J, Bn)))
+    delayedAssign("X_pool", .one_hot_memo("group_prior_stack", X, J, Bn,
+      function() .strip_block_prefix(.stack_blocks(X, J, Bn))))
     wt_pool <- if (is.null(wt)) NULL else rep(wt, Bn)
   }
   if (length(free)) {
     for (b in seq_len(Bn)) {
       fam_val <- if (pooled)
         .em_flat_family_log_prior_items(mm$models[[b]], X_pool, K, free,
-                                        wt_pool, scale = 1 / Bn)
+                                        wt_pool, scale = 1 / Bn, memo = TRUE)
       # A block of mixed item types is a nested model, which has no
       # item-restricted prior; with every item free its block's prior is its
       # sub-models' own, on the block's columns.
@@ -2099,12 +2104,21 @@ fit_em <- function(model_state, X, Y, ...) {
     # The seed is restored so that the second stage of a given start draws the
     # same random numbers it would have drawn in a single-stage run; nothing
     # below uses them today, but a stochastic M-step later would.
-    run2 <- function(ix) .par_lapply(lapply(ix, function(i)
+    # The warm start (`extra`) runs in the survivors' batch rather than alone
+    # after it: it draws no random numbers, so its fit is the same wherever
+    # it runs, and a lone run after the batch was a serial tail on every
+    # staged search (3 of a multiple-group fit's 20 s at n = 30,000).
+    run2 <- function(ix, extra = NULL) .par_lapply(c(lapply(ix, function(i)
       list(seed = if (!is.null(random_state)) .start_seed(random_state, i),
-           st = candidates[[i]])),
+           st = candidates[[i]])), if (!is.null(extra)) list(list(st = extra))),
       .em_restart_runner(model_state, X, Y, max_iter, refine, seeded = TRUE),
       n_cores = n_cores)
-    fitted <- run2(ord[seq_len(n_keep)])
+    fitted <- run2(ord[seq_len(n_keep)], warm)
+    warm_fit <- NULL
+    if (!is.null(warm)) {
+      warm_fit <- fitted[[length(fitted)]]
+      fitted   <- fitted[-length(fitted)]
+    }
 
     # A survivor that ends degenerate is set aside by select(), and the next
     # starts in line take its place, once: as many as were set aside, from
@@ -2146,7 +2160,7 @@ fit_em <- function(model_state, X, Y, ...) {
     # The warm start skips stage 1: ranking it against random starts on a short
     # pass would defeat its purpose, since the basin it seeds is the one a short
     # pass is worst at recognising (the GMM measurements in the roadmap).
-    if (!is.null(warm)) fitted <- c(fitted, list(run_warm(warm)))
+    if (!is.null(warm)) fitted <- c(fitted, list(warm_fit))
     return(select(fitted))
   }
 

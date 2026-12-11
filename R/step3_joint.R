@@ -94,6 +94,23 @@
   as.vector(t(p$beta_pooled))
 }
 
+# What each element of .nested_block_pack()'s vector is, in its order, for
+# the wall and flat-logit rules of .reported_vcov() (R/gmm_se.R): a
+# categorical outcome's class intercepts are logits, as .qn_pack_sm() marks
+# them; everything else is a free coefficient or a variance.
+.nested_block_kind <- function(m) {
+  p <- m$parameters
+  n <- length(.nested_block_pack(m))
+  if (inherits(m, "distal_regression") && length(p$betas))
+    return(ifelse(as.vector(slice.index(p$betas, 3L) == 1L)[.distal_reader_order(m)],
+                  "logit", "free"))
+  if (inherits(m, "distal_pooled") && !inherits(m, "distal_continuous_pooled") &&
+      length(p$beta_pooled))
+    return(ifelse(as.vector(t(col(p$beta_pooled) <= m$n_components)),
+                  "logit", "free"))
+  rep("free", n)
+}
+
 # The Hessian of a categorical outcome's Dirichlet prior (.qn_sm_prior(),
 # R/distal_cat_prior.R), with or without covariates, over the block's packed
 # coefficients: .nested_block_pack() stores them in .distal_reader_order(),
