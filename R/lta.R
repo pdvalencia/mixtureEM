@@ -509,8 +509,8 @@
 #'   case missing the outcome still counts for the transitions. A status
 #'   whose weights leave the outcome no positive variance is refused with
 #'   the reason, since the method has no estimate there (it happens with
-#'   poorly separated statuses and many paths). `NULL` (the default) fits no
-#'   outcome.
+#'   poorly separated statuses and many paths); `distal_variances = "equal"`
+#'   is the usual remedy. `NULL` (the default) fits no outcome.
 #' @param distal_on What a `distal` outcome depends on. `"last"` (the
 #'   default) is the state at the last wave, fitted by the three-step as
 #'   described under `distal`. `"path"` is the whole sequence of statuses,
@@ -557,6 +557,18 @@
 #'   without the outcome, or the stepwise difference is near zero, treat
 #'   the difference as unconfirmed. With `mover_stayer = TRUE` the classes
 #'   are fixed by the model and both routes were accurate.
+#' @param distal_variances How many variances a Gaussian `distal` outcome
+#'   has. `"free"` gives it one per row of its table (per status, path,
+#'   class or pair); `"equal"` gives it one variance shared by every row, so
+#'   only the means differ. A shared variance is estimated from every case
+#'   at once, so it stays positive where a status or path with few people
+#'   (or, under BCH, mostly negative weights) would leave its own variance
+#'   at zero or below; its cost is the assumption that the spread around
+#'   each mean is the same. Under `correction = "ML"` the two can be
+#'   compared by the BIC of step 3. `NULL` (the default) is `"free"`, except
+#'   for `distal_on = "chain"` or `"both"` with `n_steps = 2` or `3`, which
+#'   take [add_outcome()]'s default, `"equal"`. Not yet available with
+#'   `distal_on = "chain"` or `"both"` in one step.
 #' @param missing_predictors What to do with a case missing a value of
 #'   `predictors_initial`, `predictors_transition`, `predictors_items` or
 #'   `predictors_random_intercept`. `"listwise"` (the default) fits the
@@ -899,6 +911,7 @@ fit_lta <- function(indicators,
                     assignment = c("proportional", "modal"),
                     distal = NULL,
                     distal_on = c("last", "chain", "both", "path"),
+                    distal_variances = NULL,
                     missing_predictors = c("listwise", "mean"),
                     residual_associations = NULL,
                     associations_equal = TRUE,
@@ -1090,6 +1103,20 @@ fit_lta <- function(indicators,
          "the status it was assigned.", call. = FALSE)
   assignment <- if (correction == "BCH") "modal" else match.arg(assignment)
   distal_on <- match.arg(distal_on)
+  if (!is.null(distal_variances)) {
+    if (!is.character(distal_variances) || length(distal_variances) != 1L ||
+        !distal_variances %in% c("free", "equal"))
+      stop('`distal_variances` must be "free" or "equal".', call. = FALSE)
+    if (is.null(distal))
+      stop("`distal_variances` sets the variances of a `distal` outcome; ",
+           "give the outcome in `distal`.", call. = FALSE)
+    if (distal_on %in% c("chain", "both") && n_steps == 1L &&
+        distal_variances == "equal")
+      stop(sprintf(paste0("`distal_variances = \"equal\"` is not yet available ",
+                          "with `distal_on = \"%s\"` in one step. Use ",
+                          "`n_steps = 3` or `2`, or `\"free\"`."), distal_on),
+           call. = FALSE)
+  }
   # One mean (or probability) per status path, S_1 .. S_T: the BCH step 3
   # estimates it directly from the path weights (R/lta_threestep.R). The ML
   # step 3 hangs an outcome on one occasion's emission and has no term for a
@@ -1136,11 +1163,14 @@ fit_lta <- function(indicators,
       assign(".lta_step1_indicators", indicators, envir = env)
       cl$indicators <- quote(.lta_step1_indicators)
       cl$n_steps <- 1L
-      cl$distal <- NULL; cl$distal_on <- NULL
+      cl$distal <- NULL; cl$distal_on <- NULL; cl$distal_variances <- NULL
       cl$correction <- NULL; cl$assignment <- NULL
       fit0 <- eval(cl, env)
       y <- if (is.data.frame(distal)) distal[[1L]] else distal
       args <- list(fit0, y, distal_on = distal_on, steps = n_steps)
+      if (!is.null(distal_variances))
+        args$variances <- if (distal_variances == "equal") "equal" else
+          "class_specific"
       if (corr_given) args$correction <- match.arg(correction)
       if (asg_given)  args$assignment <- match.arg(assignment)
       out <- do.call(add_outcome, args)

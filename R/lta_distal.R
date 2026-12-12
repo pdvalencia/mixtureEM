@@ -113,7 +113,29 @@
       }
     }
   }
-  list(type = d$type, names = d$names, mean = mu, var = v, prob = pr)
+  out <- list(type = d$type, names = d$names, mean = mu, var = v, prob = pr,
+              variances = d$variances %||% "free")
+  if (.lta_distal_equal(out))
+    for (p in which(d$type == "gaussian")) {
+      # The pooled within-status variance: the weighted mean of the rows'.
+      y <- d$Y[, p]; ok <- !is.na(y) & !is.na(assigned)
+      m <- out$mean[assigned[ok], p]
+      out$var[, p] <- max(sum(w[ok] * (y[ok] - m)^2) / sum(w[ok]), 1e-8)
+    }
+  out
+}
+
+# One variance shared by every row of a Gaussian outcome's table
+# (`fit_lta(distal_variances = "equal")`), or one per row (the default). Under
+# "equal" `var[, p]` holds the same value in every row, the M-step pools the
+# rows' sums of squares, and the packed vector carries one log standard
+# deviation per outcome instead of one per row.
+.lta_distal_equal <- function(dist) identical(dist$variances, "equal")
+
+# The user's `distal_variances` as the three-step reads it off its call.
+.lta_distal_variances_arg <- function(cl, env) {
+  v <- if (is.null(cl$distal_variances)) NULL else eval(cl$distal_variances, env)
+  v %||% "free"
 }
 
 # Starting values for an outcome on the chain class (`on` "chain" or
@@ -286,8 +308,12 @@
       m  <- as.vector(crossprod(R, y[ok])) / pmax(nk, 1e-300)
       a  <- prior[["variances"]] / Rn
       dist$mean[, p] <- m
-      dist$var[, p]  <- pmax((colSums(R * outer(y[ok], m, "-")^2) + a * mo$s2) /
-                               pmax(nk + a, 1e-300), 1e-6 * mo$s2)
+      ss <- colSums(R * outer(y[ok], m, "-")^2)
+      dist$var[, p]  <- if (.lta_distal_equal(dist))
+        max((sum(ss) + prior[["variances"]] * mo$s2) /
+              max(sum(nk) + prior[["variances"]], 1e-300), 1e-6 * mo$s2)
+      else
+        pmax((ss + a * mo$s2) / pmax(nk + a, 1e-300), 1e-6 * mo$s2)
     } else {
       a <- prior[["categorical"]] / Rn
       m <- (as.vector(crossprod(R, y[ok])) + a * mo$m) / pmax(nk + a, 1e-300)
@@ -300,7 +326,8 @@
 .lta_distal_n_params <- function(dist) {
   if (is.null(dist)) return(0L)
   K <- .lta_distal_rows(dist)
-  as.integer(K * sum(ifelse(dist$type == "gaussian", 2L, 1L)))
+  v <- if (.lta_distal_equal(dist)) 1L else K
+  as.integer(sum(ifelse(dist$type == "gaussian", K + v, K)))
 }
 
 # The outcome's blocks in .lta_par_layout()'s vector: per outcome, the K means
@@ -312,7 +339,8 @@
   for (p in seq_along(dist$type)) {
     if (dist$type[p] == "gaussian") {
       out[[length(out) + 1L]] <- list(kind = "distal_mu", p = p, len = K)
-      out[[length(out) + 1L]] <- list(kind = "distal_log_sd", p = p, len = K)
+      out[[length(out) + 1L]] <- list(kind = "distal_log_sd", p = p,
+                                      len = if (.lta_distal_equal(dist)) 1L else K)
     } else {
       out[[length(out) + 1L]] <- list(kind = "distal_logit", p = p, len = K)
     }
@@ -349,9 +377,10 @@
   se_of <- function(kind, p) {
     i <- which(vapply(lay, function(b)
       identical(b$kind, kind) && identical(b$p, p), logical(1)))
-    if (is.null(V) || length(i) != 1L || nrow(V) < beg[i] + K)
+    if (is.null(V) || length(i) != 1L || nrow(V) < beg[i] + len[i])
       return(rep(NA_real_, K))
-    sqrt(pmax(diag(V)[beg[i] + seq_len(K)], 0))
+    # A shared variance's one entry is every row's.
+    rep_len(sqrt(pmax(diag(V)[beg[i] + seq_len(len[i])], 0)), K)
   }
   row_of <- function(p, parameter, estimate, se)
     cbind(data.frame(outcome = rep(dist$names[p], K)), ids,
@@ -438,6 +467,7 @@
 # .lta_distal_layout(): K means then K log standard deviations, or K logits.
 .lta_bch_distal_fit <- function(distal, case_w, grid, Tn) {
   on  <- distal$on %||% "last"
+  equal <- .lta_distal_equal(distal)
   G   <- nrow(grid)
   map <- if (on == "path") seq_len(G) else grid[, Tn]
   R   <- max(map)
@@ -450,10 +480,12 @@
   S  <- list(); Hb <- list(); nm <- character(0); ll <- 0
   lab <- if (on == "path") apply(grid, 1L, paste, collapse = "-") else
     as.character(seq_len(R))
-  bad <- function(what)
+  bad <- function(what, variance = FALSE)
     stop(sprintf(paste0(
       "The BCH-weighted outcome model has no interior maximum on these data: ",
-      "%s. Use `correction = \"ML\"`%s."), what,
+      "%s. Use %s`correction = \"ML\"`%s."), what,
+      if (variance && !equal)
+        "`distal_variances = \"equal\"` (one variance for every cell), " else "",
       if (on == "path") ", or `distal_on = \"last\"`" else ""), call. = FALSE)
   for (p in seq_len(P)) {
     y  <- distal$Y[, p]
@@ -467,24 +499,33 @@
     m <- as.vector(crossprod(W, yo)) / nk
     if (distal$type[p] == "gaussian") {
       r  <- outer(yo, m, "-") * ok
-      s2 <- colSums(W * r^2) / nk
+      ss <- colSums(W * r^2)
+      # One shared variance: the cells' sums of squares pooled over their
+      # total weight, so a cell with a negative sum no longer decides it.
+      s2 <- if (equal) rep(sum(ss) / sum(nk), R) else ss / nk
       if (any(s2 <= 0))
-        bad(sprintf("the weighted variance of `%s` is not positive in every cell",
-                    distal$names[p]))
+        bad(sprintf(if (equal) "the pooled weighted variance of `%s` is not positive"
+                    else "the weighted variance of `%s` is not positive in every cell",
+                    distal$names[p]), variance = TRUE)
       mu[, p] <- m; v[, p] <- s2
       z  <- sweep(r^2, 2L, s2, "/")
       ll <- ll + sum(W * (-0.5 * log(2 * pi) - 0.5 * log(rep(s2, each = n)) -
                             0.5 * z))
-      # d/dmu = (y - mu) / s2; d/dlog sd = (y - mu)^2 / s2 - 1.
+      # d/dmu = (y - mu) / s2; d/dlog sd = (y - mu)^2 / s2 - 1, summed over
+      # the cells when the variance is shared.
       S[[length(S) + 1L]] <- W * sweep(r, 2L, s2, "/")
-      S[[length(S) + 1L]] <- W * (z - 1) * ok
+      Sv <- W * (z - 1) * ok
+      S[[length(S) + 1L]] <- if (equal) matrix(rowSums(Sv)) else Sv
       Hm <- -nk / s2
       Hs <- -2 * colSums(W * z)
       Hc <- -2 * colSums(W * sweep(r, 2L, s2, "/"))
-      Hb[[length(Hb) + 1L]] <- rbind(cbind(diag(Hm, R), diag(Hc, R)),
-                                     cbind(diag(Hc, R), diag(Hs, R)))
+      Hb[[length(Hb) + 1L]] <- if (equal)
+        rbind(cbind(diag(Hm, R), Hc), c(Hc, sum(Hs)))
+      else
+        rbind(cbind(diag(Hm, R), diag(Hc, R)), cbind(diag(Hc, R), diag(Hs, R)))
       nm <- c(nm, paste0(distal$names[p], " mean [", lab, "]"),
-              paste0(distal$names[p], " log sd [", lab, "]"))
+              if (equal) paste0(distal$names[p], " log sd") else
+                paste0(distal$names[p], " log sd [", lab, "]"))
     } else {
       if (any(m <= 0 | m >= 1))
         bad(sprintf("the weighted proportion of `%s` is outside (0, 1) in some cell",
@@ -498,6 +539,7 @@
   }
   dist <- list(type = distal$type, names = distal$names, mean = mu, var = v,
                prob = pr, on = on, bch = TRUE,
+               variances = if (equal) "equal" else "free",
                labels = if (on == "path") lab)
   list(dist = dist, loglik = ll, S = do.call(cbind, S),
        H = Reduce(.block_diag, Hb), names = nm)

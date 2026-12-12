@@ -1163,7 +1163,8 @@
       },
       ri_beta = as.vector(state$ri_beta),
       distal_mu     = state$mm$distal$mean[, b$p],
-      distal_log_sd = 0.5 * log(state$mm$distal$var[, b$p]),
+      # One entry when the variance is shared (.lta_distal_layout()).
+      distal_log_sd = 0.5 * log(state$mm$distal$var[seq_len(b$len), b$p]),
       distal_logit  = stats::qlogis(state$mm$distal$prob[, b$p]))
   }), use.names = FALSE)
 }

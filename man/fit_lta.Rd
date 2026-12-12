@@ -57,6 +57,7 @@ fit_lta(
   assignment = c("proportional", "modal"),
   distal = NULL,
   distal_on = c("last", "chain", "both", "path"),
+  distal_variances = NULL,
   missing_predictors = c("listwise", "mean"),
   residual_associations = NULL,
   associations_equal = TRUE,
@@ -582,8 +583,8 @@ BCH weights instead, beside the transitions and without moving them; a
 case missing the outcome still counts for the transitions. A status
 whose weights leave the outcome no positive variance is refused with
 the reason, since the method has no estimate there (it happens with
-poorly separated statuses and many paths). \code{NULL} (the default) fits no
-outcome.}
+poorly separated statuses and many paths); \code{distal_variances = "equal"}
+is the usual remedy. \code{NULL} (the default) fits no outcome.}
 
 \item{distal_on}{What a \code{distal} outcome depends on. \code{"last"} (the
 default) is the state at the last wave, fitted by the three-step as
@@ -631,6 +632,19 @@ the one-step's class sizes have moved away from those of the model
 without the outcome, or the stepwise difference is near zero, treat
 the difference as unconfirmed. With \code{mover_stayer = TRUE} the classes
 are fixed by the model and both routes were accurate.}
+
+\item{distal_variances}{How many variances a Gaussian \code{distal} outcome
+has. \code{"free"} gives it one per row of its table (per status, path,
+class or pair); \code{"equal"} gives it one variance shared by every row, so
+only the means differ. A shared variance is estimated from every case
+at once, so it stays positive where a status or path with few people
+(or, under BCH, mostly negative weights) would leave its own variance
+at zero or below; its cost is the assumption that the spread around
+each mean is the same. Under \code{correction = "ML"} the two can be
+compared by the BIC of step 3. \code{NULL} (the default) is \code{"free"}, except
+for \code{distal_on = "chain"} or \code{"both"} with \code{n_steps = 2} or \code{3}, which
+take \code{\link[=add_outcome]{add_outcome()}}'s default, \code{"equal"}. Not yet available with
+\code{distal_on = "chain"} or \code{"both"} in one step.}
 
 \item{missing_predictors}{What to do with a case missing a value of
 \code{predictors_initial}, \code{predictors_transition}, \code{predictors_items} or

@@ -56,3 +56,23 @@ test_that("distal is refused outside modal three-step", {
   expect_error(fit_lta(sim$X, measurement = "binary", n_statuses = 2, times = 2, n_steps = 3,
                        distal = sim$distal), "modal")
 })
+
+test_that("the ML step 3 takes one variance shared by the statuses", {
+  sim <- .lta_distal_sim()
+  args <- list(sim$X, n_statuses = 2, times = 2, measurement = "binary",
+               n_init = 4, random_state = 1, n_cores = 1, n_steps = 3,
+               assignment = "modal", distal = sim$distal["score"])
+  f0 <- suppressWarnings(do.call(fit_lta, args))
+  f  <- suppressWarnings(do.call(fit_lta, c(args, distal_variances = "equal")))
+  v  <- f$mm$distal$var[, "score"]
+  expect_equal(v[1], v[2])
+  expect_identical(f$n_params, f0$n_params - 1L)
+  # A restriction of the free model: never a higher log-likelihood.
+  expect_lte(f$loglik, f0$loglik + 1e-6)
+  vt <- f$distal[f$distal$parameter == "variance", ]
+  expect_true(all(is.finite(vt$se) & vt$se > 0))
+  expect_equal(vt$se[1], vt$se[2])
+  # The shared variance lies between the two free ones.
+  expect_true(v[1] > min(f0$mm$distal$var[, "score"]) &&
+                v[1] < max(f0$mm$distal$var[, "score"]))
+})

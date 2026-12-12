@@ -1,5 +1,23 @@
 # mixtureEM (development version)
 
+## One shared variance for a latent transition model's distal outcome
+
+* `fit_lta(n_steps = 3, distal = )` takes `distal_variances = "equal"`: a
+  Gaussian outcome gets one variance shared by every status (or, with
+  `distal_on = "path"`, every status path), and only its means differ.
+  Under `correction = "BCH"` the shared variance pools the cells' weighted
+  sums of squares, so it stays positive on weakly separated statuses and
+  thinly populated paths, where a cell's own BCH-weighted variance can be
+  zero or negative and the fit was refused; that refusal now names the
+  option. Under `correction = "ML"` it is one parameter of step 3's
+  likelihood, and step 3's BIC compares the two choices.
+* The default, `NULL`, keeps every existing fit as it was: one variance per
+  row of the outcome's table, except for `distal_on = "chain"` or `"both"`
+  in two or three steps, which keep `add_outcome()`'s default of one shared
+  variance; an explicit `"free"` there now gives each class its own. Not
+  yet available with `distal_on = "chain"` or `"both"` in one step. No
+  existing number changes.
+
 ## Class predictors and a distal outcome in one step
 
 * `fit_mixture(predictors = , outcome = , n_steps = 1)` now fits the

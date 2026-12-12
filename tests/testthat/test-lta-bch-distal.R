@@ -153,3 +153,62 @@ test_that("a cell with no positive weighted spread is refused, not reported", {
   expect_error(mixtureEM:::.lta_bch_distal_fit(dist, w, grid, 2L),
                "no interior maximum")
 })
+
+test_that("one shared variance pools the cells' spread and keeps their means", {
+  d  <- .bd_sim()
+  f0 <- .bd_fit(distal = data.frame(y = d$y))
+  f  <- .bd_fit(distal = data.frame(y = d$y), distal_variances = "equal")
+  Wk <- .bd_cell_w(f, "last")
+  tab <- f$distal
+  m  <- tab$estimate[tab$parameter == "mean"]
+  expect_equal(m, f0$distal$estimate[f0$distal$parameter == "mean"],
+               tolerance = 1e-12)
+  r  <- outer(d$y, m, "-")
+  s2 <- sum(Wk * r^2) / sum(Wk)
+  v  <- tab[tab$parameter == "variance", ]
+  expect_equal(v$estimate, rep(s2, 2), tolerance = 1e-10)
+  # One variance instead of two.
+  expect_identical(f$n_params, f0$n_params - 1L)
+  # The means' block of the Hessian is orthogonal to the log standard
+  # deviation's at the maximum, so the shared variance's sandwich reduces to
+  # the outer product of its own score over its curvature, squared.
+  sc <- rowSums(Wk * (r^2 / s2 - 1))
+  se_logsd <- sqrt(sum(sc^2)) / (2 * sum(Wk))
+  expect_equal(v$se, rep(2 * s2 * se_logsd, 2), tolerance = 1e-6)
+  # The transitions do not move.
+  expect_equal(f$tau, f0$tau, tolerance = 1e-12)
+})
+
+test_that("a shared variance fits where a cell's own variance has no maximum", {
+  grid <- as.matrix(expand.grid(1:2, 1:2))
+  w <- cbind(c(1, 1, 1, 1), 0, c(-1, 1.5, 1.5, -1), 0)
+  dist <- list(Y = matrix(c(0, 1, 2, 3), ncol = 1), type = "gaussian",
+               names = "y", on = "last")
+  expect_error(mixtureEM:::.lta_bch_distal_fit(dist, w, grid, 2L),
+               "distal_variances = \"equal\"")
+  dist$variances <- "equal"
+  fit <- mixtureEM:::.lta_bch_distal_fit(dist, w, grid, 2L)
+  # Status 1: mean 1.5, sum of squares 5 on weight 4; status 2: mean 1.5,
+  # sum of squares -3.75 on weight 1. Pooled: 1.25 / 5.
+  expect_equal(fit$dist$var[, 1], c(0.25, 0.25), tolerance = 1e-12)
+  expect_identical(ncol(fit$S), 3L)
+  expect_identical(dim(fit$H), c(3L, 3L))
+})
+
+test_that("distal_variances is checked before anything is fitted", {
+  d <- .bd_sim()
+  base <- list(d$X, n_statuses = 2, times = 2, measurement = "binary",
+               n_init = 1, n_cores = 1)
+  expect_error(do.call(fit_lta, c(base, list(n_steps = 3, correction = "BCH",
+                                             distal_variances = "equal"))),
+               "give the outcome in `distal`")
+  expect_error(do.call(fit_lta, c(base, list(n_steps = 3, correction = "BCH",
+                                             distal = data.frame(y = d$y),
+                                             distal_variances = "pooled"))),
+               "must be \"free\" or \"equal\"")
+  expect_error(do.call(fit_lta, c(base, list(n_classes = 2,
+                                             distal = data.frame(y = d$y),
+                                             distal_on = "chain",
+                                             distal_variances = "equal"))),
+               "not yet available")
+})

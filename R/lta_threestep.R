@@ -104,7 +104,8 @@
   cl1$correction                  <- NULL
   cl1$distal                      <- NULL
   cl1$distal_on                   <- NULL
-  cl1$zero_floor                  <- NULL
+  cl1$distal_variances            <- NULL
+  cl1$zero_floor                 <- NULL
   cl1$.transition_free            <- TRUE
   # Its variance is computed where it is used, on the reduced vector.
   cl1$standard_errors             <- NULL
@@ -443,7 +444,9 @@
     distal <- as.data.frame(distal)
     if (!is.null(md) && length(md$empty_rows) && nrow(distal) == md$n_input_rows)
       distal <- distal[-md$empty_rows, , drop = FALSE]
-    assign(".lta_step3_Y", .lta_distal_prepare(distal, nrow(red$W)), envir = e)
+    dp <- .lta_distal_prepare(distal, nrow(red$W))
+    dp$variances <- .lta_distal_variances_arg(cl, env)
+    assign(".lta_step3_Y", dp, envir = e)
   }
   if (nd) assign(".lta_step3_Zd", red$Z[, seq_len(nd), drop = FALSE], envir = e)
   if (nt) assign(".lta_step3_Zt", red$Z[, nd + seq_len(nt), drop = FALSE],
@@ -1119,8 +1122,10 @@
         d <- d[-md$empty_rows, , drop = FALSE]
       dist_in    <- .lta_distal_prepare(d, nrow(s12$modal))
       dist_in$on <- distal_on
+      dist_in$variances <- .lta_distal_variances_arg(cl, env)
       cl_s$distal <- NULL
       cl_s$distal_on <- NULL
+      cl_s$distal_variances <- NULL
     }
     fit   <- .lta_threestep_bch_step3(s12, cl_s, env, bch_w, dist_in)
   } else {
