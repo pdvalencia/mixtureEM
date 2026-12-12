@@ -661,7 +661,9 @@
 # Returns NULL when there is nothing to propagate (modal assignment with
 # `correction = "none"`: every table is the identity and every weight a case
 # weight) or when either fit falls outside the packing.
-.lta_threestep_vcov <- function(fit, s12, Z = NULL, parts = FALSE) {
+.lta_threestep_vcov <- function(fit, s12, Z = NULL, parts = FALSE,
+                                h12 = c("chain", "fd")) {
+  h12   <- match.arg(h12)
   step1 <- s12$step1
   modal <- identical(s12$assignment, "modal")
   none  <- identical(s12$correction, "none")
@@ -718,11 +720,24 @@
   lp1 <- function(r)
     .lta_log_prior(.lta_par_unpack(r[src], s1, lay1, average = FALSE), X1c,
                    alpha)
-  Hp1 <- if (.lta_prior_is_zero(s1, alpha) || is.na(lp1(r0)))
-    matrix(0, length(r0), length(r0)) else
-    .step1_fd_hessian(lp1, r0, .fd_hessian_step)
-  S11 <- .psd_pinv(-(.step1_fd_hessian(ll1, r0) + Hp1))
-  S11 <- (S11 + t(S11)) / 2
+  # The curvature comes from the differenced scores where they describe step
+  # 1 (.lta_shared_curvature(), which the two-step reads the same reduction
+  # through, and which step 1's own standard errors have usually just
+  # computed): 2 n_red score passes where differencing the log-likelihood
+  # takes 2 n_red (n_red + 1) passes.
+  cv <- if (identical(h12, "chain"))
+    tryCatch(.lta_shared_curvature(step1, X1, alpha, red),
+             error = function(e) NULL)
+  if (!is.null(cv) && length(cv$Ht) == n_red^2 && all(is.finite(cv$Ht))) {
+    Hp1 <- if (is.matrix(cv$Hp)) cv$Hp else matrix(0, n_red, n_red)
+    S11 <- cv$V
+  } else {
+    Hp1 <- if (.lta_prior_is_zero(s1, alpha) || is.na(lp1(r0)))
+      matrix(0, length(r0), length(r0)) else
+      .step1_fd_hessian(lp1, r0, .fd_hessian_step)
+    S11 <- .psd_pinv(-(.step1_fd_hessian(ll1, r0) + Hp1))
+    S11 <- (S11 + t(S11)) / 2
+  }
 
   # What step 3 reads off step 1, at an arbitrary point of step 1's vector.
   posteriors <- function(r) {
@@ -799,8 +814,34 @@
     sum(wc * .lta_ll_case(st3, W3c, v[idx2], lay3))
   }
 
-  info <- .lta_twostep_information(fit, W3, w3, lay3, c(par3, r0), idx1, idx2,
-                                   ll = ll)
+  # The cross derivative. Under modal assignment step 3 reads step 1 through
+  # the error tables alone (the weights are the case weights), so by the chain
+  # rule H12 = J' C: J the slope of the tables' cells in step 1's vector, taken
+  # on step 1's side only, and C the cross derivative of step 3's
+  # log-likelihood in its own vector and the cells. C is the slope, in step
+  # 3's vector, of the cells' gradient, which the Fisher identity gives from
+  # one forward-backward pass (.lta_threestep_cell_grad()). That is 2 n_red
+  # step-1 passes and 2 p3 step-3 passes, where differencing the whole
+  # objective takes four step-3 passes per (step 1, step 3) pair: with a
+  # continuous outcome step 3 runs one row per case, and on 30,000 cases
+  # that was most of the fit's time. The difference is exact, not an
+  # approximation; `h12 = "fd"` differences the whole objective instead.
+  H12c <- if (modal && identical(h12, "chain"))
+    .lta_threestep_h12_chain(step1_side, r0, st3c, W3c,
+                             as.vector(rowsum(w3, pat3$idx)), par3, lay3)
+  # H22 is the curvature of step 3's own objective at its fit, which the
+  # uncorrected variance of a step 3 with a distal outcome has already taken
+  # on the same rows, weights and tables (.lta_standard_errors(), R/lta.R).
+  H22s <- fit$se[["observed_hessian"]]
+  if (!is.matrix(H22s) || !identical(dim(H22s), c(p3, p3)) ||
+      !all(is.finite(H22s)) || !identical(h12, "chain")) H22s <- NULL
+  info <- if (!is.null(H12c) && !is.null(H22s)) list(H22 = H22s, H12 = H12c) else {
+    i <- .lta_twostep_information(fit, W3, w3, lay3, c(par3, r0),
+                                  if (is.null(H12c)) idx1 else integer(0),
+                                  idx2, ll = ll)
+    if (!is.null(H12c)) i$H12 <- H12c
+    i
+  }
   # The prior reads step 3's structural vector only, so it adds to H22 and
   # leaves the cross derivative alone. No forward-backward pass: it is cheap.
   Hp3 <- .step1_fd_hessian(function(v)
@@ -866,6 +907,74 @@
                                 lay3 = lay3, step1_side = step1_side,
                                 design_step1 = B11, design_step3 = B33))
   out
+}
+
+# H12 = J' C, the cross derivative of step 3's log-likelihood in step 1's
+# reduced vector (rows) and step 3's (columns), through the error tables
+# (.lta_threestep_vcov() says why that is exact under modal assignment). J is
+# the central difference of the tables' cells in step 1's vector, on the step
+# the whole-objective difference uses; C the central difference of the cells'
+# gradient in step 3's vector, on .lta_score_hessian_cols()'s step for a
+# gradient. Cells are taken raw, every entry of every table, so no choice of
+# free coordinates enters. NULL where the cell gradient does not describe
+# step 3 (the caller then differences the whole objective).
+.lta_threestep_h12_chain <- function(step1_side, r0, st3c, W3c, wc, par3, lay3) {
+  em0 <- step1_side(r0)$emission
+  st3 <- st3c
+  for (t in seq_along(em0)) st3$mm$models[[t]]$parameters$pis <- em0[[t]]
+  st3$weights_vec <- wc
+  cg <- .lta_threestep_cell_grad(st3, W3c, lay3)
+  if (is.null(cg)) return(NULL)
+  g0 <- cg(par3)
+  if (length(g0) != length(unlist(em0)) || !all(is.finite(g0))) return(NULL)
+
+  h1 <- .fd_hessian_step * pmax(1, abs(r0))
+  J <- vapply(seq_along(r0), function(a) {
+    rp <- r0; rp[a] <- rp[a] + h1[a]
+    rm <- r0; rm[a] <- rm[a] - h1[a]
+    (unlist(step1_side(rp)$emission) - unlist(step1_side(rm)$emission)) /
+      (2 * h1[a])
+  }, numeric(length(g0)))
+  h3 <- 1e-5 * pmax(1, abs(par3))
+  C <- vapply(seq_along(par3), function(b) {
+    vp <- par3; vp[b] <- vp[b] + h3[b]
+    vm <- par3; vm[b] <- vm[b] - h3[b]
+    (cg(vp) - cg(vm)) / (2 * h3[b])
+  }, numeric(length(g0)))
+  crossprod(matrix(J, length(g0)), matrix(C, length(g0)))
+}
+
+# The gradient of step 3's log-likelihood in the raw cells of its fixed
+# emission tables, as a function of step 3's packed vector. Step 3's indicator
+# at occasion t is the one assigned status, emitted with probability
+# P_t[s, w] from true status s, so by the Fisher identity
+#   d ll / d P_t[s, w] = sum_i w_i P(S_t = s | data_i) 1{W_it = w} / P_t[s, w],
+# the posterior including the distal outcome where it rides in the emission.
+# A cell the multinoulli density clamps does not move it, and gets zero. NULL
+# for a step 3 that is not one categorical indicator per occasion.
+.lta_threestep_cell_grad <- function(st3, W3c, lay3) {
+  Tn   <- st3$n_times
+  mods <- st3$mm$models
+  if (!identical(as.integer(st3$mm$n_items), 1L) ||
+      !all(vapply(mods, function(m) inherits(m, "multinoulli"), logical(1))))
+    return(NULL)
+  O <- lapply(seq_len(Tn), function(t)
+    one_hot(W3c[, .time_block_cols(t, 1L), drop = FALSE], mods[[t]]$max_val,
+            mods[[t]]$cats))
+  w <- st3$weights_vec
+  function(v) {
+    st <- .lta_par_unpack(v, st3, lay3)
+    fb <- .lta_forward_backward(.lta_emission_loglik(st$mm, W3c),
+                                .lta_log_delta(st, FALSE),
+                                .lta_log_tau(st, FALSE), w)
+    unlist(lapply(seq_len(Tn), function(t) {
+      p  <- st$mm$models[[t]]$parameters$pis
+      pc <- .clamp_prob(p)
+      g  <- crossprod(fb$gamma[[t]] * w, O[[t]]) / pc
+      g[pc != p] <- 0
+      g
+    }))
+  }
 }
 
 # Put the corrected variance on the fit: the structural block of `se$vcov`,
@@ -1039,6 +1148,10 @@
     fit$n_params   <- fit$n_params + .lta_distal_n_params(dp$dist)
     fit$loglik_parts <- c(transitions = ll(par), distal = dp$loglik)
   }
+  # The criteria logLik(step = 3), AIC() and BIC() read are the BCH
+  # objective's, not the identity-error start's. The entropies stay the
+  # start's: BCH reweights the paths and forms no posterior of its own.
+  fit$metrics <- .lta_metrics(fit)
 
   if (!is.null(fit$se) && !is.null(fit$se$vcov) &&
       identical(dim(fit$se$vcov), c(length(par), length(par)))) {

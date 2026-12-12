@@ -61,6 +61,16 @@ test_that("a BCH outcome leaves the transitions exactly where they were", {
                tolerance = 1e-10)
 })
 
+test_that("step 3's log-likelihood and parameter count are the BCH objective's", {
+  for (f in list(.bd_fit(), .bd_last())) {
+    l3 <- logLik(f, step = 3)
+    expect_equal(as.numeric(l3), f$loglik, tolerance = 1e-12)
+    expect_equal(attr(l3, "df"), f$n_params)
+    expect_equal(f$metrics$bic, -2 * f$loglik + log(f$metrics$n_eff) * f$n_params,
+                 tolerance = 1e-12)
+  }
+})
+
 test_that("the outcome's estimates are the weighted moments in each cell", {
   f  <- .bd_last()
   d  <- .bd_sim()

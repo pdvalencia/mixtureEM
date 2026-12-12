@@ -1006,6 +1006,19 @@ test_that("the propagation term is the slope of step 3's estimate in step 1's", 
   expect_lt(max(abs(num - slope[, a])) / max(abs(slope[, a])), 0.02)
 })
 
+test_that("the shortcut curvatures agree with differencing the whole objective", {
+  # Under modal assignment step 3 reads step 1 only through the error tables,
+  # so the chain rule through their cells gives the cross derivative that
+  # differencing the whole objective gives; step 1's curvature from its
+  # differenced scores is the differenced log-likelihood's.
+  fit <- .ts3_w6()
+  s12 <- .ts3_w6_s12(fit)
+  ch  <- mixtureEM:::.lta_threestep_vcov(fit, s12, parts = TRUE)
+  fd  <- mixtureEM:::.lta_threestep_vcov(fit, s12, parts = TRUE, h12 = "fd")
+  expect_lt(max(abs(ch$H12 - fd$H12)) / max(abs(fd$H12)), 1e-5)
+  expect_lt(max(abs(sqrt(diag(ch$V) / diag(fd$V)) - 1)), 1e-4)
+})
+
 test_that("proportional assignment propagates through the weights too", {
   fit <- .ts3_w6("proportional")
   expect_true(isTRUE(fit$se$threestep))

@@ -3502,10 +3502,14 @@ fit_lta <- function(indicators,
         name = sprintf("%s[%s]", b$kind, state$mm$distal$names[b$p]))
       pos <- pos + b$len
     }
+    # The Hessian is kept: the three-step's corrected variance needs this
+    # very curvature as its H22 (.lta_threestep_vcov()), and on a large
+    # sample it is a minute of forward-backward passes.
     return(list(vcov = V, blocks = blocks, prob_se = .lta_prob_se(blocks, V),
                 loading_se = NULL, conditional = conditional,
                 design_based = FALSE, robust = FALSE, twostep = FALSE,
-                twostep_V2 = NULL, method = "Observed information"))
+                twostep_V2 = NULL, method = "Observed information",
+                observed_hessian = if (!chain_d) H))
   }
 
   # The uncentred outer product of the case scores, with the small-sample

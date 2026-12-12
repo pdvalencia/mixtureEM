@@ -1,5 +1,27 @@
 # mixtureEM (development version)
 
+## Faster corrected standard errors for a three-step latent transition model
+
+* `fit_lta(n_steps = 3, correction = "ML")` with modal assignment carries
+  step 1's uncertainty into step 3's standard errors through the cross
+  derivative of step 3's likelihood in the two steps' parameters. Step 3
+  reads step 1 only through the classification-error tables, so that
+  derivative is now taken through the tables' cells by the chain rule
+  instead of by differencing the whole step-3 likelihood once per pair of
+  parameters; step 1's curvature is taken from its differenced scores, and
+  step 3's own curvature is the one the uncorrected variance has already
+  computed. With a distal outcome step 3 cannot be collapsed to response
+  patterns, and on large samples this was most of the fit's time: on 30,000
+  cases with three statuses and three occasions the whole fit went from 252
+  to 110 seconds. The standard errors agree with the previous ones to
+  finite-difference precision (relative differences below 1e-5 on every
+  model checked).
+* `logLik(step = 3)`, `AIC()` and `BIC()` on a `correction = "BCH"`
+  three-step latent transition model now read the BCH objective that step
+  3 maximises (the transitions' plus any distal outcome's term) and its
+  parameter count. Before, they read the uncorrected fit that starts the
+  BCH step; `fit$loglik` and the printout were already right.
+
 ## One shared variance for a latent transition model's distal outcome
 
 * `fit_lta(n_steps = 3, distal = )` takes `distal_variances = "equal"`: a
