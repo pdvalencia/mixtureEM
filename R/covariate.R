@@ -372,10 +372,12 @@ covariate_model <- function(n_components, tol = 1e-6, max_iter = 500, intercept 
   # pattern table they are computed once per pattern and copied out: the
   # same numbers, for a few rows' work instead of n.
   # Without augmentation the rows fitted are these rows themselves, whose
-  # probabilities at the estimate prob_at() already holds.
+  # probabilities at the estimate prob_at() already holds; so are they when
+  # the prior's rows were folded into the data rows (the full-data path
+  # above), and the curvature below asks for those probabilities anyway.
   same_rows <- !isTRUE(augment)
   prob <- if (agg) probs_for(beta, Z_d)[idx, , drop = FALSE] else
-    if (same_rows) prob_at(fit$par) else probs_for(beta, Z)
+    if (same_rows || prior_rows) prob_at(fit$par) else probs_for(beta, Z)
 
   # Rows the Hessian is taken over: data alone under the ghost, data plus the
   # prior rows when the prior is what augmented the fit.

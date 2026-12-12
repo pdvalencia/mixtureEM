@@ -3218,19 +3218,27 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   if (!is.null(coll) && inherits(model_state$mm, c("binary_growth", "lcga")))
     model_state$mm$row_counts <- coll$count
 
-  # A multiple-group measurement model with a class regression beside an
-  # outcome in one step (the group, `predictors`, or both): each EM
-  # iteration refits the regression by Newton's method on every case, and a
-  # start needs a hundred or more of them: with every start run to
-  # convergence a 20-start fit took 90 s at n = 30,000, against 7 s for the
-  # same groups without the class regression. It takes the two-stage search
-  # the slow emissions use:
-  # every start for 20 iterations, the best fifth (at least four) on to
-  # convergence, the warm start always among them.
-  if (n_steps == 1 && inherits(model_state$mm, "group_blocks") && nested_sm &&
+  # A multiple-group measurement model with a class regression in one step
+  # (on the group, `predictors`, or both; alone or beside an outcome): each
+  # EM iteration refits the regression by Newton's method on every case, and
+  # a start needs a hundred or more of them: with every start run to
+  # convergence a 20-start fit took 80-90 s at n = 30,000, against 7 s for
+  # the same groups without the class regression. It takes the two-stage
+  # search the slow emissions use (20 first-pass iterations beside an outcome):
+  # every start for a short first pass, the best fifth (at least four) on to
+  # convergence, the warm start always among them. A group-only fit's class
+  # sizes are not a regression (`group_prevalence`) and keep the plain search.
+  # Without an outcome the first pass is 30 iterations: there only the items
+  # tell the classes apart, and on a set with missing items the starts bound
+  # for the maximum climb slowly. After 20 iterations the five leading starts
+  # were all bound for lower peaks while eight of the other fifteen reached the
+  # maximum; after 30 a start that reached it ranked third or better on every
+  # set and seed tried.
+  if (n_steps == 1 && inherits(model_state$mm, "group_blocks") &&
       isTRUE(class_reg) && is.null(model_state$mm$em_stage1))
   {
-    model_state$mm$em_stage1 <- list(iter = 20L, frac = 0.2, min_keep = 4L)
+    model_state$mm$em_stage1 <- list(iter = if (nested_sm) 20L else 30L,
+                                     frac = 0.2, min_keep = 4L)
     # Inside the search the class regression takes one Newton step per EM
     # iteration (a generalised EM, as the latent transition regressions do);
     # the finish takes the end point to the exact maximum, and the flag is
@@ -3244,7 +3252,16 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
                           refine = refine, warm_start = warm_start,
                           n_cores = n_cores)
     model_state$sm <- .set_class_reg_gem(model_state$sm, FALSE)
+    # The restarts' end points kept for the FIML starts too: any of them may
+    # become the fit returned.
+    if (length(model_state$end_states))
+      model_state$end_states <- lapply(model_state$end_states, function(e) {
+        e$sm <- .set_class_reg_gem(e$sm, FALSE); e })
     model_state <- .expand_patterns(model_state, coll, X, Y_one)
+    # The one-step variances below difference the scores column by column,
+    # and on a large sample hand the columns to the search's workers
+    # (.reported_vcov_core(), R/gmm_se.R). Cleared once they are attached.
+    model_state[["rv_n_cores"]] <- n_cores
     if (n_fiml_1 > 0L) {
       starts <- .fiml_onestep_starts(model_state, ms_pre, X, Y, cov_cols,
                                      n_init, max_iter, random_state, refine,
@@ -3292,6 +3309,7 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   # variance, taken in the sorted class order it is reported in.
   if (n_steps == 1 && inherits(model_state$sm, "nested"))
     model_state <- .attach_onestep_nested_vcov(model_state, X, Y, se)
+  model_state[["rv_n_cores"]] <- NULL
   if (n_steps %in% c(2L, 3L) && !is.null(Y))
     model_state <- .attach_step3_counts(model_state, structural, Y,
                                         missing_predictors)

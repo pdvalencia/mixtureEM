@@ -701,9 +701,24 @@
   if (!is.null(w) && any(w <= 0)) Z <- Z[w > 0, , drop = FALSE]
   Zm <- unique(if (isTRUE(sm$intercept)) cbind(1, Z) else Z)
   K  <- sm$n_components
+  D  <- ncol(Zm)
   wt <- alpha / (K * nrow(Zm))
-  function(sm) wt * sum(log(pmax(softmax_rows(Zm %*% t(sm$parameters$beta)),
-                                 1e-300)))
+  # On a continuous covariate every row is its own pattern, so this is a
+  # softmax over the whole sample, and EM prices it at every iteration. The
+  # generalised-EM M-step has just computed the same probabilities over the
+  # same rows at the same coefficients (.fit_mnl(), `newton = "one"`) and
+  # keeps them, so they are read rather than recomputed where the rows and
+  # coefficients match exactly; the build is the M-step's own arithmetic.
+  function(sm) {
+    B <- sm$parameters$beta
+    P <- if (length(dim(B)) == 2L && all(dim(B) == c(K, D)) &&
+             all(B[K, ] == 0)) {
+      pars <- as.vector(t(B[-K, , drop = FALSE]))
+      .one_hot_memo(paste0("mnl_prob_", D), Zm, pars, NULL, function()
+        softmax_rows(Zm %*% t(rbind(matrix(pars, K - 1, D, byrow = TRUE), 0))))
+    } else softmax_rows(Zm %*% t(B))
+    wt * sum(log(pmax(P, 1e-300)))
+  }
 }
 
 # The objective the finish climbs, as functions of the packed vector: the

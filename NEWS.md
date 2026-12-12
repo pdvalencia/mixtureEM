@@ -76,6 +76,24 @@
   gaps, the maxima, estimates and standard errors are those of the search
   that runs every start to convergence; the count of starts that reached
   the reported solution is now out of the starts run to convergence.
+* The same two-stage search now covers a one-step multiple-group fit with a
+  class regression and no outcome (`fit_mixture(group = , predictors = ,
+  n_steps = 1)`), with a first pass of 30 iterations rather than 20. Without
+  an outcome only the items tell the classes apart, and on a set with
+  missing item responses the starts bound for the maximum climb slowly:
+  after 20 iterations every shortlisted start was bound for a lower peak.
+  After 30, on seven simulated sets (one with missing items, one of 30,000
+  cases) at three seeds each, every fit reached the maximum of the search
+  that runs every start to convergence. On 30,000 cases in two groups the
+  fit went from about 160 to 40 seconds at four cores. No estimate changes.
+* The one-step standard errors of a class regression, alone or beside an
+  outcome, difference the scores one parameter at a time; on a large
+  sample those columns now run on the fit's workers. The matrix is the
+  same to the last digit.
+* The class regression's prior is no longer recomputed over every case at
+  each EM iteration where the M-step has just computed the same class
+  probabilities, and the M-step computes them once instead of twice when
+  the covariates are continuous. No number changes.
 * The prior of a multiple-group fit's items keeps the groups' stacked data
   and their marginals between iterations instead of rebuilding them, and a
   staged search runs its warm start beside the shortlisted starts instead

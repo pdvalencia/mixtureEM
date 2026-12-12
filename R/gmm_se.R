@@ -362,7 +362,21 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
       b <- par; b[j] <- b[j] - h[j]
       (grad(a) - grad(b)) / (2 * h[j])
     }
-    H <- vapply(idx, col, numeric(p))
+    # The 2p score passes are independent, and on a large sample they are
+    # most of the variance's time (n = 30,000, p = 46: 92 passes, 7 s on one
+    # core), so with workers (`rv_n_cores` on the fit, set while a fit
+    # attaches its one-step variances) they are dealt out one batch of
+    # columns per worker, in turn, as .lta_penalised_hessian() does. Every
+    # column is the same arithmetic wherever it runs, so the matrix is the
+    # sequential one. A small sample stays sequential: there the pool costs
+    # more than it saves.
+    nc <- min(suppressWarnings(as.integer(fit[["rv_n_cores"]] %||% 1L))[1L], p)
+    H <- if (isTRUE(nc > 1L) && n * p >= 1e5) {
+      chunks <- split(idx, (idx - 1L) %% nc)
+      cols <- .par_lapply(chunks, function(js) lapply(js, col), n_cores = nc)
+      Hc <- do.call(cbind, unlist(cols, recursive = FALSE))
+      Hc[, order(unlist(chunks, use.names = FALSE)), drop = FALSE]
+    } else vapply(idx, col, numeric(p))
     # A coordinate whose step was a sizeable fraction of its own standard
     # error (a slope on a covariate in large units) is differenced again at
     # a step sized to that error (.fd_refine_steps(), R/utils.R).

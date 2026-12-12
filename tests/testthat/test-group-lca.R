@@ -669,3 +669,31 @@ test_that("a group-varying model with mixed item types sorts every block's class
   expect_equal(sum(e$log_prob_norm), f$metrics$ll, tolerance = 1e-8)
   expect_lt(max(abs(exp(e$log_resp) - exp(f$log_resp))), 1e-8)
 })
+
+test_that("a one-step group fit with a predictor shortlists its starts", {
+  # Items free by group and a class regression on the group and x, without an
+  # outcome: every start runs a few iterations and only the best go on to
+  # convergence. The generalised-EM flag the search sets on the class
+  # regression is gone from the fit returned, and the fit still reproduces
+  # its own log-likelihood and carries the one-step standard errors.
+  set.seed(20261212)
+  n <- 600; g <- rep(1:2, length.out = n); x <- rnorm(n)
+  cl <- 1 + (runif(n) < plogis(-0.2 + 0.9 * x + 0.8 * (g == 2)))
+  p <- list(rbind(rep(.85, 5), rep(.2, 5)), rbind(rep(.75, 5), rep(.1, 5)))
+  U <- t(sapply(seq_len(n), function(i) rbinom(5, 1, p[[g[i]]][cl[i], ])))
+  f <- suppressMessages(fit_mixture(U, n_classes = 2, measurement = "binary",
+         group = g, predictors = data.frame(x = x), n_steps = 1, n_init = 10,
+         random_state = 1, n_cores = 1))
+  expect_true(f$converged)
+  expect_equal(f$n_requested, 10L)
+  expect_lt(f$n_starts, f$n_requested)
+  expect_null(f$sm$gem)
+  expect_null(f[["rv_n_cores"]])
+  expect_identical(colnames(f$sm$parameters$beta), c("Intercept", "x", "group:2"))
+  e <- e_step(f, f$data, f$Y)
+  expect_equal(sum(e$log_prob_norm), f$metrics$ll, tolerance = 1e-8)
+  V <- f$sm$parameters$V_robust
+  expect_equal(dim(V), c(6L, 6L))
+  expect_true(all(is.finite(V)))
+  expect_equal(sum(diag(V) > 0), 3L)
+})
