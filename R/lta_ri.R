@@ -115,6 +115,10 @@
     }
     logB[[q]] <- acc
   }
+  # A component held fixed for the stand-in fit's derivatives
+  # (.lta_frozen_dA(), R/lta_stepwise.R); NULL everywhere else.
+  if (!is.null(state$clamp_last))
+    logB <- lapply(logB, .lta_clamp_last, state = state)
   logB
 }
 
@@ -216,6 +220,7 @@
     post <- matrix(1, n, 1L)
   } else {
     lp   <- sweep(ll_c, 2, log(pmax(state$class_weights, 1e-300)), "+")
+    if (!is.null(state$clamp_class)) lp <- lp + state$clamp_class
     ll   <- logsumexp(lp, MARGIN = 1)
     post <- exp(lp - ll)
   }

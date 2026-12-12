@@ -155,10 +155,25 @@
   dB  <- lapply(seq_len(p2), function(b)
     w * post * fin((Bp[[b]] - Bm[[b]]) / (2 * h2[b])))
   H12 <- matrix(0, p1, p2)
+  # A latent transition model's A moves analytically: each column is a joint
+  # log-probability whose gradient is the LTA's case score with that
+  # component held (.lta_frozen_dA(), R/lta_stepwise.R), one pass per
+  # component in place of two passes of the whole model per coordinate.
+  # Without the weights in A (a class regression supplies the class
+  # probabilities) their derivative comes off again.
+  dA_all <- if (frozen && max(abs(mm$par - th1)) <= 1e-12)
+    .lta_frozen_dA(model_state)
+  dlw <- if (!is.null(dA_all) && !sizes) .lta_frozen_dlogw(model_state, h1)
   for (a in seq_len(p1)) {
-    va <- th1; va[a] <- va[a] + h1[a]
-    vb <- th1; vb[a] <- vb[a] - h1[a]
-    dA <- fin((A_of(un1(va)) - A_of(un1(vb))) / (2 * h1[a]))
+    dA <- if (!is.null(dA_all)) {
+      d <- matrix(dA_all[X[, 1L], , a], nrow(X))
+      if (!is.null(dlw)) d <- sweep(d, 2, dlw[a, ], "-")
+      d
+    } else {
+      va <- th1; va[a] <- va[a] + h1[a]
+      vb <- th1; vb[a] <- vb[a] - h1[a]
+      fin((A_of(un1(va)) - A_of(un1(vb))) / (2 * h1[a]))
+    }
     dA <- dA - rowSums(post * dA)
     for (b in seq_len(p2)) H12[a, b] <- sum(dB[[b]] * dA)
   }

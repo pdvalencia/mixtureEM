@@ -83,6 +83,36 @@ test_that("step 1's covariance is the LTA's own, and only when model-based", {
   expect_null(mixtureEM:::.lta_frozen_vcov(px, px$mm$par + 1e-3))
 })
 
+test_that("the last status's derivatives are the LTA's scores with it held", {
+  # d log P(y_i, S_T = k) / d theta, analytic (one score pass per status),
+  # against central differences of the stand-in rebuilt at theta +- h; and
+  # the unclamped pass against the differenced step-1 case scores.
+  ns <- asNamespace("mixtureEM")
+  for (ri in c(FALSE, TRUE)) {
+    px  <- ns$.lta_stepwise_proxy(.ol_data(ri)$fit, NULL)
+    th  <- px$mm$par
+    X   <- px$data
+    dA  <- ns$.lta_frozen_dA(px)
+    expect_identical(dim(dA), c(nrow(X), 2L, length(th)))
+    A_of <- function(v) {
+      m <- ns$.step1_unpack(px, v)
+      sweep(m$mm$L[X[, 1], , drop = FALSE], 2, log(m$weights), "+")
+    }
+    h <- 1e-4
+    for (a in seq_along(th)) {
+      u <- th; u[a] <- u[a] + h; d <- th; d[a] <- d[a] - h
+      expect_lt(max(abs((A_of(u) - A_of(d)) / (2 * h) - dA[, , a])), 1e-6)
+    }
+    S1 <- ns$.step1_case_scores(px, X, th, rep(1, nrow(X)))
+    lc <- function(v) ns$.step1_ll_case(px, X, v)
+    Sd <- vapply(seq_along(th), function(a) {
+      u <- th; u[a] <- u[a] + h; d <- th; d[a] <- d[a] - h
+      (lc(u) - lc(d)) / (2 * h)
+    }, numeric(nrow(X)))
+    expect_lt(max(abs(S1 - Sd)), 1e-6)
+  }
+})
+
 test_that("a type-of-change cell needs a mixture, and says what to use", {
   d <- .ol_data(FALSE)
   expect_error(add_outcome(d$fit, d$y, distal_on = "chain"),

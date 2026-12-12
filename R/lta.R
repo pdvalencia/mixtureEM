@@ -4172,7 +4172,7 @@ fit_lta <- function(indicators,
   # A random-intercept fit builds its own per-node emissions in
   # .lta_ri_e_step() below; `logB_fixed` is a frozen finish's (.qn_finish_lta()).
   logB <- if (is.null(state$ri))
-    state$logB_fixed %||% .lta_emission_loglik(state$mm, X)
+    .lta_clamp_last(state$logB_fixed %||% .lta_emission_loglik(state$mm, X), state)
 
   scores <- list(); blocks <- list(); pos <- 0L
   # The rows of a block built summed under `weights`, and `summed`: a block
@@ -4368,6 +4368,7 @@ fit_lta <- function(indicators,
       })
       lp   <- vapply(seq_len(C), function(c) es[[c]]$ll, numeric(n))
       lp   <- sweep(lp, 2, log(pmax(state$class_weights, 1e-300)), "+")
+      if (!is.null(state$clamp_class)) lp <- lp + state$clamp_class
       ll   <- logsumexp(lp, MARGIN = 1)
       post <- exp(lp - ll)
     }

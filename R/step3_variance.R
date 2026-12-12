@@ -1179,6 +1179,16 @@ NULL
 # (R/twostep_variance.R), both of which hand the matrix to .step1_variance().
 .step1_case_scores <- function(model_state, X, th1, w) {
   p1 <- length(th1)
+  # A latent transition model's scores in closed form, at the point it was
+  # packed at (.lta_frozen_case_scores(), R/lta_stepwise.R).
+  if (inherits(model_state$mm, "lta_frozen") && length(w) == nrow(X) &&
+      length(model_state$mm$par) == p1 &&
+      max(abs(model_state$mm$par - th1)) <= 1e-12) {
+    # `X` is the stand-in's column of case indices, so a row subset reads
+    # the matching rows.
+    S1 <- .lta_frozen_case_scores(model_state)
+    if (!is.null(S1)) return(w * S1[X[, 1L], , drop = FALSE])
+  }
   # A second-order growth model's scores in closed form (.sog_scores(),
   # R/second_order.R), then the class-size logits' r_ik - pi_k.
   if (!is.null(model_state$mm$sog) && length(w) == nrow(X)) {
@@ -1336,10 +1346,16 @@ NULL
       Cs  <- .cn_rows(Cn, which(ci$rep_row))
     }
   }
+  # A latent transition model moves the posteriors analytically
+  # (.lta_frozen_resp_path(), R/lta_stepwise.R); its rows are never reduced.
+  rpath <- if (is.null(pat) && identical(Xs, X))
+    .lta_frozen_resp_path(model_state, X, th1)
   s3_of <- function(v) {
-    ms <- .step1_unpack(ms_s, v)
-    ms$sm <- NULL
-    r  <- exp(.step1_e(ms, Xs)$log_resp)
+    r <- if (!is.null(rpath)) rpath(v - th1) else {
+      ms <- .step1_unpack(ms_s, v)
+      ms$sm <- NULL
+      exp(.step1_e(ms, Xs)$log_resp)
+    }
     A  <- if (modal) As else r
     Cv <- if (is.null(Cn)) NULL
           else if (.cn_is_grouped(Cn)) .cn_grouped(r, A, w1s, Cs$g)

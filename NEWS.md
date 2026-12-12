@@ -1,5 +1,22 @@
 # mixtureEM (development version)
 
+## Faster corrected standard errors for an outcome added to a latent transition model
+
+* `add_outcome()` on a latent transition model (`distal_on = "last"`,
+  `"chain"` or `"both"`) corrects its standard errors for step 1 by
+  moving the transition model's parameters and reading how each case's
+  class or last-status probabilities move. That movement was differenced:
+  two passes of the whole model per parameter, each a forward pass per
+  quadrature node under a random intercept. It is now exact: each
+  probability the outcome model reads is a joint probability of the
+  responses and one class or status, and its derivative is the transition
+  model's own case score with that class or status held fixed, one pass
+  per class or status. The step-1 case scores come from the same pass. On
+  20,000 cases with a random intercept the corrected two-step went from 60
+  to 6 seconds, BCH from 60 to 5 and ML from 65 to 10-12. Estimates are
+  unchanged and standard errors agree with the previous ones to
+  finite-difference precision (below 2e-6 relative).
+
 ## Faster corrected standard errors for a three-step latent transition model
 
 * `fit_lta(n_steps = 3, correction = "ML")` with modal assignment carries

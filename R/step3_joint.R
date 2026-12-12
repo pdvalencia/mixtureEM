@@ -565,9 +565,16 @@
   # multiple-group fit's, on the group: .step1_e()), and the table is rebuilt
   # per group where step 3 used one per group.
   g <- model_state$step3_cn_groups
+  # A latent transition model moves the posteriors analytically, to first
+  # order along each coordinate (.lta_frozen_resp_path(), R/lta_stepwise.R):
+  # the score below reads theta1 only through them.
+  rpath <- .lta_frozen_resp_path(model_state, X, th1)
   score_of <- function(v) {
-    ms <- .step1_unpack(model_state, v)
-    r  <- exp(.step1_e(ms, X)$log_resp)
+    r <- if (is.null(rpath)) exp(.step1_e(.step1_unpack(model_state, v), X)$log_resp)
+         else rpath(v - th1)
+    score_r(r)
+  }
+  score_r <- function(r) {
     if (!is.null(bch_assign)) {
       A <- if (identical(assignment, "modal")) bch_assign else r
       return(total_score(.bch_weights(r, A, w, g), NULL))

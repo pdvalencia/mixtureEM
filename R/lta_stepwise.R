@@ -181,6 +181,25 @@
   list(L = L, weights = wts / sum(wts), prior = prior)
 }
 
+# The class (pair) weights alone, as .lta_frozen_pieces() forms them, without
+# a pass over the data.
+.lta_frozen_weights <- function(mm, st) {
+  C  <- st$n_classes %||% 1L; K <- st$n_statuses; Tn <- st$n_times
+  pi <- pmax(st$class_weights %||% 1, 1e-300)
+  if (mm$on == "chain") return(pi / sum(pi))
+  m_of <- function(c) {
+    sub <- .lta_class_state(st, c)
+    m <- matrix(sub$delta, 1L)
+    if (Tn > 1L) for (t in seq_len(Tn - 1L))
+      m <- m %*% sub$tau[[min(t, length(sub$tau))]]
+    pmax(as.vector(m), 1e-300)
+  }
+  wts <- if (mm$on == "last")
+    Reduce(`+`, lapply(seq_len(C), function(c) pi[c] * m_of(c)))
+  else unlist(lapply(seq_len(C), function(c) pi[c] * m_of(c)))
+  wts / sum(wts)
+}
+
 # The frozen measurement model's interface. `X` is the column of case indices
 # the stand-in fit carries as its data, so a row subset reads the matching
 # rows of L.
@@ -208,6 +227,135 @@ init_params.lta_frozen <- function(model_state, X, resp, ...) model_state
   model_state$mm      <- mm
   model_state$weights <- pc$weights
   model_state
+}
+
+# The last occasion's emission with a component held fixed: `state$clamp_last`
+# is n x K, 0 in the status a case is held in and -Inf elsewhere. NULL (every
+# fit but the copies .lta_frozen_dA() scores) leaves `logB` as it is.
+.lta_clamp_last <- function(logB, state) {
+  cl <- state$clamp_last
+  if (is.null(cl)) return(logB)
+  Tn <- length(logB)
+  logB[[Tn]] <- logB[[Tn]] + cl
+  logB
+}
+
+# The derivatives of the stand-in fit's A[i, j] = L[i, j] + log w_j in the
+# LTA's packed vector, without moving it. Every column of A is a joint
+# log-probability of the case's responses and one component: log P(y_i,
+# S_T = k) on "last", log P(y_i, class c) on "chain", log P(y_i, c, S_T = k)
+# on "both". By the Fisher identity its gradient is the expected
+# complete-data score given the responses AND that component, which is the
+# LTA's own case score (.lta_score_matrix(), R/lta.R) with the component
+# held fixed: the last occasion's emission (`clamp_last`) or the class
+# weights (`clamp_class`) set to -Inf outside it. One score pass per
+# component, where differencing takes two passes of the whole model per
+# parameter (for a random-intercept LTA, each a forward pass per quadrature
+# node). Returns an n x J x p1 array on the stand-in's packing (the reduced
+# vector's columns summed over its source rows), or NULL where the score
+# blocks do not describe the vector; the caller then differences.
+.lta_frozen_dA <- function(model_state) {
+  mm <- model_state$mm
+  if (!inherits(mm, "lta_frozen")) return(NULL)
+  X  <- mm$X
+  shared <- !is.null(mm$red)
+  full <- if (shared) mm$par[mm$red$src] else mm$par
+  st <- tryCatch(.lta_par_unpack(full, mm$lta, mm$layout),
+                 error = function(e) NULL)
+  if (is.null(st)) return(NULL)
+  if (shared) st$tau_independent <- TRUE
+  C  <- st$n_classes %||% 1L
+  K  <- st$n_statuses
+  n  <- nrow(X)
+  p1 <- length(mm$par)
+  cs <- switch(mm$on, last = rep(NA_integer_, K), chain = seq_len(C),
+               both = rep(seq_len(C), each = K))
+  ks <- switch(mm$on, last = seq_len(K), chain = rep(NA_integer_, C),
+               both = rep(seq_len(K), C))
+  held <- function(m, j) { z <- matrix(-Inf, n, m); z[, j] <- 0; z }
+  out <- array(0, c(n, length(cs), p1))
+  for (j in seq_along(cs)) {
+    s <- st
+    if (!is.na(ks[j])) s$clamp_last  <- held(K, ks[j])
+    if (!is.na(cs[j])) s$clamp_class <- held(C, cs[j])
+    sc <- tryCatch(.lta_score_matrix(s, X, shared_ok = shared),
+                   error = function(e) NULL)
+    if (is.null(sc) || ncol(sc$S) != length(full)) return(NULL)
+    S <- sc$S
+    if (shared) S <- t(rowsum(t(S), mm$red$src))
+    if (ncol(S) != p1) return(NULL)
+    # A case that cannot be in the component (a structural zero) has no
+    # derivative there; the differenced route zeroes it the same way.
+    S[!is.finite(S)] <- 0
+    out[, j, ] <- S
+  }
+  out
+}
+
+# The derivative of the stand-in's log class (pair) weights, p1 x J, by
+# central differences of the weights alone: no data pass. Needed where a
+# caller reads L without the weights (a class regression that supplies the
+# class probabilities itself).
+.lta_frozen_dlogw <- function(model_state, h) {
+  mm <- model_state$mm
+  lw <- function(v) {
+    full <- if (is.null(mm$red)) v else v[mm$red$src]
+    st <- .lta_par_unpack(full, mm$lta, mm$layout)
+    log(pmax(.lta_frozen_weights(mm, st), 1e-300))
+  }
+  t(vapply(seq_along(mm$par), function(a) {
+    u <- mm$par; u[a] <- u[a] + h[a]
+    d <- mm$par; d[a] <- d[a] - h[a]
+    (lw(u) - lw(d)) / (2 * h[a])
+  }, numeric(length(model_state$weights))))
+}
+
+# The stand-in's posteriors at theta1 + `dv` for a move `dv` along one
+# coordinate, to first order in the log-posteriors, from .lta_frozen_dA():
+# d log r_ij = dA_ij - sum_l r_il dA_il. A central difference of anything
+# that reads theta1 only through the posteriors then agrees with the
+# differenced route to second order in the step. NULL (=> the caller
+# differences the model) when `th1` is not the stand-in's own point or the
+# score blocks do not describe it. `X` is the column of case indices.
+.lta_frozen_resp_path <- function(model_state, X, th1) {
+  mm <- model_state$mm
+  if (!inherits(mm, "lta_frozen") || length(mm$par) != length(th1) ||
+      max(abs(mm$par - th1)) > 1e-12 || !is.null(model_state$step1_sm))
+    return(NULL)
+  dA <- .lta_frozen_dA(model_state)
+  if (is.null(dA)) return(NULL)
+  rows <- X[, 1L]
+  lr0 <- .step1_e(model_state, X)$log_resp
+  r0  <- exp(lr0)
+  n   <- nrow(X)
+  function(dv) {
+    a <- which(dv != 0)
+    if (length(a) != 1L) stop("one coordinate at a time", call. = FALSE)
+    d  <- matrix(dA[rows, , a], n) * dv[a]
+    lr <- lr0 + d - rowSums(r0 * d)
+    exp(lr - logsumexp(lr, MARGIN = 1))
+  }
+}
+
+# Step 1's case scores on the stand-in's packing, analytic: the LTA's own
+# score matrix (no component held), folded onto the reduced vector. NULL
+# where the score blocks do not describe it.
+.lta_frozen_case_scores <- function(model_state) {
+  mm <- model_state$mm
+  if (!inherits(mm, "lta_frozen")) return(NULL)
+  shared <- !is.null(mm$red)
+  full <- if (shared) mm$par[mm$red$src] else mm$par
+  st <- tryCatch(.lta_par_unpack(full, mm$lta, mm$layout),
+                 error = function(e) NULL)
+  if (is.null(st)) return(NULL)
+  if (shared) st$tau_independent <- TRUE
+  sc <- tryCatch(.lta_score_matrix(st, mm$X, shared_ok = shared),
+                 error = function(e) NULL)
+  if (is.null(sc) || ncol(sc$S) != length(full)) return(NULL)
+  S <- sc$S
+  if (shared) S <- t(rowsum(t(S), mm$red$src))
+  if (ncol(S) != length(mm$par) || !all(is.finite(S))) return(NULL)
+  S
 }
 
 # Row labels of the outcome table: the chain classes, movers and stayers for a
