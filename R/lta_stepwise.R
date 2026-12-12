@@ -58,9 +58,12 @@
                         "`n_steps = 1`; `%s()`'s own `n_steps` then sets how ",
                         "the profiles are held fixed."),
                  verb, as.integer(fit$n_steps), verb), call. = FALSE)
-  bad <- c("covariates" = !is.null(fit$Z_delta) || !is.null(fit$Z_tau) ||
-             !is.null(fit$dif),
-           "groups" = !is.null(fit$group_info),
+  # Covariates and a group on the initial status or the transitions are read
+  # through each case's own tables (.lta_frozen_pieces()); a mixture LTA does
+  # not take them, so they meet only the last status here.
+  bad <- c("covariates on the items" = !is.null(fit$dif),
+           "covariates beside classes of change" = C > 1L &&
+             .lta_case_varying(fit),
            "a survey design" = isTRUE(fit$has_survey_design),
            "a step-3 fit" = isTRUE(fit$n_steps %in% c(2, 3)))
   if (any(bad))
@@ -109,7 +112,8 @@
     bayes_constants = fit$bayes_constants,
     n_starts = fit$metrics$n_starts, n_replicated = fit$metrics$n_replicated,
     n_requested = fit$metrics$n_requested,
-    lta = fit, distal_on = on, n_steps = 3L)
+    lta = fit, distal_on = on, n_steps = 3L,
+    lta_Z = .lta_status_predictors(fit))
   e <- e_step(st, st$data, NULL)
   st$log_resp    <- e$log_resp
   st$lower_bound <- e$log_prob_norm
@@ -117,12 +121,35 @@
   st
 }
 
+# The covariates (and a group's dummies) an LTA regressed its initial status
+# or transitions on, one column each, without the intercept: what an ML step
+# 3 regresses the last status on beside the outcome, since its class sizes
+# are re-estimated there and the LTA's differ by case. NULL without any.
+.lta_status_predictors <- function(fit) {
+  Z <- cbind(fit$Z_delta, fit$Z_tau)
+  if (is.null(Z)) return(NULL)
+  Z <- Z[, colnames(Z) != "Intercept", drop = FALSE]
+  Z <- Z[, !duplicated(colnames(Z)), drop = FALSE]
+  if (!ncol(Z)) NULL else Z
+}
+
 # L, the weights and the LTA's log-prior at an LTA state `st`.
+#
+# With covariates or a group (.lta_case_varying()) each case has its own
+# initial-status and transition tables, so P(S_T = k | z_i) differs by case.
+# It is folded into L: column k is log P(x_i, S_T = k | z_i) less the log of
+# the sample's average P(S_T = k | z_i), and the weights are that average.
+# weights x exp(L) is then each case's own joint probability, so the E-step
+# returns the LTA's posterior exactly, and a two-step holding the weights
+# holds each case's own status probabilities. Without covariates the average
+# is the one table and nothing changes.
 .lta_frozen_pieces <- function(mm, st) {
   X  <- mm$X
   C  <- st$n_classes; K <- st$n_statuses; Tn <- st$n_times
-  w  <- st$weights_vec %||% rep(1, nrow(X))
+  n  <- nrow(X)
+  w  <- st$weights_vec %||% rep(1, n)
   C  <- C %||% 1L
+  cv <- .lta_case_varying(st)
   if (!is.null(st$ri)) {
     # The factor is integrated out per class (.lta_ri_e_step()); each class's
     # `ll` and last-occasion `gamma` are what the forward-backward pass gives
@@ -132,42 +159,29 @@
     logB <- .lta_emission_loglik(st$mm, X)
     fb <- lapply(seq_len(C), function(c) {
       sub <- .lta_class_state(st, c)
-      .lta_forward_last(logB, log(pmax(sub$delta, 1e-300)),
-                        lapply(sub$tau, function(m) log(pmax(m, 1e-300))))
+      if (cv) .lta_last_pass(logB, sub, w)
+      else .lta_forward_last(logB, log(pmax(sub$delta, 1e-300)),
+                             lapply(sub$tau, function(m) log(pmax(m, 1e-300))))
     })
   }
-  ll <- matrix(vapply(fb, `[[`, numeric(nrow(X)), "ll"), nrow(X))
+  ll <- matrix(vapply(fb, `[[`, numeric(n), "ll"), n)
   pi <- pmax(st$class_weights %||% 1, 1e-300)
-  # P(S_T = k | c): the class's initial distribution carried through its
-  # transition tables. A table shared by every interval is stored once.
-  m_of <- function(c) {
-    sub <- .lta_class_state(st, c)
-    m <- matrix(sub$delta, 1L)
-    if (Tn > 1L) for (t in seq_len(Tn - 1L))
-      m <- m %*% sub$tau[[min(t, length(sub$tau))]]
-    pmax(as.vector(m), 1e-300)
-  }
+  ms <- .lta_status_marginals(st, n, w)
   if (mm$on == "chain") {
     L <- ll; wts <- pi
   } else if (mm$on == "last") {
     # log P(x_i, S_T = k) summed over the classes, less log P(S_T = k).
     lp <- lapply(seq_len(C), function(c)
       log(pi[c]) + ll[, c] + log(pmax(fb[[c]]$gamma[[Tn]], 1e-300)))
-    wts <- Reduce(`+`, lapply(seq_len(C), function(c) pi[c] * m_of(c)))
-    L <- matrix(0, nrow(X), K)
+    wts <- Reduce(`+`, lapply(seq_len(C), function(c) pi[c] * ms$m[[c]]))
+    L <- matrix(0, n, K)
     for (k in seq_len(K))
-      L[, k] <- logsumexp(vapply(lp, function(a) a[, k], numeric(nrow(X))),
+      L[, k] <- logsumexp(vapply(lp, function(a) a[, k], numeric(n)),
                           MARGIN = 1) - log(wts[k])
   } else {
-    # P(S_T = k | c): the class's initial distribution carried through its
-    # transition tables. A table shared by every interval is stored once.
-    L <- matrix(0, nrow(X), C * K); wts <- numeric(C * K)
+    L <- matrix(0, n, C * K); wts <- numeric(C * K)
     for (c in seq_len(C)) {
-      sub <- .lta_class_state(st, c)
-      m <- matrix(sub$delta, 1L)
-      if (Tn > 1L) for (t in seq_len(Tn - 1L))
-        m <- m %*% sub$tau[[min(t, length(sub$tau))]]
-      m <- pmax(as.vector(m), 1e-300)
+      m <- ms$m[[c]]
       g <- pmax(fb[[c]]$gamma[[Tn]], 1e-300)
       for (k in seq_len(K)) {
         j <- (c - 1L) * K + k
@@ -181,24 +195,52 @@
   list(L = L, weights = wts / sum(wts), prior = prior)
 }
 
+# Whether a state's initial-status or transition tables differ by case: a
+# covariate or a group on either.
+.lta_case_varying <- function(st)
+  !is.null(st$delta_beta) || !is.null(st$tau_beta)
+
+# A class's case log-likelihood and last-occasion posterior when its tables
+# differ by case: the full pass, which takes them in that form.
+.lta_last_pass <- function(logB, sub, w) {
+  fb <- .lta_forward_backward(logB, .lta_log_delta(sub), .lta_log_tau(sub), w)
+  list(ll = fb$ll, gamma = fb$gamma)
+}
+
+# P(S_T = k | c), per class: the class's initial distribution carried
+# through its transition tables (a table shared by every interval is stored
+# once). With case-varying tables, each case's own (`M`, n x K per class:
+# the same pass with no emission) and their weighted average (`m`).
+.lta_status_marginals <- function(st, n, w) {
+  C <- st$n_classes %||% 1L; K <- st$n_statuses; Tn <- st$n_times
+  if (!.lta_case_varying(st))
+    return(list(m = lapply(seq_len(C), function(c) {
+      sub <- .lta_class_state(st, c)
+      m <- matrix(sub$delta, 1L)
+      if (Tn > 1L) for (t in seq_len(Tn - 1L))
+        m <- m %*% sub$tau[[min(t, length(sub$tau))]]
+      pmax(as.vector(m), 1e-300)
+    }), M = NULL))
+  zero <- rep(list(matrix(0, n, K)), Tn)
+  M <- lapply(seq_len(C), function(c)
+    .lta_last_pass(zero, .lta_class_state(st, c), w)$gamma[[Tn]])
+  list(m = lapply(M, function(P) pmax(colSums(w * P) / sum(w), 1e-300)), M = M)
+}
+
 # The class (pair) weights alone, as .lta_frozen_pieces() forms them, without
-# a pass over the data.
+# a pass over the data's responses.
 .lta_frozen_weights <- function(mm, st) {
-  C  <- st$n_classes %||% 1L; K <- st$n_statuses; Tn <- st$n_times
+  C  <- st$n_classes %||% 1L
   pi <- pmax(st$class_weights %||% 1, 1e-300)
   if (mm$on == "chain") return(pi / sum(pi))
-  m_of <- function(c) {
-    sub <- .lta_class_state(st, c)
-    m <- matrix(sub$delta, 1L)
-    if (Tn > 1L) for (t in seq_len(Tn - 1L))
-      m <- m %*% sub$tau[[min(t, length(sub$tau))]]
-    pmax(as.vector(m), 1e-300)
-  }
+  n  <- nrow(mm$X)
+  ms <- .lta_status_marginals(st, n, st$weights_vec %||% rep(1, n))
   wts <- if (mm$on == "last")
-    Reduce(`+`, lapply(seq_len(C), function(c) pi[c] * m_of(c)))
-  else unlist(lapply(seq_len(C), function(c) pi[c] * m_of(c)))
+    Reduce(`+`, lapply(seq_len(C), function(c) pi[c] * ms$m[[c]]))
+  else unlist(lapply(seq_len(C), function(c) pi[c] * ms$m[[c]]))
   wts / sum(wts)
 }
+
 
 # The frozen measurement model's interface. `X` is the column of case indices
 # the stand-in fit carries as its data, so a row subset reads the matching
@@ -428,6 +470,11 @@ print.lta_outcome <- function(x, ...) {
                   if (tab$parameter[1] == "mean") "mean" else "probability",
                   tab$estimate[2] - tab$estimate[1]))
   }
+  # An ML step 3 on an LTA with covariates regressed the last status on them
+  # beside the outcome (add_outcome(), R/add_structural.R).
+  if (inherits(x$sm, "nested") && !is.null(lta_Z <- x$lta_Z))
+    cat(sprintf("Last status regressed on %s in step 3, as in the transition model.\n",
+                paste(colnames(lta_Z), collapse = ", ")))
   cat("summary() for the tests, outcome_contrasts() for class differences.\n")
   invisible(x)
 }
@@ -436,7 +483,9 @@ print.lta_outcome <- function(x, ...) {
 # cross-sectional add_outcome() prints.
 .lta_outcome_table <- function(x) {
   labs <- .lta_outcome_labels(x)
-  p <- x$sm$parameters
+  sm <- x$sm
+  if (inherits(sm, "nested")) sm <- sm$models[["distal"]]
+  p <- sm$parameters
   if (!is.null(p$means)) {
     se <- p$ses %||% matrix(NA_real_, nrow(p$means), 1L)
     return(data.frame(class = labs, parameter = "mean",
@@ -498,7 +547,9 @@ print.lta_outcome <- function(x, ...) {
     sub <- .lta_class_state(state, c)
     ld  <- .lta_log_delta(sub)
     lt  <- .lta_log_tau(sub)
-    fq  <- lapply(seq_len(Q), function(q) .lta_forward_last(logB[[q]], ld, lt))
+    fq  <- lapply(seq_len(Q), function(q)
+      if (.lta_case_varying(sub)) .lta_last_pass(logB[[q]], sub, w)
+      else .lta_forward_last(logB[[q]], ld, lt))
     lq  <- vapply(seq_len(Q), function(q) lmass[, q] + fq[[q]]$ll, numeric(n))
     ll  <- logsumexp(lq, MARGIN = 1)
     pq  <- exp(lq - ll)

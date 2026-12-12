@@ -850,7 +850,12 @@ add_covariates <- function(fit, predictors,
 #'   transition model. A pair that few cases are likely to occupy has a very
 #'   uncertain mean. `fit_lta(n_steps = 3, distal = )` is the other route to
 #'   the state at the last wave, from occasion-by-occasion classifications.
-#'   Covariates, groups and a survey design on the transition model are not
+#'   With covariates or a group on the initial status or the transitions
+#'   (`"last"` only: a mixture takes neither), each case's chance of each
+#'   last status is its own, given its covariates; BCH and `n_steps = 2`
+#'   work from those, and an ML (or uncorrected) step 3, which re-estimates
+#'   the status sizes, regresses the last status on the same covariates
+#'   beside the outcome. Covariates on the items and a survey design are not
 #'   yet supported here. When the items separate the types of change
 #'   poorly, the classes held here can differ from the true ones and the
 #'   difference is then pulled towards zero; fitting the outcome in one step
@@ -1233,6 +1238,31 @@ add_outcome <- function(fit, outcome, covariates = NULL,
     # The chain classes stand in for a cross-sectional model's classes
     # (R/lta_stepwise.R); from here the call runs as on any fit.
     fit <- .lta_stepwise_proxy(fit, distal_on)
+    # With covariates or a group on the statuses each case's last-status
+    # probabilities are its own. BCH and the two-step read them through the
+    # posteriors and the held weights; an ML (or uncorrected) step 3
+    # re-estimates the class sizes, so it regresses the last status on the
+    # same covariates beside the outcome, in the joint step 3.
+    if (!is.null(fit$lta_Z) && steps == 3L && is.null(mediators)) {
+      corr3 <- correction
+      if (corr3 == "auto") {
+        o1 <- if (is.data.frame(outcome)) outcome[[1L]]
+              else if (is.matrix(outcome)) outcome[, 1L] else outcome
+        if (inherits(outcome, "formula") && !is.null(data))
+          o1 <- .columns_from_data(outcome, data, "outcome")[[1L]]
+        eng <- suppressMessages(.build_outcome_spec(o1, NULL, outcome_type,
+                                                    slopes, NULL))$engine
+        corr3 <- if (startsWith(eng, "categorical")) "ML" else "BCH"
+        message(sprintf("Using '%s' bias correction (set `correction` to override).",
+                        corr3))
+        correction <- corr3
+        corr_set <- TRUE
+      }
+      if (corr3 %in% c("ML", "none")) {
+        predictors <- as.data.frame(fit$lta_Z, check.names = FALSE)
+        predictors_expr <- NULL
+      }
+    }
   } else if (!is.null(distal_on)) {
     stop("`distal_on` applies to a latent transition model only.", call. = FALSE)
   }

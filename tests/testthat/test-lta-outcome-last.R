@@ -32,6 +32,34 @@
   .ol_cache[[key]]
 }
 
+# A covariate on the initial status and the transitions (or a group on
+# both), so each case's last-status probabilities are its own.
+.ol_data_cov <- function(kind = c("x", "group", "ri")) {
+  kind <- match.arg(kind)
+  key <- paste0("cov_", kind)
+  if (!is.null(.ol_cache[[key]])) return(.ol_cache[[key]])
+  set.seed(33)
+  n <- 400; Tn <- 2; J <- 5
+  x <- rnorm(n); g <- sample(1:2, n, TRUE)
+  z <- if (kind == "group") c(-.7, .7)[g] else x
+  f <- if (kind == "ri") rnorm(n) else rep(0, n)
+  S <- matrix(0L, n, Tn)
+  S[, 1] <- 1L + (runif(n) < plogis(z))
+  S[, 2] <- ifelse(runif(n) < plogis(1.4 + .8 * z * (S[, 1] == 1)), S[, 1], 3L - S[, 1])
+  X <- matrix(0L, n, J * Tn)
+  for (t in 1:Tn) for (j in 1:J)
+    X[, (t - 1) * J + j] <- rbinom(n, 1, plogis(c(1.5, -1.5)[S[, t]] + 0.8 * f))
+  y <- rnorm(n, c(0, 1)[S[, Tn]])
+  cov <- if (kind == "group") list(group = g) else
+    list(predictors_initial = data.frame(x = x),
+         predictors_transition = data.frame(x = x))
+  fit <- do.call(fit_lta, c(list(X, n_statuses = 2, times = Tn,
+    measurement = "binary", random_intercept = if (kind == "ri") "continuous" else "none",
+    n_quadrature = 7, n_init = 2, random_state = 1, n_cores = 1), cov))
+  .ol_cache[[key]] <- list(fit = fit, y = y, x = x, g = g)
+  .ol_cache[[key]]
+}
+
 .ol_post <- function(proxy) {
   lp <- sweep(proxy$mm$L, 2, log(proxy$weights), "+")
   exp(lp - apply(lp, 1, function(r) max(r) + log(sum(exp(r - max(r))))))
@@ -88,8 +116,9 @@ test_that("the last status's derivatives are the LTA's scores with it held", {
   # against central differences of the stand-in rebuilt at theta +- h; and
   # the unclamped pass against the differenced step-1 case scores.
   ns <- asNamespace("mixtureEM")
-  for (ri in c(FALSE, TRUE)) {
-    px  <- ns$.lta_stepwise_proxy(.ol_data(ri)$fit, NULL)
+  for (fx in list(.ol_data(FALSE), .ol_data(TRUE), .ol_data_cov("x"),
+                  .ol_data_cov("ri"))) {
+    px  <- ns$.lta_stepwise_proxy(fx$fit, NULL)
     th  <- px$mm$par
     X   <- px$data
     dA  <- ns$.lta_frozen_dA(px)
@@ -119,4 +148,44 @@ test_that("a type-of-change cell needs a mixture, and says what to use", {
                "use `distal_on = \"last\"`")
   expect_error(add_outcome(d$fit, d$y, distal_on = "path"),
                "must be \"last\", \"chain\" or \"both\"")
+})
+
+test_that("with covariates or a group the stand-in's posterior is each case's own", {
+  for (kind in c("x", "group", "ri")) {
+    d  <- .ol_data_cov(kind)
+    px <- mixtureEM:::.lta_stepwise_proxy(d$fit, NULL)
+    expect_equal(unname(.ol_post(px)), unname(d$fit$gamma[[2]]),
+                 tolerance = 1e-8)
+    # The weights are the sample's average last-status probabilities.
+    expect_equal(sum(px$weights), 1, tolerance = 1e-12)
+  }
+})
+
+test_that("the two-step holds each case's own status probabilities", {
+  d <- .ol_data_cov("x")
+  o <- suppressWarnings(suppressMessages(
+    add_outcome(d$fit, d$y, steps = 2, variances = "class_specific",
+                se = "hessian")))
+  p <- o$sm$parameters
+  m <- as.vector(p$means); v <- as.vector(p$covariances)
+  g <- d$fit$gamma[[2]] * sapply(1:2, function(k) dnorm(d$y, m[k], sqrt(v[k])))
+  g <- g / rowSums(g)
+  expect_equal(m, as.vector(crossprod(g, d$y) / colSums(g)), tolerance = 1e-5)
+})
+
+test_that("an ML step 3 regresses the last status on the LTA's covariates", {
+  for (kind in c("x", "group")) {
+    d <- .ol_data_cov(kind)
+    o <- suppressWarnings(suppressMessages(
+      add_outcome(d$fit, d$y, correction = "ML", se = "robust")))
+    expect_s3_class(o$sm, "nested")
+    B <- o$sm$models$predictor$parameters$beta
+    expect_identical(ncol(B), 2L)
+    expect_output(print(o), "Last status regressed on")
+    expect_output(print(o), "Last status 2")
+    # BCH reads the posteriors alone: no class regression.
+    b <- suppressWarnings(suppressMessages(
+      add_outcome(d$fit, d$y, correction = "BCH", se = "robust")))
+    expect_false(inherits(b$sm, "nested"))
+  }
 })

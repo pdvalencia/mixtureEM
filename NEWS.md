@@ -1,5 +1,18 @@
 # mixtureEM (development version)
 
+## An outcome added to a latent transition model with covariates or groups
+
+* `add_outcome()` on a latent transition model now takes one fitted with
+  `predictors_initial`, `predictors_transition` or `group` (with
+  `distal_on = "last"`, the only choice for such a model). Each case's
+  chance of each status at the last wave is its own, given its covariates,
+  and the outcome is related to it as follows. The two-step and BCH work
+  from each case's own posteriors and status probabilities, unchanged. An
+  ML (or uncorrected) three-step re-estimates the status sizes, so it
+  regresses the last status on the same covariates (a group's dummies
+  included) beside the outcome; the printout says so. Covariates on the
+  items and a survey design are still refused.
+
 ## Faster corrected standard errors for an outcome added to a latent transition model
 
 * `add_outcome()` on a latent transition model (`distal_on = "last"`,

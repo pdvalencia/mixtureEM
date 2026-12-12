@@ -182,7 +182,12 @@ everything above applies unchanged, \code{n_steps = 2} included, and
 transition model. A pair that few cases are likely to occupy has a very
 uncertain mean. \code{fit_lta(n_steps = 3, distal = )} is the other route to
 the state at the last wave, from occasion-by-occasion classifications.
-Covariates, groups and a survey design on the transition model are not
+With covariates or a group on the initial status or the transitions
+(\code{"last"} only: a mixture takes neither), each case's chance of each
+last status is its own, given its covariates; BCH and \code{n_steps = 2}
+work from those, and an ML (or uncorrected) step 3, which re-estimates
+the status sizes, regresses the last status on the same covariates
+beside the outcome. Covariates on the items and a survey design are not
 yet supported here. When the items separate the types of change
 poorly, the classes held here can differ from the true ones and the
 difference is then pulled towards zero; fitting the outcome in one step
