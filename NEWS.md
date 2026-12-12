@@ -1,5 +1,16 @@
 # mixtureEM (development version)
 
+## Bug fixes
+
+* A BCH three-step with sampling or frequency weights left the weights out
+  of a lone outcome's estimates (`add_outcome(correction = "BCH")` without a
+  class regression): the classification table was weighted, but the class
+  means, variances and probabilities averaged every case equally. They are
+  now weighted as the table is, and a weighted fit's standard errors are
+  the joint sandwich, which a survey design already took, in place of the
+  unweighted one. A frequency weight of w now gives exactly what w copies
+  of the row give. Unweighted fits are unchanged.
+
 ## An outcome added to a latent transition model with covariates or groups
 
 * `add_outcome()` on a latent transition model now takes one fitted with

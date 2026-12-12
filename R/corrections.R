@@ -214,8 +214,13 @@ fit_bch <- function(model_state, X, Y, assignment = "proportional",
       X = X, assignment = assignment, bch_assign = A, w1 = weights))
   }
 
+  # Sampling weights enter the outcome's estimates as they enter the table:
+  # each case's BCH weights are multiplied by its sampling weight (Bolck,
+  # Croon & Hagenaars, 2004, applied to a weighted sample). Without them the
+  # weights are left out, which keeps unweighted fits on their old arithmetic.
   model_state$sm <- init_params(model_state$sm, Y, bch_resp)
-  model_state$sm <- m_step(model_state$sm, Y, bch_resp)
+  model_state$sm <- m_step(model_state$sm, Y, bch_resp,
+                           weights = if (any(weights != 1)) w_s)
 
   # Compute and store the full sandwich variance-covariance matrix of the class
   # means. This only applies to distal_continuous (which stores $means);
@@ -274,9 +279,12 @@ fit_bch <- function(model_state, X, Y, assignment = "proportional",
   # keeps the sandwich of its means built above unless `se = "corrected"` or
   # the fit has a survey design: that sandwich treats every case as its own
   # PSU, and with clusters it ran at a quarter of the clustered variance's
-  # standard errors, so a design takes the joint one too.
+  # standard errors, so a design takes the joint one too. So do sampling or
+  # frequency weights: the sandwich above is unweighted, while the joint one
+  # weights the estimating equations as the estimates were weighted.
   if (.nested_packable(model_state$sm) &&
       (identical(se, "corrected") || isTRUE(model_state$has_survey_design) ||
+       any(weights != 1) ||
        inherits(model_state$sm, c("covariate", "distal_pooled"))))
     model_state <- .attach_nested_step3_vcov(
       model_state, Y, bch_resp, NULL, w_s, se = se,

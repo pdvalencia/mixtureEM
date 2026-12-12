@@ -42,6 +42,37 @@ test_that("frequency-weighted step-3 sandwiches equal the row-expanded fit's", {
   expect_equal(f$x, ex$x, tolerance = 1e-5)
 })
 
+test_that("a BCH outcome's estimates count frequency-weighted cases", {
+  set.seed(12)
+  n   <- 200
+  cl  <- 1L + rbinom(n, 1, 0.4)
+  X   <- sapply(1:5, function(j) rbinom(n, 1, c(0.8, 0.2)[cl]))
+  y   <- rnorm(n, c(0, 1)[cl], c(1, 1.3)[cl])
+  cnt <- sample(1:3, n, TRUE)
+  e   <- rep(seq_len(n), cnt)
+  off <- list(categorical = 0, latent = 0, variances = 0, poisson = 0)
+  bch <- function(rows, w, asg) {
+    s1 <- fit_mixture(X[rows, ], n_classes = 2, measurement = "binary",
+                      weights = w, weight_type = "frequency", n_init = 3,
+                      random_state = 1, bayes_constants = off, n_cores = 1)
+    o <- suppressWarnings(suppressMessages(add_outcome(
+      s1, outcome = y[rows], variances = "class_specific", correction = "BCH",
+      assignment = asg, se = "robust")))
+    p <- o$sm$parameters
+    k <- order(p$means[, 1])
+    c(p$means[k, 1], p$covariances[k, 1], p$ses[k, 1])
+  }
+  # The weighted fit's sandwich is the joint one, which carries the small-
+  # sample factor N / (N - 1) over the N cases; the unweighted expanded fit's
+  # quick sandwich of its means does not.
+  N <- sum(cnt)
+  for (asg in c("proportional", "modal")) {
+    f <- bch(seq_len(n), cnt, asg); ex <- bch(e, NULL, asg)
+    expect_equal(f[1:4], ex[1:4], tolerance = 1e-6)
+    expect_equal(f[5:6], ex[5:6] * sqrt(N / (N - 1)), tolerance = 1e-6)
+  }
+})
+
 test_that("the two-step sandwich and the outer-product step-1 variance count cases", {
   set.seed(12)
   n   <- 150
