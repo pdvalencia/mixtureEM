@@ -72,6 +72,7 @@ m_step.distal_continuous_regression <- function(model_state, X, resp,
     total_ss <- total_ss + sum(W_k * resids_k^2)
     total_n  <- total_n  + sum(W_k)
   }
+  model_state$var_floored <- rep(total_ss / total_n <= 1e-5, K)
   sigma2 <- max(total_ss / total_n, 1e-5)
 
   # Store as K x 1 matrix (same value repeated) to keep log_likelihood

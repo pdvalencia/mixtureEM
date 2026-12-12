@@ -2,6 +2,14 @@
 
 ## Bug fixes
 
+* A BCH three-step whose class-specific outcome variance came out at or
+  below zero (BCH weights are negative where classes overlap) held it at
+  a tiny floor without saying so; the default standard errors then failed
+  with an error from `svd()`, and `se = "robust"` printed the fit as if it
+  were valid. The fit now stops with a short message: the weighted
+  likelihood has no maximum on such data, and `variances = "equal"` or
+  `correction = "ML"` fits it. Every other fit is unchanged.
+
 * A BCH three-step with sampling or frequency weights left the weights out
   of a lone outcome's estimates (`add_outcome(correction = "BCH")` without a
   class regression): the classification table was weighted, but the class

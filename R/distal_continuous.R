@@ -92,11 +92,16 @@ m_step.distal_continuous <- function(model_state, X, resp, weights = NULL, ...) 
     den <- nk + prior_obs
     ifelse(den > 1e-5, (ss + prior_obs * s2) / pmax(den, 1e-5), 1e-5)
   }
+  # A class with weight whose signed estimate is not above the floor: under
+  # BCH, whose weights can be negative, the weighted likelihood then has no
+  # interior maximum, and .bch_check_variances() (R/corrections.R) says so.
+  floored <- vars <= 1e-5 & nk > 1e-5
   vars <- pmax(vars, 1e-5)
 
   model_state$parameters$means <- matrix(means, nrow = K, ncol = 1)
   model_state$parameters$covariances <- matrix(vars, nrow = K, ncol = 1)
   model_state$parameters$ses <- matrix(ses, nrow = K, ncol = 1)
+  model_state$var_floored <- floored
 
   return(model_state)
 }

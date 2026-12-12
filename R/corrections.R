@@ -150,6 +150,27 @@ get_modal_resp <- function(resp) {
   A %*% t(pinv(C))
 }
 
+# A continuous outcome's BCH-weighted variance can come out at or below zero:
+# the weights are signed, and where classes overlap a class's weighted sum of
+# squares can be negative. The M-steps hold such a variance at a floor and
+# flag it (`var_floored`); the weighted likelihood then has no interior
+# maximum, so the fit stops here rather than report a variance at the floor
+# or fail inside the standard errors.
+.bch_check_variances <- function(sm) {
+  subs <- if (inherits(sm, "nested")) sm$models else list(sm)
+  hit  <- vapply(subs, function(m) isTRUE(any(m$var_floored)), logical(1))
+  if (!any(hit)) return(invisible())
+  spec <- vapply(subs[hit], function(m)
+    if (inherits(m, "distal_continuous")) !identical(m$variances, "equal")
+    else identical(m$variances, "class_specific"), logical(1))
+  stop(paste0("The BCH-weighted variance of the outcome is not positive in ",
+              if (any(spec)) "every class" else "the model",
+              " (BCH weights are negative where classes overlap), so it has ",
+              "no maximum on these data. Use ",
+              if (any(spec)) "`variances = \"equal\"` or ",
+              "`correction = \"ML\"`."), call. = FALSE)
+}
+
 fit_bch <- function(model_state, X, Y, assignment = "proportional",
                     max_iter = 1000, se = "robust") {
 
@@ -207,6 +228,7 @@ fit_bch <- function(model_state, X, Y, assignment = "proportional",
       if (abs(cur - prev) < 1e-10 * max(1, abs(prev))) break
       prev <- cur
     }
+    .bch_check_variances(model_state$sm)
     model_state$lower_bound <- wll(model_state$sm)
     return(.attach_nested_step3_vcov(
       model_state, Y, bch_resp, NULL, w_s, se = se,
@@ -221,6 +243,7 @@ fit_bch <- function(model_state, X, Y, assignment = "proportional",
   model_state$sm <- init_params(model_state$sm, Y, bch_resp)
   model_state$sm <- m_step(model_state$sm, Y, bch_resp,
                            weights = if (any(weights != 1)) w_s)
+  .bch_check_variances(model_state$sm)
 
   # Compute and store the full sandwich variance-covariance matrix of the class
   # means. This only applies to distal_continuous (which stores $means);

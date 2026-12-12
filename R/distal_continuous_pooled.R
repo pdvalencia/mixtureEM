@@ -157,6 +157,7 @@ m_step.distal_continuous_pooled <- function(model_state, X, resp, weights = NULL
     (sum(W_flat * resids^2) + K * po * s2) / N_total
   else
     1e-5
+  floored <- rep(abs(N_total) > 1e-5 && sigma2 <= 1e-5, K)
   sigma2 <- max(sigma2, 1e-5)
 
   # Store a K x 1 matrix of the pooled variance (same value for every class)
@@ -166,9 +167,11 @@ m_step.distal_continuous_pooled <- function(model_state, X, resp, weights = NULL
     cls  <- rep(seq_len(K), each = N_v)
     Nk   <- as.vector(tapply(W_flat, cls, sum)) + po
     SSk  <- as.vector(tapply(W_flat * resids^2, cls, sum)) + po * s2
+    floored <- abs(Nk) > 1e-5 & SSk / Nk <= 1e-5
     vars <- matrix(pmax(ifelse(abs(Nk) > 1e-5, SSk / Nk, 1e-5), 1e-5),
                    nrow = K, ncol = 1)
   }
+  model_state$var_floored <- floored
 
   # 4. Standard errors: a sandwich clustered on the case.
   #
