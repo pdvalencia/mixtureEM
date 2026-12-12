@@ -221,3 +221,62 @@ test_that("an outcome on an LTA fitted under a survey design takes the design", 
   expect_equal(s_new$sm$parameters$ses, s_old$sm$parameters$ses,
                tolerance = 1e-6)
 })
+
+# A covariate acting on two items directly (`predictors_items`), so each
+# case's emission, and its last-status probabilities, depend on it.
+.ol_data_dif <- function() {
+  if (!is.null(.ol_cache$dif)) return(.ol_cache$dif)
+  set.seed(34)
+  n <- 400; Tn <- 2; J <- 5
+  b <- rbinom(n, 1, .4)
+  S <- matrix(0L, n, Tn)
+  S[, 1] <- sample.int(2, n, TRUE)
+  S[, 2] <- ifelse(runif(n) < .8, S[, 1], 3L - S[, 1])
+  X <- matrix(0L, n, J * Tn)
+  for (t in 1:Tn) for (j in 1:J)
+    X[, (t - 1) * J + j] <- 1L + rbinom(n, 1, plogis(c(1.5, -1.5)[S[, t]] +
+                                                      (j <= 2) * 0.9 * b))
+  colnames(X) <- paste0(rep(paste0("u", 1:J), Tn), "_t", rep(1:Tn, each = J))
+  y <- rnorm(n, c(0, 1)[S[, Tn]])
+  fit <- fit_lta(X, n_statuses = 2, times = Tn, measurement = "ordinal",
+                 predictors_items = list(u1 = data.frame(b = b),
+                                         u2 = data.frame(b = b)),
+                 n_init = 2, random_state = 1, n_cores = 1)
+  .ol_cache$dif <- list(fit = fit, y = y, b = b)
+  .ol_cache$dif
+}
+
+test_that("with covariates on the items the stand-in's posterior is each case's own", {
+  d  <- .ol_data_dif()
+  px <- mixtureEM:::.lta_stepwise_proxy(d$fit, NULL)
+  expect_equal(unname(.ol_post(px)), unname(d$fit$gamma[[2]]), tolerance = 1e-8)
+  # Step 1's vector is the whole LTA, the item slopes included, and every
+  # coordinate moves the case likelihoods the step-1 term differentiates.
+  th <- mixtureEM:::.step1_pack(px)
+  expect_identical(length(th), as.integer(d$fit$n_params))
+  moved <- vapply(seq_along(th), function(m) {
+    v <- th; v[m] <- v[m] + 1e-3
+    max(abs(mixtureEM:::.step1_unpack(px, v)$mm$L - px$mm$L))
+  }, numeric(1))
+  expect_true(all(moved > 1e-6))
+})
+
+test_that("an outcome on an LTA with covariates on the items runs every route", {
+  d <- .ol_data_dif()
+  two <- suppressWarnings(suppressMessages(
+    add_outcome(d$fit, d$y, steps = 2, variances = "class_specific",
+                se = "hessian")))
+  p <- two$sm$parameters
+  m <- as.vector(p$means); v <- as.vector(p$covariances)
+  g <- d$fit$gamma[[2]] * sapply(1:2, function(k) dnorm(d$y, m[k], sqrt(v[k])))
+  g <- g / rowSums(g)
+  expect_equal(m, as.vector(crossprod(g, d$y) / colSums(g)), tolerance = 1e-5)
+  for (cr in c("BCH", "ML")) {
+    o <- suppressWarnings(suppressMessages(add_outcome(d$fit, d$y, correction = cr)))
+    se <- o$sm$parameters$ses
+    expect_true(all(is.finite(se)) && all(se > 0))
+    # The covariate acts on the items, not the statuses: an ML step 3 has no
+    # status regression to carry it into.
+    expect_false(inherits(o$sm, "nested"))
+  }
+})

@@ -39,8 +39,16 @@
   from each case's own posteriors and status probabilities, unchanged. An
   ML (or uncorrected) three-step re-estimates the status sizes, so it
   regresses the last status on the same covariates (a group's dummies
-  included) beside the outcome; the printout says so. Covariates on the
-  items are still refused.
+  included) beside the outcome; the printout says so.
+
+* Covariates on the items (`predictors_items`) are now accepted as well.
+  Each case's chance of each last status already allows for them, and the
+  corrected standard errors carry the uncertainty of their slopes with the
+  rest of the transition model. They act on the items, not on the
+  statuses, so an ML three-step does not regress the last status on them,
+  and the classification table is pooled over them, which is consistent
+  as long as the outcome does not depend on them once the status is known.
+  Fits without them are unchanged.
 
 ## Faster corrected standard errors for an outcome added to a latent transition model
 

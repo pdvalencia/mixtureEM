@@ -60,9 +60,13 @@
                  verb, as.integer(fit$n_steps), verb), call. = FALSE)
   # Covariates and a group on the initial status or the transitions are read
   # through each case's own tables (.lta_frozen_pieces()); a mixture LTA does
-  # not take them, so they meet only the last status here.
-  bad <- c("covariates on the items" = !is.null(fit$dif),
-           "covariates beside classes of change" = C > 1L &&
+  # not take them, so they meet only the last status here. Covariates on the
+  # items (`predictors_items`) ride the random-intercept path's per-pattern
+  # emission tables (.lta_ri_logB()), so L is each case's own; the step-1
+  # vector packs their slopes. The classification table stays pooled: the
+  # covariate is not in step 3, and an outcome that does not depend on it
+  # given the status averages its tables back to the pooled one.
+  bad <- c("covariates beside classes of change" = C > 1L &&
              .lta_case_varying(fit),
            "a step-3 fit" = isTRUE(fit$n_steps %in% c(2, 3)))
   if (any(bad))

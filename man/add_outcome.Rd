@@ -189,8 +189,10 @@ work from those, and an ML (or uncorrected) step 3, which re-estimates
 the status sizes, regresses the last status on the same covariates
 beside the outcome. A survey design (\code{weights}, \code{strata}, \code{cluster} on the
 transition model) is carried as on any fit: the step-3 sandwiches read it,
-and step 1's term is the model-based one. Covariates on the items are
-not yet supported here. When the items separate the types of change
+and step 1's term is the model-based one. Covariates on the items
+(\code{predictors_items}) are carried too: each case's chance of each last
+status already allows for them, and step 1's term includes their slopes.
+When the items separate the types of change
 poorly, the classes held here can differ from the true ones and the
 difference is then pulled towards zero; fitting the outcome in one step
 (\code{fit_lta(distal_on = )}) estimates it better but can find a difference
