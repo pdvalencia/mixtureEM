@@ -56,7 +56,7 @@
   fit <- do.call(fit_lta, c(list(X, n_statuses = 2, times = Tn,
     measurement = "binary", random_intercept = if (kind == "ri") "continuous" else "none",
     n_quadrature = 7, n_init = 2, random_state = 1, n_cores = 1), cov))
-  .ol_cache[[key]] <- list(fit = fit, y = y, x = x, g = g)
+  .ol_cache[[key]] <- list(fit = fit, y = y, x = x, g = g, X = X)
   .ol_cache[[key]]
 }
 
@@ -188,4 +188,36 @@ test_that("an ML step 3 regresses the last status on the LTA's covariates", {
       add_outcome(d$fit, d$y, correction = "BCH", se = "robust")))
     expect_false(inherits(b$sm, "nested"))
   }
+})
+
+test_that("an outcome on an LTA fitted under a survey design takes the design", {
+  d <- .ol_data_cov("x")
+  set.seed(7)
+  n  <- length(d$y)
+  st <- sample(1:3, n, TRUE); cl <- st * 100 + sample(1:40, n, TRUE)
+  wt <- exp(0.3 * d$x + rnorm(n, 0, .3)); wt <- wt / mean(wt)
+  fit <- suppressWarnings(fit_lta(
+    d$X, n_statuses = 2, times = 2,
+    measurement = "binary", predictors_initial = data.frame(x = d$x),
+    predictors_transition = data.frame(x = d$x), weights = wt, strata = st,
+    cluster = cl, n_init = 2, random_state = 1, n_cores = 1))
+  expect_true(isTRUE(fit$se$design_based))
+  expect_false(is.null(fit$se$vcov_model))
+  # BCH: the posteriors' error table and the outcome's means are both taken
+  # with the sampling weights.
+  b <- suppressWarnings(suppressMessages(
+    add_outcome(fit, d$y, correction = "BCH", se = "robust")))
+  r <- fit$gamma[[2]]
+  D <- crossprod(r, r * wt); D <- sweep(D, 2, colSums(r * wt), "/")
+  a <- r %*% t(solve(D))
+  expect_equal(as.vector(b$sm$parameters$means),
+               as.vector(colSums(a * wt * d$y) / colSums(a * wt)),
+               tolerance = 1e-8)
+  # The default's step-1 term reads the model-based covariance the design's
+  # sandwich was built around, as differencing step 1 would.
+  f0 <- fit; f0$se$vcov_model <- NULL
+  s_new <- suppressWarnings(suppressMessages(add_outcome(fit, d$y, steps = 2)))
+  s_old <- suppressWarnings(suppressMessages(add_outcome(f0, d$y, steps = 2)))
+  expect_equal(s_new$sm$parameters$ses, s_old$sm$parameters$ses,
+               tolerance = 1e-6)
 })

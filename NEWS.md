@@ -11,6 +11,16 @@
   unweighted one. A frequency weight of w now gives exactly what w copies
   of the row give. Unweighted fits are unchanged.
 
+## An outcome added to a latent transition model under a survey design
+
+* `add_outcome()` on a latent transition model fitted with `weights`,
+  `strata` and `cluster` no longer refuses it. The design is carried as on
+  any fit: the step-3 sandwiches read the strata and clusters, and step 1's
+  term in the corrected standard errors is the model's own observed
+  information, now kept beside the design-based covariance as
+  `fit$se$vcov_model`. Reusing it instead of differencing step 1 takes the
+  default routes on 1,500 cases from about 19 s to under a second.
+
 ## An outcome added to a latent transition model with covariates or groups
 
 * `add_outcome()` on a latent transition model now takes one fitted with
@@ -22,7 +32,7 @@
   ML (or uncorrected) three-step re-estimates the status sizes, so it
   regresses the last status on the same covariates (a group's dummies
   included) beside the outcome; the printout says so. Covariates on the
-  items and a survey design are still refused.
+  items are still refused.
 
 ## Faster corrected standard errors for an outcome added to a latent transition model
 

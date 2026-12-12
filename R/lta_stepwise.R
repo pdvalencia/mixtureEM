@@ -64,7 +64,6 @@
   bad <- c("covariates on the items" = !is.null(fit$dif),
            "covariates beside classes of change" = C > 1L &&
              .lta_case_varying(fit),
-           "a survey design" = isTRUE(fit$has_survey_design),
            "a step-3 fit" = isTRUE(fit$n_steps %in% c(2, 3)))
   if (any(bad))
     stop(sprintf("`%s()` on a latent transition model is not yet available with %s.",
@@ -107,7 +106,12 @@
     data = matrix(seq_len(n), ncol = 1L, dimnames = list(NULL, "case")),
     sample_weights = fit$weights_vec %||% rep(1, n),
     n_eff = fit$n_eff %||% n, weight_type = fit$weight_type,
-    strata = NULL, cluster = NULL, has_survey_design = FALSE,
+    # A survey design is carried as a cross-sectional fit carries it: the
+    # step-3 sandwiches read the strata and clusters; step 1's term is the
+    # model-based one, as there (.step1_variance()).
+    strata = if (isTRUE(fit$has_survey_design)) fit$strata,
+    cluster = if (isTRUE(fit$has_survey_design)) fit$cluster,
+    has_survey_design = isTRUE(fit$has_survey_design),
     missing_data = fit$missing_data,
     bayes_constants = fit$bayes_constants,
     n_starts = fit$metrics$n_starts, n_replicated = fit$metrics$n_replicated,
@@ -515,15 +519,18 @@ print.lta_outcome <- function(x, ...) {
   mm <- model_state$mm
   if (!inherits(mm, "lta_frozen")) return(NULL)
   se <- mm$se %||% mm$lta$se
-  V  <- se$vcov
+  # Under a design or `se = "robust"` the fit's matrix is a sandwich; the
+  # model-based one it was built around is kept beside it.
+  model_based <- identical(se$method, "Observed information") &&
+    !isTRUE(se$robust) && !isTRUE(se$design_based)
+  V  <- if (model_based) se$vcov else se$vcov_model
   # The shared standard errors are the reduced vector's expanded onto the
   # ordinary packing (V[src, src]); read back the reduced block.
   if (!is.null(mm$red) && !is.null(V) && nrow(V) == length(mm$red$src))
     V <- V[match(seq_along(mm$red$r0), mm$red$src),
            match(seq_along(mm$red$r0), mm$red$src), drop = FALSE]
   if (is.null(V) || !identical(dim(V), rep(length(par), 2L)) ||
-      !identical(se$method, "Observed information") || isTRUE(se$robust) ||
-      isTRUE(se$design_based) || isTRUE(se$twostep) ||
+      isTRUE(se$twostep) ||
       length(mm$par) != length(par) || max(abs(mm$par - par)) > 1e-10 ||
       !all(is.finite(V)))
     return(NULL)
