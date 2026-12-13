@@ -48,6 +48,20 @@
   10.5 s for a categorical outcome, 4.6 s against 3.2 s for a continuous
   one); on 1,000 cases the difference is a tenth of a second.
 
+## Mixture regressions with binary or count outcomes are faster
+
+* A binomial or Poisson outcome in `fit_mixture_regression()` whose rows
+  share a few distinct values of its predictors (a discrete-time hazard's
+  periods, a grid of occasions) is now fitted on those design points
+  instead of row by row: each class's weight and outcome sum are added up
+  per point once, and the M-step's Newton iterations, the densities and the
+  scores are evaluated per point. Without shared terms each class's M-step
+  is also solved on its own. This is the same arithmetic in another order:
+  log-likelihoods, estimates and standard errors are unchanged to rounding.
+  A hazard model with 5,000 people and 39,782 person-periods fits in 7-9 s
+  instead of 53-55 s, and smaller binary sets in a third to a quarter of
+  the time.
+
 ## The ML step 3 of a continuous outcome is faster on large data
 
 * A lone continuous outcome under `correction = "ML"`, with or without

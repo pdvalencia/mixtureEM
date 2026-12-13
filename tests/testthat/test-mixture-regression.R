@@ -175,6 +175,60 @@ test_that("a Gaussian outcome's per-person moments give the row-wise fit", {
                tolerance = 1e-10)
 })
 
+test_that("binomial and Poisson outcomes on design points give the row-wise fit", {
+  # A hazard's risk set (rows stop after the event), a shared person-level
+  # factor (the joint M-step) and a count with missing cells (the per-class
+  # M-step), under the default priors: the design-point route and the row
+  # route are the same sums.
+  set.seed(21)
+  n <- 150; cl <- sample(1:2, n, TRUE)
+  g2 <- rbinom(n, 1, 0.3)
+  L <- lapply(seq_len(n), function(i) {
+    h <- plogis(c(-2, -0.5)[cl[i]] + c(0.3, -0.2)[cl[i]] * (1:6) + 0.5 * g2[i])
+    ev <- rbinom(6, 1, h); last <- if (any(ev == 1)) which(ev == 1)[1] else 6
+    data.frame(id = i, t = 1:last, g2 = g2[i], y = ev[1:last])
+  })
+  d <- do.call(rbind, L)
+  d$u <- rpois(nrow(d), exp(c(0.2, 1)[cl[d$id]] + 0.1 * d$t))
+  d$u[sample(nrow(d), 25)] <- NA
+  outs <- list(y = list(family = "binomial", by_class = ~ t, shared = ~ g2),
+               u = list(family = "poisson", by_class = ~ t))
+  fit_with <- function(on) {
+    old <- options(mixtureEM.mr_points = on)
+    on.exit(options(old))
+    .mr_q(fit_mixture_regression(d, outs, n_classes = 2, id = "id", n_init = 3,
+                                 random_state = 1, n_cores = 1))
+  }
+  a <- fit_with(TRUE); b <- fit_with(FALSE)
+  expect_equal(a$mm$spec$out$y$pts$P, 12L)
+  expect_equal(a$mm$spec$out$u$pts$P, 6L)
+  expect_null(b$mm$spec$out$y$pts)
+  expect_equal(a$metrics$ll, b$metrics$ll, tolerance = 1e-10)
+  ea <- measurement_estimates(a, se = "hessian")
+  eb <- measurement_estimates(b, se = "hessian")
+  expect_equal(ea$estimate, eb$estimate, tolerance = 1e-6)
+  expect_equal(ea$se, eb$se, tolerance = 1e-6)
+  # At one point, every piece the fit is built from.
+  R <- exp(a$log_resp)
+  mb <- a$mm
+  for (o in names(mb$spec$out)) mb$spec$out[[o]]$pts <- NULL
+  expect_equal(log_likelihood(a$mm, a$data), log_likelihood(mb, a$data), tolerance = 1e-12)
+  expect_equal(.mr_log_prior(a$mm), .mr_log_prior(mb), tolerance = 1e-12)
+  expect_equal(.mr_prior_gh(a$mm), .mr_prior_gh(mb), tolerance = 1e-10)
+  expect_equal(.qn_mixreg_scores(a$mm, a$data, R), .qn_mixreg_scores(mb, a$data, R),
+               tolerance = 1e-12)
+  ma <- a$mm
+  for (o in names(ma$parameters$out))
+    ma$parameters$out[[o]]$beta <- 0.8 * ma$parameters$out[[o]]$beta
+  mc <- ma
+  for (o in names(mc$spec$out)) mc$spec$out[[o]]$pts <- NULL
+  expect_equal(m_step(ma, a$data, R)$parameters, m_step(mc, a$data, R)$parameters,
+               tolerance = 1e-10)
+  # predict() on new rows ignores the fitted rows' points
+  P <- predict(a, newdata = d[d$id <= 5, ], type = "posterior")
+  expect_equal(unname(P), unname(exp(a$log_resp[1:5, ])), tolerance = 1e-10)
+})
+
 # Categorical and overdispersed outcomes on the .mr_long() rows.
 .mr_long_cat <- function(n = 150, seed = 2) {
   d <- .mr_long(n = n, seed = seed)

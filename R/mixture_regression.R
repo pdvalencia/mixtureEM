@@ -518,6 +518,7 @@ mixreg_model <- function(n_components, mr_spec, ...) {
     mr_spec$out[[o]]$s2 <- mean((yo - mean(yo))^2)
     mr_spec$out[[o]]$plan <- .mr_agg_plan(mr_spec$pid[s$obs], mr_spec$n_persons)
     mr_spec$out[[o]]$pshare <- .mr_point_share(s)
+    mr_spec$out[[o]]$pts <- .mr_points(s)
     if (s$family %in% .mr_cat_families) {
       mr_spec$out[[o]] <- .mr_cat_layout(mr_spec$out[[o]])
       # pooled category shares, which the prior and the starts are centred on
@@ -715,6 +716,13 @@ mixreg_model <- function(n_components, mr_spec, ...) {
 # Row log-densities of one outcome, observed rows only, N_obs x K.
 .mr_row_logdens <- function(s, par, K) {
   y <- s$y[s$obs]
+  pt <- .mr_pts(s)
+  if (!is.null(pt)) {
+    E <- .mr_eta_pts(pt, par)
+    B <- if (s$family == "binomial") .log1pexp(E) else exp(E)
+    L <- y * E[pt$g, , drop = FALSE] - B[pt$g, , drop = FALSE]
+    return(if (s$family == "poisson") L - lgamma(y + 1) else L)
+  }
   E <- .mr_eta_obs(s, par)
   switch(s$family,
     gaussian = {
@@ -798,13 +806,64 @@ n_parameters.mixreg <- function(model_state, ...) {
 # number of distinct design rows among the observed rows, r the number of
 # observed rows on this row's point. The shares sum to one.
 .mr_point_share <- function(s) {
+  g <- .mr_point_index(s)
+  if (!length(g)) return(numeric(0))
+  P <- max(g)
+  1 / (P * tabulate(g, P)[g])
+}
+
+# Each observed row's design point, numbered 1, 2, ... in order of first
+# appearance: rows with the same by-class and shared terms share a point.
+.mr_point_index <- function(s) {
   D <- cbind(s$Xb[s$obs, , drop = FALSE], s$Xs[s$obs, , drop = FALSE])
-  if (!nrow(D)) return(numeric(0))
+  if (!nrow(D)) return(integer(0))
   key <- if (ncol(D)) do.call(paste, c(lapply(seq_len(ncol(D)), function(j)
     sprintf("%.15g", D[, j])), sep = "|")) else rep("", nrow(D))
-  g <- match(key, key)
-  r <- tabulate(g, nrow(D))[g]
-  1 / (sum(!duplicated(g)) * r)
+  match(key, unique(key))
+}
+
+# A binomial or Poisson outcome whose observed rows fall on few design points
+# (a hazard's periods, a grid of occasions) is fitted on the points: its
+# log-likelihood in a class is sum_j (Y_j eta_j - W_j b(eta_j)), with W_j the
+# class weight on point j's rows and Y_j their weighted outcome sum, so the
+# M-step's Newton iterations and the per-row densities need one evaluation
+# per point instead of one per row. This is exact; only the order of the
+# arithmetic changes. Used when there are at most half as many points as
+# rows. On the A15 hazard set P4 (39,782 rows, 10 points) the M-step's share
+# of the fit fell from 80% to a few percent (RECORDS "Mixture regression on
+# design points").
+.mr_points <- function(s) {
+  if (isFALSE(getOption("mixtureEM.mr_points", TRUE)) ||
+      !s$family %in% c("binomial", "poisson")) return(NULL)
+  U <- sum(s$obs)
+  if (U < 2L) return(NULL)
+  g <- .mr_point_index(s)
+  P <- max(g)
+  if (P > U / 2) return(NULL)
+  first <- match(seq_len(P), g)
+  list(g = g, P = P,
+       Xb = s$Xb[s$obs, , drop = FALSE][first, , drop = FALSE],
+       Xs = s$Xs[s$obs, , drop = FALSE][first, , drop = FALSE])
+}
+
+# The outcome's design points, or NULL when it has none or they were built
+# on other rows than the spec now holds (new data, a redrawn sample).
+.mr_pts <- function(s) {
+  p <- s$pts
+  if (is.null(p) || length(p$g) != sum(s$obs)) NULL else p
+}
+
+# Per-row prior weights (.mr_prior_weight()) summed onto the design points.
+.mr_point_weight <- function(cp, p) {
+  if (length(cp) == 1L) cp * tabulate(p$g, p$P)
+  else as.vector(rowsum(cp, p$g, reorder = TRUE))
+}
+
+# A design-point linear predictor, P x K.
+.mr_eta_pts <- function(p, par) {
+  E <- p$Xb %*% t(par$beta)
+  if (ncol(p$Xs)) E <- E + as.vector(p$Xs %*% par$gamma)
+  E
 }
 
 # The log-prior of the measurement part (class sizes are priced by the core).
@@ -830,6 +889,14 @@ n_parameters.mixreg <- function(model_state, ...) {
       for (k in seq_len(K))
         val <- val + sum(cp * .mr_cat_prior_eval(s$family, .mr_cat_E(s, par, k),
                                                  s$m, 0L)$ll)
+      next
+    }
+    pt <- .mr_pts(s)
+    if (!is.null(pt)) {
+      E <- .mr_eta_pts(pt, par)
+      cpp <- .mr_point_weight(cp, pt)
+      val <- val + sum(cpp * if (s$family == "binomial")
+        s$m * E - .log1pexp(E) else s$m * E - exp(E))
       next
     }
     for (k in seq_len(K)) {
@@ -865,11 +932,17 @@ n_parameters.mixreg <- function(model_state, ...) {
         gk <- gh$g; hk <- diag(gh$H)
       } else {
         ob <- s$obs
-        eta <- .mr_eta(s, par, k)[ob]
+        pt <- .mr_pts(s)
+        if (!is.null(pt)) {
+          Xb <- pt$Xb; Xs <- pt$Xs; c0 <- .mr_point_weight(cp, pt)
+        } else {
+          Xb <- s$Xb[ob, , drop = FALSE]; Xs <- s$Xs[ob, , drop = FALSE]; c0 <- cp
+        }
+        eta <- as.vector(Xb %*% par$beta[k, ]) +
+          if (ncol(Xs)) as.vector(Xs %*% par$gamma) else 0
         mu <- if (s$family == "binomial") stats::plogis(eta) else exp(eta)
-        u <- cp * (s$m - mu)
-        v <- cp * if (s$family == "binomial") mu * (1 - mu) else mu
-        Xb <- s$Xb[ob, , drop = FALSE]; Xs <- s$Xs[ob, , drop = FALSE]
+        u <- c0 * (s$m - mu)
+        v <- c0 * if (s$family == "binomial") mu * (1 - mu) else mu
         gk <- c(crossprod(Xb, u), crossprod(Xs, u))
         hk <- -c(colSums(v * Xb^2), colSums(v * Xs^2))
       }
@@ -944,9 +1017,10 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
 # and shared coefficients solved jointly, then the residual variances in
 # closed form. For a Gaussian outcome the coefficient step is exact at the
 # current variances (one weighted least-squares solve), so this is an ECM
-# step; for the binomial and Poisson outcomes Newton is iterated to
-# convergence, and a negative binomial one takes one step.
+# step; a negative binomial one takes one step. Binomial and Poisson
+# outcomes have their own M-step, .mr_fit_glm().
 .mr_fit_outcome <- function(mm, s, par, Rr) {
+  if (s$family %in% c("binomial", "poisson")) return(.mr_fit_glm(mm, s, par, Rr))
   K  <- mm$n_components
   ob <- s$obs
   y  <- s$y[ob]
@@ -966,10 +1040,6 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
       eta <- as.vector(Xb %*% th[ib(k)]) + if (ps) as.vector(Xs %*% th[is]) else 0
       v <- v + switch(s$family,
         gaussian = -0.5 * sum(R[, k] * (y - eta)^2) / par$sigma2[k],
-        binomial = sum(R[, k] * (y * eta - .log1pexp(eta))) +
-          sum(cp * (s$m * eta - .log1pexp(eta))),
-        poisson  = sum(R[, k] * (y * eta - exp(eta))) +
-          sum(cp * (s$m * eta - exp(eta))),
         negbin   = {
           a <- par$alpha[k]
           sum(R[, k] * (if (a > 1e-12) y * eta - (y + 1 / a) * log1p(a * exp(eta))
@@ -983,8 +1053,7 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
   # generalised EM step as .mr_fit_cat()'s: on A41 set S11 the same maximum
   # in half the time of iterating to convergence (its dispersion is updated
   # below at the new rates either way).
-  n_newton <- if (gauss || s$family == "negbin") 1L else 50L
-  for (it in seq_len(n_newton)) {
+  for (it in 1L) {
     p <- length(theta)
     g <- numeric(p); H <- matrix(0, p, p)
     for (k in seq_len(K)) {
@@ -993,16 +1062,10 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
         u <- R[, k] * (y - eta) / par$sigma2[k]
         v <- R[, k] / par$sigma2[k]
       } else {
-        mu <- if (s$family == "binomial") stats::plogis(eta) else exp(eta)
-        vm <- if (s$family == "binomial") mu * (1 - mu) else mu
-        if (s$family == "negbin") {
-          dn <- 1 + par$alpha[k] * mu
-          u <- R[, k] * (y - mu) / dn + cp * (s$m - mu)
-          v <- R[, k] * mu / dn + cp * mu
-        } else {
-          u <- R[, k] * (y - mu) + cp * (s$m - mu)
-          v <- (R[, k] + cp) * vm
-        }
+        mu <- exp(eta)
+        dn <- 1 + par$alpha[k] * mu
+        u <- R[, k] * (y - mu) / dn + cp * (s$m - mu)
+        v <- R[, k] * mu / dn + cp * mu
       }
       g[ib(k)] <- crossprod(Xb, u)
       H[ib(k), ib(k)] <- crossprod(Xb, v * Xb)
@@ -1055,6 +1118,125 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
       rep(.mr_nb_alpha_fit(rep(y, K), as.vector(Mu), as.vector(R)), K)
     else vapply(seq_len(K), function(k) .mr_nb_alpha_fit(y, Mu[, k], R[, k]), numeric(1))
   }
+  par
+}
+
+# The M-step of a binomial or Poisson outcome: Newton iterated to convergence
+# on the class-weighted GLM, b(eta) = log(1 + e^eta) or e^eta, with the
+# prior's pseudo-cases at the pooled mean m. It runs on the outcome's design
+# points when it has them (.mr_points(): W the class weights summed per
+# point, Y the weighted outcome sums) and on its rows otherwise (W = R,
+# Y = R y): the objective, gradient and curvature are the same sums either
+# way. Without shared terms the classes do not share a parameter, so each
+# class is solved on its own, its line search evaluating that class alone.
+.mr_fit_glm <- function(mm, s, par, Rr) {
+  K  <- mm$n_components
+  ob <- s$obs
+  y  <- s$y[ob]
+  R  <- Rr[ob, , drop = FALSE]
+  cp <- .mr_prior_weight(mm, s)
+  pt <- .mr_pts(s)
+  if (!is.null(pt)) {
+    A  <- rowsum(cbind(R, R * y), pt$g, reorder = TRUE)
+    W  <- A[, seq_len(K), drop = FALSE]
+    Y  <- A[, K + seq_len(K), drop = FALSE]
+    cv <- .mr_point_weight(cp, pt)
+    Xb <- pt$Xb; Xs <- pt$Xs
+  } else {
+    W  <- R; Y <- R * y; cv <- cp
+    Xb <- s$Xb[ob, , drop = FALSE]; Xs <- s$Xs[ob, , drop = FALSE]
+  }
+  bin <- s$family == "binomial"
+  m   <- s$m
+  pri <- any(cv > 0)
+  pb <- ncol(Xb); ps <- ncol(Xs)
+  # class k's objective at its linear predictor
+  fk <- function(k, eta) {
+    b <- if (bin) .log1pexp(eta) else exp(eta)
+    sum(Y[, k] * eta - W[, k] * b) + if (pri) sum(cv * (m * eta - b)) else 0
+  }
+  # class k's working score u and weight v: gradient X'u, curvature X'(v X)
+  uv <- function(k, eta) {
+    mu <- if (bin) stats::plogis(eta) else exp(eta)
+    vm <- if (bin) mu * (1 - mu) else mu
+    list(u = Y[, k] - W[, k] * mu + if (pri) cv * (m - mu) else 0,
+         v = (W[, k] + cv) * vm)
+  }
+  # A tiny ridge keeps an emptied class (no weight left) solvable; it moves
+  # nothing where the information is positive.
+  solve_r <- function(H, g)
+    tryCatch(solve(H + diag(1e-10 * max(1, max(abs(diag(H)))), length(g)), g),
+             error = function(e) NULL)
+  gam <- if (ps) par$gamma else numeric(0)
+  sh  <- if (ps) as.vector(Xs %*% gam) else 0
+
+  if (!ps) {
+    for (k in seq_len(K)) {
+      th  <- par$beta[k, ]
+      eta <- as.vector(Xb %*% th)
+      f0  <- fk(k, eta)
+      for (it in seq_len(50L)) {
+        q <- uv(k, eta)
+        d <- solve_r(crossprod(Xb, q$v * Xb), as.vector(crossprod(Xb, q$u)))
+        if (is.null(d) || any(!is.finite(d))) break
+        step <- 1
+        repeat {
+          cand <- th + step * d
+          ec <- as.vector(Xb %*% cand)
+          f1 <- fk(k, ec)
+          if (is.finite(f1) && f1 >= f0 - 1e-12) break
+          step <- step / 2
+          if (step < 1e-8) { cand <- th; ec <- eta; f1 <- f0; break }
+        }
+        th <- cand; eta <- ec; f0 <- f1
+        if (max(abs(step * d)) < 1e-9) break
+      }
+      par$beta[k, ] <- th
+    }
+    return(par)
+  }
+
+  # Shared terms tie the classes: one joint Newton step over every class's
+  # block and the shared block.
+  theta <- c(as.vector(t(par$beta)), gam)
+  ib <- function(k) (k - 1L) * pb + seq_len(pb)
+  is <- K * pb + seq_len(ps)
+  etas <- function(th) {
+    sh <- as.vector(Xs %*% th[is])
+    lapply(seq_len(K), function(k) as.vector(Xb %*% th[ib(k)]) + sh)
+  }
+  obj <- function(E) sum(vapply(seq_len(K), function(k) fk(k, E[[k]]), 0))
+  E  <- etas(theta)
+  f0 <- obj(E)
+  p  <- length(theta)
+  for (it in seq_len(50L)) {
+    g <- numeric(p); H <- matrix(0, p, p)
+    for (k in seq_len(K)) {
+      q <- uv(k, E[[k]])
+      g[ib(k)] <- crossprod(Xb, q$u)
+      H[ib(k), ib(k)] <- crossprod(Xb, q$v * Xb)
+      g[is] <- g[is] + crossprod(Xs, q$u)
+      Hbs <- crossprod(Xb, q$v * Xs)
+      H[ib(k), is] <- Hbs
+      H[is, ib(k)] <- t(Hbs)
+      H[is, is] <- H[is, is] + crossprod(Xs, q$v * Xs)
+    }
+    d <- solve_r(H, g)
+    if (is.null(d) || any(!is.finite(d))) break
+    step <- 1
+    repeat {
+      cand <- theta + step * d
+      Ec <- etas(cand)
+      f1 <- obj(Ec)
+      if (is.finite(f1) && f1 >= f0 - 1e-12) break
+      step <- step / 2
+      if (step < 1e-8) { cand <- theta; Ec <- E; f1 <- f0; break }
+    }
+    theta <- cand; E <- Ec; f0 <- f1
+    if (max(abs(step * d)) < 1e-9) break
+  }
+  par$beta[] <- matrix(theta[seq_len(K * pb)], K, pb, byrow = TRUE)
+  par$gamma[] <- theta[is]
   par
 }
 
@@ -1180,13 +1362,15 @@ m_step.mixreg <- function(model_state, X, resp, weights = NULL, ...) {
       A <- .mr_mom_scores(s$mom, p)[idx, , drop = FALSE]
     } else {
       M <- matrix(0, length(y), K * wd)
+      pt <- .mr_pts(s)
+      Ep <- if (!is.null(pt)) .mr_eta_pts(pt, p)
       for (k in seq_len(K)) {
         c0 <- (k - 1L) * wd
         if (s$family %in% .mr_cat_families) {
           M[, c0 + seq_len(pb + ps)] <- .mr_cat_row_scores(s, p, k)
           next
         }
-        eta <- as.vector(Xb %*% p$beta[k, ]) +
+        eta <- if (!is.null(Ep)) Ep[pt$g, k] else as.vector(Xb %*% p$beta[k, ]) +
           if (ps) as.vector(Xs %*% p$gamma) else 0
         u <- switch(s$family, gaussian = (y - eta) / p$sigma2[k],
                     binomial = y - stats::plogis(eta), poisson = y - exp(eta),
@@ -1653,6 +1837,7 @@ measurement_summary.mixture_regression <- function(object, ...)
     s$obs <- !is.na(s$y) & nd$x_ok
     s$x_ok <- nd$x_ok
     s$mom <- NULL
+    s$pts <- NULL
     s$plan <- .mr_agg_plan(pid[s$obs], n)
     if (dz$family %in% .mr_cat_families) {
       m <- s$m
