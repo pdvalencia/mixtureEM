@@ -481,6 +481,21 @@
 # regression by itself (.twostep_covariate_vcov()). Same three `se` choices.
 # The result is written where each block's readers look
 # (.nested_write_vcov(), R/step3_joint.R), the whole as `vcov_joint`.
+#
+# A logit the finish sent to its wall (a category a class never takes), or
+# one the data carry no information about, is held where it stopped, with a
+# zero row and column, as .reported_vcov_core() (R/gmm_se.R) holds it: its
+# information is ~e^-25 n, and left in, the pseudo-inverse traded it against
+# the interior coordinates, whose corrected errors then came out below
+# step 2's own (0.011 against 0.019 on a 30,000-case set).
+.twostep_nested_keep <- function(sm, th2, A) {
+  logit <- unlist(lapply(sm$models, function(m)
+    rep(inherits(m, c("covariate", "distal_pooled", "distal_regression")),
+        length(.nested_block_pack(m)))), use.names = FALSE)
+  if (length(logit) != length(th2)) return(rep(TRUE, length(th2)))
+  !(logit & (abs(th2) > .qn_wall | abs(diag(A)) < .rv_flat_logit_info))
+}
+
 .twostep_nested_vcov <- function(model_state, X, Y, w, se = "corrected",
                                  w1 = w) {
   sm <- model_state$sm
@@ -499,7 +514,10 @@
                                cross = !se %in% c("hessian", "robust"),
                                block = rep(seq_along(lens), lens))
   Hp <- .nested_prior_hessian(sm, Y, w, lens)
-  V2 <- .pinv_scaled(-(info$H22 + Hp))
+  A2 <- -(info$H22 + Hp)
+  keep <- .twostep_nested_keep(sm, pk(sm), A2)
+  V2 <- matrix(0, nrow(A2), ncol(A2))
+  V2[keep, keep] <- .pinv_scaled(A2[keep, keep, drop = FALSE])
   V2 <- (V2 + t(V2)) / 2
   out <- function(V, method) list(V = (V + t(V)) / 2, lens = lens,
                                   method = method)

@@ -25,6 +25,29 @@
   unweighted one. A frequency weight of w now gives exactly what w copies
   of the row give. Unweighted fits are unchanged.
 
+## The two-step with an outcome on a multiple-group fit reaches its maximum
+
+* `add_outcome(n_steps = 2)` on a multiple-group fit (the group's effect on
+  the class estimated together with the outcome, step 1's items held) was
+  climbed by EM alone, which stopped short where a categorical outcome's
+  logits run to the boundary: on 30,000 cases 0.049 of log-likelihood
+  below the maximum, and on smaller sets with category logits up to 0.01
+  away from it. Step 2 now gets the Newton-type finish the one-step fits
+  have, after at most 30 EM iterations; the finish tries the exact
+  curvature again once a logit reaches the boundary. Every log-likelihood
+  on the simulated test sets now sits within 5e-4 of the maximum and every
+  estimate within 5e-4. The finish also climbs the structural model's
+  prior, which the standard errors already included, so at the default
+  Bayes constants the estimates are now the maximum of the same penalised
+  objective as the single-group two-step's; with the constants at zero
+  only the climb changes. A logit at the boundary is now held fixed in the
+  standard errors, with a standard error of 0, as other routes already
+  held it; left in, it could pull the other coordinates' default
+  (corrected) errors below step 2's own. On 30,000 cases the step takes
+  1.5-2 s longer than before (with `se = "hessian"`, 12.4 s against
+  10.5 s for a categorical outcome, 4.6 s against 3.2 s for a continuous
+  one); on 1,000 cases the difference is a tenth of a second.
+
 ## The ML step 3 of a continuous outcome is faster on large data
 
 * A lone continuous outcome under `correction = "ML"`, with or without

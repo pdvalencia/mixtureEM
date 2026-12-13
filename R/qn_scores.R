@@ -864,7 +864,9 @@
 # case_ll() sums it: the measurement model, the structural model, and the
 # pooled class sizes unless the structural model supplies them.
 .qn_mixture_logdens <- function(st, lay, X, Yp) {
-  L <- log_likelihood(st$mm, X)
+  # A measurement model the finish holds (`frozen`) has the same log-density
+  # at every point, built once (.qn_mixture_problem()).
+  L <- lay$mm_ll %||% log_likelihood(st$mm, X)
   if (lay$has_sm) L <- L + log_likelihood(st$sm, Yp)
   if (!lay$sm_probs) L <- sweep(L, 2, log(pmax(st$weights, 1e-300)), "+")
   L

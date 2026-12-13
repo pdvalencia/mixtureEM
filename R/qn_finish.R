@@ -134,11 +134,21 @@
 # itself (`information`, built in closed form from one pass over the data rather
 # than by 2p differenced gradients, .qn_sn_hessian_hook()), and with it
 # `refresh`, which rebuilds the curvature at every point a Newton step reaches
-# instead of keeping the first, and `radius`, its own cap on a step. Every
-# other model runs the schedule above.
+# instead of keeping the first, and `radius`, its own cap on a step. `rearm`
+# tries the curvature again that many iterations after a coordinate is walled
+# and sets it aside when a step gains half again what it predicts (a
+# coordinate still running to its wall); the multiple-group two-step's step 2
+# runs it (.qn_twostep_curvature). Every other model runs the schedule above.
 .qn_newton_after    <- 100L
 .qn_newton_hessians <- 2L
 .qn_newton_keep     <- 0.1
+
+# The schedule of a multiple-group two-step's step 2 (.qn_finish_mixture_once()):
+# the exact curvature from iteration 10, and again one iteration after each
+# coordinate reaches the wall (`rearm`, .qn_finish()). Graded on eight
+# simulated sets (RECORDS.md, "The group two-step with an outcome: the Newton
+# finish").
+.qn_twostep_curvature <- list(after = 10L, rearm = 1L)
 
 # The finish's iteration budget. A finish that spends it without converging
 # was crawling a ridge from too far off, and the LTA search hands it back to
@@ -152,6 +162,14 @@
 # against a finish of nine. Handed over after five, the finish reaches the
 # same maximum (RECORDS.md, "Part 74 row 19, second pass").
 .lta_twostep_em_iter <- 5L
+
+# The same hand-over for a multiple-group fit's two-step with an outcome
+# (R/stepwise.R), after which .qn_twostep_curvature finishes it. Thirty, not
+# five: from five the finish ran 18-30 iterations on the small sets against
+# 4-7 from EM's own end, and on 30,000 cases the step took 12.0 s from
+# thirty against 15.1 s from EM's end (90 iterations), at the same maximum
+# (RECORDS.md, "The group two-step with an outcome: the Newton finish").
+.group_twostep_em_iter <- 30L
 
 .qn_fd_grad <- function(f, par) {
   h <- 1e-5 * pmax(1, abs(par))
@@ -296,6 +314,7 @@
   modified     <- isTRUE(curvature$modified)
   refresh      <- isTRUE(curvature$refresh)
   radius       <- curvature$radius %||% .qn_radius
+  rearm        <- curvature$rearm
   if (is.null(scores)) {
     # Differenced scores, at steps sized once, at the start, to each
     # coordinate's own standard error where 1e-5 is over a tenth of one (a
@@ -496,8 +515,14 @@
     if (is.finite(gain) && gain > noise) stale <- 0L
     # The exact curvature is kept while its steps are taken whole and gain
     # what its quadratic model says they should.
+    # Under `rearm`, a step that gains well over what the model says (half
+    # again) is also set aside: some coordinate is still running to its wall,
+    # where the kept curvature overstates the surface's and shrinks each step
+    # along it, and BHHH's full-radius steps take it there instead.
     if (newton && (a < 1 || !is.finite(gain) ||
-                   gain < .qn_newton_keep * 0.5 * sum(g * d))) {
+                   gain < .qn_newton_keep * 0.5 * sum(g * d) ||
+                   (!is.null(rearm) && gain > 1.5 * 0.5 * sum(g * d) &&
+                      gain > noise))) {
       H <- NULL
       next_hess <- it + newton_after
     } else if (newton && refresh) {
@@ -519,6 +544,16 @@
       r <- to_edge(xn, fn, hit); xn <- r$x; fn <- r$fx
       free <- setdiff(free, hit)
       if (!length(free)) { x <- xn; fx <- fn; break }
+      # `rearm`: the exact curvature is tried again this many iterations
+      # after a coordinate is walled, with one more Hessian allowed. Before
+      # the wall, the coordinate running to it makes the curvature nearly
+      # singular along it; once it is held the rest is an ordinary interior
+      # maximum.
+      if (!is.null(rearm) && analytic) {
+        H <- NULL
+        next_hess   <- it + rearm
+        newton_hess <- max(newton_hess, n_hess + 1L)
+      }
     }
     x  <- xn
     fx <- fn
@@ -646,11 +681,6 @@
     parts$weights <- .qn_part(log(wts[-K] / wts[K]), "logit")
   }
   if (has_sm) {
-    # A nested structural model is finished in one step only; the
-    # multiple-group two-step with an outcome (measurement held, R/stepwise.R)
-    # keeps its EM end point.
-    if (inherits(model_state$sm, "nested") && length(model_state$frozen))
-      return(NULL)
     ps <- .qn_pack_sm(model_state$sm)
     if (is.null(ps)) return(NULL)
     parts$sm <- ps
@@ -735,6 +765,10 @@
   frozen <- model_state$frozen
   fixed  <- c(if ("mm" %in% frozen) lay$idx$mm,
               if ("weights" %in% frozen) lay$idx$weights)
+  # .qn_mixture_unpack() carries a frozen measurement model over unchanged,
+  # so its log-density is one matrix for the whole finish (a fifth of each
+  # evaluation on 30,000 cases).
+  if ("mm" %in% frozen) lay$mm_ll <- log_likelihood(model_state$mm, X)
 
   unpack <- function(par) .qn_mixture_unpack(model_state, lay, par)
   marg   <- tryCatch(.em_prior_marginals(model_state, X), error = function(e) NULL)
@@ -866,6 +900,14 @@
   # it gives the scores too, and both are cached at the point.
   # Where it does not apply, the finish runs the default schedule.
   curvature <- model_state$mm$qn_curvature
+  # The multiple-group two-step with an outcome climbs a dozen structural
+  # coordinates with the measurement held. BHHH crawled there: a categorical
+  # outcome's logits that run to the wall leave the rest as an ordinary
+  # interior maximum, which BHHH took ninety iterations to close (101 in all
+  # on 30,000 cases, against 16 with this schedule, to the same point).
+  if (is.null(curvature) && "mm" %in% model_state$frozen &&
+      inherits(model_state$sm, "nested"))
+    curvature <- .qn_twostep_curvature
   hook <- if (isTRUE(curvature$analytic) && !is.null(s0))
     .qn_sn_hessian_hook(model_state, lay, X, pr, prior_grad)
   if (isTRUE(curvature$analytic) && is.null(hook)) curvature <- NULL

@@ -125,7 +125,11 @@
                                weights = model_state$sample_weights)
     }
     model_state$frozen <- c("mm", "weights")
-    model_state <- fit_single_init(model_state, X, Y, max_iter = max_iter,
+    # A multiple-group fit's joint model (class regression and outcome, one
+    # nested model) hands over to the finish after a few dozen iterations.
+    em_iter <- if (isTRUE(refine) && inherits(model_state$sm, "nested"))
+      min(max_iter, .group_twostep_em_iter) else max_iter
+    model_state <- fit_single_init(model_state, X, Y, max_iter = em_iter,
                                    refine = FALSE, init_state = model_state)
     # EM gets the structural block into its basin and the Newton-type finish
     # (R/qn_finish.R) takes it to the maximum, over the structural coordinates
@@ -133,6 +137,11 @@
     if (isTRUE(refine)) {
       fin <- .qn_finish_mixture(model_state, X, Y)
       if (!is.null(fin)) model_state <- fin
+      # A finish that does not run leaves EM to go on from where it handed over.
+      else if (em_iter < max_iter && !isTRUE(model_state$converged))
+        model_state <- fit_single_init(model_state, X, Y,
+                                       max_iter = max_iter - em_iter,
+                                       refine = FALSE, init_state = model_state)
     }
     model_state$frozen <- NULL
     model_state <- .attach_twostep_covariate_vcov(

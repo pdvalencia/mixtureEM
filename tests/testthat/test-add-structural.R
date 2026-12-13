@@ -681,6 +681,34 @@ test_that("the two-step with an outcome on a multiple-group fit estimates the gr
   expect_true(all(is.finite(diag(op$sm$parameters$vcov_joint))))
 })
 
+test_that("the multiple-group two-step's step 2 ends at its penalised maximum", {
+  d  <- .sim_step3_data(n = 400)
+  f3 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     group = d$grp, n_init = 3, random_state = 5,
+                                     n_cores = 1))
+  u  <- factor(cut(d$bmi, c(-Inf, 24.5, 26.5, Inf), labels = FALSE))
+  o2 <- suppressWarnings(suppressMessages(add_outcome(f3, u, n_steps = 2,
+                                                      se = "hessian")))
+  # Step 2 has a finish of its own, not step 1's carried over.
+  expect_false(identical(o2$qn_finish, f3$qn_finish))
+  expect_true(o2$qn_finish$converged)
+  # The objective it climbs, the joint log-likelihood plus the structural
+  # model's prior at the default constants, is flat there along every
+  # structural coordinate short of the wall.
+  st <- o2
+  st$frozen <- c("mm", "weights")
+  pr <- .qn_mixture_problem(st, as.matrix(o2$data), o2$Y)
+  i  <- pr$lay$idx$sm
+  i  <- i[abs(pr$par[i]) < 10]
+  g  <- vapply(i, function(j) {
+    h <- 1e-5
+    a <- pr$par; a[j] <- a[j] + h
+    b <- pr$par; b[j] <- b[j] - h
+    (pr$value(a) - pr$value(b)) / (2 * h)
+  }, numeric(1))
+  expect_lt(max(abs(g)), 1e-3)
+})
+
 test_that("a multiple-group fit takes a mediator, the group on the class and a table per group", {
   d  <- .sim_step3_data(n = 400)
   f3 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
