@@ -2,6 +2,12 @@
 
 ## Bug fixes
 
+* An ML three-step of a continuous outcome with covariates of its own and a
+  variance per class stopped with "non-numeric argument to mathematical
+  function" whenever a class's variance collapsed: the warning about the
+  collapse looked for class means, which such a model does not have. It now
+  names the class's intercept and the fit is returned.
+
 * A BCH three-step whose class-specific outcome variance came out at or
   below zero (BCH weights are negative where classes overlap) held it at
   a tiny floor without saying so; the default standard errors then failed
@@ -18,6 +24,23 @@
   the joint sandwich, which a survey design already took, in place of the
   unweighted one. A frequency weight of w now gives exactly what w copies
   of the row give. Unweighted fits are unchanged.
+
+## The ML step 3 of a continuous outcome is faster on large data
+
+* A lone continuous outcome under `correction = "ML"`, with or without
+  covariates of its own, now has its scores and curvature in closed form,
+  as a categorical outcome's already were. The standard errors no longer
+  difference the likelihood over every pair of parameters, and EM hands
+  over to an exact Newton finish once an iteration gains less than 0.1,
+  where it used to crawl on to 1e-10. The outcome-with-covariates M-step
+  also folds each case's records into one score without regrouping the
+  rows (BCH estimates and standard errors are unchanged to the last
+  digit). On 20,000 to 50,000 cases the step takes 25-50% less time (one
+  outcome and one covariate on 50,000 cases: 17.3 to 9.1 s). Estimates and
+  log-likelihoods agree with the previous ones to 1e-6 and standard errors
+  to 3e-6 relative, except on fits already warned of a collapsed class
+  variance, whose likelihood has no maximum: those stop at a different
+  point along it.
 
 ## An outcome added to a latent transition model under a survey design
 

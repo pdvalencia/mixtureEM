@@ -370,13 +370,17 @@ fit_bch <- function(model_state, X, Y, assignment = "proportional",
 .warn_step3_collapsed <- function(sm, Y, w) {
   k <- .step3_collapsed_classes(sm, Y, w)
   if (!length(k)) return(invisible())
+  # With outcome covariates the class's level is its intercept, which leads
+  # beta_pooled (R/distal_continuous_pooled.R).
+  b  <- sm$parameters$beta_pooled
+  at <- if (is.null(b)) sm$parameters$means[k, 1] else b[1, k]
   warning(sprintf(paste0(
     "The outcome's variance in class %s has collapsed to almost 0: most of ",
-    "that class's cases share one value, so its mean (%s) is that value, not ",
+    "that class's cases share one value, so its %s (%s) is that value, not ",
     "an estimate, and its standard error means nothing. Use correction = ",
     "\"BCH\" (the default for a continuous outcome) or variances = \"equal\"."),
-    paste(k, collapse = ", "),
-    paste(format(round(sm$parameters$means[k, 1], 3) + 0), collapse = ", ")),
+    paste(k, collapse = ", "), if (is.null(b)) "mean" else "intercept",
+    paste(format(round(at, 3) + 0), collapse = ", ")),
     call. = FALSE)
 }
 
@@ -542,10 +546,17 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   # Being step 3's own parameters, the sizes carry the latent prior every
   # joint fit gives them (.step3_prior_sizes()).
   a_lat <- .bayes_alpha(model_state$sm, "latent")
+  # A lone normal outcome, with or without covariates of its own, has an
+  # exact Newton finish (.step3_outcome_polish()), so its EM hands over to it
+  # as a categorical outcome's does (below).
+  cont_ex <- (inherits(model_state$sm, "distal_continuous") &&
+                NCOL(Y_clean) == 1L) ||
+    inherits(model_state$sm, "distal_continuous_pooled")
 
   prev_ll <- -Inf
 
-  step3_e <- function(sm) {
+  # `need_w = FALSE`: the log-likelihood alone, for ranking a search's points.
+  step3_e <- function(sm, need_w = TRUE) {
 
     log_sm <- log_likelihood(sm, Y_clean)
 
@@ -565,11 +576,12 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
 
     if (cont_out) {
       lsh   <- .row_max(log_sm)
-      joint <- sweep(exp(log_sm - lsh), 2, pi_step3, "*")
-      Z_mat <- joint %*% C_row_norm
-      ll_case    <- rowSums(A1 * log(pmax(Z_mat, 1e-300))) + as.vector(lsh)
+      joint <- exp(log_sm - lsh) * rep(pi_step3, each = nrow(log_sm))
+      Z_mat <- pmax(joint %*% C_row_norm, 1e-300)
+      ll_case    <- rowSums(A1 * log(Z_mat)) + as.vector(lsh)
       current_ll <- sum(w_s * ll_case)
-      W <- joint * ((A1 / pmax(Z_mat, 1e-300)) %*% t(C_row_norm))
+      if (!need_w) return(list(current_ll = current_ll))
+      W <- joint * ((A1 / Z_mat) %*% t(C_row_norm))
     } else if (inherits(sm, c("distal_pooled", "distal_regression"))) {
       po_given_x <- exp(log_sm)                      # n_clean x K
       Z_mat      <- sweep(po_given_x, 2, pi_k_clean, "*") %*% C_row_norm
@@ -600,18 +612,22 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     list(W = W, ll_case = ll_case, current_ll = current_ll)
   }
 
-  # A categorical outcome's EM hands over to the exact Newton finish below
+  # A categorical outcome's EM, and a lone normal outcome's
+  # (`cont_ex`), hands over to the exact Newton finish below
   # once an iteration gains less than `.step3_em_handover`, rather than
   # crawling on to abs_tol; should the finish gain nothing from there, EM
   # resumes and runs to abs_tol as before (the `repeat` below).
-  em_tol <- if (cat_out) max(abs_tol, .step3_em_handover) else abs_tol
+  em_tol <- if (cat_out || cont_ex) max(abs_tol, .step3_em_handover) else abs_tol
+  # `m_done` counts the M-steps across a hand-over, so that EM resumed from
+  # the hand-over point runs on the same iteration budget as before.
+  m_done <- 0L
   repeat {
-  for (iter in seq_len(max_iter)) {
+  for (iter in seq_len(max_iter - m_done)) {
 
     e <- step3_e(model_state$sm)
     W <- e$W; ll_case <- e$ll_case; current_ll <- e$current_ll
 
-    if (iter > 1) {
+    if (iter > 1 || m_done > 0L) {
       change <- current_ll - prev_ll
       denom  <- max(abs(prev_ll), 1e-9)
       if (is.na(change) || abs(change) < em_tol || abs(change / denom) < rel_tol) break
@@ -619,6 +635,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     prev_ll <- current_ll
 
     model_state$sm <- m_step(model_state$sm, Y_clean, W, weights = w_s)
+    m_done <- m_done + 1L
     if (cont_out) pi_step3 <- .step3_prior_sizes(W, w_s, a_lat)
     if (cat_out)  pi_k_clean <- .step3_prior_sizes(W, w_s, a_lat)
   }
@@ -653,6 +670,14 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     pol <- .step3_outcome_polish(model_state$sm, Y_clean, A1, C_row_norm, w_s,
                                  if (cat_out) pi_k_clean else pi_step3)
     if (!is.null(pol) && isTRUE(pol$boundary) && em_tol > abs_tol) pol <- NULL
+    # Likewise a finish that ends with a class variance collapsed onto one
+    # value (.step3_collapsed_classes()): the likelihood has no maximum there,
+    # the finish climbs further along it than EM does, and EM resumes from the
+    # hand-over point, so that such a fit (reported with a warning) is where
+    # EM to abs_tol leaves it.
+    if (!is.null(pol) && cont_ex && em_tol > abs_tol &&
+        identical(pol$sm$variances, "class_specific") &&
+        length(.step3_collapsed_classes(pol$sm, Y_clean, w_s))) pol <- NULL
     if (!is.null(pol)) {
       model_state$sm <- pol$sm
       if (cat_out) pi_k_clean <- pol$pi else pi_step3 <- pol$pi
@@ -698,15 +723,20 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
       pi_step3 <<- p$pi
       p$sm
     }
-    climb <- function(sm, tol, n = max_iter) {
-      prev <- -Inf
+    # `prev`: the last log-likelihood of a climb this one resumes, whose
+    # M-steps (`climb_m`, set on return) come out of the same budget `n`.
+    climb_m <- 0L; climb_ll <- -Inf
+    climb <- function(sm, tol, n = max_iter, prev = -Inf) {
+      m <- 0L
       for (it in seq_len(n)) {
         e <- step3_e(sm)
-        if (it > 1 && abs(e$current_ll - prev) < tol) break
+        if ((it > 1 || is.finite(prev)) && abs(e$current_ll - prev) < tol) break
         prev <- e$current_ll
         sm <- m_step(sm, Y_clean, e$W, weights = w_s)
+        m <- m + 1L
         pi_step3 <<- .step3_prior_sizes(e$W, w_s, a_lat)
       }
+      climb_m <<- m; climb_ll <<- prev
       sm
     }
     # The end points are ranked on the objective EM and the finish climb: the
@@ -714,7 +744,19 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     lp3 <- .qn_sm_prior(model_state$sm, Y_clean, w_s)
     penal <- function(sm, pk) lp3(sm) + (a_lat / K) * sum(log(pmax(pk, 1e-300)))
     point <- function(sm) list(sm = sm, pi = pi_step3,
-                               ll = step3_e(sm)$current_ll + penal(sm, pi_step3))
+                               ll = step3_e(sm, FALSE)$current_ll + penal(sm, pi_step3))
+    # A candidate taken to the maximum: EM to abs_tol, or with the exact
+    # finish, EM to the hand-over point and the finish from there (EM to
+    # abs_tol should the finish gain nothing).
+    finish <- function(sm) {
+      if (!cont_ex) return(climb(sm, abs_tol))
+      sm <- climb(sm, .step3_em_handover)
+      p  <- .step3_outcome_polish(sm, Y_clean, A1, C_row_norm, w_s, pi_step3)
+      if (is.null(p) || collapsed(p$sm))
+        return(climb(sm, abs_tol, max_iter - climb_m, climb_ll))
+      pi_step3 <<- p$pi
+      p$sm
+    }
     first <- list(sm = model_state$sm, pi = pi_step3,
                   ll = current_ll + penal(model_state$sm, pi_step3))
     pi0 <- colSums(A1 * w_s) / sum(w_s)
@@ -753,9 +795,10 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
       sm_eq$variances <- "class_specific"
       cands <- c(list(point(polish(sm_eq, maxit = .step3_alt_finish_maxit))), cands)
     }
-    # Stage 2: each candidate climbed to abs_tol; the full finish is spent
-    # only on the end point that is kept.
-    ends <- lapply(cands, function(x) { pi_step3 <<- x$pi; point(climb(x$sm, abs_tol)) })
+    # Stage 2: each candidate climbed to its maximum (finish()); without the
+    # exact finish, the full quasi-Newton one is spent only on the end point
+    # that is kept.
+    ends <- lapply(cands, function(x) { pi_step3 <<- x$pi; point(finish(x$sm)) })
     ends <- Filter(function(x) is.finite(x$ll) && !collapsed(x$sm), ends)
     best <- if (length(ends)) ends[[which.max(vapply(ends, `[[`, 0, "ll"))]]
     first_ok <- !collapsed(first$sm)
@@ -1048,6 +1091,20 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   }
   case_ll <- function(th) case_ll_at(th, A1, Cn)
   idx  <- seq_along(par)
+  # A lone normal outcome, with or without pooled and moderated covariates,
+  # has its scores and curvature in closed form (.step3_cont_derivs(), read by
+  # .step3_cat_info() as a categorical outcome's are). They replace central differences over every
+  # parameter pair, about 4p^2 passes over the data, and agree with them to
+  # the differences' own error.
+  exact <- ((inherits(sm, "distal_continuous") && NCOL(Y) == 1L) ||
+            inherits(sm, "distal_continuous_pooled")) && !.cn_is_grouped(Cn)
+  if (exact) {
+    dd  <- .step3_cont_derivs(sm, Y, par[ia])
+    inf <- .step3_cat_info(sm, Y, A1, Cn, w, par[ia], dd,
+                           .step3_cat_shares(dd, A1, Cn))
+    H   <- inf$H
+    h   <- 1e-4 * pmax(1, abs(par))
+  } else {
   # Differenced scores at a tenth of the Hessian's steps, both resized where
   # a step is too coarse for its coordinate's standard error (a slope on a
   # covariate in large units; .fd_hessian_grad(), R/utils.R).
@@ -1055,6 +1112,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   H    <- .fd_hessian_grad(grad, par, inner = TRUE, opg = function(hs)
     colSums(w * .qn_fd_scores(case_ll, par, idx, hs)^2))
   h    <- attr(H, "h")
+  }
   # The curvature is the penalised objective's, as the estimate is its
   # maximum: the sizes' latent prior and the outcome's own
   # (.qn_sm_prior_builder(); none for an outcome with covariates).
@@ -1064,7 +1122,7 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   if (length(hs) == length(par) - length(ia))
     Hp[-ia, -ia] <- Hp[-ia, -ia] + diag(hs, length(hs))
   H    <- H + Hp
-  S    <- .qn_fd_scores(case_ll, par, idx, h / 10)
+  S    <- if (exact) inf$S else .qn_fd_scores(case_ll, par, idx, h / 10)
   # Solved on a unit diagonal, so that a covariate's units cannot make it
   # look singular (.pinv_scaled(), R/utils.R).
   d  <- sqrt(abs(diag(H))); d[!is.finite(d) | d == 0] <- 1
@@ -1077,7 +1135,11 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   # carried through step 1's own covariance. The scores are differenced at the
   # same steps as the meat's.
   if (identical(se, "corrected") && !is.null(model_state) && !is.null(X)) {
-    total <- function(A, Cv) colSums(w * .qn_fd_scores(
+    total <- if (exact) function(A, Cv) {
+      st <- .step3_cat_shares(dd, A, Cv)
+      colSums(w * Reduce(`+`, lapply(seq_len(K), function(k)
+        st$Q[, k] * dd$G[[k]])))
+    } else function(A, Cv) colSums(w * .qn_fd_scores(
       function(th) case_ll_at(th, A, Cv), par, idx, h / 10))
     memo <- list()
     corr <- .nested_step1_term(model_state, X, A1, w1, assignment, Hi, total)
@@ -1159,51 +1221,41 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   prior <- function(th) lp(.qn_unpack_sm(sm, th[-ia])) +
     (al / K) * sum(log(pmax(sizes(th), 1e-300)))
   v0 <- sum(w * case_ll(par0)) + prior(par0)
-  # A categorical outcome's scores are exact (.step3_cat_derivs()); a
-  # continuous one's are central differences. Either way the stopping rule is
-  # the one for a differenced gradient, which ends the finish where it ended
-  # before the scores were exact. Where EM already stopped at the maximum the
+  # A categorical outcome's scores are exact (.step3_cat_derivs()), as are a
+  # lone normal outcome's (.step3_cont_derivs()); a class-specific regression
+  # outcome's are central differences. Either way the stopping rule is the one for
+  # a differenced gradient, which ends the finish where it ended before the
+  # scores were exact. Where EM already stopped at the maximum the
   # first iteration ends it.
   cat_out <- inherits(sm, c("distal_pooled", "distal_regression"))
+  # A lone normal outcome has exact derivatives too (.step3_cont_derivs()),
+  # and with them the same Newton finish.
+  cont_ex <- ((inherits(sm, "distal_continuous") && NCOL(Y) == 1L) ||
+              inherits(sm, "distal_continuous_pooled")) && !.cn_is_grouped(Cn)
+  # Not from a point where a class variance has collapsed onto one value
+  # (.step3_collapsed_classes()): there the likelihood has no maximum and the
+  # quasi-Newton finish leaves such a fit where it always has.
+  newton <- cont_ex && !(identical(sm$variances, "class_specific") &&
+                         length(.step3_collapsed_classes(sm, Y, w)))
+  hs_prior <- if (cont_ex) .qn_sm_prior_builder(sm, Y, w)
   # The finish asks for the scores and then the curvature at the same point;
   # the derivatives are taken once per point.
   at_x <- NULL; at_v <- NULL
   at <- function(th) {
     if (!identical(th, at_x)) {
       s <- .qn_unpack_sm(sm, th[-ia])
-      d <- .step3_cat_derivs(s, Y, th[ia])
+      d <- if (cont_ex) .step3_cont_derivs(s, Y, th[ia]) else
+        .step3_cat_derivs(s, Y, th[ia])
       at_x <<- th
       at_v <<- list(sm = s, d = d, st = .step3_cat_shares(d, A1, Cn))
     }
     at_v
   }
-  scores <- if (cat_out)
+  scores <- if (cat_out || cont_ex)
     function(th, idx) {
       v <- at(th)
       Reduce(`+`, lapply(seq_len(K), function(k)
         v$st$Q[, k] * v$d$G[[k]][, idx, drop = FALSE]))
-    } else if (inherits(sm, "distal_continuous"))
-    # A lone normal outcome's scores in closed form. With Q the case's share
-    # of each class (the step-3 E-step's W), over (size logits, means, log
-    # SDs): Q_ij - pi_j sum_k Q_ik, Q_ik (y - mu_k) / v_k and
-    # Q_ik ((y - mu_k)^2 / v_k - 1), the last summed over the classes when the
-    # variance is shared. A case missing the outcome scores on the sizes only.
-    function(th, idx) {
-      s  <- .qn_unpack_sm(sm, th[-ia])
-      pk <- sizes(th)
-      mu <- s$parameters$means[, 1]
-      v  <- s$parameters$covariances[, 1]
-      ls <- log_likelihood(s, Y)
-      J  <- sweep(exp(ls - .row_max(ls)), 2, pk, "*")
-      Q  <- J * ((A1 / pmax(J %*% Cn, 1e-300)) %*% t(Cn))
-      y  <- Y[, 1]
-      ok <- !is.na(y)
-      R  <- outer(ifelse(ok, y, 0), mu, "-")
-      Gm <- Q * sweep(R, 2, v, "/") * ok
-      Gs <- Q * (sweep(R^2, 2, v, "/") - 1) * ok
-      if (identical(s$variances, "equal")) Gs <- matrix(rowSums(Gs), ncol = 1L)
-      Ga <- Q[, ia, drop = FALSE] - outer(rowSums(Q), pk[ia])
-      cbind(Ga, Gm, Gs)[, idx, drop = FALSE]
     }
   # With the exact curvature in hand (.step3_cat_info(), one pass over the
   # data, plus the outcome prior's), the finish takes Newton steps from its
@@ -1216,6 +1268,14 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
            v <- at(x)
            H <- .step3_cat_info(v$sm, Y, A1, Cn, w, x[ia], v$d, v$st)$H +
              .step3_cat_prior_hessian(v$sm, Y, K - 1L, w)
+           H[ia, ia] <- H[ia, ia] + .step3_size_prior_hessian(sizes(x), al)
+           -H[free, free, drop = FALSE]
+         }) else if (newton)
+    list(after = 1L, hessians = 500L, refresh = TRUE, radius = 4,
+         information = function(x, free) {
+           v <- at(x)
+           H <- .step3_cat_info(v$sm, Y, A1, Cn, w, x[ia], v$d, v$st)$H
+           H[-ia, -ia] <- H[-ia, -ia] + diag(hs_prior(v$sm)$h, length(x) - length(ia))
            H[ia, ia] <- H[ia, ia] + .step3_size_prior_hessian(sizes(x), al)
            -H[free, free, drop = FALSE]
          })
@@ -1374,6 +1434,77 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
       H[r, cc] <- H[r, cc] + blk
       if (l != m) H[cc, r] <- H[cc, r] + t(blk)
     }
+    H
+  }
+  list(p = p, logf = logf, G = G, hess = hess)
+}
+
+# The same pieces for a lone normal outcome, over (size logits,
+# .qn_pack_sm()'s mean coefficients and log SDs s = log(v) / 2, one s when the
+# variance is shared). Class k's mean is U_k theta: without covariates
+# (distal_continuous) theta holds the class means and U_k picks the k-th; with
+# them (distal_continuous_pooled) U_k is class k's design row of .distal_U(),
+# its intercept, the pooled slopes and its own slopes on the moderated
+# covariates. With r = y - U_k theta, the gradient of log f_ik is U_k r / v_k
+# in theta and r^2 / v_k - 1 in s_k, and its curvature -U_k'U_k / v_k,
+# -2 U_k' r / v_k and -2 r^2 / v_k in (theta, theta), (theta, s) and (s, s).
+# A case missing the outcome has log f = 0 and no outcome gradient. With
+# these, .step3_cat_shares() and .step3_cat_info() give the outcome's exact
+# scores and curvature as they do a categorical outcome's.
+.step3_cont_derivs <- function(sm, Y, a) {
+  K  <- sm$n_components
+  Y  <- as.matrix(Y)
+  y  <- as.numeric(Y[, 1L])
+  n  <- length(y)
+  ok <- !is.na(y)
+  y0 <- ifelse(ok, y, 0)
+  aa <- c(a, 0); p <- exp(aa - max(aa)); p <- p / sum(p)
+  v  <- rep_len(sm$parameters$covariances[, 1L], K)
+  pooled <- inherits(sm, "distal_continuous_pooled")
+  if (pooled) {
+    th  <- as.vector(sm$parameters$beta_pooled)
+    Z   <- complete_covariates(Y[, -1L, drop = FALSE])
+    mod <- sm$moderated %||% integer(0)
+    pl  <- setdiff(seq_len(ncol(Z)), mod)
+    eq  <- !identical(sm$variances, "class_specific")
+  } else {
+    th <- sm$parameters$means[, 1L]
+    eq <- identical(sm$variances, "equal")
+  }
+  L  <- length(th)
+  # U_k: class k's columns of the design, n x L.
+  design <- function(k) {
+    U <- matrix(0, n, L)
+    U[, k] <- 1
+    if (pooled) {
+      if (length(pl)) U[, K + seq_along(pl)] <- Z[, pl, drop = FALSE]
+      for (j in seq_along(mod))
+        U[, K + length(pl) + (j - 1L) * K + k] <- Z[, mod[j]]
+    }
+    U
+  }
+  np <- K - 1L + L + if (eq) 1L else K
+  logf <- matrix(0, n, K); G <- vector("list", K); Rr <- G; Us <- G
+  for (k in seq_len(K)) {
+    U <- design(k)
+    r <- (y0 - as.vector(U %*% th)) * ok
+    Us[[k]] <- U; Rr[[k]] <- r
+    logf[ok, k] <- -0.5 * (log(2 * pi * v[k]) + r[ok]^2 / v[k])
+    g <- matrix(0, n, np)
+    g[, seq_len(K - 1L)] <- rep(-p[-K], each = n)
+    if (k < K) g[, k] <- g[, k] + 1
+    g[, K - 1L + seq_len(L)] <- U * (r / v[k])
+    g[, K - 1L + L + if (eq) 1L else k] <- (r^2 / v[k] - 1) * ok
+    G[[k]] <- g
+  }
+  hess <- function(k, wv) {
+    H  <- matrix(0, np, np)
+    wv <- wv * ok
+    r  <- Rr[[k]]; U <- Us[[k]]
+    ib <- K - 1L + seq_len(L); is <- K - 1L + L + if (eq) 1L else k
+    H[ib, ib] <- -crossprod(U, wv * U) / v[k]
+    H[ib, is] <- H[is, ib] <- -2 * as.vector(crossprod(U, wv * r)) / v[k]
+    H[is, is] <- -2 * sum(wv * r^2) / v[k]
     H
   }
   list(p = p, logf = logf, G = G, hess = hess)

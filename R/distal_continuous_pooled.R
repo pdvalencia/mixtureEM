@@ -196,8 +196,12 @@ m_step.distal_continuous_pooled <- function(model_state, X, resp, weights = NULL
   #    contrasts. Both are correct; they differ only in parameterisation. The
   #    contrast SE is recoverable as sqrt(V[k,k] + V[1,1] - 2*V[k,1]).
   scores  <- U * (W_fit * resids)
-  # rowsum() over the case index folds each person's K records into one score.
-  s_case  <- rowsum(scores, rep.int(seq_len(N_v), K), reorder = FALSE)
+  # Each person's K records into one score: the records sit in K blocks of
+  # N_v rows (.distal_U()), so the blocks are added, the sum rowsum() over the
+  # case index takes, in the same order, without grouping the rows.
+  s_case  <- scores[seq_len(N_v), , drop = FALSE]
+  for (k in seq_len(K)[-1L])
+    s_case <- s_case + scores[(k - 1L) * N_v + seq_len(N_v), , drop = FALSE]
   meat    <- crossprod(s_case)
   cov_theta <- B_inv %*% meat %*% B_inv
   ses <- sqrt(pmax(diag(cov_theta), 1e-8))
