@@ -2,6 +2,11 @@
 
 ## Bug fixes
 
+* `measurement_summary()` on a multiple-group fit titled each group's table
+  `G1`, `G2`, ... rather than by the group's own levels; the titles now
+  read, for example, "Categorical Probabilities: group 1978". The returned
+  data frame keeps its `block` column as before.
+
 * An ML three-step of a continuous outcome with covariates of its own and a
   variance per class stopped with "non-numeric argument to mathematical
   function" whenever a class's variance collapsed: the warning about the
