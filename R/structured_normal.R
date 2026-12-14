@@ -611,16 +611,28 @@ structured_normal_model <- function(n_components, design,
       D2[[length(Dl)]] <- matrix(0, Tn, Tn)
     }
     Hk  <- c * (Si %*% D %*% Si - Si) / 2
-    SD  <- lapply(Dl, function(M) Si %*% M)
-    SDD <- lapply(SD, function(M) M %*% Si %*% D)
-    for (i in seq_along(Dl)) {
-      g[id[i]] <- g[id[i]] + sum(Hk * Dl[[i]])
-      for (j in i:length(Dl)) {
-        v <- c / 2 * sum(SD[[i]] * t(SD[[j]])) - c * sum(SD[[i]] * t(SDD[[j]]))
-        if (i == j) v <- v + sum(Hk * D2[[i]])
-        H[id[i], id[j]] <- H[id[i], id[j]] + v
-        if (i != j) H[id[j], id[i]] <- H[id[j], id[i]] + v
-      }
+    # Every pair of directions at once: with the directions stacked as the
+    # columns of vec(D_a), sum(X * t(Y)) is vec(X)' vec(Y') and the transpose
+    # of a vec is a fixed permutation of its cells (`tp`).
+    nd <- length(Dl)
+    V  <- matrix(unlist(Dl), Tn * Tn, nd)
+    SD <- matrix(Si %*% matrix(V, Tn), Tn * Tn, nd)
+    SDD <- matrix(0, Tn * Tn, nd)
+    SiD <- Si %*% D
+    for (j in seq_len(nd)) SDD[, j] <- matrix(SD[, j], Tn) %*% SiD
+    tp <- as.vector(t(matrix(seq_len(Tn * Tn), Tn)))
+    M  <- c / 2 * crossprod(SD, SD[tp, , drop = FALSE]) -
+      c * crossprod(SD, SDD[tp, , drop = FALSE])
+    M[lower.tri(M)] <- t(M)[lower.tri(M)]
+    diag(M) <- diag(M) + crossprod(matrix(unlist(D2), Tn * Tn, nd), as.vector(Hk))[, 1L]
+    gk <- crossprod(V, as.vector(Hk))[, 1L]
+    if (!anyDuplicated(id)) {
+      g[id] <- g[id] + gk
+      H[id, id] <- H[id, id] + M
+    } else {
+      A <- matrix(0, nd, np); A[cbind(seq_len(nd), id)] <- 1
+      g <- g + as.vector(crossprod(A, gk))
+      H <- H + crossprod(A, M %*% A)
     }
   }
   list(g = g, H = H)
@@ -1353,8 +1365,9 @@ structured_normal_model <- function(n_components, design,
     if (!nat && any(b$theta < .sn_theta_floor)) return(NULL)
     out <- 0; H <- vector("list", K); HT <- vector("list", K)
     for (k in qk) {
-      Sig <- Lr %*% b$psi[[k]] %*% t(Lr) +
-        .sn_theta_matrix(model_state, k, b$theta[k, ], b$theta_cov[k, ])
+      # A profile model has no random effect, and Sigma is Theta.
+      Sig <- .sn_theta_matrix(model_state, k, b$theta[k, ], b$theta_cov[k, ])
+      if (q) Sig <- Lr %*% b$psi[[k]] %*% t(Lr) + Sig
       if (is.null(tryCatch(chol(Sig), error = function(e) NULL))) return(NULL)
       if (nat && !.sn_pd_margin(Sig)) return(NULL)
       Hk <- matrix(0, Tn, Tn)
@@ -1421,6 +1434,23 @@ structured_normal_model <- function(n_components, design,
   v0 <- v0 / pmax(cnt, 1)
   f0 <- negQ(v0)
   if (f0 >= 1e100) return(NULL)
+  # Every pair inside each block free, nothing else structured: Q is then the
+  # normal log-likelihood of each block's filled-in cross-products, maximised
+  # by their pooled average (Anderson, 2003, sec. 3.2), so no search is needed.
+  if (npr && impute && !q && is.null(cg) && !nat && !resid_prior && !so &&
+      te == ce) {
+    vc <- .sn_cov_closed(v0, SS, qk, te, pr, Tn, npsi, tid, cid)
+    if (!is.null(vc)) {
+      fc <- negQ(vc)
+      if (fc <= f0) {
+        b <- build(vc)
+        model_state$parameters$psi   <- b$psi
+        model_state$parameters$theta <- b$theta
+        model_state$parameters$theta_cov <- b$theta_cov
+        return(model_state)
+      }
+    }
+  }
   # Under free residual covariances (the filled-in step, one cross-product
   # per class) Q is climbed by Newton's method (.sn_cov_newton()), which
   # reaches the maximum BFGS reaches, to 1e-9, in two or three steps where
@@ -1438,6 +1468,54 @@ structured_normal_model <- function(n_components, design,
   model_state$parameters$theta <- b$theta
   if (npr) model_state$parameters$theta_cov <- b$theta_cov
   model_state
+}
+
+# .sn_cov_step()'s maximum when each class's Sigma is a free matrix inside
+# every block its cross-products cover (`SS[[k]]`: one entry per block, the
+# prior's among them) and zero between blocks. Q's term for a block is
+# (n log|Sigma_b| + tr(Sigma_b^-1 S_b)) / 2 summed over its entries, maximised
+# at Sigma_b = sum S / sum n; with the variances and covariances held equal
+# across classes (`eq`) the classes' entries are pooled first. Returns the
+# vector .sn_cov_step() climbs (log variances, covariances), or NULL when a
+# freed pair crosses two blocks, a block has a pair that is not freed, or an
+# average is not positive definite.
+.sn_cov_closed <- function(v0, SS, qk, eq, pr, Tn, npsi, tid, cid) {
+  # `qk` holds the live classes, or class 1 alone carrying the pooled terms.
+  ks <- if (eq) list(qk) else as.list(qk)
+  if (!length(qk)) return(NULL)
+  v <- v0
+  for (kk in ks) {
+    ents <- unlist(lapply(kk, function(k) SS[[k]]), recursive = FALSE)
+    ents <- Filter(Negate(is.null), ents)
+    if (!length(ents)) return(NULL)
+    keys <- vapply(ents, function(s) paste(s$cols, collapse = ","), "")
+    Sig  <- matrix(0, Tn, Tn)
+    seen <- integer(0); npair <- 0L
+    for (key in unique(keys)) {
+      grp <- ents[keys == key]
+      cs  <- grp[[1L]]$cols
+      if (any(cs %in% seen)) return(NULL)
+      seen <- c(seen, cs)
+      n  <- sum(vapply(grp, `[[`, 0, "n"))
+      if (!(n > 0)) return(NULL)
+      Sb <- Reduce(`+`, lapply(grp, `[[`, "S")) / n
+      Sb <- (Sb + t(Sb)) / 2
+      if (is.null(.sn_chol(Sb))) return(NULL)
+      Sig[cs, cs] <- Sb
+      npair <- npair + sum(pr[, 1L] %in% cs & pr[, 2L] %in% cs)
+      if (sum(pr[, 1L] %in% cs & pr[, 2L] %in% cs) !=
+          length(cs) * (length(cs) - 1L) / 2) return(NULL)
+    }
+    if (npair != nrow(pr)) return(NULL)
+    th <- diag(Sig)
+    if (any(!seen %in% seq_len(Tn)) || length(seen) != Tn ||
+        any(th < .sn_theta_floor)) return(NULL)
+    for (k in kk) {
+      v[npsi + tid(k)] <- log(th)
+      v[cid(k)] <- Sig[pr]
+    }
+  }
+  v
 }
 
 # Newton's method on .sn_cov_step()'s Q, over the same vector `v` (Psi slots
@@ -1483,6 +1561,11 @@ structured_normal_model <- function(n_components, design,
     list(V = if (length(D)) matrix(unlist(D), Tn * Tn) else matrix(0, Tn * Tn, 0L),
          id = id)
   })
+  # The transposing permutation of an m x m block's cells, by block size.
+  ms_ <- unique(unlist(lapply(SS, function(sk)
+    vapply(Filter(Negate(is.null), sk), function(s) length(s$cols), 0L))))
+  tps <- stats::setNames(lapply(ms_, function(m)
+    as.vector(t(matrix(seq_len(m * m), m)))), as.character(ms_))
   # `expected = FALSE` leaves out the expected information, which is needed
   # only where the exact curvature is not positive definite.
   info <- function(v, expected = FALSE) {
@@ -1502,8 +1585,8 @@ structured_normal_model <- function(n_components, design,
       A  <- if (dup) {
         A <- matrix(0, length(id), nv); A[cbind(seq_along(id), id)] <- 1; A
       }
-      Sig <- Lr %*% b$psi[[k]] %*% t(Lr) +
-        .sn_theta_matrix(ms, k, b$theta[k, ], b$theta_cov[k, ])
+      Sig <- .sn_theta_matrix(ms, k, b$theta[k, ], b$theta_cov[k, ])
+      if (ncol(Lr)) Sig <- Lr %*% b$psi[[k]] %*% t(Lr) + Sig
       for (s in SS[[k]]) {
         if (is.null(s)) next
         cs <- s$cols; m <- length(cs)
@@ -1518,7 +1601,7 @@ structured_normal_model <- function(n_components, design,
         # transpose of Si D_b: every product from the stacked [D_1 D_2 ...].
         Dw <- matrix(Vs, m)
         SD <- matrix(Si %*% Dw, m * m)
-        tp <- as.vector(t(matrix(seq_len(m * m), m)))
+        tp <- tps[[as.character(m)]]
         Ia <- 0.5 * s$n * crossprod(SD, SD[tp, , drop = FALSE])
         Tw <- crossprod(matrix(W %*% Dw, m * m), SD[tp, , drop = FALSE])
         Ha <- (Tw + t(Tw)) / 2 - Ia
@@ -1585,57 +1668,58 @@ structured_normal_model <- function(n_components, design,
   L  <- model_state$design
   Tn <- nrow(L)
   n  <- numeric(K); ysum <- matrix(0, Tn, K)
-  M2 <- rep(list(matrix(0, Tn, Tn)), K)
+  # Each class's cross-products as one column of cells, vec order.
+  M2 <- matrix(0, Tn * Tn, K)
   Sig <- lapply(seq_len(K), function(k)
     if (shared && k > 1L) NULL else .sn_sigma(model_state, k))
   # A filled-in case is linear in its observed occasions, y_m = c + B y_o, so
   # the class's totals need the pattern's data only through its weighted
   # totals s1 = sum w y_o and S2 = sum w y_o y_o', taken for every class at
-  # once from the pattern's centred squares (`W`) and moved back.
+  # once from the pattern's centred squares (`W`) and moved back
+  # (.sn_pattern_totals()).
   mus <- lapply(seq_len(K), function(k) .sn_mu(model_state, k))
   for (pat in pats) {
     cols <- pat$cols; rows <- pat$rows
     if (!length(cols)) next
     RS <- if (length(rows) == nrow(resp)) resp else resp[rows, , drop = FALSE]
-    Mw <- crossprod(pat$W, RS)
     sw_all <- colSums(RS)
-    ut <- pat$ut; cm <- pat$cm; nu <- nrow(ut)
-    mis <- setdiff(seq_len(Tn), cols)
+    tot <- .sn_pattern_totals(pat, crossprod(pat$W, RS), sw_all)
+    mis <- seq_len(Tn)[-cols]
+    n <- n + sw_all
+    ysum[cols, ] <- ysum[cols, ] + tot$s1
+    oo <- .sn_cells(cols, cols, Tn)
+    M2[oo, ] <- M2[oo, ] + tot$S2
+    if (!length(mis)) next
+    mo <- .sn_cells(mis, cols, Tn); om <- .sn_cells(cols, mis, Tn)
+    mm <- .sn_cells(mis, mis, Tn)
     fill <- NULL
     for (k in seq_len(K)) {
-      sw  <- sw_all[k]
-      s1c <- Mw[nu + seq_along(cols), k]
-      S2  <- matrix(0, length(cols), length(cols))
-      S2[ut] <- S2[ut[, 2:1, drop = FALSE]] <- Mw[seq_len(nu), k]
-      S2  <- S2 + tcrossprod(cm, s1c) + tcrossprod(s1c, cm) + sw * tcrossprod(cm)
-      s1  <- s1c + sw * cm
-      n[k] <- n[k] + sw
-      ysum[cols, k] <- ysum[cols, k] + s1
-      M2[[k]][cols, cols] <- M2[[k]][cols, cols] + S2
-      if (length(mis)) {
-        # The regression of the missing occasions on the observed ones and
-        # its residual covariance: once per pattern under a shared Sigma.
-        if (is.null(fill) || !shared) {
-          S  <- Sig[[if (shared) 1L else k]]
-          ch <- .sn_chol(S[cols, cols, drop = FALSE])
-          if (is.null(ch)) return(NULL)
-          B  <- S[mis, cols, drop = FALSE] %*% chol2inv(ch)       # |mis| x |cols|
-          fill <- list(B = B, C = S[mis, mis, drop = FALSE] -
-                         B %*% S[cols, mis, drop = FALSE])
-        }
-        B  <- fill$B; C <- fill$C
-        mu <- mus[[k]]
-        cc <- mu[mis] - as.vector(B %*% mu[cols])
-        Bs <- as.vector(B %*% s1)
-        MO <- tcrossprod(cc, s1) + B %*% S2                      # sum w y_m y_o'
-        ysum[mis, k] <- ysum[mis, k] + sw * cc + Bs
-        M2[[k]][mis, cols] <- M2[[k]][mis, cols] + MO
-        M2[[k]][cols, mis] <- M2[[k]][cols, mis] + t(MO)
-        M2[[k]][mis, mis]  <- M2[[k]][mis, mis] + sw * (tcrossprod(cc) + C) +
-          tcrossprod(cc, Bs) + tcrossprod(Bs, cc) + B %*% S2 %*% t(B)
+      sw <- sw_all[k]
+      s1 <- tot$s1[, k]
+      S2 <- matrix(tot$S2[, k], length(cols))
+      # The regression of the missing occasions on the observed ones and
+      # its residual covariance: once per pattern under a shared Sigma.
+      if (is.null(fill) || !shared) {
+        S  <- Sig[[if (shared) 1L else k]]
+        ch <- .sn_chol(S[cols, cols, drop = FALSE])
+        if (is.null(ch)) return(NULL)
+        B  <- S[mis, cols, drop = FALSE] %*% chol2inv(ch)       # |mis| x |cols|
+        fill <- list(B = B, C = S[mis, mis, drop = FALSE] -
+                       B %*% S[cols, mis, drop = FALSE])
       }
+      B  <- fill$B; C <- fill$C
+      mu <- mus[[k]]
+      cc <- mu[mis] - as.vector(B %*% mu[cols])
+      Bs <- as.vector(B %*% s1)
+      MO <- tcrossprod(cc, s1) + B %*% S2                      # sum w y_m y_o'
+      ysum[mis, k] <- ysum[mis, k] + sw * cc + Bs
+      M2[mo, k] <- M2[mo, k] + as.vector(MO)
+      M2[om, k] <- M2[om, k] + as.vector(t(MO))
+      M2[mm, k] <- M2[mm, k] + as.vector(sw * (tcrossprod(cc) + C) +
+        tcrossprod(cc, Bs) + tcrossprod(Bs, cc) + B %*% S2 %*% t(B))
     }
   }
+  M2 <- lapply(seq_len(K), function(k) matrix(M2[, k], Tn))
   alpha <- model_state$parameters$alpha
   Sm <- vector("list", K)
   # A factor mixture climbs its means with everything else
@@ -1679,7 +1763,8 @@ structured_normal_model <- function(n_components, design,
   J  <- model_state$group_J; G <- Tn %/% J
   nb <- matrix(0, K, G)
   ysum <- matrix(0, Tn, K)
-  M2 <- rep(list(matrix(0, Tn, Tn)), K)
+  # Each class's cross-products as one column of cells, vec order.
+  M2 <- matrix(0, Tn * Tn, K)
   Sig <- lapply(seq_len(K), function(k)
     if (shared && k > 1L) NULL else .sn_sigma(model_state, k))
   mus <- lapply(seq_len(K), function(k) .sn_mu(model_state, k))
@@ -1689,42 +1774,40 @@ structured_normal_model <- function(n_components, design,
     g  <- (cols[1L] - 1L) %/% J + 1L
     bc <- (g - 1L) * J + seq_len(J)
     RS <- if (length(rows) == nrow(resp)) resp else resp[rows, , drop = FALSE]
-    Mw <- crossprod(pat$W, RS)
     sw_all <- colSums(RS)
-    ut <- pat$ut; cm <- pat$cm; nu <- nrow(ut)
-    mis <- setdiff(bc, cols)
+    tot <- .sn_pattern_totals(pat, crossprod(pat$W, RS), sw_all)
+    mis <- bc[!bc %in% cols]
+    nb[, g] <- nb[, g] + sw_all
+    ysum[cols, ] <- ysum[cols, ] + tot$s1
+    oo <- .sn_cells(cols, cols, Tn)
+    M2[oo, ] <- M2[oo, ] + tot$S2
+    if (!length(mis)) next
+    mo <- .sn_cells(mis, cols, Tn); om <- .sn_cells(cols, mis, Tn)
+    mm <- .sn_cells(mis, mis, Tn)
     fill <- NULL
     for (k in seq_len(K)) {
       sw  <- sw_all[k]
       if (!(sw > 0)) next
-      s1c <- Mw[nu + seq_along(cols), k]
-      S2  <- matrix(0, length(cols), length(cols))
-      S2[ut] <- S2[ut[, 2:1, drop = FALSE]] <- Mw[seq_len(nu), k]
-      S2  <- S2 + tcrossprod(cm, s1c) + tcrossprod(s1c, cm) + sw * tcrossprod(cm)
-      s1  <- s1c + sw * cm
-      nb[k, g] <- nb[k, g] + sw
-      ysum[cols, k] <- ysum[cols, k] + s1
-      M2[[k]][cols, cols] <- M2[[k]][cols, cols] + S2
-      if (length(mis)) {
-        if (is.null(fill) || !shared) {
-          S  <- Sig[[if (shared) 1L else k]]
-          ch <- .sn_chol(S[cols, cols, drop = FALSE])
-          if (is.null(ch)) return(NULL)
-          B  <- S[mis, cols, drop = FALSE] %*% chol2inv(ch)
-          fill <- list(B = B, C = S[mis, mis, drop = FALSE] -
-                         B %*% S[cols, mis, drop = FALSE])
-        }
-        B  <- fill$B; C <- fill$C
-        mu <- mus[[k]]
-        cc <- mu[mis] - as.vector(B %*% mu[cols])
-        Bs <- as.vector(B %*% s1)
-        MO <- tcrossprod(cc, s1) + B %*% S2
-        ysum[mis, k] <- ysum[mis, k] + sw * cc + Bs
-        M2[[k]][mis, cols] <- M2[[k]][mis, cols] + MO
-        M2[[k]][cols, mis] <- M2[[k]][cols, mis] + t(MO)
-        M2[[k]][mis, mis]  <- M2[[k]][mis, mis] + sw * (tcrossprod(cc) + C) +
-          tcrossprod(cc, Bs) + tcrossprod(Bs, cc) + B %*% S2 %*% t(B)
+      s1 <- tot$s1[, k]
+      S2 <- matrix(tot$S2[, k], length(cols))
+      if (is.null(fill) || !shared) {
+        S  <- Sig[[if (shared) 1L else k]]
+        ch <- .sn_chol(S[cols, cols, drop = FALSE])
+        if (is.null(ch)) return(NULL)
+        B  <- S[mis, cols, drop = FALSE] %*% chol2inv(ch)
+        fill <- list(B = B, C = S[mis, mis, drop = FALSE] -
+                       B %*% S[cols, mis, drop = FALSE])
       }
+      B  <- fill$B; C <- fill$C
+      mu <- mus[[k]]
+      cc <- mu[mis] - as.vector(B %*% mu[cols])
+      Bs <- as.vector(B %*% s1)
+      MO <- tcrossprod(cc, s1) + B %*% S2
+      ysum[mis, k] <- ysum[mis, k] + sw * cc + Bs
+      M2[mo, k] <- M2[mo, k] + as.vector(MO)
+      M2[om, k] <- M2[om, k] + as.vector(t(MO))
+      M2[mm, k] <- M2[mm, k] + as.vector(sw * (tcrossprod(cc) + C) +
+        tcrossprod(cc, Bs) + tcrossprod(Bs, cc) + B %*% S2 %*% t(B))
     }
   }
   # Each column's weight: its group's size in the class.
@@ -1734,9 +1817,29 @@ structured_normal_model <- function(n_components, design,
     empty <- w[k, ] <= 1e-8
     if (any(empty)) yb[k, empty] <- mus[[k]][empty]
   }
-  list(n = rowSums(nb), nb = nb, colw = t(w), yb = t(yb), M2 = M2,
+  list(n = rowSums(nb), nb = nb, colw = t(w), yb = t(yb),
+       M2 = lapply(seq_len(K), function(k) matrix(M2[, k], Tn)),
        blocks = lapply(seq_len(G), function(g) (g - 1L) * J + seq_len(J)))
 }
+
+# A pattern's class-weighted totals for every class at once, from its centred
+# data's products with the posteriors (`Mw` = W' resp, .sn_patterns_build())
+# moved back to the raw scale: `s1` (o x K) the weighted sums of the observed
+# occasions, `S2` (o^2 x K, vec order) their weighted cross-products,
+# S2 = A + cm s1c' + s1c cm' + sw cm cm' with A the centred squares.
+.sn_pattern_totals <- function(pat, Mw, sw_all) {
+  o <- length(pat$cols); ut <- pat$ut; nu <- nrow(ut); cm <- pat$cm
+  map <- matrix(0L, o, o)
+  map[ut] <- map[ut[, 2:1, drop = FALSE]] <- seq_len(nu)
+  ri <- rep.int(seq_len(o), o); cj <- rep(seq_len(o), each = o)
+  S1c <- Mw[nu + seq_len(o), , drop = FALSE]
+  S2  <- Mw[as.vector(map), , drop = FALSE] + cm[ri] * S1c[cj, , drop = FALSE] +
+    S1c[ri, , drop = FALSE] * cm[cj] + outer(cm[ri] * cm[cj], sw_all)
+  list(s1 = S1c + outer(cm, sw_all), S2 = S2)
+}
+
+# The vec positions of the cells [r, c] of a Tn x Tn matrix.
+.sn_cells <- function(r, c, Tn) as.vector(outer(r, (c - 1L) * Tn, "+"))
 
 # The blocks' centred cross-products about the class means `alpha` (the
 # design is the identity on the padded data), one entry of Q per group.
@@ -1777,7 +1880,7 @@ structured_normal_model <- function(n_components, design,
     if (!length(cols)) next
     RS <- if (length(rows) == nrow(resp)) resp else resp[rows, , drop = FALSE]
     Zp <- Z[rows, , drop = FALSE]; Y <- pat$Y
-    mis <- setdiff(seq_len(Tn), cols)
+    mis <- seq_len(Tn)[-cols]
     fill <- NULL
     for (k in seq_len(K)) {
       wk  <- RS[, k]

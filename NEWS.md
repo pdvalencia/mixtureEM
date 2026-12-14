@@ -152,6 +152,14 @@
   separated set two of 24 searches settled on a different local maximum,
   one of them the highest, and more starts reach the maximum.
 
+* When every pair of items inside each group's block is free, the
+  covariance update now has a closed form (each block's pooled
+  cross-products over its cases) and is taken directly instead of by
+  iterating; the moments and the variance prior's curvature are computed
+  for all classes at once. Fits with such blocks are up to a third faster
+  again (a three-group fit 3.6 s became 2.8 s, another 5.0 s became
+  3.2 s). The maxima and estimates are unchanged (to 1e-6).
+
 ## A repeated-measures model with some classes held equal over time is faster
 
 * `fit_rmlca(invariant_classes = )` (or a `constraints` table tying some
