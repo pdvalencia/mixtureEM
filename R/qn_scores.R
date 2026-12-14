@@ -856,6 +856,134 @@
   NULL
 }
 
+# The structural model's complete-data curvature at posteriors R held fixed,
+# sum_i w_i sum_k R_ik d2 log f_k(y_i), in .qn_pack_sm()'s order: the
+# derivative of the weighted score sum with R held. A nested model's blocks
+# are additive, so it is block-diagonal. A class regression without a target
+# takes the multinomial logit's own curvature, which does not depend on R
+# (its rows sum to one): -sum_i w_i pi_ij (delta_jl - pi_il) z_i z_i'. A
+# categorical outcome with pooled coefficients takes each class's logit
+# curvature at weights w R_k (below). Every other block differences its own
+# scores, at steps sized to its
+# coordinates' errors where 1e-4 is too coarse (.fd_refine_steps()); a pass is
+# that block's scores alone, with no E-step. NULL where a block has no scores.
+.qn_sm_complete_hessian <- function(sm, Y, R, w) {
+  if (inherits(sm, "nested")) {
+    Hs <- Map(function(m, j) .qn_sm_complete_hessian(m, Y[, j, drop = FALSE], R, w),
+              sm$models, .nested_sm_cols(sm))
+    if (any(vapply(Hs, is.null, logical(1)))) return(NULL)
+    lens <- vapply(Hs, nrow, integer(1))
+    H <- matrix(0, sum(lens), sum(lens))
+    at <- 0L
+    for (b in seq_along(Hs)) {
+      i <- at + seq_len(lens[b]); H[i, i] <- Hs[[b]]; at <- at + lens[b]
+    }
+    return(H)
+  }
+  K <- ncol(R)
+  if (inherits(sm, "covariate")) {
+    Zm <- complete_covariates(as.matrix(Y))
+    if (isTRUE(sm$intercept)) Zm <- cbind(1, Zm)
+    D  <- ncol(Zm)
+    lay <- .covariate_layout(sm, K, D)
+    if (lay$ref == K && !length(lay$fixed)) {
+      P <- softmax_rows(Zm %*% t(sm$parameters$beta))
+      H <- matrix(0, (K - 1L) * D, (K - 1L) * D)
+      for (j in seq_len(K - 1L)) for (l in j:(K - 1L)) {
+        c_jl <- w * P[, j] * (as.numeric(j == l) - P[, l])
+        blk <- -crossprod(Zm * c_jl, Zm)
+        ij <- (j - 1L) * D + seq_len(D); il <- (l - 1L) * D + seq_len(D)
+        H[ij, il] <- blk; H[il, ij] <- t(blk)
+      }
+      return(H)
+    }
+  }
+  # A categorical outcome with pooled coefficients: class k's own
+  # multinomial logit on its design row U_k (the class's intercept column,
+  # then the covariates), weighted by w R_k on the cases that have it,
+  # -sum_i w_i R_ik P_ikm (delta_mm' - P_ikm') U_ikl U_ikl', at (m, l) =
+  # (l - 1) M1 + m, as.vector()'s order of the M1 x Lc coefficients.
+  if (inherits(sm, "distal_pooled") && !inherits(sm, "distal_continuous_pooled")) {
+    B <- sm$parameters$beta_pooled
+    M1 <- nrow(B); Lc <- ncol(B)
+    H <- matrix(0, length(B), length(B))
+    if (!length(B)) return(H)
+    Yf <- as.matrix(Y)
+    y  <- suppressWarnings(.validate_pooled_Y(Yf[, 1L]))
+    if (is.null(y)) return(H)
+    ok <- !is.na(y)
+    Z  <- complete_covariates(Yf[, -1L, drop = FALSE])
+    for (k in seq_len(K)) {
+      U <- matrix(0, nrow(R), Lc)
+      U[, k] <- 1
+      if (Lc > K) U[, (K + 1L):Lc] <- Z
+      Pk <- pmax(pmin(distal_forward(U, B), 1 - 1e-15), 1e-15)
+      wk <- w * R[, k] * ok
+      for (m in seq_len(M1)) for (mp in m:M1) {
+        blk <- -crossprod(U * (wk * Pk[, m + 1L] *
+                                 (as.numeric(m == mp) - Pk[, mp + 1L])), U)
+        im  <- (seq_len(Lc) - 1L) * M1 + m
+        imp <- (seq_len(Lc) - 1L) * M1 + mp
+        H[im, imp] <- H[im, imp] + blk
+        if (m != mp) H[imp, im] <- H[imp, im] + t(blk)
+      }
+    }
+    return(H)
+  }
+  pk <- .qn_pack_sm(sm)
+  if (is.null(pk)) return(NULL)
+  v <- pk$par; p <- length(v)
+  if (!p) return(matrix(0, 0, 0))
+  S0 <- .qn_sm_scores(sm, Y, R)
+  if (is.null(S0) || ncol(S0) != p) return(NULL)
+  h  <- as.vector(.fd_refine_steps(1e-4 * pmax(1, abs(v)), colSums(w * S0^2)))
+  gs <- function(x) colSums(w * .qn_sm_scores(.qn_unpack_sm(sm, x), Y, R))
+  H  <- vapply(seq_len(p), function(j) {
+    a <- v; a[j] <- a[j] + h[j]
+    b <- v; b[j] <- b[j] - h[j]
+    (gs(a) - gs(b)) / (2 * h[j])
+  }, numeric(p))
+  H <- matrix(H, p)
+  (H + t(H)) / 2
+}
+
+# The observed information of a mixture whose class-specific log-density is a
+# fixed matrix (the measurement model held at step 1) plus the structural
+# model's, over the structural coordinates in .qn_pack_sm()'s order, in
+# closed form at posteriors R (Louis, 1982):
+#
+#   H = sum_i w_i [ sum_k R_ik (d2 log f_ik + u_ik u_ik') - ubar_i ubar_i' ],
+#
+# u_ik the structural score of class k (the scores at a posterior putting the
+# case in class k, K passes) and ubar_i = sum_k R_ik u_ik the case score.
+# Returns the Hessian `H` (second derivatives of the log-likelihood), the
+# per-class scores `U` and the case scores `S` (unweighted), or NULL where a
+# block has no scores and the caller differences.
+#
+# Reference
+#   Louis, T. A. (1982). Finding the observed information matrix when using
+#     the EM algorithm. Journal of the Royal Statistical Society B, 44(2),
+#     226-233.
+.qn_frozen_sm_information <- function(sm, Y, R, w) {
+  K <- ncol(R); n <- nrow(R)
+  w <- rep_len(w, n)
+  U <- lapply(seq_len(K), function(k) {
+    Rk <- matrix(0, n, K); Rk[, k] <- 1
+    .qn_sm_scores(sm, Y, Rk)
+  })
+  if (any(vapply(U, is.null, logical(1)))) return(NULL)
+  Hc <- .qn_sm_complete_hessian(sm, Y, R, w)
+  if (is.null(Hc) || nrow(Hc) != ncol(U[[1L]])) return(NULL)
+  S <- 0; V <- 0
+  for (k in seq_len(K)) {
+    S <- S + R[, k] * U[[k]]
+    V <- V + crossprod(sqrt(w * R[, k]) * U[[k]])
+  }
+  H <- Hc + V - crossprod(sqrt(w) * S)
+  dimnames(S) <- NULL
+  list(H = (H + t(H)) / 2, U = U, S = S)
+}
+
 # ------------------------------------------------------------------------------
 # The whole fit
 # ------------------------------------------------------------------------------

@@ -144,11 +144,15 @@
 .qn_newton_keep     <- 0.1
 
 # The schedule of a multiple-group two-step's step 2 (.qn_finish_mixture_once()):
-# the exact curvature from iteration 10, and again one iteration after each
+# the exact curvature from iteration 3, and again one iteration after each
 # coordinate reaches the wall (`rearm`, .qn_finish()). Graded on eight
 # simulated sets (RECORDS.md, "The group two-step with an outcome: the Newton
-# finish").
-.qn_twostep_curvature <- list(after = 10L, rearm = 1L)
+# finish"). Iteration 3 since that curvature is in closed form: on those
+# sets a continuous outcome's finish took 4 iterations against 7-11 from
+# iteration 10, at the same or a higher log-likelihood on every set; from
+# iteration 1 one set stopped 8e-6 short (RECORDS.md, "The group two-step
+# with an outcome: closed-form step-2 information").
+.qn_twostep_curvature <- list(after = 3L, rearm = 1L)
 
 # The finish's iteration budget. A finish that spends it without converging
 # was crawling a ridge from too far off, and the LTA search hands it back to
@@ -905,9 +909,35 @@
   # outcome's logits that run to the wall leave the rest as an ordinary
   # interior maximum, which BHHH took ninety iterations to close (101 in all
   # on 30,000 cases, against 16 with this schedule, to the same point).
+  # Its curvature is the closed form over the structural coordinates
+  # (.qn_frozen_sm_information(), R/qn_scores.R) at the point's cached
+  # posteriors, plus the prior's, differenced from its analytic gradient
+  # over the free coordinates: no E-step per coordinate, where differencing
+  # the gradient took two each (2p passes of E-step and scores a Hessian).
   if (is.null(curvature) && "mm" %in% model_state$frozen &&
-      inherits(model_state$sm, "nested"))
+      inherits(model_state$sm, "nested")) {
     curvature <- .qn_twostep_curvature
+    if (!is.null(s0) && !is.null(prior_grad) && lay$has_sm)
+      curvature[["information"]] <- function(p, free) {
+        c0 <- at(p)
+        is <- lay$idx$sm
+        if (!all(free %in% is)) return(NULL)
+        wn <- rep_len(pr$w %||% 1, length(c0$ll))
+        ci <- .qn_frozen_sm_information(c0$st$sm, Yp, c0$R, wn)
+        if (is.null(ci) || nrow(ci$H) != length(is)) return(NULL)
+        H <- matrix(0, length(p), length(p))
+        H[is, is] <- ci$H
+        h <- .fd_refine_steps(rep(1e-5, length(free)),
+                              colSums(wn * ci$S[, match(free, is), drop = FALSE]^2))
+        Hp <- vapply(seq_along(free), function(i) {
+          a <- p; a[free[i]] <- a[free[i]] + h[i]
+          b <- p; b[free[i]] <- b[free[i]] - h[i]
+          (prior_grad(a)$g[free] - prior_grad(b)$g[free]) / (2 * h[i])
+        }, numeric(length(free)))
+        I <- -(H[free, free, drop = FALSE] + matrix(Hp, length(free)))
+        (I + t(I)) / 2
+      }
+  }
   hook <- if (isTRUE(curvature$analytic) && !is.null(s0))
     .qn_sn_hessian_hook(model_state, lay, X, pr, prior_grad)
   if (isTRUE(curvature$analytic) && is.null(hook)) curvature <- NULL

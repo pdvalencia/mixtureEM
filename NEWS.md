@@ -48,6 +48,29 @@
   10.5 s for a categorical outcome, 4.6 s against 3.2 s for a continuous
   one); on 1,000 cases the difference is a tenth of a second.
 
+* That step is now two to four times faster on large data. Its curvature,
+  which the finish and the standard errors both need, was found by
+  perturbing every structural parameter and re-evaluating the whole data
+  set for each; it is now computed in closed form from one pass (Louis,
+  1982), and the finish uses it from its third iteration. On 30,000 cases
+  a categorical outcome takes 5.6 s with `se = "hessian"` (from 12.4 s)
+  and 6.7 s with the default corrected errors (from 18.9 s); a continuous
+  one 1.4 s and 2.7 s (from 4.6 s and 11.0 s). Log-likelihoods and
+  estimates are unchanged to 1e-5 or better and step 2's standard errors
+  to 1e-5 relative.
+
+* The default (corrected) standard errors of any step after a step 1 whose
+  classes were regressed on something (a multiple-group fit's classes on
+  the group) take step 1's curvature from its analytic gradient, as other
+  fits already did, in place of four-point differences of the
+  log-likelihood: 0.25 s against 2.7 s on 30,000 cases. Where an item
+  probability sits at the boundary the differences returned rounding noise
+  of the wrong sign there, step 1's curvature then looked indefinite, and
+  the outer-product estimator stood in for it, as the printed method said.
+  The curvature is now resolved and the intended estimator is used: on
+  simulated sets with such an item the corrected errors move by up to 10%.
+  Fits without a boundary item are unchanged to 1e-5.
+
 ## Mixture regressions with binary or count outcomes are faster
 
 * A binomial or Poisson outcome in `fit_mixture_regression()` whose rows

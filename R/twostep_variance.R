@@ -57,7 +57,8 @@
 # class sizes and theta1 is .step1_pack()'s vector, sizes included.
 .twostep_information <- function(model_state, X, Y, w, pack = .step1_pack_sm,
                                  unpack = .step1_unpack_sm, h2 = NULL,
-                                 round = 1L, cross = TRUE, block = NULL) {
+                                 round = 1L, cross = TRUE, block = NULL,
+                                 closed = FALSE) {
   mm <- model_state$mm
   sm <- model_state$sm
   th2 <- pack(sm)
@@ -73,6 +74,16 @@
   A0   <- A_of(model_state)
   B_at <- function(v) log_likelihood(unpack(sm, v), Y)
   ll   <- function(A, B) sum(w * logsumexp(A + B, MARGIN = 1))
+
+  # `closed`: H22, the scores and each class's structural derivatives from
+  # one E-step in closed form (.twostep_closed_parts()), where every block
+  # has analytic scores; the differenced route below where it does not.
+  cp <- if (isTRUE(closed))
+    .twostep_closed_parts(sm, Y, A0, w, th2, unpack)
+  if (!is.null(cp))
+    return(list(H22 = cp$H22, S2 = cp$S2,
+                H12 = if (cross) .twostep_cross(model_state, X, w, A0,
+                                                B_at(th2), cp$dB, sizes)))
 
   # One pair of perturbed structural densities per theta2 coordinate; the
   # scores and the cross block both read from these.
@@ -125,13 +136,73 @@
   # The cross block costs two passes of the measurement model per step-1
   # parameter; a caller that reads only step 2's information skips it.
   if (!cross) return(list(H22 = H22, H12 = NULL, S2 = S2))
+  fin <- function(M) { M[!is.finite(M)] <- 0; M }  # a cell at -Inf both sides
+  dB  <- lapply(seq_len(p2), function(b) fin((Bp[[b]] - Bm[[b]]) / (2 * h2[b])))
+  list(H22 = H22, S2 = S2,
+       H12 = .twostep_cross(model_state, X, w, A0, B_at(th2), dB, sizes))
+}
+
+# Step 2's information in closed form (.qn_frozen_sm_information(),
+# R/qn_scores.R) on the packing `th2` = pack(sm) the variance is reported on.
+# The closed form is built on .qn_pack_sm()'s packing; the two differ by a
+# reordering, the class regression's recentring and, for a continuous
+# outcome, a variance against its log standard deviation. With J = d th_qn /
+# d th2 (differenced on the parameter map alone, no data), the scores are
+# S J and the curvature J' H J plus g_a d2 th_qn,a / d th2^2 for each log
+# standard deviation a, -2 g_a J_ab^2, g the data gradient: every other
+# coordinate of the map is linear. On a 30,000-case joint model this
+# replaces 4 x 31 passes of the structural model and their four-point
+# differences (RECORDS.md, "The group two-step with an outcome: closed-form
+# step-2 information"). NULL where a block has no analytic scores.
+.twostep_closed_parts <- function(sm, Y, A0, w, th2, unpack) {
+  q0 <- .qn_pack_sm(sm)
+  if (is.null(q0)) return(NULL)
+  n  <- nrow(A0)
+  w  <- rep_len(w, n)
+  L0 <- A0 + log_likelihood(sm, Y)
+  post <- exp(L0 - logsumexp(L0, MARGIN = 1))
+  post[!is.finite(post)] <- 0
+  ci <- .qn_frozen_sm_information(sm, Y, post, w)
+  if (is.null(ci) || ncol(ci$S) != length(q0$par)) return(NULL)
+  map <- function(v) .qn_pack_sm(unpack(sm, v))$par
+  if (length(map(th2)) != length(q0$par)) return(NULL)
+  h <- 1e-6 * pmax(1, abs(th2))
+  J <- vapply(seq_along(th2), function(b) {
+    a <- th2; a[b] <- a[b] + h[b]
+    z <- th2; z[b] <- z[b] - h[b]
+    (map(a) - map(z)) / (2 * h[b])
+  }, numeric(length(q0$par)))
+  J <- matrix(J, length(q0$par))
+  g <- colSums(w * ci$S)
+  H22 <- crossprod(J, ci$H %*% J)
+  for (a in which(q0$kind == "scale")) {
+    b <- which.max(abs(J[a, ]))
+    H22[b, b] <- H22[b, b] - 2 * g[a] * J[a, b]^2
+  }
+  list(H22 = (H22 + t(H22)) / 2,
+       S2  = w * (ci$S %*% J),
+       dB  = lapply(seq_along(th2), function(b)
+         vapply(ci$U, function(U) as.vector(U %*% J[, b]), numeric(n))))
+}
+
+# The cross block H12 (p1 x p2) of the joint information, or NULL where the
+# measurement model has no unconstrained packing. `A0` and `B0` are the
+# measurement and structural class log-densities at the estimate and `dB` the
+# structural ones' derivatives, one n x K matrix per theta2 coordinate.
+.twostep_cross <- function(model_state, X, w, A0, B0, dB, sizes) {
+  mm <- model_state$mm
+  p2 <- length(dB)
+  A_of <- function(ms) {
+    A <- log_likelihood(ms$mm, X)
+    if (sizes) A <- sweep(A, 2, log(pmax(ms$weights, 1e-300)), "+")
+    A
+  }
   # A mixture LTA standing in for the measurement model (R/lta_stepwise.R)
   # packs as one vector, its class weights included: those coordinates leave
   # L unmoved, so their rows of H12 are zero and S11 is the whole of step 1's.
   frozen <- inherits(mm, "lta_frozen")
   th1 <- if (sizes || frozen) .step1_pack(model_state) else .step1_pack_mm(mm)
-  if (is.null(th1) || !length(th1))
-    return(list(H22 = H22, H12 = NULL, S2 = S2))
+  if (is.null(th1) || !length(th1)) return(NULL)
   un1 <- if (sizes) function(v) .step1_unpack(model_state, v) else
     if (frozen) function(v) list(mm = .step1_unpack(model_state, v)$mm) else
     function(v) list(mm = .step1_unpack_mm(mm, v))
@@ -148,12 +219,10 @@
   # errors 6-342 times step 2's (RECORDS "D3 FIML on group fits").
   p1  <- length(th1)
   h1  <- .fd_hessian_step * pmax(1, abs(th1))
-  B0  <- B_at(th2)
   L0  <- A0 + B0
   post <- exp(L0 - logsumexp(L0, MARGIN = 1))
   fin <- function(M) { M[!is.finite(M)] <- 0; M }  # a cell at -Inf both sides
-  dB  <- lapply(seq_len(p2), function(b)
-    w * post * fin((Bp[[b]] - Bm[[b]]) / (2 * h2[b])))
+  dB  <- lapply(dB, function(d) w * post * d)
   H12 <- matrix(0, p1, p2)
   # A latent transition model's A moves analytically: each column is a joint
   # log-probability whose gradient is the LTA's case score with that
@@ -177,7 +246,7 @@
     dA <- dA - rowSums(post * dA)
     for (b in seq_len(p2)) H12[a, b] <- sum(dB[[b]] * dA)
   }
-  list(H22 = H22, H12 = H12, S2 = S2)
+  H12
 }
 
 # Step 1's variance with its boundary coordinates treated as known. An item
@@ -278,8 +347,13 @@
                           "uses the outer-product estimator: the measurement",
                           "model has %d parameters (limit %d for the numerical",
                           "Hessian)."), p1, .step1_hessian_max))
-  S1  <- .step1_case_scores(model_state, X, th1, w1)
-  d1  <- .step1_variance(model_state, X, th1, S1, w1, d1_method)
+  # The case scores are passed unevaluated: .step1_variance() reads them
+  # only for the outer-product estimator, which a positive definite step-1
+  # Hessian never reaches (one 2p-pass difference over every case, a second
+  # of a 30,000-case corrected two-step).
+  d1  <- .step1_variance(model_state, X, th1,
+                         .step1_case_scores(model_state, X, th1, w1), w1,
+                         d1_method)
   S1v <- .step1_drop_unresolved(model_state, X, th1, w1, d1)
   nm  <- nrow(info$H12)
   S11 <- S1v[seq_len(nm), seq_len(nm), drop = FALSE]
@@ -409,8 +483,13 @@
                           "uses the outer-product estimator: the measurement",
                           "model has %d parameters (limit %d for the numerical",
                           "Hessian)."), p1, .step1_hessian_max))
-  S1  <- .step1_case_scores(model_state, X, th1, w1)
-  d1  <- .step1_variance(model_state, X, th1, S1, w1, d1_method)
+  # The case scores are passed unevaluated: .step1_variance() reads them
+  # only for the outer-product estimator, which a positive definite step-1
+  # Hessian never reaches (one 2p-pass difference over every case, a second
+  # of a 30,000-case corrected two-step).
+  d1  <- .step1_variance(model_state, X, th1,
+                         .step1_case_scores(model_state, X, th1, w1), w1,
+                         d1_method)
   S11 <- .step1_drop_unresolved(model_state, X, th1, w1, d1)
   G   <- V2 %*% t(info$H12)
   V   <- V2 + G %*% S11 %*% t(G)
@@ -512,7 +591,8 @@
   }
   info <- .twostep_information(model_state, X, Y, w, pk, un,
                                cross = !se %in% c("hessian", "robust"),
-                               block = rep(seq_along(lens), lens))
+                               block = rep(seq_along(lens), lens),
+                               closed = TRUE)
   Hp <- .nested_prior_hessian(sm, Y, w, lens)
   A2 <- -(info$H22 + Hp)
   keep <- .twostep_nested_keep(sm, pk(sm), A2)
@@ -552,8 +632,13 @@
                           "uses the outer-product estimator: the measurement",
                           "model has %d parameters (limit %d for the numerical",
                           "Hessian)."), p1, .step1_hessian_max))
-  S1  <- .step1_case_scores(model_state, X, th1, w1)
-  d1  <- .step1_variance(model_state, X, th1, S1, w1, d1_method)
+  # The case scores are passed unevaluated: .step1_variance() reads them
+  # only for the outer-product estimator, which a positive definite step-1
+  # Hessian never reaches (one 2p-pass difference over every case, a second
+  # of a 30,000-case corrected two-step).
+  d1  <- .step1_variance(model_state, X, th1,
+                         .step1_case_scores(model_state, X, th1, w1), w1,
+                         d1_method)
   S1v <- .step1_drop_unresolved(model_state, X, th1, w1, d1)
   nm  <- nrow(info$H12)
   S11 <- S1v[seq_len(nm), seq_len(nm), drop = FALSE]

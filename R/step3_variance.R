@@ -1000,22 +1000,42 @@ NULL
 # objective .step1_variance() would difference) at `par`; NULL otherwise,
 # and the caller differences `obj` as before.
 .step1_grad_hessian <- function(model_state, X, par, Xh, wh, prior_on, obj) {
-  if (!is.null(model_state$step1_sm)) return(NULL)
+  # A step 1 with its own class regression (`step1_sm`, a multiple-group
+  # model's classes on the group) is the finish's model with that regression
+  # as its structural block, on `step1_Y`'s rows (the patterns' where the
+  # caller grouped them); both packings carry it as .step1_pack_sm() does.
+  s1   <- !is.null(model_state$step1_sm)
+  Yh   <- if (s1) model_state$step1_Y
+  sync <- function(st) { if (s1) st$sm <- st$step1_sm; st }
   ms <- model_state
   ms$sm <- NULL; ms$frozen <- NULL
-  ms <- .step1_unpack(ms, par)
-  lay <- tryCatch(.qn_mixture_layout(ms, NULL), error = function(e) NULL)
-  if (is.null(lay)) return(NULL)
+  ms <- sync(.step1_unpack(ms, par))
+  lay <- tryCatch(.qn_mixture_layout(ms, Yh), error = function(e) NULL)
+  if (is.null(lay) || (s1 && !isTRUE(lay$sm_probs))) return(NULL)
   p  <- length(par)
-  q_of <- function(v) .qn_mixture_layout(.step1_unpack(ms, v), NULL)$par
+  q_of <- function(v) .qn_mixture_layout(sync(.step1_unpack(ms, v)), Yh)$par
   if (length(tryCatch(q_of(par), error = function(e) NULL)) != length(lay$par))
     return(NULL)
-  pg <- if (prior_on) tryCatch(.qn_mixture_prior_grad(ms, lay, X, NULL, NULL),
+  pg <- if (prior_on) tryCatch(.qn_mixture_prior_grad(ms, lay, X, Yh, NULL),
                                error = function(e) NULL)
   if (prior_on && is.null(pg)) return(NULL)
   nq <- length(lay$par)
   hs <- 1e-6 * pmax(1, abs(par))
+  # A coordinate past the wall may sit on the unpacking's clamp (an item
+  # probability held at 1 - 1e-10, logit 23.03), where the map is flat
+  # outward: it is differenced inward, one-sided, here and below. Without
+  # this the map failed the linearity check and its Jacobian was rebuilt at
+  # every point, which made this route slower than the one it replaces.
+  # Its round trip through a probability 1e-10 from 1 keeps only ~6 digits
+  # of the logit, so it takes a step of a hundredth of its size, along which
+  # the map is still exactly linear.
+  inw <- ifelse(abs(par) > .qn_wall, -sign(par), 0)
+  hs[inw != 0] <- 1e-2 * abs(par[inw != 0])
   jac <- function(v) matrix(vapply(seq_len(p), function(j) {
+    if (inw[j] != 0) {
+      a <- v; a[j] <- a[j] + inw[j] * hs[j]
+      return((q_of(a) - q_of(v)) / (inw[j] * hs[j]))
+    }
     a <- v; a[j] <- a[j] + hs[j]
     b <- v; b[j] <- b[j] - hs[j]
     (q_of(a) - q_of(b)) / (2 * hs[j])
@@ -1023,14 +1043,17 @@ NULL
   # Between most families' two packings the map is linear (logits against
   # another reference category, a log variance against a log standard
   # deviation), so its Jacobian is one matrix; checked along a step of 0.05
-  # in every coordinate, else rebuilt at each point.
+  # in every coordinate (inward past the wall), else rebuilt at each point.
   J0 <- jac(par)
   d  <- 0.05 * pmax(1, abs(par)) * rep_len(c(1, -1, 0.5), p)
-  lin <- isTRUE(max(abs(q_of(par + d) - q_of(par) - J0 %*% d)) <=
-                  1e-7 * (1 + max(abs(J0 %*% d))))
+  d[inw != 0] <- inw[inw != 0] * abs(d[inw != 0])
+  Jd  <- as.vector(J0 %*% d)
+  tol <- ifelse(abs(lay$par) > .qn_wall, 1e-4 * (1 + abs(Jd)),
+                1e-7 * (1 + max(abs(Jd))))
+  lin <- isTRUE(all(abs(q_of(par + d) - q_of(par) - Jd) <= tol))
   grad <- function(v) {
-    st <- .step1_unpack(ms, v)
-    sc <- tryCatch(.qn_mixture_scores(st, lay, Xh, NULL), error = function(e) NULL)
+    st <- sync(.step1_unpack(ms, v))
+    sc <- tryCatch(.qn_mixture_scores(st, lay, Xh, Yh), error = function(e) NULL)
     if (is.null(sc)) return(NULL)
     gq <- colSums(wh * sc$S)
     if (prior_on) {
@@ -1057,6 +1080,12 @@ NULL
   H <- matrix(NA_real_, p, p)
   for (j in seq_len(p)) {
     e  <- numeric(p); e[j] <- h[j]
+    if (inw[j] != 0) {
+      ga <- grad(par + inw[j] * e)
+      if (is.null(ga)) return(NULL)
+      H[, j] <- (ga - g0) / (inw[j] * h[j])
+      next
+    }
     ga <- grad(par + e); gb <- grad(par - e)
     if (is.null(ga) || is.null(gb)) return(NULL)
     H[, j] <- (ga - gb) / (2 * h[j])

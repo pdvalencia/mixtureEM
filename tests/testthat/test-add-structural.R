@@ -709,6 +709,62 @@ test_that("the multiple-group two-step's step 2 ends at its penalised maximum", 
   expect_lt(max(abs(g)), 1e-3)
 })
 
+test_that("the multiple-group two-step's closed-form curvatures equal the differenced ones", {
+  d  <- .sim_step3_data(n = 400)
+  f3 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     group = d$grp, n_init = 3, random_state = 5,
+                                     n_cores = 1))
+  u  <- factor(cut(d$bmi, c(-Inf, 24.5, 26.5, Inf), labels = FALSE))
+  ns <- asNamespace("mixtureEM")
+  for (out in list(u, d$bmi)) {
+    # The state the variance is computed on: step 2's, measurement held.
+    got <- NULL
+    with_mocked_bindings(
+      .twostep_nested_vcov = function(model_state, X, Y, w, ...) {
+        got <<- list(ms = model_state, X = X, Y = Y, w = w); NULL },
+      suppressWarnings(suppressMessages(add_outcome(f3, out, n_steps = 2,
+                                                    se = "hessian"))),
+      .env = ns)
+    ms <- got$ms; sm <- ms$sm; X <- got$X; Y <- got$Y; w <- got$w
+
+    # Step 2's information on the finish's packing, against four-point
+    # differences of the joint log-likelihood with the items held.
+    st <- ms; st$frozen <- c("mm", "weights")
+    pr <- .qn_mixture_problem(st, X, Y)
+    i  <- pr$lay$idx$sm
+    e  <- .qn_mixture_estep(pr$unpack(pr$par), pr$lay, X, Y)
+    ci <- .qn_frozen_sm_information(sm, Y, e$R, w)
+    ll <- function(v) { p <- pr$par; p[i] <- v; sum(w * pr$case_ll(p)) }
+    Hd <- .step1_fd_hessian(ll, pr$par[i])
+    expect_lt(max(abs(ci$H - Hd)) / max(abs(Hd)), 1e-5)
+    expect_equal(colSums(w * ci$S), unname(colSums(w * .qn_sm_scores(sm, Y, e$R))))
+
+    # The same on the variance's packing, scores and cross block included.
+    lens <- lengths(lapply(sm$models, .nested_block_pack)); ends <- cumsum(lens)
+    pk <- function(s) unlist(lapply(s$models, .nested_block_pack), use.names = FALSE)
+    un <- function(s, v) {
+      for (j in seq_along(s$models)) s$models[[j]] <- .nested_block_unpack(
+        s$models[[j]], v[(ends[j] - lens[j] + 1L):ends[j]])
+      s
+    }
+    blk <- rep(seq_along(lens), lens)
+    i0 <- .twostep_information(ms, X, Y, w, pk, un, block = blk)
+    i1 <- .twostep_information(ms, X, Y, w, pk, un, block = blk, closed = TRUE)
+    rel <- function(a, b) max(abs(a - b)) / max(abs(b))
+    expect_lt(rel(i1$H22, i0$H22), 1e-5)
+    expect_lt(rel(i1$S2, i0$S2), 1e-5)
+    expect_lt(rel(i1$H12, i0$H12), 1e-5)
+
+    # Step 1's curvature, its class regression on the group included, by
+    # differences of the analytic gradient against four-point differences.
+    th1 <- .step1_pack(ms)
+    l1  <- function(v) sum(w * .step1_ll_case(ms, X, v))
+    Hg  <- .step1_grad_hessian(ms, X, th1, X, w, FALSE, l1)
+    expect_false(is.null(Hg))
+    expect_lt(rel(Hg, .step1_fd_hessian(l1, th1)), 1e-5)
+  }
+})
+
 test_that("a multiple-group fit takes a mediator, the group on the class and a table per group", {
   d  <- .sim_step3_data(n = 400)
   f3 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
