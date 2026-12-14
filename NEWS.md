@@ -105,6 +105,19 @@
   instead of 53-55 s, and smaller binary sets in a third to a quarter of
   the time.
 
+## A repeated-measures model with some classes held equal over time is faster
+
+* `fit_rmlca(invariant_classes = )` (or a `constraints` table tying some
+  classes' items across occasions) with binary or categorical items now
+  accelerates EM by squared extrapolation, as the unconditional growth
+  models already did. Most starts converged in 10-20 iterations, but one
+  heading for a poor maximum could crawl for hundreds, and the search
+  waited for it: on 50,000 cases a fit took 4-16 s depending on the seed
+  and now takes 4.5-7 s. Log-likelihoods and estimates are unchanged
+  (to 1e-7), and the count of starts reaching the reported maximum moves
+  by a start or two either way. A fit with class predictors runs plain EM
+  as before.
+
 ## The ML step 3 of a continuous outcome is faster on large data
 
 * A lone continuous outcome under `correction = "ML"`, with or without

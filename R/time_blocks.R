@@ -107,6 +107,19 @@ time_blocks_model <- function(n_components, n_items, n_times,
                          extra_class = "time_blocks", sub_extra = sub_extra)
   state$n_times <- state$n_blocks
   if (length(status_groups)) state$status_groups <- status_groups
+  # A repeated-measures model with some classes' items tied across occasions
+  # (fit_rmlca(invariant_classes =)) is accelerated (.em_squarem(),
+  # R/em_core.R) while no structural model is estimated beside it. Its
+  # starts mostly converge in 10-20 iterations, but a start heading for a
+  # poor maximum can crawl for hundreds, and with the restarts run in
+  # parallel the whole search waits for it. On simulated stress sets (weak
+  # separation, a small class, missing occasions, categorical items, a
+  # 50,000-case set) it reaches the same maxima and parameters as plain EM.
+  if (length(status_groups) && is.character(sub_model) && length(sub_model) == 1L &&
+      sub_model %in% c("binary", "binary_nan", "bernoulli", "bernoulli_nan",
+                       "categorical", "categorical_nan", "multinoulli",
+                       "multinoulli_nan"))
+    state$em_squarem <- "unconditional"
   state
 }
 
