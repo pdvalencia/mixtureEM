@@ -121,9 +121,11 @@
 #'   class means, variances and free covariances) whose equal labels are held
 #'   equal; `prior_s2` the items' variances the covariance prior is centred
 #'   on; `prior_scale` the share of the prior each group carries.
-#' @param group_padded Logical. Set by `fit_mixture()` on that group-padded
-#'   data: the covariance update takes one Newton step per EM iteration
-#'   instead of solving it.
+#' @param group_padded Logical, or the number of indicators in each group's
+#'   block of columns. Set by `fit_mixture()` on that group-padded data: the
+#'   covariance update takes one Newton step per EM iteration instead of
+#'   solving it, and, given the number of indicators, takes each group's
+#'   moments from that group's own cases only.
 #' @param ... Additional arguments, ignored.
 #'
 #' @return A list object of class \code{c("structured_normal", "emission")}.
@@ -387,8 +389,13 @@ structured_normal_model <- function(n_components, design,
     # reached, and on the weakly separated set the search then found its
     # best maximum half as often (RECORDS.md, "0.8-A23 group speed: the warm
     # start and the covariance step").
-    cov_newton_maxit       = if (pairs_slow || isTRUE(group_padded)) 1L
+    cov_newton_maxit       = if (pairs_slow || isTRUE(group_padded) ||
+                                 is.numeric(group_padded)) 1L
   )
+  # The group-padded data's block width (.sn_complete_moments_blocks()).
+  if (is.numeric(group_padded) && length(group_padded) == 1L &&
+      group_padded >= 1 && nrow(design) %% group_padded == 0)
+    state$group_J <- as.integer(group_padded)
   # And it searches in two stages, every start for 20 iterations and the best
   # fifth to convergence: on the eight stress sets the same maximum and
   # estimates as running every start through (and as handing starts to the
@@ -1196,18 +1203,31 @@ structured_normal_model <- function(n_components, design,
     is.null(cg)
   LSi_at <- list()
 
+  # On group-padded data each group's block takes its own cases' moments
+  # (.sn_complete_moments_blocks()) and is one term of Q.
+  blk <- impute && d == 1L && !is.null(model_state$group_J) && !q &&
+    p == Tn && isTRUE(all(L == diag(Tn)))
   if (impute && (d == 1L || is.null(cg))) {
-    cm <- if (d == 1L) .sn_complete_moments(model_state, X, resp, pats, shared)
+    cm <- if (blk) .sn_complete_moments_blocks(model_state, resp, pats, shared)
+          else if (d == 1L) .sn_complete_moments(model_state, X, resp, pats, shared)
           else .sn_complete_moments_x(model_state, resp, pats, shared, Z)
     if (!is.null(cm) && !is.null(cg))
       cm <- .sn_cons_alpha_step(model_state, cm, cg$alpha)
+    else if (!is.null(cm) && blk)
+      cm <- .sn_blocks_S(cm, t(cm$yb))
     if (is.null(cm)) return(NULL)
     den <- cm$n
     live <- which(den > 1e-8)
     model_state$parameters$alpha <- cm$alpha
     if (d > 1L) model_state$parameters$gamma <- cm$gamma
-    SS <- lapply(seq_len(K), function(k)
-      if (k %in% live) list(list(cols = seq_len(Tn), n = cm$n[k], S = cm$S[[k]])))
+    SS <- lapply(seq_len(K), function(k) {
+      if (!(k %in% live)) return(NULL)
+      if (!blk) return(list(list(cols = seq_len(Tn), n = cm$n[k], S = cm$S[[k]])))
+      lapply(seq_along(cm$blocks), function(g) {
+        b <- cm$blocks[[g]]
+        list(cols = b, n = cm$nb[k, g], S = cm$S[[k]][b, b, drop = FALSE])
+      })
+    })
   } else {
   # ---- Growth coefficients by generalised least squares at the current Sigma
   A_k   <- lapply(seq_len(K), function(k) matrix(0, p * d, p * d))
@@ -1255,8 +1275,14 @@ structured_normal_model <- function(n_components, design,
   resid_prior <- !is.null(prior) && isTRUE(model_state$theta_prior_resid)
   if (!is.null(prior) && !resid_prior)
     for (k in live)
-      SS[[k]] <- c(SS[[k]], list(list(cols = seq_len(Tn), n = prior$c,
-                                      S = diag(prior$c * prior$s2, Tn))))
+      SS[[k]] <- c(SS[[k]], if (blk) {
+        # Block by block too: Sigma_k is block diagonal, so the prior's
+        # log-determinant and trace are the blocks' sums.
+        s2 <- rep_len(prior$s2, Tn)
+        lapply(cm$blocks, function(b)
+          list(cols = b, n = prior$c, S = diag(prior$c * s2[b], length(b))))
+      } else list(list(cols = seq_len(Tn), n = prior$c,
+                       S = diag(prior$c * prior$s2, Tn))))
   # The classes Q is evaluated over: under a shared Sigma one pooled term,
   # carried in class 1's slot (its Psi and Theta are every class's).
   qk <- live
@@ -1631,6 +1657,97 @@ structured_normal_model <- function(n_components, design,
   # a constrained mean update (.sn_cons_alpha_step(), R/sn_constraints.R).
   list(n = n, alpha = alpha, S = Sm,
        yb = sweep(ysum, 2, pmax(n, 1e-300), "/"), M2 = M2)
+}
+
+# The same moments on the group-padded data of a multiple-group profile model
+# (.lpa_cov_group_setup(), R/lpa_covariances.R), where a case observes only
+# its own group's block of J columns and every Sigma_k is block diagonal by
+# group. The other groups' blocks are no part of that case's likelihood, so
+# they are not filled in: filled in, each would enter its group's update as a
+# case sitting exactly at the current values, carrying no information but
+# holding the update back, so that a group's block moved only about n_g / n
+# of the way to its update at every iteration. Here each group's block takes
+# its moments from its own cases (with any items missing inside the block
+# filled in as above), one J x J cross-product per class and group. The
+# penalised likelihood and its maxima are the same; EM reaches them in fewer
+# iterations, each cheaper. Returns, beside the class totals `n`, the sizes
+# `nb` (classes x groups) and the block-diagonal `M2`; `yb` is each block's
+# own mean profile (the current means where a class has no case in a group).
+.sn_complete_moments_blocks <- function(model_state, resp, pats, shared) {
+  K  <- model_state$n_components
+  Tn <- nrow(model_state$design)
+  J  <- model_state$group_J; G <- Tn %/% J
+  nb <- matrix(0, K, G)
+  ysum <- matrix(0, Tn, K)
+  M2 <- rep(list(matrix(0, Tn, Tn)), K)
+  Sig <- lapply(seq_len(K), function(k)
+    if (shared && k > 1L) NULL else .sn_sigma(model_state, k))
+  mus <- lapply(seq_len(K), function(k) .sn_mu(model_state, k))
+  for (pat in pats) {
+    cols <- pat$cols; rows <- pat$rows
+    if (!length(cols)) next
+    g  <- (cols[1L] - 1L) %/% J + 1L
+    bc <- (g - 1L) * J + seq_len(J)
+    RS <- if (length(rows) == nrow(resp)) resp else resp[rows, , drop = FALSE]
+    Mw <- crossprod(pat$W, RS)
+    sw_all <- colSums(RS)
+    ut <- pat$ut; cm <- pat$cm; nu <- nrow(ut)
+    mis <- setdiff(bc, cols)
+    fill <- NULL
+    for (k in seq_len(K)) {
+      sw  <- sw_all[k]
+      if (!(sw > 0)) next
+      s1c <- Mw[nu + seq_along(cols), k]
+      S2  <- matrix(0, length(cols), length(cols))
+      S2[ut] <- S2[ut[, 2:1, drop = FALSE]] <- Mw[seq_len(nu), k]
+      S2  <- S2 + tcrossprod(cm, s1c) + tcrossprod(s1c, cm) + sw * tcrossprod(cm)
+      s1  <- s1c + sw * cm
+      nb[k, g] <- nb[k, g] + sw
+      ysum[cols, k] <- ysum[cols, k] + s1
+      M2[[k]][cols, cols] <- M2[[k]][cols, cols] + S2
+      if (length(mis)) {
+        if (is.null(fill) || !shared) {
+          S  <- Sig[[if (shared) 1L else k]]
+          ch <- .sn_chol(S[cols, cols, drop = FALSE])
+          if (is.null(ch)) return(NULL)
+          B  <- S[mis, cols, drop = FALSE] %*% chol2inv(ch)
+          fill <- list(B = B, C = S[mis, mis, drop = FALSE] -
+                         B %*% S[cols, mis, drop = FALSE])
+        }
+        B  <- fill$B; C <- fill$C
+        mu <- mus[[k]]
+        cc <- mu[mis] - as.vector(B %*% mu[cols])
+        Bs <- as.vector(B %*% s1)
+        MO <- tcrossprod(cc, s1) + B %*% S2
+        ysum[mis, k] <- ysum[mis, k] + sw * cc + Bs
+        M2[[k]][mis, cols] <- M2[[k]][mis, cols] + MO
+        M2[[k]][cols, mis] <- M2[[k]][cols, mis] + t(MO)
+        M2[[k]][mis, mis]  <- M2[[k]][mis, mis] + sw * (tcrossprod(cc) + C) +
+          tcrossprod(cc, Bs) + tcrossprod(Bs, cc) + B %*% S2 %*% t(B)
+      }
+    }
+  }
+  # Each column's weight: its group's size in the class.
+  w  <- nb[, rep(seq_len(G), each = J), drop = FALSE]          # K x Tn
+  yb <- t(ysum) / pmax(w, 1e-300)
+  for (k in seq_len(K)) {
+    empty <- w[k, ] <= 1e-8
+    if (any(empty)) yb[k, empty] <- mus[[k]][empty]
+  }
+  list(n = rowSums(nb), nb = nb, colw = t(w), yb = t(yb), M2 = M2,
+       blocks = lapply(seq_len(G), function(g) (g - 1L) * J + seq_len(J)))
+}
+
+# The blocks' centred cross-products about the class means `alpha` (the
+# design is the identity on the padded data), one entry of Q per group.
+.sn_blocks_S <- function(cm, alpha) {
+  K <- nrow(alpha)
+  cm$S <- lapply(seq_len(K), function(k) {
+    m  <- alpha[k, ]; yb <- cm$yb[, k]; w <- cm$colw[, k]
+    cm$M2[[k]] - sqrt(outer(w, w)) * (outer(yb, m) + outer(m, yb) - outer(m, m))
+  })
+  cm$alpha <- alpha
+  cm
 }
 
 # The same filled-in step with covariates on the growth factors, where each

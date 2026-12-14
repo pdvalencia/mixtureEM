@@ -314,7 +314,7 @@
   out <- spec
   out$args <- utils::modifyList(spec$args, list(
     design = D, theta_pairs = pairs, ties = lab,
-    prior_s2 = rep(s2, G), prior_scale = 1 / G, group_padded = TRUE))
+    prior_s2 = rep(s2, G), prior_scale = 1 / G, group_padded = J))
   out$items <- nm; out$pairs <- pairs
   out$groups <- list(levels = levels(gfac), J = J, P = P, items = items,
                      pairs = pr, invariant_items = items[inv_j],

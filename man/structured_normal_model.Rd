@@ -86,9 +86,11 @@ class means, variances and free covariances) whose equal labels are held
 equal; \code{prior_s2} the items' variances the covariance prior is centred
 on; \code{prior_scale} the share of the prior each group carries.}
 
-\item{group_padded}{Logical. Set by \code{fit_mixture()} on that group-padded
-data: the covariance update takes one Newton step per EM iteration
-instead of solving it.}
+\item{group_padded}{Logical, or the number of indicators in each group's
+block of columns. Set by \code{fit_mixture()} on that group-padded data: the
+covariance update takes one Newton step per EM iteration instead of
+solving it, and, given the number of indicators, takes each group's
+moments from that group's own cases only.}
 
 \item{factor_spec}{Set by \code{fit_mixture()} for a factor mixture
 (its \code{factors} argument): \code{lambda_free}, an indicators-by-factors logical

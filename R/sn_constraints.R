@@ -257,13 +257,18 @@
     ch <- .sn_chol(.sn_sigma(ms, k))
     if (is.null(ch)) return(NULL)
     P  <- chol2inv(ch)
+    # On group-padded data (.sn_complete_moments_blocks()) each group's
+    # block carries its own size; P_k is block diagonal, so n_k P_k becomes
+    # D^1/2 P_k D^1/2 with D the columns' sizes.
+    P  <- if (is.null(cm$colw)) cm$n[k] * P else
+      P * sqrt(outer(cm$colw[, k], cm$colw[, k]))
     LPL <- crossprod(L, P %*% L)
     f0 <- ga$fixed[k, ]; f0[is.na(f0)] <- 0
     sl <- ga$slot[k, ]; ok <- which(!is.na(sl))
     E  <- matrix(0, p, ns); E[cbind(ok, sl[ok])] <- 1
-    A  <- A + cm$n[k] * crossprod(E, LPL %*% E)
-    b  <- b + cm$n[k] * as.vector(crossprod(E, crossprod(L, P %*% (cm$yb[, k] -
-                                                                   L %*% f0))))
+    A  <- A + crossprod(E, LPL %*% E)
+    b  <- b + as.vector(crossprod(E, crossprod(L, P %*% (cm$yb[, k] -
+                                                         L %*% f0))))
   }
   empty <- diag(A) <= 1e-12
   if (any(empty)) {
@@ -277,6 +282,7 @@
     a <- ga$fixed[k, ]; a[ok] <- u[sl[ok]]
     alpha[k, ] <- a
   }
+  if (!is.null(cm$colw)) return(.sn_blocks_S(cm, alpha))
   cm$alpha <- alpha
   for (k in live) {
     m  <- as.vector(L %*% alpha[k, ])

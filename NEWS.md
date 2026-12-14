@@ -123,6 +123,20 @@
   (estimates to 1e-6), and the count of starts reaching the maximum moves
   by a start either way.
 
+* It is now about twice as fast again (3-13 s became 2-10 s; a 1,050-case
+  three-group fit 56 s became 21 s; the 30,000-case fit 47 s became 23 s).
+  The model is fitted on data with one block of columns per group, each
+  case observing only its own group's block. The EM update treated the
+  other groups' empty blocks as missing items and filled them in at the
+  current values, so each group's means and covariance matrices moved only
+  about its share of the sample toward their update at every iteration.
+  Each group's block now takes its update from its own cases alone (items
+  missing inside a case's own block are still filled in). The likelihood
+  and its maxima are the same, so every fit reaches the same maximum with
+  the same estimates (to 1e-6) in fewer iterations; on one weakly
+  separated set two of 24 searches settled on a different local maximum,
+  one of them the highest, and more starts reach the maximum.
+
 ## A repeated-measures model with some classes held equal over time is faster
 
 * `fit_rmlca(invariant_classes = )` (or a `constraints` table tying some

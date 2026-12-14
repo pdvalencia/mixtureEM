@@ -387,6 +387,30 @@ test_that("a configural multiple-group fit is the groups' fits side by side", {
   expect_match(out, "GROUP b")
 })
 
+test_that("on a multiple-group fit each group's means come from its own cases", {
+  # The padded data leaves a case's other groups' columns empty; one M-step
+  # must not treat them as cases at the current values, which would hold
+  # each group's update back toward where it was.
+  d <- lpa_cov_groups()
+  fit <- fit_mixture(d$X, 2, measurement = "continuous",
+                     residual_covariances = list(c("y1", "y2")),
+                     variances_equal = FALSE, covariances_equal = FALSE,
+                     group = d$g, n_steps = 1, n_init = 2, random_state = 1,
+                     n_cores = 1)
+  gf <- factor(d$g)
+  Xp <- .pad_group_blocks(d$X, gf)
+  set.seed(3)
+  r  <- matrix(stats::runif(nrow(Xp) * 2), ncol = 2)
+  r  <- r / rowSums(r)
+  ms <- m_step(fit$mm, Xp, r)
+  for (g in 1:2) {
+    rows <- which(as.integer(gf) == g)
+    want <- crossprod(r[rows, ], d$X[rows, ]) / colSums(r[rows, ])
+    expect_equal(unname(ms$parameters$alpha[, (g - 1) * 4 + 1:4]),
+                 unname(want), tolerance = 1e-10)
+  }
+})
+
 test_that("held equal across groups, the model is one group's with group as a predictor", {
   d <- lpa_cov_groups()
   inv <- fit_mixture(d$X, 2, measurement = "continuous",
