@@ -697,3 +697,16 @@ test_that("a one-step group fit with a predictor shortlists its starts", {
   expect_true(all(is.finite(V)))
   expect_equal(sum(diag(V) > 0), 3L)
 })
+
+test_that("a multiple-group measurement summary names each group by its level", {
+  d <- .make_group_data(n = 400)
+  fit <- suppressMessages(fit_mixture(d$X, n_classes = d$K, measurement = "binary",
+                                      group = d$grp, n_init = 2, random_state = 1,
+                                      n_cores = 1))
+  out <- utils::capture.output(ms <- measurement_summary(fit))
+  expect_true(any(grepl("Probabilities: group A$", out)))
+  expect_true(any(grepl("Probabilities: group B$", out)))
+  expect_false(any(grepl("Probabilities: G[0-9]", out)))
+  # The returned frame keeps the block key.
+  expect_setequal(unique(ms$block), c("G1", "G2"))
+})

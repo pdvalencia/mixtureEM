@@ -529,20 +529,30 @@ measurement_summary.default <- function(object,
   ca_mm <- if (inherits(mm, "cat_assoc")) mm else
     if (inherits(mm, "nested")) Filter(.is_cat_assoc, mm$models)[1][[1]]
   mm <- .ca_view(mm) %||% mm
+  # A multiple-group fit keeps one block per group, keyed G1, G2, ... in the
+  # order of the group's levels; the titles name the level the user knows
+  # (the returned frame keeps the key in `block`).
+  glev <- object$group_info$levels
+  title_of <- function(name) {
+    q <- if (inherits(object$mm, "group_blocks") && grepl("^G[0-9]+$", name))
+      as.integer(substring(name, 2L))
+    if (length(q) && !is.na(q) && q <= length(glev))
+      paste("group", glev[q]) else toupper(name)
+  }
   if (inherits(mm, c("nested", "blocks"))) {
     for (name in names(mm$models)) {
       sub_mm <- .ca_view(mm$models[[name]]) %||% mm$models[[name]]
       if (!is.null(sub_mm$parameters$pis)) {
         tr <- .scale_categorical_block(sub_mm$parameters$pis, scale)
         print_item_matrix(tr$mat,
-                          paste0("Categorical Probabilities: ", toupper(name),
+                          paste0("Categorical Probabilities: ", title_of(name),
                                  scale_suffix),
                           sub_mm, "probability", name,
                           intercept = tr$intercept, show_overall = show_overall)
       }
       if (!is.null(sub_mm$parameters$means))
         print_item_matrix(sub_mm$parameters$means,
-                          paste("Continuous Means:", toupper(name)),
+                          paste("Continuous Means:", title_of(name)),
                           sub_mm, "mean", name)
       # A continuous block with residual covariances (R/lpa_covariances.R).
       # Or one per occasion of fit_rmlca(residual_covariances =).
@@ -550,7 +560,7 @@ measurement_summary.default <- function(object,
         .lta_cov_report(sub_mm, object$occasion_covariances, "Class") else
           object$residual_covariances
       if (.is_lpa_cov(sub_mm) && !is.null(rc)) {
-        hd <- paste0(": ", toupper(name))
+        hd <- paste0(": ", title_of(name))
         print_item_matrix(rc$means, paste0("Continuous Means", hd), NULL,
                           "mean", name, show_overall = FALSE)
         print_item_matrix(rc$variances, sprintf("Within-class Variances (%s)%s",
@@ -567,7 +577,7 @@ measurement_summary.default <- function(object,
       }
       if (!is.null(sub_mm$parameters$rates))
         print_item_matrix(sub_mm$parameters$rates,
-                          paste("Count Rates:", toupper(name)),
+                          paste("Count Rates:", title_of(name)),
                           sub_mm, "rate", name)
     }
   } else if (!is.null(object$residual_covariances$groups)) {
