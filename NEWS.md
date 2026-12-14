@@ -105,6 +105,24 @@
   instead of 53-55 s, and smaller binary sets in a third to a quarter of
   the time.
 
+## A multiple-group latent profile model with residual covariances is faster
+
+* `fit_mixture(residual_covariances = , group = , n_steps = 1)` fits in
+  about three quarters of the time it took (on 400 to 1,400 cases, 4-16 s
+  became 3-13 s; on 30,000 cases, 61 s became 47 s). Two changes. When
+  some parameters are held equal across groups (`group_invariant_params`
+  or `group_invariant_items`), the warm start no longer fits the pooled
+  data as well as each group: the first group's own fit is the reference
+  the others' classes are matched to, as it already was for the
+  configural model. And each EM iteration of the main search takes one
+  Newton step on the covariance matrices rather than solving their
+  update, as growth models with residual covariances already did; the
+  likelihood still rises at every iteration. Each group's own fit keeps
+  the full update, because it decides where the warm start begins. The
+  maximum reached, the estimates and the standard errors are unchanged
+  (estimates to 1e-6), and the count of starts reaching the maximum moves
+  by a start either way.
+
 ## A repeated-measures model with some classes held equal over time is faster
 
 * `fit_rmlca(invariant_classes = )` (or a `constraints` table tying some

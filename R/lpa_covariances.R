@@ -314,7 +314,7 @@
   out <- spec
   out$args <- utils::modifyList(spec$args, list(
     design = D, theta_pairs = pairs, ties = lab,
-    prior_s2 = rep(s2, G), prior_scale = 1 / G))
+    prior_s2 = rep(s2, G), prior_scale = 1 / G, group_padded = TRUE))
   out$items <- nm; out$pairs <- pairs
   out$groups <- list(levels = levels(gfac), J = J, P = P, items = items,
                      pairs = pr, invariant_items = items[inv_j],
@@ -327,10 +327,11 @@
 }
 
 # The warm start (the reasoning is .group_blocks_warm_start()'s, R/group_blocks.R):
-# the pooled fit replicated into every group's columns, each group's own fit
-# put in its columns where there is one, its classes matched to the pooled
-# fit's, and the cells held equal across groups levelled. One restart among
-# the random ones.
+# each group's own fit put in its columns, its classes matched to a reference
+# fit's, and the cells held equal across groups levelled. The reference
+# (`pooled`) is the first group's own fit, or the pooled fit when that group
+# is too small to fit alone; it fills a group without a fit of its own and
+# gives the starting class sizes. One restart among the random ones.
 .lpa_cov_group_warm <- function(pooled, group_mms, G, J, P) {
   force(pooled); force(group_mms)
   function(model_state, X, Y) {

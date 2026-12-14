@@ -121,6 +121,9 @@
 #'   class means, variances and free covariances) whose equal labels are held
 #'   equal; `prior_s2` the items' variances the covariance prior is centred
 #'   on; `prior_scale` the share of the prior each group carries.
+#' @param group_padded Logical. Set by `fit_mixture()` on that group-padded
+#'   data: the covariance update takes one Newton step per EM iteration
+#'   instead of solving it.
 #' @param ... Additional arguments, ignored.
 #'
 #' @return A list object of class \code{c("structured_normal", "emission")}.
@@ -138,6 +141,7 @@ structured_normal_model <- function(n_components, design,
                                     theta_prior_resid = FALSE,
                                     ties = NULL, prior_s2 = NULL,
                                     prior_scale = 1,
+                                    group_padded = FALSE,
                                     factor_spec = NULL,
                                     sog_spec = NULL,
                                     ...) {
@@ -374,8 +378,16 @@ structured_normal_model <- function(n_components, design,
         if (pairs_slow) list(em_finish_after = 50L, start_maxit = 25L)),
     # Its M-step takes one Newton step on Q (a generalised EM step: Q still
     # rises, by step halving) instead of solving it, a third faster a start
-    # for the same EM iterations and maxima (RECORDS.md, "0.8-9 E2.2").
-    cov_newton_maxit       = if (pairs_slow) 1L
+    # for the same EM iterations and maxima (RECORDS.md, "0.8-9 E2.2"). So
+    # does a multiple-group profile model with residual covariances, on
+    # seven simulated stress sets (groups of unequal size, weak separation,
+    # a 7% class, MAR and MCAR gaps, n = 400 to 30,000) to the same maxima
+    # and estimates as solving Q. Not each group's own fit for the warm
+    # start: there the single step moved which maximum a group's fit
+    # reached, and on the weakly separated set the search then found its
+    # best maximum half as often (RECORDS.md, "0.8-A23 group speed: the warm
+    # start and the covariance step").
+    cov_newton_maxit       = if (pairs_slow || isTRUE(group_padded)) 1L
   )
   # And it searches in two stages, every start for 20 iterations and the best
   # fifth to convergence: on the eight stress sets the same maximum and

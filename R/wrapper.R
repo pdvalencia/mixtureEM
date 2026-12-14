@@ -5278,24 +5278,25 @@ fit_mixture <- function(indicators = NULL,
           silent = TRUE)
         if (inherits(out, "try-error")) NULL else out
       }
-      # In a configural model nothing is shared across groups, so the pooled
-      # fit would only be the reference the groups' classes are matched to;
-      # the first group's own fit serves, at a fraction of the cost (7 of a
-      # 30,000-case fit's 63 seconds, RECORDS "0.8-A23 slice 2, item 5").
-      configural <- is.null(group_invariant_params) &&
-        is.null(group_invariant_items)
+      # The pooled fit would only be the reference the groups' classes are
+      # matched to: the warm start puts each group's own fit in its columns
+      # and levels the cells held equal across groups (.lpa_cov_group_warm(),
+      # R/lpa_covariances.R). The first group's own fit serves, at a fraction
+      # of the cost (7 of a 30,000-case configural fit's 63 seconds, RECORDS
+      # "0.8-A23 slice 2, item 5"); the pooled fit only stands in when that
+      # group is too small to fit on its own.
       g_idx <- as.integer(group_info$factor)
       group_fit <- function(g) {
         rows <- which(g_idx == g)
         if (length(rows) < 2L * n_classes) return(NULL)
         .cov_sub_fit(rows, gs$spec$group_args)
       }
-      first <- if (is.null(start_from) && configural) group_fit(1L)
+      first <- if (is.null(start_from)) group_fit(1L)
       pooled_fit <- if (is.null(start_from))
-        (if (configural) first else .cov_sub_fit(NULL, lpa_cov$args))
+        first %||% .cov_sub_fit(NULL, lpa_cov$args)
       if (!is.null(pooled_fit)) {
         group_mms <- lapply(seq_len(G), function(g) {
-          one <- if (g == 1L && configural) first else group_fit(g)
+          one <- if (g == 1L) first else group_fit(g)
           if (is.null(one)) NULL else one$mm
         })
         group_warm_start <- .lpa_cov_group_warm(pooled_fit, group_mms, G,
