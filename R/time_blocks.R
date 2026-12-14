@@ -360,8 +360,11 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
     scale     <- if (inherits(model_state, "time_blocks")) Bn else 1L
     po        <- model_state$prior_observed
     if (is.null(po) || is.null(model_state$prior_statuses)) {
+      # Each occasion's prior term is centred on that occasion's own data
+      # (`n_stack`, .marginal_var_stacked(), R/gaussian.R).
       pooled  <- m_step(model_state$models[[1]], X_pool, resp_pool,
-                        weights = w_pool, prior_scale = scale, ...)
+                        weights = w_pool, prior_scale = scale, n_stack = scale,
+                        ...)
       for (b in seq_len(Bn))
         model_state$models[[b]] <-
           if (all_invariant) pooled
@@ -665,7 +668,8 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
       wp <- if (is.null(weights)) NULL else rep(weights, length(g$grp))
       cache[[key]] <- m_step(mm$models[[g$grp[1L]]], Xp, Rp, weights = wp,
                              prior_scale = .status_prior_scale(mm$prior_statuses,
-                                                               g$grp, K), ...)
+                                                               g$grp, K),
+                             n_stack = length(g$grp), ...)
     }
     for (b in g$grp)
       mm$models[[b]] <- .copy_cell_params(mm$models[[b]], cache[[key]], j, g$ks)

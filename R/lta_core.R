@@ -1396,11 +1396,12 @@
   if (den == 0) rep(1 / Sj, Sj) else num / den
 }
 
-# The weighted observed marginal variance of item j over the occasions its
-# M-step pools, stacking those occasions into one column and reusing
-# .marginal_var() (R/gaussian.R) -- the exact quantity m_step.gaussian_diag()
-# centres its own variance prior on, so the polish's prior and the M-step's
-# prior are the same number by construction, not by coincidence.
+# The centre of item j's variance prior over the occasions its M-step pools:
+# the average of each occasion's own weighted marginal variance, one
+# measurement equation per occasion, through .marginal_var_stacked()
+# (R/gaussian.R) -- the exact quantity m_step.gaussian_diag() centres its own
+# variance prior on, so the polish's prior and the M-step's prior are the same
+# number by construction, not by coincidence.
 .lta_var_prior_marginal <- function(state, X, b) {
   J <- state$n_items
   w <- state$weights_vec
@@ -1410,7 +1411,7 @@
     xs <- c(xs, xj)
     ws <- c(ws, w)
   }
-  .marginal_var(matrix(xs, ncol = 1), ws)
+  .marginal_var_stacked(matrix(xs, ncol = 1), ws, length(b$grp))
 }
 
 # The observed item marginals every measurement prior is centred on, one per

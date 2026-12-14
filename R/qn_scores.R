@@ -1218,7 +1218,9 @@
 # The marginals a block's prior term is centred on, computed as
 # .em_flat_family_log_prior_items() computes them (every item at once: each
 # marginal is a function of its own column only).
-.qn_prior_marg_items <- function(sub, Xv, wt) {
+# `n_stack` occasions stacked in `Xv` price their variances on each occasion's
+# own data (.marginal_var_stacked(), R/gaussian.R), as the M-step does.
+.qn_prior_marg_items <- function(sub, Xv, wt, n_stack = 1L) {
   switch(class(sub)[1],
     bernoulli = list(m = .em_col_marginal(Xv, wt)),
     bernoulli_nan = , bernoulli_dif = list(m = .em_col_marginal_valid(Xv, wt)),
@@ -1233,7 +1235,7 @@
       m[!is.finite(m)] <- 0
       list(m = m)
     },
-    gaussian_diag = , gaussian_diag_nan = list(s2 = .marginal_var(Xv, wt)),
+    gaussian_diag = , gaussian_diag_nan = list(s2 = .marginal_var_stacked(Xv, wt, n_stack)),
     gaussian_unit = , gaussian_unit_nan = list(),
     NULL)
 }
@@ -1263,7 +1265,8 @@
   mp   <- lapply(stats::setNames(sets, sets), function(key) {
     bb <- as.integer(strsplit(key, ",", fixed = TRUE)[[1L]])
     .qn_prior_marg_items(mm$models[[bb[1L]]], do.call(rbind, Xb[bb]),
-                         if (is.null(wt)) NULL else rep(wt, length(bb)))
+                         if (is.null(wt)) NULL else rep(wt, length(bb)),
+                         n_stack = length(bb))
   })
   function(mm) {
     g <- h <- vector("list", Bn)
@@ -1325,7 +1328,9 @@
     if (pooled || (!length(ip) && length(inv)))
       mg_pool <- .qn_prior_marg_items(mm$models[[1L]],
                                       .strip_block_prefix(.stack_blocks(X, J, Bn)),
-                                      if (is.null(wt)) NULL else rep(wt, Bn))
+                                      if (is.null(wt)) NULL else rep(wt, Bn),
+                                      n_stack = if (!pooled &&
+                                        inherits(mm, "time_blocks")) Bn else 1L)
     mg <- if (pooled) rep(list(mg_pool), Bn) else
       lapply(seq_len(Bn), function(b) .qn_prior_marg_items(mm$models[[b]],
         .strip_block_prefix(X[, .time_block_cols(b, J), drop = FALSE]), wt))

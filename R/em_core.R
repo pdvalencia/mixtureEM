@@ -567,7 +567,8 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
 # per-block or whole-model term exactly.
 .em_flat_family_log_prior_items <- function(sub, X_view, K, items, wt,
                                             scale = 1, ks = seq_len(K),
-                                            memo = FALSE, nested_ok = FALSE) {
+                                            memo = FALSE, nested_ok = FALSE,
+                                            n_stack = 1L) {
   # A block of mixed item types (a `nested` model): each item is priced by the
   # sub-model that owns it, on that sub-model's own columns of `X_view`. Only
   # for a caller whose finish prices the same prior item by item
@@ -583,7 +584,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
       cols <- off[[nm]] + seq_len(sub$columns_per_model[[nm]])
       v <- .em_flat_family_log_prior_items(sub$models[[nm]],
              X_view[, cols, drop = FALSE], K, map[[nm]], wt, scale = scale,
-             ks = ks, memo = memo, nested_ok = TRUE)
+             ks = ks, memo = memo, nested_ok = TRUE, n_stack = n_stack)
       if (is.na(v)) return(NA_real_)
       val <- val + v
     }
@@ -647,7 +648,10 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   } else if (fam %in% c("gaussian_diag", "gaussian_diag_nan")) {
     a <- .bayes_alpha(sub, "variances")
     if (a > 0) {
-      s2  <- marg(fam, function() .marginal_var(X_view[, items, drop = FALSE], wt))
+      # `n_stack` occasions stacked: each priced on its own data, as the
+      # M-step does (.marginal_var_stacked(), R/gaussian.R).
+      s2  <- marg(paste0(fam, n_stack), function()
+        .marginal_var_stacked(X_view[, items, drop = FALSE], wt, n_stack))
       v   <- pmax(sub$parameters$covariances[ks, cols, drop = FALSE], 1e-300)
       s2m <- matrix(s2, nrow = length(ks), ncol = length(cols), byrow = TRUE)
       val <- val - scale * 0.5 * (a / K) * sum(log(v) + s2m / v)
@@ -836,7 +840,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   if (length(inv) && (is.null(po) || is.null(mm$prior_statuses))) {
     fam_val <- .em_flat_family_log_prior_items(mm$models[[1]], X_pool, K, inv,
                                                wt_pool, scale = scale,
-                                               nested_ok = lta)
+                                               nested_ok = lta, n_stack = scale)
     if (is.na(fam_val)) return(NA_real_)
     val <- val + fam_val
   } else if (length(inv)) {
@@ -885,7 +889,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                                                    mm$prior_statuses, bb, K),
                                                  ks = if (is.null(mm$prior_statuses)) cl$ks
                                                       else cl$ks[cl$ks <= min(mm$prior_statuses[bb])],
-                                                 memo = TRUE)
+                                                 memo = TRUE, n_stack = length(bb))
       if (is.na(fam_val)) return(NA_real_)
       val <- val + fam_val
     }

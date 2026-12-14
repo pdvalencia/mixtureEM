@@ -20,9 +20,9 @@
 # status at the items' marginal variances, one measurement equation per
 # occasion, each centred on its own occasion's marginal variances; an
 # invariant model's shared matrix carries all of them
-# (.lta_cov_mean_marginal()). The diagonal model centres an invariant item on
-# the occasions stacked instead (.lta_var_prior_marginal()), so the two
-# priors differ by the spread of the occasion means.
+# (.lta_cov_mean_marginal()). The diagonal model prices an invariant item the
+# same way (.marginal_var_stacked(), R/gaussian.R), so a covariance model
+# with no pair and the diagonal model carry one prior.
 
 # What `fit_lta()`/`fit_rmlca()` were asked for, as the arguments the occasion
 # model is built from, or NULL when no covariance was named. `refused` is a

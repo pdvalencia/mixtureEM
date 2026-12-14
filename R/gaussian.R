@@ -205,6 +205,36 @@ init_params.gaussian_diag <- function(model_state, X, resp, random_state = NULL,
     .one_hot_memo("marginal_var", X, weights, NULL, build)
 }
 
+# The variance prior's centre for an item held equal over `n_stack` occasions
+# whose data arrive stacked (n rows per occasion, .stack_blocks()): the
+# average of each occasion's own marginal variance, over the occasions that
+# observe the item. Each occasion is its own measurement equation with its own
+# prior term, centred on its own data, and the sum of those terms is one term
+# of the summed mass at their average. Centring on the stacked column instead
+# would add the spread of the occasion means to the centre.
+.marginal_var_stacked <- function(X, weights = NULL, n_stack = 1L) {
+  if (n_stack <= 1L) return(.marginal_var(X, weights))
+  build <- function() {
+    n <- nrow(X) %/% n_stack
+    w <- if (is.null(weights)) rep(1, nrow(X)) else weights
+    vapply(seq_len(ncol(X)), function(j) {
+      v <- vapply(seq_len(n_stack), function(b) {
+        r  <- (b - 1L) * n + seq_len(n)
+        xj <- X[r, j]; wj <- w[r]
+        ok <- !is.na(xj)
+        sw <- sum(wj[ok])
+        if (!any(ok) || !is.finite(sw) || sw <= 0) return(NA_real_)
+        mu <- sum(wj[ok] * xj[ok]) / sw
+        vv <- sum(wj[ok] * (xj[ok] - mu)^2) / sw
+        if (!is.finite(vv) || vv <= 0) 1 else vv
+      }, numeric(1))
+      if (all(is.na(v))) 1 else mean(v, na.rm = TRUE)
+    }, numeric(1))
+  }
+  if (length(X) > 1e7) build() else
+    .one_hot_memo("marginal_var_stacked", X, weights, n_stack, build)
+}
+
 # The variance of every observed cell of `X` pooled, about their one mean,
 # over the weighted count (n divisor), repeated for each column: the centre of
 # a growth model's residual variance prior (.sn_prior_centre()), which is the
@@ -222,11 +252,11 @@ init_params.gaussian_diag <- function(model_state, X, resp, random_state = NULL,
 
 #' @exportS3Method
 m_step.gaussian_diag <- function(model_state, X, resp, weights = NULL,
-                                 prior_scale = 1, ...) {
+                                 prior_scale = 1, n_stack = 1L, ...) {
   if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
   if (!is.null(model_state$constraints))
     return(.m_step_gaussian_constrained(model_state, X, resp, weights,
-                                        prior_scale))
+                                        prior_scale, n_stack))
 
   # 1. Update Means
   means <- t(resp) %*% X
@@ -260,7 +290,10 @@ m_step.gaussian_diag <- function(model_state, X, resp, weights = NULL,
   # approximate one.
   alpha     <- .bayes_alpha(model_state, "variances")
   prior_obs <- prior_scale * alpha / model_state$n_components
-  s2        <- model_state$prior_marginals$s2 %||% .marginal_var(X, weights)
+  # `n_stack`: occasions stacked into one update (m_step.blocks()), each
+  # priced on its own data (.marginal_var_stacked()).
+  s2        <- model_state$prior_marginals$s2 %||%
+    .marginal_var_stacked(X, weights, n_stack)
 
   rx <- t(resp) %*% X                       # this is what `means` was built from
   ss <- t(resp) %*% (X * X) - 2 * means * rx + means^2 * sum_resp
@@ -311,10 +344,11 @@ init_params.gaussian_diag_nan <- function(model_state, X, resp, random_state = N
 # the same prior, on each column's observed cells, through the constrained
 # conditional maximisation.
 .m_step_gaussian_constrained <- function(model_state, X, resp, weights,
-                                         prior_scale) {
+                                         prior_scale, n_stack = 1L) {
   alpha     <- .bayes_alpha(model_state, "variances")
   prior_obs <- prior_scale * alpha / model_state$n_components
-  s2        <- model_state$prior_marginals$s2 %||% .marginal_var(X, weights)
+  s2        <- model_state$prior_marginals$s2 %||%
+    .marginal_var_stacked(X, weights, n_stack)
   st  <- .constraints_gaussian_stats(X, resp)
   upd <- .constraints_mstep_gaussian(st$n, st$S1, st$S2,
                                      model_state$parameters$covariances,
@@ -330,11 +364,11 @@ n_parameters.gaussian_diag_nan <- n_parameters.gaussian_diag
 
 #' @exportS3Method
 m_step.gaussian_diag_nan <- function(model_state, X, resp, weights = NULL,
-                                     prior_scale = 1, ...) {
+                                     prior_scale = 1, n_stack = 1L, ...) {
   if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
   if (!is.null(model_state$constraints))
     return(.m_step_gaussian_constrained(model_state, X, resp, weights,
-                                        prior_scale))
+                                        prior_scale, n_stack))
 
   # Same prior as the complete-data M-step above; see the comment there for the
   # form and for why alpha = 0 recovers ML. Under FIML both the prior centre and
@@ -343,7 +377,8 @@ m_step.gaussian_diag_nan <- function(model_state, X, resp, weights = NULL,
   # prior calibrated to the tenth that saw it rather than to the whole.
   alpha     <- .bayes_alpha(model_state, "variances")
   prior_obs <- prior_scale * alpha / model_state$n_components
-  s2        <- model_state$prior_marginals$s2 %||% .marginal_var(X, weights)
+  s2        <- model_state$prior_marginals$s2 %||%
+    .marginal_var_stacked(X, weights, n_stack)
 
   K <- model_state$n_components
   means <- matrix(0, nrow = K, ncol = ncol(X),

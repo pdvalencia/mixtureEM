@@ -30,6 +30,21 @@
   unweighted one. A frequency weight of w now gives exactly what w copies
   of the row give. Unweighted fits are unchanged.
 
+## The variance prior of a continuous item held equal over time
+
+* In `fit_lta()`, `fit_rmlca()` and `fit_higher_order(equal_measurement =
+  TRUE)`, a continuous item whose parameters are held equal across
+  occasions had its variance prior centred on the item's variance with
+  every occasion stacked into one column. That adds the spread of the
+  occasion means to the centre, although each occasion is its own
+  measurement equation. The centre is now the average of each occasion's
+  own variance, as the model with residual covariances already used, so a
+  covariance model with no pair and the diagonal model carry the same
+  prior. Penalised fits of such models move slightly (on simulated data
+  the log-prior moved by 0.02 to 0.11, and the penalised maximum with
+  it); fits with the priors off (`bayes_constants = list(variances = 0)`) and
+  items free across occasions are unchanged.
+
 ## The two-step with an outcome on a multiple-group fit reaches its maximum
 
 * `add_outcome(n_steps = 2)` on a multiple-group fit (the group's effect on
