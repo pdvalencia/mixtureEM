@@ -58,7 +58,10 @@ dimension it answered and measures how often that assignment is wrong
 (\code{classification_error}, one table per dimension, rows the true type);
 step 3 fits the profiles to the assigned types with those tables held
 fixed, so the misclassification does not blur the profiles. The types
-keep step 1's numbering. The standard errors treat the tables as known.
+keep step 1's numbering. The standard errors add the uncertainty of
+the tables, which were computed from step 1's estimates (Bakk, Oberski
+and Vermunt, 2014); the variance with them held fixed is kept in
+\code{se$threestep_V2}.
 Its log-likelihood is that of the assigned types, so compare it only
 with other three-step fits; with \code{n_profiles = 1} it is the baseline
 for those comparisons. To relate an outcome or predictors to the
@@ -134,6 +137,10 @@ fit
 Bakk, Z., & Kuha, J. (2018). Two-step estimation of models between latent
 classes and external variables. \emph{Psychometrika}, 83(4), 871-892.
 \doi{10.1007/s11336-017-9592-7}
+
+Bakk, Z., Oberski, D. L., & Vermunt, J. K. (2014). Relating latent class
+assignments to external variables: Standard errors for correct inference.
+\emph{Political Analysis}, \emph{22}(4), 520–540. \doi{10.1093/pan/mpu003}
 
 Chung, H., Anthony, J. C., & Schafer, J. L. (2011). Latent class profile
 analysis: An application to stage sequential processes in early onset

@@ -78,7 +78,10 @@
 #'   (`classification_error`, one table per dimension, rows the true type);
 #'   step 3 fits the profiles to the assigned types with those tables held
 #'   fixed, so the misclassification does not blur the profiles. The types
-#'   keep step 1's numbering. The standard errors treat the tables as known.
+#'   keep step 1's numbering. The standard errors add the uncertainty of
+#'   the tables, which were computed from step 1's estimates (Bakk, Oberski
+#'   and Vermunt, 2014); the variance with them held fixed is kept in
+#'   `se$threestep_V2`.
 #'   Its log-likelihood is that of the assigned types, so compare it only
 #'   with other three-step fits; with `n_profiles = 1` it is the baseline
 #'   for those comparisons. To relate an outcome or predictors to the
@@ -102,6 +105,10 @@
 #' Bakk, Z., & Kuha, J. (2018). Two-step estimation of models between latent
 #' classes and external variables. *Psychometrika*, 83(4), 871-892.
 #' \doi{10.1007/s11336-017-9592-7}
+#'
+#' Bakk, Z., Oberski, D. L., & Vermunt, J. K. (2014). Relating latent class
+#' assignments to external variables: Standard errors for correct inference.
+#' \emph{Political Analysis}, \emph{22}(4), 520–540. \doi{10.1093/pan/mpu003}
 #'
 #' Chung, H., Anthony, J. C., & Schafer, J. L. (2011). Latent class profile
 #' analysis: An application to stage sequential processes in early onset
@@ -461,7 +468,22 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
             smoothing = smoothing, n_cores = n_cores, se = se, ...)
   fit <- run3(n_init = n_init, random_state = random_state, ...)
   fit <- .ho_order_labels(fit, run3, Ks, types = FALSE, ...)
-  if (!is.null(fit$se$method))
+  # The standard errors know step 1 was estimated: the tables were computed
+  # from its posteriors, so they carry its sampling error into step 3 (Bakk,
+  # Oberski and Vermunt, 2014; .lta_threestep_vcov(), R/lta_threestep.R, says
+  # how). The assignments stay where step 2 put them; only the tables move
+  # with step 1's parameters.
+  if (!is.null(fit$se$vcov)) {
+    s12 <- list(step1 = step1, assignment = "modal", correction = "ml",
+                smoothing = smoothing,
+                tables = function(gamma)
+                  .ho_threestep_tables(list(gamma = gamma,
+                                            missing_data = step1$missing_data),
+                                       B, Ks, list(...)[["weights"]],
+                                       assigned = tabs$W)$E)
+    fit <- .lta_threestep_attach_vcov(fit, s12)
+  }
+  if (!is.null(fit$se$method) && !isTRUE(fit$se$threestep))
     fit$se$method <- paste0(fit$se$method, "; the classification error ",
                             "of the assigned types is held fixed as known")
   fit$step1 <- step1
@@ -479,7 +501,7 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
 # the fixed emission. A padded true type (K > K_d) holds no case; its row is
 # spread evenly over the real assigned types so it is a proper distribution
 # and moves nothing.
-.ho_threestep_tables <- function(step1, B, Ks, w = NULL) {
+.ho_threestep_tables <- function(step1, B, Ks, w = NULL, assigned = NULL) {
   n <- nrow(B[[1L]]); D <- length(Ks); K <- max(Ks)
   keep <- seq_len(n)
   er <- step1$missing_data$empty_rows
@@ -497,7 +519,7 @@ fit_higher_order <- function(blocks, n_types = 2, n_profiles = 2,
     P <- P / pmax(rowSums(P), 1e-300)
     seen <- rowSums(!is.na(B[[d]])) > 0L
     seen[-keep] <- FALSE
-    m <- max.col(P, ties.method = "first")
+    m <- if (is.null(assigned)) max.col(P, ties.method = "first") else assigned[, d]
     m[!seen] <- NA_integer_
     W[, d] <- m
     Pw <- P * (w * seen)

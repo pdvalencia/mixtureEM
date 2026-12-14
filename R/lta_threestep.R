@@ -677,8 +677,14 @@
   # the plain chain; a genuine random intercept is not covered.
   degenerate_ri <- function(ri) is.null(ri) ||
     (!.lta_ri_loading_free(list(ri = ri)) && length(ri$mass) == 1L)
+  # A mixture over the chain is covered when the caller says how its tables
+  # are built from step 1's posteriors (`s12$tables`, the higher-order
+  # three-step's, R/higher_order.R): the objective below reads every class
+  # through .lta_ll_case(), and only the chain-rule cross derivative, whose
+  # cell gradient runs one chain, is single-class.
+  C3 <- fit$n_classes %||% 1L
   if (!isTRUE(fit$mm_fixed) || !is.null(fit$ri) || !degenerate_ri(step1$ri) ||
-      (fit$n_classes %||% 1L) > 1L)
+      (C3 > 1L && !is.function(s12$tables)))
     return(NULL)
 
   K  <- step1$n_statuses
@@ -725,10 +731,24 @@
   # through, and which step 1's own standard errors have usually just
   # computed): 2 n_red score passes where differencing the log-likelihood
   # takes 2 n_red (n_red + 1) passes.
-  cv <- if (identical(h12, "chain"))
+  # Step 1's own observed-information variance is this very inverse, of the
+  # same penalised curvature in the same reduction, so where step 1 carries
+  # it nothing is recomputed (12 s of a 20,000-case higher-order fit). The
+  # survey sandwich needs the prior's curvature on its own, and recomputes.
+  first1 <- match(seq_len(n_red), src)
+  own1 <- identical(h12, "chain") && !isTRUE(fit$has_survey_design) &&
+    identical(step1$se$method, "Observed information") &&
+    !isTRUE(step1$se$robust) && !isTRUE(step1$se$design_based) &&
+    is.matrix(step1$se$vcov) &&
+    identical(dim(step1$se$vcov), rep(length(src), 2L))
+  cv <- if (identical(h12, "chain") && !own1)
     tryCatch(.lta_shared_curvature(step1, X1, alpha, red),
              error = function(e) NULL)
-  if (!is.null(cv) && length(cv$Ht) == n_red^2 && all(is.finite(cv$Ht))) {
+  if (own1) {
+    Hp1 <- NULL
+    S11 <- step1$se$vcov[first1, first1, drop = FALSE]
+    S11 <- (S11 + t(S11)) / 2
+  } else if (!is.null(cv) && length(cv$Ht) == n_red^2 && all(is.finite(cv$Ht))) {
     Hp1 <- if (is.matrix(cv$Hp)) cv$Hp else matrix(0, n_red, n_red)
     S11 <- cv$V
   } else {
@@ -740,22 +760,70 @@
   }
 
   # What step 3 reads off step 1, at an arbitrary point of step 1's vector.
+  # A transition-free chain without covariates (the higher-order step 1)
+  # makes the occasions independent: each occasion's posterior is its own
+  # shares times its own emission, normalised, with no forward-backward
+  # pass, and a nudge to one occasion's parameters leaves every other
+  # occasion's posterior where it was, so those are reused from the fitted
+  # point. Exact, not an approximation.
+  indep <- isTRUE(step1$tau_independent) && !covariates && is.null(s1$ri) &&
+    (s1$n_classes %||% 1L) == 1L
+  occ_post <- function(st, t, lb) {
+    ls <- if (t == 1L) .lta_log_delta(st) else .lta_log_tau(st)[[t - 1L]][1L, ]
+    L  <- lb + rep(ls, each = nrow(lb))
+    L[is.na(L)] <- -Inf
+    m  <- .row_max(L)
+    m[!is.finite(m)] <- 0
+    P  <- exp(L - m)
+    P / rowSums(P)
+  }
+  base <- NULL
+  if (indep) {
+    st0 <- .lta_par_unpack(r0[src], s1, lay1)
+    lb0 <- .lta_emission_loglik(st0$mm, X1c)
+    base <- list(st = st0, lb = lb0,
+                 g = lapply(seq_len(Tn), function(t) occ_post(st0, t, lb0[[t]])))
+  }
+  shares <- function(st, t) if (t == 1L) st$delta_c[[1L]] else st$tau_c[[1L]][[t - 1L]][1L, ]
   posteriors <- function(r) {
     st <- .lta_par_unpack(r[src], s1, lay1)
+    if (!is.null(base)) {
+      g <- lapply(seq_len(Tn), function(t) {
+        same <- identical(st$mm$models[[t]]$parameters,
+                          base$st$mm$models[[t]]$parameters)
+        if (same && identical(shares(st, t), shares(base$st, t))) return(base$g[[t]])
+        lb <- if (same) base$lb[[t]] else
+          log_likelihood(st$mm$models[[t]],
+                         X1c[, .time_block_cols(t, st$mm$n_items), drop = FALSE])
+        occ_post(st, t, lb)
+      })
+      return(lapply(g, function(m) m[pat1$idx, , drop = FALSE]))
+    }
     g  <- if (!is.null(st$ri)) .lta_ri_e_step(st, X1c, w1c)$es[[1L]]$gamma else
       .lta_forward_backward(.lta_emission_loglik(st$mm, X1c),
                             .lta_log_delta(st), .lta_log_tau(st), w1c)$gamma
     lapply(g, function(m) m[pat1$idx, , drop = FALSE])
   }
-  emission <- function(gamma) lapply(seq_len(Tn), function(t) {
+  emission <- if (is.function(s12$tables)) s12$tables else
+    function(gamma) lapply(seq_len(Tn), function(t) {
     if (none) return(diag(K))
     t(.classification_error(gamma[[t]], assignment = s12$assignment,
                             weights = w1, zero_floor = s12$zero_floor,
                             assigned = if (modal) s12$modal[, t])$D)
   })
 
+  # Step 3's free vector. A transition-free chain (the higher-order model)
+  # stores one row per origin but estimates one per occasion within each
+  # class, and is read through the same reduction as step 1's.
+  st3b <- fit
   lay3 <- .lta_par_layout(fit)
   par3 <- .lta_par_pack(fit, lay3)
+  src3 <- seq_along(par3)
+  if (isTRUE(fit$tau_independent) && is.null(fit$tau_beta)) {
+    red3 <- .qn_lta_reduction(fit)
+    if (is.null(red3)) return(NULL)
+    st3b <- red3$state; lay3 <- red3$layout; src3 <- red3$src; par3 <- red3$r0
+  }
   W3   <- as.matrix(fit$data)
   w3   <- fit$weights_vec
   if (length(par3) != fit$n_params) return(NULL)
@@ -796,7 +864,7 @@
   # every point, since under proportional assignment they move with step 1.
   pat3 <- .pattern_index(W3, cbind(fit$Z_delta, fit$Z_tau))
   W3c  <- W3[pat3$rep_row, , drop = FALSE]
-  st3c <- fit
+  st3c <- st3b
   if (!is.null(fit$Z_delta))
     st3c$Z_delta <- fit$Z_delta[pat3$rep_row, , drop = FALSE]
   if (!is.null(fit$Z_tau))
@@ -811,7 +879,7 @@
     st3 <- st3c
     for (t in seq_len(Tn)) st3$mm$models[[t]]$parameters$pis <- s$emission[[t]]
     st3$weights_vec <- wc
-    sum(wc * .lta_ll_case(st3, W3c, v[idx2], lay3))
+    sum(wc * .lta_ll_case(st3, W3c, v[idx2][src3], lay3))
   }
 
   # The cross derivative. Under modal assignment step 3 reads step 1 through
@@ -828,14 +896,27 @@
   # approximation; `h12 = "fd"` differences the whole objective instead.
   H12c <- if (modal && identical(h12, "chain"))
     .lta_threestep_h12_chain(step1_side, r0, st3c, W3c,
-                             as.vector(rowsum(w3, pat3$idx)), par3, lay3)
+                             as.vector(rowsum(w3, pat3$idx)), par3, lay3,
+                             src3)
   # H22 is the curvature of step 3's own objective at its fit, which the
   # uncorrected variance of a step 3 with a distal outcome has already taken
   # on the same rows, weights and tables (.lta_standard_errors(), R/lta.R).
   H22s <- fit$se[["observed_hessian"]]
   if (!is.matrix(H22s) || !identical(dim(H22s), c(p3, p3)) ||
       !all(is.finite(H22s)) || !identical(h12, "chain")) H22s <- NULL
-  info <- if (!is.null(H12c) && !is.null(H22s)) list(H22 = H22s, H12 = H12c) else {
+  # Without a stored Hessian, a fit whose own variance is the observed
+  # information already holds V2: that inverse is of the same penalised
+  # curvature on the same rows, weights and tables (the higher-order step
+  # 3's, read through its reduction).
+  first3 <- match(seq_along(par3), src3)
+  V2own <- if (is.null(H22s) && identical(fit$se$method, "Observed information") &&
+               !isTRUE(fit$se$robust) && !isTRUE(fit$se$design_based) &&
+               !isTRUE(fit$has_survey_design) && is.matrix(fit$se$vcov) &&
+               identical(dim(fit$se$vcov), rep(length(src3), 2L)) &&
+               identical(h12, "chain"))
+    fit$se$vcov[first3, first3, drop = FALSE]
+  info <- if (!is.null(H12c) && (!is.null(H22s) || !is.null(V2own)))
+    list(H22 = H22s, H12 = H12c) else {
     i <- .lta_twostep_information(fit, W3, w3, lay3, c(par3, r0),
                                   if (is.null(H12c)) idx1 else integer(0),
                                   idx2, ll = ll)
@@ -845,9 +926,9 @@
   # The prior reads step 3's structural vector only, so it adds to H22 and
   # leaves the cross derivative alone. No forward-backward pass: it is cheap.
   Hp3 <- .step1_fd_hessian(function(v)
-    .lta_log_prior_dt(.lta_par_unpack(v, fit, lay3), alpha), par3,
+    .lta_log_prior_dt(.lta_par_unpack(v[src3], st3b, lay3), alpha), par3,
     .fd_hessian_step)
-  V2 <- .psd_pinv(-(info$H22 + Hp3))
+  V2 <- if (is.null(info$H22)) V2own else .psd_pinv(-(info$H22 + Hp3))
   V2 <- (V2 + t(V2)) / 2
   V  <- V2 + V2 %*% t(info$H12) %*% S11 %*% info$H12 %*% V2
   V  <- (V + t(V)) / 2
@@ -886,7 +967,7 @@
     st3 <- st3c
     for (t in seq_len(Tn)) st3$mm$models[[t]]$parameters$pis <- s3$emission[[t]]
     st3$weights_vec <- as.vector(rowsum(w3, pat3$idx))
-    G3 <- row_grad(function(v) .lta_ll_case(st3, W3c, v, lay3), par3)
+    G3 <- row_grad(function(v) .lta_ll_case(st3, W3c, v[src3], lay3), par3)
     Sc1 <- w1 * G1[pat1$idx, , drop = FALSE]
     Sc3 <- w3 * G3[pat3$idx, , drop = FALSE]
 
@@ -900,6 +981,12 @@
     method <- paste(method, "with the survey-linearized sandwich over both steps")
   }
 
+  # Back onto the stored layout, which repeats each shared vector once per
+  # origin row, as the fit's own variance does.
+  if (!identical(src3, seq_along(src3))) {
+    V <- V[src3, src3, drop = FALSE]; V2 <- V2[src3, src3, drop = FALSE]
+    if (!is.null(B33)) B33 <- B33[src3, src3, drop = FALSE]
+  }
   out <- list(V = V, V2 = V2, S11 = S11, method = method)
   # The pieces a test needs to check the propagation term from outside: the
   # cross derivative, step 1's reduced point and what step 3 reads off it.
@@ -918,13 +1005,15 @@
 # gradient. Cells are taken raw, every entry of every table, so no choice of
 # free coordinates enters. NULL where the cell gradient does not describe
 # step 3 (the caller then differences the whole objective).
-.lta_threestep_h12_chain <- function(step1_side, r0, st3c, W3c, wc, par3, lay3) {
+.lta_threestep_h12_chain <- function(step1_side, r0, st3c, W3c, wc, par3, lay3,
+                                     src3 = seq_along(par3)) {
   em0 <- step1_side(r0)$emission
   st3 <- st3c
   for (t in seq_along(em0)) st3$mm$models[[t]]$parameters$pis <- em0[[t]]
   st3$weights_vec <- wc
   cg <- .lta_threestep_cell_grad(st3, W3c, lay3)
   if (is.null(cg)) return(NULL)
+  if (!identical(src3, seq_along(par3))) { cg0 <- cg; cg <- function(v) cg0(v[src3]) }
   g0 <- cg(par3)
   if (length(g0) != length(unlist(em0)) || !all(is.finite(g0))) return(NULL)
 
@@ -950,27 +1039,51 @@
 # P_t[s, w] from true status s, so by the Fisher identity
 #   d ll / d P_t[s, w] = sum_i w_i P(S_t = s | data_i) 1{W_it = w} / P_t[s, w],
 # the posterior including the distal outcome where it rides in the emission.
+# With classes above the chain (the higher-order step 3) the posterior of a
+# status is each class's chain's, averaged over the case's class posterior.
 # A cell the multinoulli density clamps does not move it, and gets zero. NULL
-# for a step 3 that is not one categorical indicator per occasion.
+# for a step 3 that is not one categorical indicator per occasion, and for a
+# mixture that carries a distal outcome.
 .lta_threestep_cell_grad <- function(st3, W3c, lay3) {
   Tn   <- st3$n_times
   mods <- st3$mm$models
   if (!identical(as.integer(st3$mm$n_items), 1L) ||
-      !all(vapply(mods, function(m) inherits(m, "multinoulli"), logical(1))))
+      !all(vapply(mods, function(m)
+        inherits(m, c("multinoulli", "multinoulli_nan")), logical(1))))
     return(NULL)
-  O <- lapply(seq_len(Tn), function(t)
-    one_hot(W3c[, .time_block_cols(t, 1L), drop = FALSE], mods[[t]]$max_val,
-            mods[[t]]$cats))
+  C <- st3$n_classes %||% 1L
+  if (C > 1L && !is.null(st3$mm$distal)) return(NULL)
+  # A case with no assigned type at an occasion (a missing dimension) adds
+  # nothing to that occasion's cells: its row of indicators is zero.
+  O <- lapply(seq_len(Tn), function(t) {
+    o <- one_hot(W3c[, .time_block_cols(t, 1L), drop = FALSE],
+                 mods[[t]]$max_val, mods[[t]]$cats)
+    o[is.na(o)] <- 0
+    o
+  })
   w <- st3$weights_vec
   function(v) {
     st <- .lta_par_unpack(v, st3, lay3)
-    fb <- .lta_forward_backward(.lta_emission_loglik(st$mm, W3c),
-                                .lta_log_delta(st, FALSE),
-                                .lta_log_tau(st, FALSE), w)
+    logB <- .lta_emission_loglik(st$mm, W3c)
+    gam <- if (C == 1L) .lta_forward_backward(logB, .lta_log_delta(st, FALSE),
+                                              .lta_log_tau(st, FALSE), w)$gamma
+    else {
+      fbs <- lapply(seq_len(C), function(c) {
+        sub <- .lta_class_state(st, c)
+        .lta_forward_backward(logB, log(pmax(sub$delta, 1e-300)),
+                              lapply(sub$tau, function(m) log(pmax(m, 1e-300))), w)
+      })
+      L <- vapply(fbs, function(f) f$ll, numeric(nrow(W3c))) +
+        rep(log(pmax(st$class_weights, 1e-300)), each = nrow(W3c))
+      L <- matrix(L, nrow(W3c))
+      R <- exp(L - logsumexp(L, MARGIN = 1))
+      lapply(seq_len(Tn), function(t)
+        Reduce(`+`, lapply(seq_len(C), function(c) R[, c] * fbs[[c]]$gamma[[t]])))
+    }
     unlist(lapply(seq_len(Tn), function(t) {
       p  <- st$mm$models[[t]]$parameters$pis
       pc <- .clamp_prob(p)
-      g  <- crossprod(fb$gamma[[t]] * w, O[[t]]) / pc
+      g  <- crossprod(gam[[t]] * w, O[[t]]) / pc
       g[pc != p] <- 0
       g
     }))

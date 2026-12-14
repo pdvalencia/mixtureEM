@@ -351,7 +351,16 @@ test_that("the three-step fits the profiles to the assigned types", {
   expect_equal(three$n_params, 1 + 2 * (1 + 2 + 1))
   expect_false(is.unsorted(rev(three$profile_sizes)))
   expect_true(all(is.finite(profile_table(three)$se)))
-  expect_match(three$se$method, "held fixed as known")
+  # The standard errors carry step 1's uncertainty: the tables were computed
+  # from its posteriors, so the variance is the fixed-table one plus a
+  # positive semi-definite term, never below it.
+  expect_match(three$se$method, "Bakk, Oberski and Vermunt")
+  V2 <- three$se$threestep_V2
+  expect_identical(dim(V2), dim(three$se$vcov))
+  gap <- diag(three$se$vcov) - diag(V2)
+  expect_true(all(gap >= -1e-10))
+  expect_gt(max(gap), 0)
+  expect_gt(min(eigen(three$se$vcov - V2, symmetric = TRUE)$values), -1e-8)
   expect_output(print(three), "Three-step")
   # The items are step 1's.
   me <- suppressMessages(measurement_estimates(three))

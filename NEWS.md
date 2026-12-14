@@ -865,8 +865,14 @@
   are kept in `classification_error`; cases missing a whole dimension have
   no assigned type there and stay in the fit. Its log-likelihood is that
   of the assigned types, so `n_profiles = 1` with `n_steps = 3` is the
-  baseline for comparing three-step fits. Outcomes and predictors are
-  still related to the profiles through a one-step fit.
+  baseline for comparing three-step fits. Its standard errors know the
+  error tables were estimated: they add the step-1 term of Bakk, Oberski
+  and Vermunt (2014) to the variance with the tables held fixed, which is
+  kept in `se$threestep_V2`. The term is largest where a dimension's
+  types are hard to tell apart (on simulated data some profile logits'
+  standard errors were up to seven times the fixed-table ones), and close
+  to nothing where assignment is nearly certain. Outcomes and predictors
+  are still related to the profiles through a one-step fit.
 * Profiles of a one-step fit are numbered by size, the largest first, and
   each dimension's types by prevalence, the most common first (types held
   equal across blocks keep their fitted order). A two-step fit keeps the
