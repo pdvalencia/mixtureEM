@@ -119,6 +119,17 @@ coincide; for polytomous items they do not, so do not compare the number
 printed here against a raw chi-square table. The bootstrap is applied to
 whatever statistic is computed, so it is calibrated either way.
 
+The name "bivariate residual" is used for more than one statistic. The one
+computed here compares the pair's observed two-way table with the table the
+model implies (the Pearson form Oberski, van Kollenburg and Vermunt, 2013,
+evaluate). A score-type (Lagrange multiplier) statistic for freeing the
+pair's association is a different quantity: it adjusts for the model's
+other parameters and, for two ordinal items, tests a single
+linear-by-linear association. It usually gives a different value, sometimes
+a much larger one. Neither is wrong, but the two cannot be compared value
+for value, and a p-value or cut-off taken from one does not apply to the
+other.
+
 With missing data each pair is computed on the cases observing both items,
 and the expected counts are evaluated at those cases' own posterior class
 membership rather than at the class proportions for the whole sample. This
