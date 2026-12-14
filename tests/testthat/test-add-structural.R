@@ -709,6 +709,45 @@ test_that("the multiple-group two-step's step 2 ends at its penalised maximum", 
   expect_lt(max(abs(g)), 1e-3)
 })
 
+test_that("the multiple-group two-step on the pattern table equals it on the rows", {
+  d  <- .sim_step3_data(n = 400)
+  f3 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",
+                                     group = d$grp, n_init = 3, random_state = 5,
+                                     n_cores = 1))
+  u  <- factor(cut(d$bmi, c(-Inf, 24.5, 26.5, Inf), labels = FALSE))
+  orig <- .twostep_collapse
+  used <- FALSE
+  local_mocked_bindings(.twostep_collapse = function(...) {
+    r <- orig(...); if (!is.null(r)) used <<- TRUE; r })
+  fit <- function(on, se) {
+    old <- options(mixtureEM.twostep_collapse = on)
+    on.exit(options(old))
+    suppressWarnings(suppressMessages(add_outcome(f3, u, n_steps = 2, se = se)))
+  }
+  for (se in c("hessian", "corrected")) {
+    used <- FALSE
+    a <- fit(TRUE, se)
+    expect_true(used)
+    b <- fit(FALSE, se)
+    # The rows come back: one posterior per case.
+    expect_equal(nrow(a$log_resp), nrow(d$items))
+    expect_equal(a$metrics$ll, b$metrics$ll, tolerance = 1e-10)
+    expect_equal(a$log_resp, b$log_resp, tolerance = 1e-8)
+    for (j in names(b$sm$models))
+      expect_equal(a$sm$models[[j]]$parameters$beta %||%
+                     a$sm$models[[j]]$parameters$beta_pooled,
+                   b$sm$models[[j]]$parameters$beta %||%
+                     b$sm$models[[j]]$parameters$beta_pooled, tolerance = 1e-7)
+    expect_equal(a$sm$parameters$vcov_joint, b$sm$parameters$vcov_joint,
+                 tolerance = 1e-6)
+  }
+  # A continuous outcome leaves nearly every row unique: the rows are kept.
+  used <- FALSE
+  suppressWarnings(suppressMessages(add_outcome(f3, d$bmi, n_steps = 2,
+                                                se = "hessian")))
+  expect_false(used)
+})
+
 test_that("the multiple-group two-step's closed-form curvatures equal the differenced ones", {
   d  <- .sim_step3_data(n = 400)
   f3 <- suppressMessages(fit_mixture(d$items, n_classes = 2, measurement = "binary",

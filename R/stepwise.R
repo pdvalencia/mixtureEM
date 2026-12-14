@@ -63,6 +63,71 @@
   model_state
 }
 
+# The two-step's step 2 on the pattern table. With the measurement model held,
+# a case's joint log-likelihood is a function of its measurement pattern (its
+# group among it) and its structural row: the class regression's predictors and
+# the outcome. Cases that agree on both are interchangeable, so step 2's EM and
+# finish run on one row per distinct (pattern, structural row), weighted by its
+# count -- the economy step 1 has had since .collapse_patterns(). Every prior
+# the step-2 objective carries reads the weights or only which covariate
+# patterns occur (.qn_sm_prior(), .distal_cat_prior_setup()), so the objective
+# is the same weighted sum. On 30,000 cases in two groups with six binary items
+# and a three-category outcome that is a few hundred rows.
+#
+# Only the joint model of a multiple-group fit (a nested class regression and
+# outcome) collapses, on a measurement model .collapsible_mm() accepts other
+# than direct effects, with no survey design, nobody listwise deleted, and at
+# least half the rows duplicates; a continuous outcome or predictor leaves
+# nearly every row unique and fails that last gate by itself.
+# `options(mixtureEM.twostep_collapse = FALSE)` keeps the full rows.
+.twostep_collapse <- function(model_state, X, Y) {
+  if (!isTRUE(getOption("mixtureEM.twostep_collapse", TRUE))) return(NULL)
+  if (!inherits(model_state$sm, "nested") || !is.matrix(X) || !is.matrix(Y) ||
+      !is.null(model_state$struct_keep) || .is_dif(model_state$mm) ||
+      !.collapsible_mm(model_state) || !.collapse_width_ok(model_state, X))
+    return(NULL)
+  n <- nrow(X)
+  w <- model_state$sample_weights %||% rep(1, n)
+  if (length(w) != n) return(NULL)
+  pat <- .pattern_index(X, Y)
+  if (sum(pat$rep_row) > 0.5 * n) return(NULL)
+  Yc <- Y[pat$rep_row, , drop = FALSE]
+  # Attributes the structural model reads (term labels and the like) travel
+  # with the rows; none of them is per case.
+  a <- attributes(Y)
+  for (nm in setdiff(names(a), c("dim", "dimnames"))) attr(Yc, nm) <- a[[nm]]
+  # rowsum() returns its groups sorted by label, and .pattern_index()'s labels
+  # are 1..P in first-appearance order, the order of the representative rows.
+  list(X = X[pat$rep_row, , drop = FALSE], Y = Yc, rep_row = pat$rep_row,
+       w = as.vector(rowsum(w, pat$idx)), w_orig = model_state$sample_weights)
+}
+
+# The full rows back after step 2 ran on the pattern table: the case weights,
+# each case's posteriors and log-likelihood (.expand_patterns()), and the
+# outcome blocks' own M-step at those posteriors, so whatever an outcome model
+# derives from its rows (its information, a Wald covariance) is the full
+# sample's, as the finish leaves it on the row path (R/qn_finish.R). The
+# class regression is left where it is: its M-step would refit it at the
+# posteriors and move it off the maximum.
+.twostep_expand <- function(model_state, coll, X, Y) {
+  model_state <- .expand_patterns(model_state, coll, X, Y)
+  w  <- model_state$sample_weights
+  wt <- if (!is.null(w) && any(w != 1)) w
+  resp <- exp(model_state$log_resp)
+  cols <- .nested_sm_cols(model_state$sm)
+  for (j in seq_along(model_state$sm$models)) {
+    m <- model_state$sm$models[[j]]
+    if (inherits(m, c("covariate", "group_prevalence"))) next
+    Yj <- Y[, cols[[j]], drop = FALSE]
+    model_state$sm$models[[j]] <- if (is.null(wt)) m_step(m, Yj, resp) else
+      m_step(m, Yj, resp, weights = wt)
+  }
+  e <- e_step(model_state, X, Y)
+  model_state$log_resp    <- e$log_resp
+  model_state$lower_bound <- e$log_prob_norm
+  model_state
+}
+
 # Fit the structural model on top of a completed step-1 state. The measurement
 # model is frozen at this point; only $sm (and, for the two-step and the ML
 # correction, the joint posteriors) change. Callers are responsible for having
@@ -129,23 +194,39 @@
     # nested model) hands over to the finish after a few dozen iterations.
     em_iter <- if (isTRUE(refine) && inherits(model_state$sm, "nested"))
       min(max_iter, .group_twostep_em_iter) else max_iter
-    model_state <- fit_single_init(model_state, X, Y, max_iter = em_iter,
+    # Where every case is one of a few hundred patterns (group, answers,
+    # outcome, discrete predictors), step 2 runs on one row per pattern
+    # carrying its count (.twostep_collapse()), and the full rows come back
+    # before anything is reported.
+    coll <- .twostep_collapse(model_state, X, Y)
+    Xs <- X; Ys <- Y
+    if (!is.null(coll)) {
+      Xs <- coll$X; Ys <- coll$Y
+      model_state$sample_weights <- coll$w
+      model_state$log_resp <- model_state$log_resp[coll$rep_row, , drop = FALSE]
+    }
+    # The held measurement model's log-density is one matrix for all of it.
+    model_state$mm_ll_frozen <- log_likelihood(model_state$mm, Xs)
+    model_state <- fit_single_init(model_state, Xs, Ys, max_iter = em_iter,
                                    refine = FALSE, init_state = model_state)
     # EM gets the structural block into its basin and the Newton-type finish
     # (R/qn_finish.R) takes it to the maximum, over the structural coordinates
     # only: the frozen blocks stay exactly where step 1 left them.
     if (isTRUE(refine)) {
-      fin <- .qn_finish_mixture(model_state, X, Y)
+      fin <- .qn_finish_mixture(model_state, Xs, Ys)
       if (!is.null(fin)) model_state <- fin
       # A finish that does not run leaves EM to go on from where it handed over.
       else if (em_iter < max_iter && !isTRUE(model_state$converged))
-        model_state <- fit_single_init(model_state, X, Y,
+        model_state <- fit_single_init(model_state, Xs, Ys,
                                        max_iter = max_iter - em_iter,
                                        refine = FALSE, init_state = model_state)
     }
+    model_state$mm_ll_frozen <- NULL
+    if (!is.null(coll)) model_state <- .twostep_expand(model_state, coll, X, Y)
     model_state$frozen <- NULL
     model_state <- .attach_twostep_covariate_vcov(
-      model_state, X, Y, model_state$sample_weights, se = se, w1 = w_all)
+      model_state, X, Y, model_state$sample_weights, se = se, w1 = w_all,
+      table = coll)
     if (!is.null(s_keep)) {
       model_state$sample_weights <- w_all
       model_state$log_resp[!s_keep, ] <- log(pmax(resp[!s_keep, , drop = FALSE],

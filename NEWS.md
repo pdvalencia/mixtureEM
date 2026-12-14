@@ -59,6 +59,21 @@
   estimates are unchanged to 1e-5 or better and step 2's standard errors
   to 1e-5 relative.
 
+* With a categorical outcome (and any class predictors discrete) the same
+  step now runs on the distinct combinations of group, item answers,
+  outcome and predictors, each weighted by how many cases share it, and
+  then returns every case's posterior probabilities: on 30,000 cases with
+  six binary items that is a few hundred rows. A categorical outcome now
+  takes 0.5-0.7 s with `se = "hessian"` (from 5.4 s) and 0.95 s with the
+  default corrected errors (from 6.7 s). The likelihood is the same
+  weighted sum, so log-likelihoods move by 1e-12, estimates by 1e-11 and
+  standard errors by 1e-10 relative at most, within the variation these
+  fits already showed from run to run. `se = "robust"` computes its meat
+  on the cases as before. A continuous outcome or predictor leaves nearly
+  every case distinct and keeps the cases; its fits are unchanged to the
+  last digit, and slightly faster because the held item model's
+  likelihood is now computed once per fit rather than at every iteration.
+
 * The default (corrected) standard errors of any step after a step 1 whose
   classes were regressed on something (a multiple-group fit's classes on
   the group) take step 1's curvature from its analytic gradient, as other

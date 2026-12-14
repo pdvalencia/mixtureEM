@@ -38,8 +38,14 @@
 # `exp(log_resp)` to the last bit or so, and an n x K exponential and two
 # n x K copies an iteration are saved.
 e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
-  # 1. Measurement model likelihood
-  log_prob <- log_likelihood(model_state$mm, X)
+  # 1. Measurement model likelihood. A measurement model held fixed (the
+  # two-step, R/stepwise.R) gives the same matrix at every iteration, so the
+  # two-step computes it once and carries it as `mm_ll_frozen` while its own
+  # loop runs on exactly these rows; the row count guards against any other X.
+  ll0 <- model_state$mm_ll_frozen
+  log_prob <- if (!is.null(ll0) && "mm" %in% model_state$frozen &&
+                  nrow(ll0) == NROW(X)) ll0 else
+    log_likelihood(model_state$mm, X)
 
   # 2. Add Structural model likelihood (if active)
   if (!is.null(Y) && !is.null(model_state$sm)) {
@@ -181,44 +187,10 @@ e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
   # emission with groups for occasions: a case's other groups' blocks are
   # structurally missing, so its pattern carries its group, and its
   # likelihood is a function of that pattern alone.
-  categorical <- c("bernoulli", "bernoulli_nan", "multinoulli",
-                   "multinoulli_nan", "ordinal", "ordinal_nan")
-  lcga_discrete <- inherits(model_state$mm, "lcga")
-  rm_discrete <- class(model_state$mm)[1] %in% c("time_blocks", "group_blocks") &&
-    length(model_state$mm$models) > 0L &&
-    all(vapply(model_state$mm$models, function(m) class(m)[1] %in% categorical,
-               logical(1)))
-  # Located classes (R/located.R) with categorical items only: a likelihood
-  # that is a function of the pattern and an M-step on weighted class tables.
-  loc_discrete <- inherits(model_state$mm, "located") &&
-    !length(model_state$mm$cont_items)
-  if (!lcga_discrete && !rm_discrete && !loc_discrete && !class(model_state$mm)[1] %in%
-      c(categorical, "bernoulli_dif", "ordinal_dif", "binary_growth"))
-    return(NULL)
-  # A binary growth mixture with growth covariates holds them row by row and
-  # groups its cases itself, by answers and covariates (.bg_units()).
-  if (!is.null(model_state$mm$xmat)) return(NULL)
-  if (isTRUE(model_state$has_survey_design)) return(NULL)
+  if (!.collapsible_mm(model_state)) return(NULL)
 
   n  <- nrow(X)
-  # The width limit below used to be a hard constraint: the key was the columns
-  # packed into one number in radix max_val + 2, and it overflowed 2^53. The key
-  # is now .pattern_index()'s string form and cannot overflow, so this is no
-  # longer a limit on what CAN be collapsed -- it is a limit on what IS, kept
-  # deliberately so this function collapses exactly the fits it collapsed
-  # before. Lifting it would newly collapse wide categorical fits, and while the
-  # likelihood is the same weighted sum either way, widening which fits take the
-  # collapsed path is a change that should carry its own measurement rather than
-  # ride in on a refactor.
-  #
-  # model_state$mm$max_val is not yet populated at this point in the caller --
-  # init_params.multinoulli() is what infers it from the data, and that runs
-  # later, inside fit_em() -- so compute the same value it would, from X.
-  mv <- model_state$mm$max_val %||% {
-    ok <- !is.na(X)
-    if (any(ok)) max(X[ok]) else 1
-  }
-  if ((mv + 2)^ncol(X) >= 2^53) return(NULL)
+  if (!.collapse_width_ok(model_state, X)) return(NULL)
 
   # With covariates the key is (response pattern, covariate values) jointly, so
   # continuous covariates make nearly every row unique and the payoff gate
@@ -247,6 +219,52 @@ e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
        w = as.vector(rowsum(w, pat$idx)), w_orig = w,
        count = as.vector(rowsum(rep(1, n), pat$idx)),
        dif = dif_c, dif_orig = dif)
+}
+
+# Whether the measurement model's likelihood is a function of the response
+# pattern alone, with an M-step that takes case weights: the families listed
+# in .collapse_patterns() above, and only while no survey design is attached
+# (strata and clusters are per case).
+.collapsible_mm <- function(model_state) {
+  mm <- model_state$mm
+  categorical <- c("bernoulli", "bernoulli_nan", "multinoulli",
+                   "multinoulli_nan", "ordinal", "ordinal_nan")
+  lcga_discrete <- inherits(mm, "lcga")
+  rm_discrete <- class(mm)[1] %in% c("time_blocks", "group_blocks") &&
+    length(mm$models) > 0L &&
+    all(vapply(mm$models, function(m) class(m)[1] %in% categorical,
+               logical(1)))
+  # Located classes (R/located.R) with categorical items only: a likelihood
+  # that is a function of the pattern and an M-step on weighted class tables.
+  loc_discrete <- inherits(mm, "located") && !length(mm$cont_items)
+  if (!lcga_discrete && !rm_discrete && !loc_discrete && !class(mm)[1] %in%
+      c(categorical, "bernoulli_dif", "ordinal_dif", "binary_growth"))
+    return(FALSE)
+  # A binary growth mixture with growth covariates holds them row by row and
+  # groups its cases itself, by answers and covariates (.bg_units()).
+  if (!is.null(mm$xmat)) return(FALSE)
+  !isTRUE(model_state$has_survey_design)
+}
+
+# The width limit used to be a hard constraint: the key was the columns
+# packed into one number in radix max_val + 2, and it overflowed 2^53. The key
+# is now .pattern_index()'s integer form and cannot overflow, so this is no
+# longer a limit on what CAN be collapsed -- it is a limit on what IS, kept
+# deliberately so .collapse_patterns() collapses exactly the fits it collapsed
+# before. Lifting it would newly collapse wide categorical fits, and while the
+# likelihood is the same weighted sum either way, widening which fits take the
+# collapsed path is a change that should carry its own measurement rather than
+# ride in on a refactor.
+#
+# model_state$mm$max_val is not yet populated where step 1 asks --
+# init_params.multinoulli() is what infers it from the data, and that runs
+# later, inside fit_em() -- so compute the same value it would, from X.
+.collapse_width_ok <- function(model_state, X) {
+  mv <- model_state$mm$max_val %||% {
+    ok <- !is.na(X)
+    if (any(ok)) max(X[ok]) else 1
+  }
+  (mv + 2)^ncol(X) < 2^53
 }
 
 # Restore the full-sample weights and rebuild the per-case E-step fields

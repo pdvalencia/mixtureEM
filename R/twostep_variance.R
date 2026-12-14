@@ -576,8 +576,19 @@
 }
 
 .twostep_nested_vcov <- function(model_state, X, Y, w, se = "corrected",
-                                 w1 = w) {
+                                 w1 = w, table = NULL) {
   sm <- model_state$sm
+  # Step 2's information and its cross block with step 1 are sums over the
+  # cases of terms that depend on a case's pattern alone, so where step 2 ran
+  # on the pattern table (`table`, .twostep_collapse(), R/stepwise.R) they are
+  # read off it, each pattern weighted by its count. The sandwich's meat is a
+  # sum of squared scores under the weight rule (.meat_weights()), which a
+  # count does not reproduce, so `"robust"` keeps the rows; step 1's own
+  # variance always does.
+  Xi <- X; Yi <- Y; wi <- w
+  if (!is.null(table) && se %in% c("hessian", "corrected")) {
+    Xi <- table$X; Yi <- table$Y; wi <- table$w
+  }
   if (!all(vapply(sm$models, .nested_packable, logical(1)))) return(NULL)
   lens <- lengths(lapply(sm$models, .nested_block_pack))
   ends <- cumsum(lens)
@@ -589,11 +600,11 @@
         s$models[[j]], v[(ends[j] - lens[j] + 1L):ends[j]])
     s
   }
-  info <- .twostep_information(model_state, X, Y, w, pk, un,
+  info <- .twostep_information(model_state, Xi, Yi, wi, pk, un,
                                cross = !se %in% c("hessian", "robust"),
                                block = rep(seq_along(lens), lens),
                                closed = TRUE)
-  Hp <- .nested_prior_hessian(sm, Y, w, lens)
+  Hp <- .nested_prior_hessian(sm, Yi, wi, lens)
   A2 <- -(info$H22 + Hp)
   keep <- .twostep_nested_keep(sm, pk(sm), A2)
   V2 <- matrix(0, nrow(A2), ncol(A2))
@@ -656,11 +667,12 @@
 # .store_twostep_distal(). Any other structural model keeps the variance its
 # M-step attached.
 .attach_twostep_covariate_vcov <- function(model_state, X, Y, w, se = "corrected",
-                                           w1 = w) {
+                                           w1 = w, table = NULL) {
   if (identical(se, "none")) return(model_state)
   if (inherits(model_state$sm, "nested")) {
     res <- tryCatch(
-      .twostep_nested_vcov(model_state, X, Y, w, se = se, w1 = w1),
+      .twostep_nested_vcov(model_state, X, Y, w, se = se, w1 = w1,
+                           table = table),
       error = function(e) {
         warning(sprintf(
           "Two-step standard errors fell back to the M-step's: %s",

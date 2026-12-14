@@ -772,7 +772,11 @@
   # .qn_mixture_unpack() carries a frozen measurement model over unchanged,
   # so its log-density is one matrix for the whole finish (a fifth of each
   # evaluation on 30,000 cases).
-  if ("mm" %in% frozen) lay$mm_ll <- log_likelihood(model_state$mm, X)
+  if ("mm" %in% frozen) {
+    ll0 <- model_state$mm_ll_frozen
+    lay$mm_ll <- if (!is.null(ll0) && nrow(ll0) == NROW(X)) ll0 else
+      log_likelihood(model_state$mm, X)
+  }
 
   unpack <- function(par) .qn_mixture_unpack(model_state, lay, par)
   marg   <- tryCatch(.em_prior_marginals(model_state, X), error = function(e) NULL)
