@@ -370,9 +370,16 @@
                                      "until_kept")
   state$em_squarem <- NULL
   state$em_finish_after <- NULL
+  # The finish also stops once ten iterations together gain less than one EM
+  # iteration may when EM declares convergence (`stall`, .qn_finish()): at a
+  # maximum with a class nearly flat in one direction the gradient's
+  # max-norm falls a few percent an iteration while the objective has
+  # stopped moving, and the finish otherwise ran its 500 iterations for a
+  # gain of 1e-5 to 1e-4 in all.
   state$qn_curvature <- list(analytic = TRUE, em_finish_after = 50L,
                              start_maxit = 25L, after = 1L, hessians = 50L,
-                             refresh = TRUE, radius = 4, modified = TRUE)
+                             refresh = TRUE, radius = 4, modified = TRUE,
+                             stall = c(list(iter = 10L), .em_tol_unpolished))
   state
 }
 

@@ -374,6 +374,20 @@
   H <- NULL; H_free <- NULL
   n_hess <- 0L; next_hess <- newton_after
 
+  # `curvature$stall`, where an emission carries it, also stops the finish
+  # once its last `stall$iter` iterations together gained less than one EM
+  # iteration may gain when EM declares convergence (`stall$abs`, or
+  # `stall$rel` of the objective, the larger): the objective has stopped
+  # moving by EM's own standard, whatever the gradient's max-norm says. A
+  # second-order growth mixture asks for it. At a maximum with a class nearly
+  # flat in one direction, that norm is set by the coordinates along the flat
+  # direction and falls by a few percent an iteration, while each iteration
+  # still gains just more than the rounding and so never trips the rule
+  # below: the book K 4 finish ran 451 iterations and 1454 s to gain 8.8e-5
+  # in all, 7.1e-5 of it in its first 12 (RECORDS.md, "Second-order fits on
+  # floor data: where the book CV time went").
+  stall <- curvature$stall
+  fx_at <- numeric(0)
   it <- 0L
   g  <- NULL
   best_g <- Inf
@@ -397,6 +411,11 @@
     # not monotone along the way (a cell reaching the wall reshapes it).
     if (max(abs(g)) < best_g) { best_g <- max(abs(g)); stale <- 0L }
     else if ((stale <- stale + 1L) >= 10L) break
+    if (!is.null(stall)) {
+      fx_at[it] <- fx
+      if (it > stall$iter &&
+          fx - fx_at[it - stall$iter] < max(stall$abs, stall$rel * abs(fx))) break
+    }
 
     # The curvature is the data's outer product of scores plus the prior's
     # own, which the scores know nothing about. Most priors here are a few

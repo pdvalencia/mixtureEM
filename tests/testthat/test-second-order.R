@@ -117,6 +117,27 @@ test_that("a winner is still climbing only when unconverged with a steep finish 
   expect_true(.em_still_climbing(st(FALSE, NaN)))
 })
 
+test_that("only class-specific growth variances run a thin start on before the finish", {
+  X <- .sog_sim("fc", 300, 12)
+  fit <- function(psi) suppressWarnings(.sog_fit(X, "factor_of_curves", psi = psi))
+  eq <- fit("equal")
+  expect_null(.em_slide_check(list(mm = eq$mm), X))
+  cv <- fit("variances")
+  chk <- .em_slide_check(list(mm = cv$mm), as.matrix(cv$data))
+  expect_true(is.function(chk))
+  # No class of this fit is anywhere near the line.
+  expect_false(chk(list(mm = cv$mm, sample_weights = cv$sample_weights)))
+  # With the line raised above every class, every start still climbing at the
+  # hand-off is run on with plain EM before it is judged; on data with a
+  # proper maximum the run-on converges there, and the search ends where it
+  # ended without it.
+  local_mocked_bindings(.one_score_ratio = 2)
+  on <- fit("variances")
+  expect_gt(on$n_iter, 50)   # past em_finish_after: the run-on ran
+  expect_lt(abs(on$metrics$ll - cv$metrics$ll), 1e-3)
+  expect_true(isTRUE(on$converged))
+})
+
 test_that("growth_estimates() leaves only the fixed marker values without a standard error", {
   X <- .sog_sim("cf", 300, 13)
   fit <- .sog_fit(X, "curve_of_factors",

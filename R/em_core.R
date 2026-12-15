@@ -1719,8 +1719,42 @@ fit_single_init <- function(model_state, X, Y, max_iter = 1000,
   #
   # A start still climbing at its emission's `em_finish_after` is handed to the
   # Newton-type finish (R/qn_finish.R) there, and competes on where the finish
-  # takes it; a start that EM converged leaves as it always did.
-  if (!is.null(finish_after) && !converged) {
+  # takes it; a start that EM converged leaves as it always did. A start the
+  # spike check stopped is set aside whatever the finish would do with it, so
+  # it is not finished.
+  #
+  # A start with a class already thinner than `.one_score_ratio` of the data
+  # in some direction (.em_slide_check()) is run on with plain EM first, for
+  # up to `.em_settle_iter` iterations with the spike check on. Such a start
+  # is either sliding onto a pile of tied scores or settling on a maximum
+  # with a thin class, and at `em_finish_after` the two look alike. A slide
+  # carries on to the spike, which the check stops; a maximum converges
+  # there. The finish cannot tell them apart and is the costly way to try:
+  # its curvature along a vanishing direction is near singular, so on a
+  # slide it climbs to the spike in a minute instead of a second, and on a
+  # maximum it stops unconverged with a large gradient. Unconverged, a thin
+  # start was then set aside as a slide (.em_state_degenerate()) though it
+  # sat on a maximum the search wanted (RECORDS.md, "Book FC GMM-CV K 4: our
+  # -2151.747 is a true maximum"). A start still unconverged and
+  # still that thin after the run-on is a slide, which the search sets aside
+  # (.em_state_degenerate()), and is not finished either; one whose class
+  # widened again goes to the finish as before.
+  slide_at <- if (!is.null(finish_after) && !converged &&
+                    !isTRUE(model_state$spike_stopped))
+    .em_slide_check(model_state, X)
+  still_thin <- FALSE
+  if (!is.null(slide_at) && slide_at(model_state)) {
+    on <- fit_single_init(model_state, X, Y, max_iter = .em_settle_iter,
+                          abs_tol = abs_tol, rel_tol = rel_tol, refine = FALSE,
+                          init_state = model_state)
+    on$n_iter <- n_iter + on$n_iter
+    model_state <- on
+    converged <- isTRUE(on$converged)
+    n_iter <- on$n_iter
+    still_thin <- !converged && slide_at(model_state)
+  }
+  if (!is.null(finish_after) && !converged && !still_thin &&
+      !isTRUE(model_state$spike_stopped)) {
     fin <- .qn_finish_mixture(model_state, X, Y,
                               maxit = closed$start_maxit %||% 500L)
     if (!is.null(fin)) { fin$n_iter <- n_iter; model_state <- fin }
@@ -2284,6 +2318,23 @@ fit_em <- function(model_state, X, Y, ...) {
 # iterations: one weighted sum per class-specific variance, against an E-step
 # over all cases.
 .em_spike_every <- 10L
+
+# Whether a start has a class thinner than `.one_score_ratio` of the data in
+# some direction (.one_score_sog_sliding()), built once per restart for
+# fit_single_init()'s hand-off to the finish; NULL for every model the test
+# does not apply to (a second-order growth mixture whose growth variances
+# differ by class is the one it does), so their starts skip it. A start that
+# passes is run on with plain EM for up to `.em_settle_iter` iterations
+# before it is judged.
+.em_settle_iter <- 200L
+.em_slide_check <- function(state, X) {
+  sp <- state$mm$sog
+  if (is.null(sp) || !length(sp$r2) || identical(sp$psi, "equal")) return(NULL)
+  function(st) isTRUE(tryCatch(
+    !is.null(.one_score_sog_sliding(st$mm, X, st$sample_weights)),
+    error = function(e) FALSE))
+}
+
 .em_spike_check <- function(state, X) {
   if (!length(.dispersion_groups(state$mm)) &&
       !.one_score_has_directions(state$mm)) return(NULL)

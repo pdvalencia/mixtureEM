@@ -1,5 +1,30 @@
 # mixtureEM (development version)
 
+## Second-order growth mixtures on data with a floor
+
+* `fit_gmm(second_order = , psi = "variances")` on data where many cases sit
+  at a scale's lowest value searched far longer than it needed to, and could
+  set aside a start that had reached a proper maximum. A class can close
+  onto the cases tied at the floor, which has no maximum, while the wanted
+  solution may itself have a class nearly that thin. At the point where a
+  start hands over from EM to the Newton-type finish the two look alike; the
+  finish could not tell them apart either, spent about a minute on each, and
+  a thin start it left unconverged was set aside as collapsing even when it
+  sat on a maximum. Such a start now runs on with plain EM for up to 200
+  iterations first: a maximum converges there (in 2 to 53 iterations on the
+  data that motivated this), and a collapsing class reaches the tied cases
+  and is set aside (within 70). The finish of the leading solution also
+  stops once ten of its iterations together gain less than a single EM
+  iteration may gain when EM declares convergence; at a maximum with a thin
+  class it used to run 450-500 iterations to gain 1e-5 to 1e-4 in all. On
+  the chapter 9 data of Wickrama et al. (2022) the three- and four-class
+  factor-of-curves fits with class-specific growth variances now take about
+  one to two minutes instead of 26 to 27, reach the same maxima, and the
+  three-class fit no longer warns that EM did not converge at its maximum.
+  Reported log-likelihoods move by less than 2e-5. Other models are
+  unchanged, except that a start the degeneracy check has already stopped is
+  no longer handed to the finish, which only ever set it aside afterwards.
+
 ## Bug fixes
 
 * `growth_estimates(se = "robust")` on a growth mixture fitted under the
