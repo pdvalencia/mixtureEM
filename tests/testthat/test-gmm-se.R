@@ -80,6 +80,26 @@ test_that("the three estimators agree on a correctly specified model", {
   expect_equal(r$estimate[seq_len(nrow(m))], m$estimate)
 })
 
+test_that("robust SEs under the variance prior do not depend on the residual variances' packing", {
+  # A residual variance near zero is carried as itself rather than as a log
+  # standard deviation (`theta_nat`). The same fit read both ways is the same
+  # point of the same model, so every estimator must give the same answer;
+  # the robust meat's prior term is taken on the precision scale for both.
+  y   <- .gmm_se_data(n = 300)
+  fit <- suppressWarnings(fit_gmm(y, times = 4, n_classes = 2, n_init = 3,
+                                  random_state = 1, family = "gaussian"))
+  expect_true(isTRUE(fit$mm$theta_prior))
+  expect_false(isTRUE(fit$mm$theta_nat))
+  nat <- fit
+  nat$mm$theta_nat <- TRUE
+  for (se in c("hessian", "robust")) {
+    a <- growth_estimates(fit, se = se)
+    b <- growth_estimates(nat, se = se)
+    expect_equal(b$estimate, a$estimate)
+    expect_lt(max(abs(b$se / a$se - 1), na.rm = TRUE), 1e-6)
+  }
+})
+
 test_that("growth regressions and a free Psi get standard errors", {
   set.seed(3)
   n <- 500

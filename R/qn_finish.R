@@ -244,6 +244,11 @@
 #            with every other parameter moving with it, which EM does at a
 #            crawl and a held coordinate stops altogether. Anywhere else (the
 #            standard errors) it is walled as a logit is;
+#   variance a residual variance carried as itself once it may cross zero
+#            (`theta_nat`, .sn_to_natural()). Moved and never walled exactly
+#            as `free`; the tag exists for the robust standard errors, whose
+#            meat takes the variance prior's curvature on the precision scale
+#            (.reported_vcov_core(), R/gmm_se.R);
 #   free     anything else -- a mean, a growth coefficient, a regression slope.
 #
 # A packing that says nothing is all `logit`, which is what every coordinate of

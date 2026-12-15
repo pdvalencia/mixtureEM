@@ -262,7 +262,7 @@
   off <- c(0L, cumsum(sz))[seq_along(sz)]
   names(off) <- names(sz)
   list(size = sz, off = off, ps2 = ps2, n = sum(sz),
-       kind = rep(c("free", if (isTRUE(sp$theta_nat)) "free" else "scale", "free"),
+       kind = rep(c("free", if (isTRUE(sp$theta_nat)) "variance" else "scale", "free"),
                   c(sum(sz) - sz[["theta"]] - P, sz[["theta"]], P)))
 }
 

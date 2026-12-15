@@ -2,6 +2,16 @@
 
 ## Bug fixes
 
+* `growth_estimates(se = "robust")` on a growth mixture fitted under the
+  default priors gave robust standard errors that depended on how the fit
+  had stored its residual variances. Once one of them came close to zero,
+  so that it was allowed to cross it, the variance prior's curvature
+  entered the sandwich on the variance scale instead of the precision
+  scale used everywhere else, and the robust standard errors moved by up
+  to a few percent. Only the `"robust"` and `"opg"` standard errors of such
+  fits change; estimates, `"hessian"` standard errors and fits without
+  priors are unchanged.
+
 * `measurement_summary()` on a multiple-group fit titled each group's table
   `G1`, `G2`, ... rather than by the group's own levels; the titles now
   read, for example, "Categorical Probabilities: group 1978". The returned

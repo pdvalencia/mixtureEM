@@ -23,7 +23,9 @@
 #     imposes.
 #   * Probabilities are log-ratios against the last category, variances are
 #     log standard deviations (a covariance matrix, the log-diagonal Cholesky
-#     factor), rates are logs, and everything else is as stored.
+#     factor; a growth model's residual variances once they may cross zero,
+#     the variances themselves), rates are logs, and everything else is as
+#     stored.
 
 .qn_part <- function(par, kind)
   list(par = as.numeric(par), kind = rep_len(kind, length(par)))
@@ -254,7 +256,7 @@
   # Log standard deviations, or the variances themselves once they may cross
   # zero (.sn_to_natural(), R/structured_normal.R).
   tv <- p$theta[th$rows, th$cols, drop = FALSE]
-  parts <- c(parts, list(if (isTRUE(ms$theta_nat)) .qn_part(tv, "free") else
+  parts <- c(parts, list(if (isTRUE(ms$theta_nat)) .qn_part(tv, "variance") else
     .qn_part(0.5 * log(pmax(tv, 1e-300)), "scale")))
   # Free residual covariances last, on their own scale.
   if (!is.null(ms$theta_pairs))

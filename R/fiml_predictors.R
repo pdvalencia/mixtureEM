@@ -1338,6 +1338,7 @@
         Hm <- .step1_fd_hessian(pri_at, a, step = 1e-4)
         Im <- -(Hm + t(Hm)) / 2
         for (j in which(kind == "scale")) Im[j, j] <- Im[j, j] - 2 * r$gp[j]
+        for (j in which(kind == "variance")) Im[j, j] <- Im[j, j] - 2 * r$gp[j] / a[j]
         Ip[seq_len(na), seq_len(na)] <- Im
       }
       if (prior_o_on) {

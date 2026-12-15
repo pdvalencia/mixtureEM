@@ -416,7 +416,11 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # precision 1/v, where the variance prior's curvature does not depend on
   # the data -- and carried back linearly. On the log-sd packing that is the
   # observed curvature less twice the prior's gradient on each `scale`
-  # coordinate. Logits and log rates are natural already.
+  # coordinate; on a variance carried as itself (`variance`, a residual
+  # variance free of sign), less twice the gradient over the variance. Both
+  # give c / (2 v^2) for a prior -c/2 (log v + s2/v), so the robust variances
+  # do not depend on which packing the fit ended in. Logits and log rates are
+  # natural already.
   if (prior && is.finite(pr$prior(par))) {
     hp  <- 1e-4 * pmax(1, abs(par))
     # The prior's curvature from its analytic gradient where every block has
@@ -439,13 +443,14 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     } else -.step1_fd_hessian(pr$prior, par, step = 1e-4)
     Ipo <- (Ipo + t(Ipo)) / 2
     Ipn <- Ipo
-    for (j in which(pr$kind == "scale")) {
-      Ipn[j, j] <- Ipn[j, j] - 2 * if (!is.null(ph)) ph$fd[j] else {
-        a <- par; a[j] <- a[j] + hp[j]
-        b <- par; b[j] <- b[j] - hp[j]
-        (pr$prior(a) - pr$prior(b)) / (2 * hp[j])
-      }
+    pg <- function(j) if (!is.null(ph)) ph$fd[j] else {
+      a <- par; a[j] <- a[j] + hp[j]
+      b <- par; b[j] <- b[j] - hp[j]
+      (pr$prior(a) - pr$prior(b)) / (2 * hp[j])
     }
+    for (j in which(pr$kind == "scale")) Ipn[j, j] <- Ipn[j, j] - 2 * pg(j)
+    for (j in which(pr$kind == "variance"))
+      Ipn[j, j] <- Ipn[j, j] - 2 * pg(j) / par[j]
     info <- info + Ipo
     meat <- meat + Ipn
     opg  <- opg + Ipn
