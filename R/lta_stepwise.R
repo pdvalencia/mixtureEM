@@ -543,6 +543,27 @@ print.lta_outcome <- function(x, ...) {
   (V + t(V)) / 2
 }
 
+# The curvature of the LTA's prior that its sandwich takes out of the meat
+# (Hn, R/lta.R), on the packing the stand-in fit moves: the shared vector sums
+# the rows and columns of the coordinates it ties together, as its case scores
+# do (.lta_frozen_case_scores()). Zero with every prior off. NULL when the fit
+# carries no such matrix (one fitted before it was kept, or a model whose
+# variance is the outer product alone).
+.lta_frozen_prior_hessian <- function(model_state, par) {
+  mm <- model_state$mm
+  if (!inherits(mm, "lta_frozen")) return(NULL)
+  se <- mm$se %||% mm$lta$se
+  H  <- se$prior_hessian
+  if (is.null(H) || isTRUE(se$twostep)) return(NULL)
+  if (!is.null(mm$red) && nrow(H) == length(mm$red$src)) {
+    H <- rowsum(H, mm$red$src)
+    H <- t(rowsum(t(H), mm$red$src))
+  }
+  if (!identical(dim(H), rep(length(par), 2L)) || !all(is.finite(H))) return(NULL)
+  H <- unname(H)
+  (H + t(H)) / 2
+}
+
 # Per class of a random-intercept LTA, the case log-likelihood with the factor
 # integrated out and the posterior of the last occasion's status, mixed
 # over the quadrature nodes by each case's node posterior: the two pieces of

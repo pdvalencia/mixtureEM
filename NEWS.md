@@ -20,7 +20,7 @@
   or an outcome, and `add_outcome()` with `correction = "ML"` or `"BCH"`,
   whenever a design or sampling weights other than one are present. Fits
   without them, frequency-weighted fits, `se = "robust"` and `se =
-  "hessian"`, and a latent transition model as step 1 are unchanged.
+  "hessian"` are unchanged.
 
 * `fit_lta(n_steps = 3)` under a survey design now measures its two steps
   the same way. Its corrected standard errors were one sandwich over the
@@ -36,6 +36,19 @@
   model-based and ran about 10% narrow; they are now the same sandwich with
   every case its own unit. Unweighted and frequency-weighted fits are
   unchanged.
+
+* `add_outcome()` on a latent transition model fitted under a survey design
+  or with sampling weights now measures the transition model the same way.
+  Step 1's share of the corrected standard errors was the model's inverse
+  information; it is now the transition model's own design sandwich, the
+  matrix `fit_lta()` itself reports under the design, so the duplication
+  property above holds here too. On simulated clustered data the corrected
+  standard errors of the outcome's class means rose by 1-3%, and by about
+  11% where the statuses were weakly separated. The estimates, `se =
+  "robust"`, `se = "hessian"`, and fits without a design or weights are
+  unchanged. A transition model fitted before this version carries no copy
+  of its prior's curvature and keeps the old step-1 term until it is
+  refitted.
 
 * A continuous outcome related to the classes with `correction = "ML"`
   under a survey design ignored the clusters in its standard errors: the

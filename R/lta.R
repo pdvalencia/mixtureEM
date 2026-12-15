@@ -3559,6 +3559,7 @@ fit_lta <- function(indicators,
   if (!is.null(ts) && ncol(S) != length(ts$idx1) + length(ts$idx2)) ts <- NULL
   robust_used <- FALSE
   V_model <- NULL
+  Hn_fit <- NULL
   H <- if (is.null(ts) && .lta_par_packable(state))
     tryCatch(.lta_penalised_hessian(state, X, alpha, n_cores),
              error = function(e) NULL)
@@ -3576,11 +3577,14 @@ fit_lta <- function(indicators,
     V  <- (V + t(V)) / 2
     if (!all(is.finite(V))) H <- NULL
     # The model-based matrix a sandwich is built around, kept for the
-    # step-1 term of an outcome added later (.lta_frozen_vcov()), which takes
-    # step 1's variance model-based under a design as a cross-sectional fit
-    # does.
+    # step-1 term of an outcome added later (.lta_frozen_vcov()): the bread
+    # of step 1's own sandwich, rebuilt there with the step's own meat.
     if (!is.null(H) && !isTRUE(opg) && (isTRUE(robust) || design_based))
       V_model <- Ai
+    # And the prior's natural-scale curvature that meat is taken against, so
+    # that step 1's own sandwich can be rebuilt from this fit's case scores
+    # under a design or sampling weights (.lta_frozen_prior_hessian()).
+    if (!is.null(H)) Hn_fit <- H$Hn
   } else H <- NULL
   if (!is.null(H) && isTRUE(opg)) {
     v_method <- "Outer product of the case scores"
@@ -3646,7 +3650,8 @@ fit_lta <- function(indicators,
   list(vcov = V, blocks = blocks, prob_se = prob_se, loading_se = loading_se,
        conditional = conditional, design_based = design_based,
        robust = robust_used, twostep = twostep_used, twostep_V2 = twostep_V2,
-       method = v_method, vcov_model = V_model)
+       method = v_method, vcov_model = V_model,
+       prior_hessian = if (!is.null(H)) Hn_fit)
 }
 
 # The curvature of the objective a fit maximises, on the packed vector:

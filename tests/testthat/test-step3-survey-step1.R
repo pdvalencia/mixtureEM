@@ -72,3 +72,34 @@ test_that("a continuous outcome's ML step 3 sums its scores within PSUs", {
   expect_equal(o1$sm$parameters$Sigma_mu,
                n / (n - 1) * o0$sm$parameters$Sigma_mu, tolerance = 1e-4)
 })
+
+test_that("an LTA as step 1 of add_outcome() is measured by its own design sandwich", {
+  # The duplication check above, with a latent transition model as step 1
+  # and the outcome on the last status.
+  set.seed(20261216)
+  n <- 300; Tn <- 2
+  s1 <- 1L + rbinom(n, 1, 0.45)
+  s2 <- ifelse(runif(n) < 0.8, s1, 3L - s1)
+  P  <- function(s) ifelse(rep(s, 4) == 1L, 0.8, 0.2)
+  X  <- cbind(matrix(rbinom(n * 4, 1, P(s1)), n, 4),
+              matrix(rbinom(n * 4, 1, P(s2)), n, 4))
+  y  <- c(0, 1.2)[s2] + rnorm(n)
+  fit_on <- function(X, cl) suppressWarnings(suppressMessages(fit_lta(
+    X, n_statuses = 2, times = Tn, measurement = "binary", cluster = cl,
+    smoothing = 0, bayes_constants = .s3s_zero, n_init = 5, random_state = 1)))
+  one <- fit_on(X, seq_len(n))
+  two <- fit_on(rbind(X, X), rep(seq_len(n), 2))
+  out <- function(f, y) suppressWarnings(suppressMessages(add_outcome(
+    f, y, correction = "ML", assignment = "modal", distal_on = "last")))
+  a <- out(one, y); b <- out(two, c(y, y))
+  expect_match(a$sm$parameters$V_method, "survey-linearized step 1")
+  expect_equal(b$sm$parameters$means, a$sm$parameters$means, tolerance = 1e-6)
+  expect_equal(b$sm$parameters$ses, a$sm$parameters$ses, tolerance = 5e-3)
+  # A fit that does not carry its prior's curvature keeps the model-based
+  # step-1 term, which the duplication halves.
+  old <- one; old$se$prior_hessian <- NULL
+  oldd <- two; oldd$se$prior_hessian <- NULL
+  c1 <- out(old, y); c2 <- out(oldd, c(y, y))
+  expect_match(c1$sm$parameters$V_method, "hessian step 1")
+  expect_gt(max(abs(c2$sm$parameters$ses / a$sm$parameters$ses - 1)), 5e-3)
+})

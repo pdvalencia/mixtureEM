@@ -1013,13 +1013,16 @@ NULL
   wtype <- model_state$weight_type %||% "sampling"
   if (!isTRUE(survey) && !(identical(wtype, "sampling") && any(w != 1)))
     return(NULL)
-  # A latent transition model as step 1 keeps its model-based covariance
-  # here: its own design sandwich is the one to use, and it is not yet
-  # carried through (.lta_frozen_vcov(), R/lta_stepwise.R).
-  if (inherits(model_state$mm, "lta_frozen")) return(NULL)
+  # A latent transition model as step 1 (the stand-in of R/lta_stepwise.R)
+  # takes its prior's curvature from the fit, on the stand-in's packing; a
+  # fit that does not carry it keeps its model-based covariance.
+  Hp1 <- if (inherits(model_state$mm, "lta_frozen"))
+    .lta_frozen_prior_hessian(model_state, th1)
+  else .step1_prior_hessian(model_state, X, th1)
+  if (is.null(Hp1)) return(NULL)
   S  <- S1 * (.meat_weights(w, wtype) / pmax(w, 1e-300))
   B1 <- .score_meat(S, strata, cluster, isTRUE(survey), n = .meat_n(w, wtype))
-  V  <- D1 %*% (B1 - .step1_prior_hessian(model_state, X, th1)) %*% D1
+  V  <- D1 %*% (B1 - Hp1) %*% D1
   (V + t(V)) / 2
 }
 
