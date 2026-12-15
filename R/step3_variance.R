@@ -30,7 +30,9 @@
 #
 # with H3 the marginal (not Q-function) Hessian of L3, D3 = (-H3)^{-1} M (-H3)^{-1}
 # the sandwich whose meat M aggregates the case-level scores (PSU-level under a
-# survey design), and D1 the sampling variance of the step-one estimates. This is
+# survey design), and D1 the sampling variance of the step-one estimates (its
+# own design sandwich under a design or sampling weights,
+# .step1_design_vcov()). This is
 # the *first-order* corrected estimator of Bakk, Oberski & Vermunt (2014, eq. 17)
 # — the one their simulation recommends, being both better behaved than the
 # uncorrected variance and much cheaper than the second-order form of their
@@ -70,7 +72,14 @@
 #'     step 1. A growth step 1 is put on the scale its estimation works on
 #'     (growth-factor means, covariance elements, log residual standard
 #'     deviations); the corrected variance does not depend on that choice,
-#'     because \eqn{J} and \eqn{D_1} change by the same Jacobian.}
+#'     because \eqn{J} and \eqn{D_1} change by the same Jacobian.
+#'     Under a survey design or sampling weights, step 1's estimates come
+#'     from a pseudo-likelihood just as step 3's do, so \eqn{D_1} is measured
+#'     the same way: step 1's own design sandwich
+#'     \eqn{D_1 (B_1 - H_{p1}) D_1}, with \eqn{B_1} the PSU-level outer
+#'     product of the step-1 scores and \eqn{H_{p1}} its prior's curvature.
+#'     The inverse information alone would treat every case as an
+#'     independent draw and miss the clustering.}
 #'   \item{\code{"robust"}}{The step-3 sandwich only,
 #'     \eqn{D_3 = (-H_3)^{-1} (M - H_p) (-H_3)^{-1}}, with \eqn{H_3} the
 #'     Hessian of the penalised step-3 log-likelihood, \eqn{H_p} the prior's
@@ -988,6 +997,49 @@ NULL
   list(V = V1, method = "hessian", fallback = FALSE)
 }
 
+# Step 1's share of a corrected variance under a survey design or sampling
+# weights. Step 3's own variance is then a sandwich over the primary sampling
+# units, and step 1's estimates are a pseudo-likelihood's too, so their
+# variance is measured the same way: the model's own design sandwich
+# D1 (B1 - Hp1) D1, with D1 the inverse penalised information from
+# .step1_variance(), B1 the design meat of the step-1 case scores `S1`
+# (which carry `w`), and Hp1 the curvature of step 1's prior, the part of the
+# penalised information no case contributes. The inverse information alone
+# treats every case as an independent draw and so ignores the clustering
+# (DECISIONS "0.8-A10"). NULL when there is neither a design nor sampling
+# weights other than one: the inverse information stands.
+.step1_design_vcov <- function(model_state, X, th1, S1, w, D1, strata, cluster,
+                               survey) {
+  wtype <- model_state$weight_type %||% "sampling"
+  if (!isTRUE(survey) && !(identical(wtype, "sampling") && any(w != 1)))
+    return(NULL)
+  # A latent transition model as step 1 keeps its model-based covariance
+  # here: its own design sandwich is the one to use, and it is not yet
+  # carried through (.lta_frozen_vcov(), R/lta_stepwise.R).
+  if (inherits(model_state$mm, "lta_frozen")) return(NULL)
+  S  <- S1 * (.meat_weights(w, wtype) / pmax(w, 1e-300))
+  B1 <- .score_meat(S, strata, cluster, isTRUE(survey), n = .meat_n(w, wtype))
+  V  <- D1 %*% (B1 - .step1_prior_hessian(model_state, X, th1)) %*% D1
+  (V + t(V)) / 2
+}
+
+# The curvature of a step-1 model's log-prior at theta1, zero where the model
+# carries no prior (or one that cannot be priced). The prior reads no cases,
+# so it is the part of the penalised information a sandwich's meat lacks.
+# A step-1 class regression's latent prior is part of it, as in
+# .step1_variance().
+.step1_prior_hessian <- function(m, X, th1) {
+  m0 <- tryCatch(.em_prior_marginals(m, X), error = function(e) NULL)
+  sm_lp <- if (!is.null(m$step1_sm)) .qn_sm_prior(m$step1_sm, m$step1_Y)
+  lp <- function(v) tryCatch({
+    ms <- .step1_unpack(m, v)
+    .em_log_prior(ms, X, marginals = m0) +
+      (if (is.null(sm_lp)) 0 else sm_lp(ms$step1_sm))
+  }, error = function(e) NA_real_)
+  if (!is.finite(lp(th1))) return(matrix(0, length(th1), length(th1)))
+  .step1_fd_hessian(lp, th1)
+}
+
 # The step-one objective's curvature by central differences of its analytic
 # gradient: 2p gradient passes where .step1_fd_hessian() takes 2p(p + 1)
 # evaluations of the whole likelihood (on a 56-parameter nominal model, 3.2 of
@@ -1416,13 +1468,18 @@ NULL
                           "Hessian)."), p1, .step1_hessian_max))
   d1 <- .step1_variance(model_state, X, th1, S1, w1, d1_method)
   D1 <- d1$V
+  # Under a design or sampling weights step 1 is measured as step 3 is.
+  D1s <- .step1_design_vcov(model_state, X, th1, S1, w1, D1,
+                            model_state$sm$strata, model_state$sm$cluster,
+                            survey)
+  if (!is.null(D1s)) D1 <- D1s
 
   J  <- H3_inv %*% Cmat
   V  <- D3 + J %*% D1 %*% t(J)
 
   list(V = pad(V),
        method = sprintf("Bakk-Oberski-Vermunt corrected (%s step 3, %s step 1)%s",
-                        label_D3, d1$method,
+                        label_D3, if (is.null(D1s)) d1$method else label_D3,
                         if (isTRUE(d1$fallback))
                           "; step-1 Hessian was not positive definite" else ""))
 }

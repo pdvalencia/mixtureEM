@@ -1,5 +1,36 @@
 # mixtureEM (development version)
 
+## Corrected step-3 standard errors under a survey design
+
+* A three-step analysis under a survey design (`strata`, `cluster`) or with
+  sampling weights now measures step 1's uncertainty the same way it
+  measures step 3's. The corrected standard errors (`se = "corrected"`, the
+  default) add to step 3's sandwich a term carrying step 1's sampling
+  variance into the step-3 estimates. Step 3's part already summed the
+  scores within each primary sampling unit; step 1's part was its inverse
+  information, which treats every case as an independent draw and so
+  ignores the clustering and the weights. It is now step 1's own design
+  sandwich, as `link_models()` has used since it learned survey designs.
+  A copy of a case inside its own sampling unit adds no information, and
+  the corrected standard errors now stay where they were when every case
+  is duplicated that way; under the old rule step 1's share halved. Where
+  the classes cluster, corrected standard errors of a class regression
+  move by up to 0.14 on the logit scale.
+  Affected: `add_covariates()`, `fit_mixture(n_steps = 3)` with predictors
+  or an outcome, and `add_outcome()` with `correction = "ML"` or `"BCH"`,
+  whenever a design or sampling weights other than one are present. Fits
+  without them, frequency-weighted fits, `se = "robust"` and `se =
+  "hessian"`, and a latent transition model as step 1 are unchanged.
+
+* A continuous outcome related to the classes with `correction = "ML"`
+  under a survey design ignored the clusters in its standard errors: the
+  sandwich summed each case's score as if every case were its own sampling
+  unit. With classes that cluster, the robust standard errors of the class
+  means ran about a third too narrow (0.046 against 0.069 on one simulated
+  design). The sandwich now sums the scores within each primary sampling
+  unit and stratum, as every other step-3 sandwich does, and the method is
+  labelled "Survey-linearized". Fits without a design are unchanged.
+
 ## Second-order growth mixtures on data with a floor
 
 * `fit_gmm(second_order = , psi = "variances")` on data where many cases sit

@@ -599,9 +599,22 @@
                           "Hessian)."), p1, .step1_hessian_max))
   S1 <- .step1_case_scores(model_state, X, th1, w)
   d1 <- .step1_variance(model_state, X, th1, S1, w, d1_method)
+  # Under a design or sampling weights step 1 is measured as step 3 is
+  # (.step1_design_vcov(), R/step3_variance.R): the design is the fit's, one
+  # entry per row of `X`.
+  survey <- isTRUE(model_state$has_survey_design) &&
+    length(model_state$strata) == nrow(X) &&
+    length(model_state$cluster) == nrow(X)
+  D1s <- if (!isTRUE(model_state$has_survey_design) || survey)
+    .step1_design_vcov(model_state, X, th1, S1, w, d1$V, model_state$strata,
+                       model_state$cluster, survey)
+  D1 <- if (is.null(D1s)) d1$V else D1s
 
   J <- B_inv %*% Cmat
-  list(V = J %*% d1$V %*% t(J), method = d1$method, fallback = d1$fallback)
+  list(V = J %*% D1 %*% t(J),
+       method = if (is.null(D1s)) d1$method
+                else if (survey) "survey-linearized" else "robust",
+       fallback = d1$fallback)
 }
 
 # The effect sizes' inputs for each continuous outcome of a joint step 3 with

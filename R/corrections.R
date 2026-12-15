@@ -1128,9 +1128,22 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
   d  <- sqrt(abs(diag(H))); d[!is.finite(d) | d == 0] <- 1
   Hi <- tryCatch(solve(-H / outer(d, d)) / outer(d, d), error = function(e) NULL)
   if (is.null(Hi)) return(sm)
-  V  <- if (identical(se, "hessian")) Hi else Hi %*% crossprod(.meat_weights(w, weight_type) * S) %*% Hi
+  # Under a survey design the meat sums the scores within each primary
+  # sampling unit (.score_meat()); a plain outer product would treat every
+  # case as its own unit and, with clustered classes, ran a third narrow.
+  survey <- !is.null(model_state) &&
+    isTRUE(model_state$has_survey_design) &&
+    length(model_state$strata) == nrow(S) &&
+    length(model_state$cluster) == nrow(S)
+  M  <- if (survey)
+    .score_meat(.meat_weights(w, weight_type) * S, model_state$strata,
+                model_state$cluster, TRUE)
+  else crossprod(.meat_weights(w, weight_type) * S)
+  V  <- if (identical(se, "hessian")) Hi else Hi %*% M %*% Hi
+  lab3 <- if (survey) "survey-linearized" else "robust"
   V_method <- if (identical(se, "hessian"))
-    "Observed information (step 3)" else "Sandwich (step 3)"
+    "Observed information (step 3)"
+    else if (survey) "Survey-linearized sandwich (step 3)" else "Sandwich (step 3)"
   # Step 1's share: how the step-3 score moves when step 1's estimates move,
   # carried through step 1's own covariance. The scores are differenced at the
   # same steps as the meat's.
@@ -1149,8 +1162,8 @@ fit_ml <- function(model_state, X, Y, max_iter = 1000, abs_tol = 1e-10,
     } else {
       V <- V + corr$V
       V_method <- sprintf(
-        "Bakk-Oberski-Vermunt corrected (robust step 3, %s step 1)%s",
-        corr$method, if (isTRUE(corr$fallback))
+        "Bakk-Oberski-Vermunt corrected (%s step 3, %s step 1)%s",
+        lab3, corr$method, if (isTRUE(corr$fallback))
           "; step-1 Hessian was not positive definite" else "")
     }
   }

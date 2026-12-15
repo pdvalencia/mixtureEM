@@ -378,18 +378,6 @@ link_models <- function(models,
   out
 }
 
-# The curvature of a step-1 model's log-prior at theta1, zero where the model
-# carries no prior (or one that cannot be priced). The prior reads no cases,
-# so it is the part of the penalised information a sandwich's meat lacks.
-.step1_prior_hessian <- function(m, X, th1) {
-  m0 <- tryCatch(.em_prior_marginals(m, X), error = function(e) NULL)
-  lp <- function(v) tryCatch(
-    .em_log_prior(.step1_unpack(m, v), X, marginals = m0),
-    error = function(e) NA_real_)
-  if (!is.finite(lp(th1))) return(matrix(0, length(th1), length(th1)))
-  .step1_fd_hessian(lp, th1)
-}
-
 # The corrected variance. Without a sandwich: step 3's inverse information
 # plus sum_t J_t D1_t J_t', J_t = B_inv C_t, the models' step-1 covariances
 # independent blocks (they are separate fits). Under a design or sampling

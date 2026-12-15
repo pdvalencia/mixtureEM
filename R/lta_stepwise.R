@@ -111,8 +111,9 @@
     sample_weights = fit$weights_vec %||% rep(1, n),
     n_eff = fit$n_eff %||% n, weight_type = fit$weight_type,
     # A survey design is carried as a cross-sectional fit carries it: the
-    # step-3 sandwiches read the strata and clusters; step 1's term is the
-    # model-based one, as there (.step1_variance()).
+    # step-3 sandwiches read the strata and clusters; step 1's term is still
+    # the model-based one (.step1_variance()), where a cross-sectional step 1
+    # now takes its own design sandwich (.step1_design_vcov()).
     strata = if (isTRUE(fit$has_survey_design)) fit$strata,
     cluster = if (isTRUE(fit$has_survey_design)) fit$cluster,
     has_survey_design = isTRUE(fit$has_survey_design),

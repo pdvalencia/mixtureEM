@@ -28,7 +28,14 @@ group, or with item DIF, and for a growth mixture model or an LCGA as
 step 1. A growth step 1 is put on the scale its estimation works on
 (growth-factor means, covariance elements, log residual standard
 deviations); the corrected variance does not depend on that choice,
-because \eqn{J} and \eqn{D_1} change by the same Jacobian.}
+because \eqn{J} and \eqn{D_1} change by the same Jacobian.
+Under a survey design or sampling weights, step 1's estimates come
+from a pseudo-likelihood just as step 3's do, so \eqn{D_1} is measured
+the same way: step 1's own design sandwich
+\eqn{D_1 (B_1 - H_{p1}) D_1}, with \eqn{B_1} the PSU-level outer
+product of the step-1 scores and \eqn{H_{p1}} its prior's curvature.
+The inverse information alone would treat every case as an
+independent draw and miss the clustering.}
 \item{\code{"robust"}}{The step-3 sandwich only,
 \eqn{D_3 = (-H_3)^{-1} (M - H_p) (-H_3)^{-1}}, with \eqn{H_3} the
 Hessian of the penalised step-3 log-likelihood, \eqn{H_p} the prior's
