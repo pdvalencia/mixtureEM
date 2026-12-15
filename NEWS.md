@@ -27,6 +27,16 @@
 
 ## Bug fixes
 
+* `growth_estimates()`, `measurement_estimates()` and the mixture regression
+  estimates warned that "the information matrix ... is singular" whenever
+  either of the two matrices behind their standard errors was, not just the
+  one the requested `se` uses. At a growth mixture maximum where a
+  growth-factor covariance sits on its edge, every case's score along that
+  direction is zero, so the outer product of the scores is singular while
+  the observed information is not: `se = "hessian"` then gave every standard
+  error and still said they were missing. The warning now speaks only about
+  the estimator asked for. No standard error changes.
+
 * `growth_estimates(se = "robust")` on a growth mixture fitted under the
   default priors gave robust standard errors that depended on how the fit
   had stored its residual variances. Once one of them came close to zero,

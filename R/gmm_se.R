@@ -128,7 +128,7 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     stop("`fit` must be a growth model from fit_gmm() or fit_lcga().",
          call. = FALSE)
   se <- .route_design_se(se, .fit_has_design(fit))
-  v <- .gmm_vcov(fit)
+  v <- .gmm_vcov(fit, se)
   V <- v[[se]]
   est <- v$table$estimate
   s   <- if (is.null(V)) rep(NA_real_, length(est)) else sqrt(pmax(diag(V), 0))
@@ -241,8 +241,8 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
 # to the finish's wall (a class whose outcome never takes some value) is held
 # where it stopped, as measurement_estimates() holds it, rather than making
 # every other standard error NA.
-.gmm_vcov <- function(fit) .reported_vcov(fit, .gmm_reported, "growth model",
-                                          drop_walls = TRUE, prior = TRUE)
+.gmm_vcov <- function(fit, se = NULL) .reported_vcov(fit, .gmm_reported, "growth model",
+                                          drop_walls = TRUE, prior = TRUE, se = se)
 
 # The same three matrices for any fit .qn_mixture_problem() can pack, with
 # `reported(fit, st, logits)` naming the parameters as they are reported and
@@ -256,7 +256,7 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
 # observed information a central difference of their sum, and the delta method
 # carries all three to the reported scale.
 .reported_vcov <- function(fit, reported, what, drop_walls = FALSE,
-                           prior = FALSE) {
+                           prior = FALSE, se = NULL) {
   one_step <- !is.null(fit$sm) && identical(as.integer(fit$n_steps), 1L)
   st <- fit
   st$frozen <- NULL
@@ -291,7 +291,8 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
               sm = class(st$sm), n = n, ll = sum(w * pr$case_ll(par)),
               design = isTRUE(fit$has_survey_design), strata = fit$strata,
               cluster = fit$cluster)
-  pc <- if (!is.null(key) && identical(.rv_cache$key, key)) .rv_cache$val else {
+  hit <- !is.null(key) && identical(.rv_cache$key, key)
+  pc <- if (hit) .rv_cache$val else {
     v <- .reported_vcov_core(fit, st, pr, par, p, n, w, idx, fiml, prior,
                              drop_walls, what)
     .rv_cache$key <- key
@@ -299,6 +300,9 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     v
   }
   h <- pc$h; Hi <- pc$Hi; Bi <- pc$Bi; meat <- pc$meat
+  # A caller that names its estimator is told about that one on every
+  # request; one that does not is told once per point, as before.
+  if (!is.null(se) || !hit) .warn_singular_information(what, Hi, Bi, se)
 
   logits <- !is.null(pr$lay$idx$weights)
   rep_at <- function(x) reported(fit, pr$unpack(x), logits)$estimate
@@ -483,16 +487,27 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
     out[keep, keep] <- (e$vectors %*% (t(e$vectors) / e$values)) / outer(s, s)
     out
   }
-  Hi <- inv(info)
-  Bi <- inv(opg)
-  if (is.null(Hi) || is.null(Bi))
+  list(h = h, Hi = inv(info), Bi = inv(opg), meat = meat)
+}
+
+# The warning for a singular information, about the matrix the requested
+# standard errors are built on: the observed information for "hessian" and
+# "robust", the outer product of the scores for "opg"; either, where the
+# caller names none. The two can disagree. At a maximum where a growth-factor
+# covariance is on its edge (its Cholesky diagonal at zero) every case's score
+# along that coordinate is zero, so the outer product has no information
+# there while the curvature does, and a fit asking for Hessian standard errors
+# was told they were missing when every one of them was there.
+.warn_singular_information <- function(what, Hi, Bi, se = NULL) {
+  bad <- if (is.null(se)) is.null(Hi) || is.null(Bi)
+         else if (identical(se, "opg")) is.null(Bi) else is.null(Hi)
+  if (bad)
     warning(paste0(
       "The information matrix of this ", what, " is singular, so some ",
       "parameter is not identified by the data and its standard error is ",
       "reported as NA. A class with almost no cases, or a variance at the ",
       "edge of what the model allows, is the usual reason."), call. = FALSE)
-
-  list(h = h, Hi = Hi, Bi = Bi, meat = meat)
+  invisible(bad)
 }
 
 # The log-prior's curvature at `par` by central differences of its analytic

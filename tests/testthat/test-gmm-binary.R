@@ -209,6 +209,14 @@ test_that("growth_estimates() reports the binary growth parameters", {
                               "residual_variance")),
                   c("growth_mean", "growth_variance", "growth_covariance"))
   expect_true(all(is.finite(ge$se[ge$parameter == "growth_mean"])))
+  # The slope's Cholesky diagonal sits at zero at this maximum, so every
+  # case's score along it is zero: the outer product of the scores is
+  # singular there and the curvature is not. Only the estimator that is
+  # missing warns.
+  expect_no_warning(growth_estimates(f, se = "hessian"), message = "singular")
+  expect_true(all(is.finite(ge$se)))
+  expect_warning(go <- growth_estimates(f, se = "opg"), "singular")
+  expect_true(all(is.na(go$se)))
   expect_output(print(f), "Gauss-Hermite")
   expect_true(all(f$growth$fitted >= 0 & f$growth$fitted <= 1))
 })

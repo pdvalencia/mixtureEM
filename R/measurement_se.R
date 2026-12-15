@@ -139,7 +139,7 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
 
   se  <- .route_design_se(se, .fit_has_design(fit))
   v   <- .reported_vcov(fit, .measurement_reported, "measurement model",
-                        drop_walls = TRUE, prior = TRUE)
+                        drop_walls = TRUE, prior = TRUE, se = se)
   V   <- v[[se]]
   out <- v$table
   est <- out$estimate
