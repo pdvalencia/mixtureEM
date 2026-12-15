@@ -1478,5 +1478,48 @@
   if (!all(is.finite(V))) return(NULL)
 
   list(V = V, V2 = V2, S11 = S11, idx1 = idx1, idx2 = idx2,
+       idx1_s1 = idx1_s1, H12 = info$H12, Hp22 = Hp22, indep = indep,
        method = "Two-step pseudo-ML (Bakk and Kuha, 2018)")
+}
+
+# A two-step latent transition fit under a survey design, or with sampling
+# weights other than one: each step measured by its own sandwich, as the
+# cross-sectional two-step (.twostep_design_terms()) and the three-step
+# (.lta_threestep_vcov(), R/lta_threestep.R) are. Step 2's term becomes
+# V2 (B22 - Hp22) V2 over the structural scores `S[, idx2]` (unweighted, as
+# .lta_standard_errors() holds them). Step 1's variance is its fit's own
+# matrix, which under a design is already its design sandwich; with weights
+# alone that matrix is model-based, so the sandwich is rebuilt around it from
+# step 1's case scores and its prior's curvature (`prior_hessian`). A
+# transition-free step 1 (`indep`) or a step 1 without those pieces keeps its
+# variance as it was. `ts` is .lta_twostep_vcov()'s list, returned updated.
+.lta_twostep_design <- function(ts, state, X, S, w, step1, survey) {
+  wt   <- state$weight_type %||% "sampling"
+  meat <- function(Sc) .score_meat(sweep(Sc, 1, .meat_weights(w, wt), "*"),
+                                   state$strata, state$cluster, isTRUE(survey),
+                                   n = .meat_n(w, wt))
+  D2 <- ts$V2 %*% (meat(S[, ts$idx2, drop = FALSE]) - ts$Hp22) %*% ts$V2
+  S11 <- ts$S11
+  own1 <- isTRUE(survey)
+  if (!own1 && !isTRUE(ts$indep)) {
+    se1 <- step1$se
+    sc1 <- tryCatch(.lta_score_matrix(step1, X), error = function(e) NULL)
+    if (!is.null(se1$prior_hessian) && !is.null(sc1) &&
+        identical(se1$method, "Observed information") &&
+        ncol(sc1$S) == nrow(se1$vcov) && nrow(sc1$S) == length(w) &&
+        identical(dim(se1$prior_hessian), dim(se1$vcov))) {
+      A  <- se1$vcov
+      V1 <- A %*% (meat(sc1$S) - se1$prior_hessian) %*% A
+      S11 <- ((V1 + t(V1)) / 2)[ts$idx1_s1, ts$idx1_s1, drop = FALSE]
+      own1 <- TRUE
+    }
+  }
+  C  <- ts$V2 %*% t(ts$H12) %*% S11 %*% ts$H12 %*% ts$V2
+  V  <- (D2 + t(D2)) / 2 + (C + t(C)) / 2
+  if (!all(is.finite(V))) return(ts)
+  lab <- if (isTRUE(survey)) "survey-linearized" else "robust"
+  ts$V <- V
+  ts$method <- sprintf("Two-step pseudo-ML (Bakk and Kuha, 2018; %s step 2, %s step 1)",
+                       lab, if (own1) lab else "observed-information")
+  ts
 }

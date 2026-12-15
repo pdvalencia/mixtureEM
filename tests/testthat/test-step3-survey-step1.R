@@ -137,3 +137,24 @@ test_that("a two-step fit under a design measures both steps by their sandwiches
   expect_match(cov2(plain, d$Z)$sm$parameters$V_method,
                "2018; hessian step 1)", fixed = TRUE)
 })
+
+test_that("fit_lta(n_steps = 2) under a design measures both steps by their sandwiches", {
+  set.seed(20261217)
+  n <- 300
+  x  <- rnorm(n)
+  s1 <- 1L + rbinom(n, 1, plogis(-0.2 + 0.8 * x))
+  s2 <- ifelse(runif(n) < 0.8, s1, 3L - s1)
+  P  <- function(s) ifelse(rep(s, 4) == 1L, 0.8, 0.2)
+  X  <- cbind(matrix(rbinom(n * 4, 1, P(s1)), n, 4),
+              matrix(rbinom(n * 4, 1, P(s2)), n, 4))
+  fit_on <- function(X, x, cl) suppressWarnings(suppressMessages(fit_lta(
+    X, n_statuses = 2, times = 2, measurement = "binary", n_steps = 2,
+    predictors_initial = data.frame(x = x), cluster = cl, smoothing = 0,
+    bayes_constants = .s3s_zero, n_init = 5, random_state = 1)))
+  a <- fit_on(X, x, seq_len(n))
+  b <- fit_on(rbind(X, X), c(x, x), rep(seq_len(n), 2))
+  expect_match(a$se$method, "survey-linearized step 2, survey-linearized step 1")
+  i2 <- .lta_par_split(.lta_par_layout(a))$structural
+  se <- function(f) sqrt(diag(f$se$vcov)[i2])
+  expect_equal(se(b), se(a), tolerance = 5e-3)
+})

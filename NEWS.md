@@ -64,6 +64,16 @@
   a design or weights are unchanged; the method label now names both
   steps' estimators.
 
+* `fit_lta(n_steps = 2)` under a survey design or with sampling weights
+  follows the same rule. Step 2's share of the corrected standard errors of
+  the initial-status and transition coefficients was its inverse
+  information; it is now step 2's design sandwich, and with sampling weights
+  but no strata or clusters step 1's share is step 1's weighted sandwich
+  rather than its model-based matrix. On clustered simulated data the
+  standard errors moved by up to 40%, most of them up, a few down. The measurement
+  parameters still report step 1's own standard errors. Estimates and fits
+  without a design or weights are unchanged.
+
 * A continuous outcome related to the classes with `correction = "ML"`
   under a survey design ignored the clusters in its standard errors: the
   sandwich summed each case's score as if every case were its own sampling

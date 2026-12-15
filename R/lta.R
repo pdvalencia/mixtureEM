@@ -3620,6 +3620,12 @@ fit_lta <- function(indicators,
   # choice for the same reason.
   twostep_used <- FALSE
   twostep_V2 <- NULL
+  # Under a design or sampling weights each step is measured by its own
+  # sandwich (.lta_twostep_design(), R/twostep_variance.R).
+  if (!is.null(ts) && (design_based ||
+                       (identical(state$weight_type %||% "sampling", "sampling") &&
+                          any(w != 1))))
+    ts <- .lta_twostep_design(ts, state, X, S, w, step1, design_based)
   if (!is.null(ts)) {
     V <- matrix(0, ncol(S), ncol(S))
     V[ts$idx2, ts$idx2] <- ts$V
