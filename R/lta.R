@@ -373,7 +373,9 @@
 #'   fitted, and for a continuous item's variance the precision
 #'   \eqn{1/\sigma^2}, on which the variance prior's curvature does not
 #'   depend on the data. Under `strata` or
-#'   `cluster` the default is that sandwich with the design-based \eqn{B}. The
+#'   `cluster` the default is that sandwich with the design-based \eqn{B};
+#'   with sampling weights alone it is the robust sandwich, every case its
+#'   own sampling unit. The
 #'   observed information costs \eqn{2p} passes over the data, \eqn{p} the
 #'   number of free parameters, so it takes seconds on most models and longer
 #'   on a large random-intercept model. A model whose parameters cannot all be
@@ -3532,6 +3534,16 @@ fit_lta <- function(indicators,
       design_based <- TRUE
     }
   }
+  # Sampling weights alone make the estimate a pseudo-likelihood one too, so
+  # it is measured by the same sandwich with every case its own unit: the
+  # meat sum w^2 s s' (.score_meat(), .meat_weights()), not the information
+  # sum w s s' the outer-product estimator below reads. Every stepwise route
+  # measures a weights-only step this way, and so does the cross-sectional
+  # fit (.route_design_se()). It is reported as the robust sandwich.
+  sampw <- !design_based && !isTRUE(state$has_survey_design) &&
+    identical(state$weight_type %||% "sampling", "sampling") && any(w != 1)
+  if (sampw && !isTRUE(opg))
+    meat <- .score_meat(sweep(S, 1, w, "*"), n = length(w))
 
   # The fit maximises the log-likelihood plus the priors (`smoothing` on the
   # structural blocks, `bayes_constants` on the items), so the curvature that
@@ -3572,14 +3584,14 @@ fit_lta <- function(indicators,
     # alone, the prior's natural-scale curvature added as in the sandwich, so
     # that it too reduces to the observed information when the model holds.
     V  <- if (isTRUE(opg)) .psd_pinv(meat - H$Hn)
-      else if (isTRUE(robust) || design_based)
+      else if (isTRUE(robust) || design_based || sampw)
       Ai %*% (meat - H$Hn) %*% Ai else Ai
     V  <- (V + t(V)) / 2
     if (!all(is.finite(V))) H <- NULL
     # The model-based matrix a sandwich is built around, kept for the
     # step-1 term of an outcome added later (.lta_frozen_vcov()): the bread
     # of step 1's own sandwich, rebuilt there with the step's own meat.
-    if (!is.null(H) && !isTRUE(opg) && (isTRUE(robust) || design_based))
+    if (!is.null(H) && !isTRUE(opg) && (isTRUE(robust) || design_based || sampw))
       V_model <- Ai
     # And the prior's natural-scale curvature that meat is taken against, so
     # that step 1's own sandwich can be rebuilt from this fit's case scores
@@ -3589,7 +3601,7 @@ fit_lta <- function(indicators,
   if (!is.null(H) && isTRUE(opg)) {
     v_method <- "Outer product of the case scores"
   } else if (!is.null(H)) {
-    robust_used <- isTRUE(robust)
+    robust_used <- isTRUE(robust) || sampw
     v_method <- if (design_based)
       "Survey-linearized sandwich around the observed information"
     else if (robust_used) "Robust sandwich around the observed information"
@@ -3597,9 +3609,11 @@ fit_lta <- function(indicators,
   } else if (is.null(ts)) {
     V <- tryCatch(.pinv_scaled(info), error = function(e) NULL)
     if (is.null(V)) return(NULL)
-    if (design_based) V <- V %*% meat %*% V
+    if (design_based || sampw) V <- V %*% meat %*% V
+    robust_used <- sampw
     v_method <- if (design_based)
       "Survey-linearized sandwich around the outer product of the case scores"
+    else if (sampw) "Robust sandwich around the outer product of the case scores"
     else "Outer product of the case scores"
   }
 

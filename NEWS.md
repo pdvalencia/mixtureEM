@@ -85,10 +85,19 @@
   survey-linearized sandwich (one step) and both steps' sandwiches (two
   steps). On clustered simulated data the standard errors of the class
   regressions and the association had been as small as half their
-  design-based size, and a few up to 10% too wide. With
-  sampling weights alone the one-step fits keep their model-based standard
-  errors, as one-step `fit_lta()` does. Estimates and fits without a design
-  or weights are unchanged.
+  design-based size, and a few up to 10% too wide. Estimates and fits
+  without a design or weights are unchanged.
+
+* One-step `fit_lta()` and `fit_joint_classes()` with sampling weights but
+  no strata or clusters now report the robust sandwich (`$se$method` says
+  so), with every case its own sampling unit, instead of the inverse
+  observed information. Weights make the estimate a pseudo-likelihood one,
+  and the information alone ignores the extra spread they add; every
+  stepwise route and the cross-sectional fits already measured a weighted
+  fit this way. On simulated weighted data the standard errors of the
+  initial-status and transition coefficients grew by up to 73%, and those of
+  some item parameters more. Estimates, unweighted fits and
+  frequency-weighted fits are unchanged.
 
 * Missing predictors handled by FIML (`missing_predictors = "fiml"`) under a
   survey design or with sampling weights now measure step 1 by its own design

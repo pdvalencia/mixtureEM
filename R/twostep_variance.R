@@ -1313,16 +1313,20 @@
   if (is.null(sc) || ncol(sc$S) != length(red$src)) return(NULL)
   Vr <- cv$V
   # A survey design gets the linearization sandwich whether or not `robust`
-  # was asked for, as the packable fit does (.lta_standard_errors()).
+  # was asked for, as the packable fit does (.lta_standard_errors()); sampling
+  # weights alone get the same sandwich with every case its own unit,
+  # reported as the robust one.
   design_based <- FALSE
-  if (isTRUE(state$has_survey_design)) {
+  sampw <- FALSE
+  if (.lta_shared_design_on(state)) {
     dv <- .lta_shared_design_vcov(state, X, alpha, cv)
     if (!is.null(dv)) {
       Vr <- dv$V
-      design_based <- TRUE
+      design_based <- isTRUE(dv$survey)
+      sampw <- !design_based
     }
   }
-  if (!design_based && isTRUE(robust)) {
+  if (!design_based && !sampw && isTRUE(robust)) {
     w  <- state$weights_vec
     Sr <- t(rowsum(t(sc$S), red$src))
     n  <- state$n_eff %||% length(w)
@@ -1334,11 +1338,11 @@
   list(vcov = V, blocks = sc$blocks, prob_se = .lta_prob_se(sc$blocks, V),
        loading_se = NULL, conditional = sc$conditional,
        design_based = design_based,
-       robust = !design_based && isTRUE(robust), twostep = FALSE,
+       robust = !design_based && (isTRUE(robust) || sampw), twostep = FALSE,
        twostep_V2 = NULL,
        method = if (design_based)
          "Survey-linearized sandwich around the observed information"
-       else if (isTRUE(robust))
+       else if (isTRUE(robust) || sampw)
          "Robust sandwich around the observed information"
        else "Observed information")
 }

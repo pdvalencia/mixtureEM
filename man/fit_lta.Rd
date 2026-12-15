@@ -430,7 +430,9 @@ prior's curvature is taken on each parameter's natural scale: logits as
 fitted, and for a continuous item's variance the precision
 \eqn{1/\sigma^2}, on which the variance prior's curvature does not
 depend on the data. Under \code{strata} or
-\code{cluster} the default is that sandwich with the design-based \eqn{B}. The
+\code{cluster} the default is that sandwich with the design-based \eqn{B};
+with sampling weights alone it is the robust sandwich, every case its
+own sampling unit. The
 observed information costs \eqn{2p} passes over the data, \eqn{p} the
 number of free parameters, so it takes seconds on most models and longer
 on a large random-intercept model. A model whose parameters cannot all be

@@ -257,6 +257,41 @@ test_that("the joint model without association measures both steps by their sand
   expect_equal(se(g$two), se(g$one), tolerance = 5e-3)
 })
 
+test_that("sampling weights alone: one-step transition fits report the weighted sandwich", {
+  # Weights with no strata or clusters make every case its own sampling
+  # unit, so the sandwich equals the survey-linearized one with one PSU per
+  # case (at an unpenalised maximum the scores sum to zero and centring them
+  # changes nothing).
+  d <- .s3s_joint_sim()
+  n <- nrow(d$A)
+  set.seed(7)
+  w <- runif(n, 0.4, 2.5)
+  se <- function(g) sqrt(diag(g$se$vcov))
+  lta_on <- function(...) suppressWarnings(suppressMessages(fit_lta(
+    as.matrix(cbind(d$A, d$B)), n_statuses = 2, times = 2,
+    measurement = "binary", weights = w, smoothing = 0,
+    bayes_constants = .s3s_zero, n_init = 5, random_state = 1, ...)))
+  a <- lta_on(); b <- lta_on(cluster = seq_len(n))
+  expect_identical(a$se$method, "Robust sandwich around the observed information")
+  expect_true(a$se$robust)
+  expect_false(a$se$design_based)
+  expect_equal(se(a), se(b), tolerance = 1e-4)
+  expect_gt(max(abs(se(a) / sqrt(diag(a$se$vcov_model)) - 1)), 0.02)
+  joint_on <- function(...) suppressWarnings(suppressMessages(fit_joint_classes(
+    d$A, d$B, n_x = 2, n_y = 2, association = "none", weights = w,
+    smoothing = 0, bayes_constants = .s3s_zero, n_init = 5, random_state = 1,
+    n_cores = 1, ...)))
+  g <- joint_on(); h <- joint_on(cluster = seq_len(n))
+  expect_identical(g$se$method, "Robust sandwich around the observed information")
+  expect_equal(se(g), se(h), tolerance = 1e-4)
+  # Equal weights are no weights: the observed information, as before.
+  e <- suppressWarnings(suppressMessages(fit_lta(
+    as.matrix(cbind(d$A, d$B)), n_statuses = 2, times = 2,
+    measurement = "binary", weights = rep(2, n), smoothing = 0,
+    bayes_constants = .s3s_zero, n_init = 5, random_state = 1)))
+  expect_identical(e$se$method, "Observed information")
+})
+
 test_that("FIML over a missing predictor measures step 1 by its design sandwich", {
   d <- .s3s_sim()
   n <- nrow(d$X)
