@@ -138,6 +138,50 @@ test_that("a two-step fit under a design measures both steps by their sandwiches
                "2018; hessian step 1)", fixed = TRUE)
 })
 
+test_that("continuous items with class-specific variances: both routes and the cross derivative", {
+  # The duplication check with a continuous step 1 whose variances differ by
+  # class, for the three-step and the two-step corrected errors; then the
+  # two-step's cross derivative against a mixed second difference of the
+  # joint log-likelihood, the piece the step-1 term is built from.
+  set.seed(20261218)
+  n   <- 300
+  z   <- rnorm(n)
+  cls <- 1L + rbinom(n, 1, plogis(-0.2 + 0.9 * z))
+  X   <- rbind(c(0, 0, 0, 0), c(1.6, 1.2, 1.8, 1.0))[cls, ] +
+    matrix(rnorm(n * 4), n) * c(1, 1.3)[cls]
+  Z   <- data.frame(z = z)
+  fit_on <- function(X, cl) suppressWarnings(suppressMessages(fit_mixture(
+    X, n_classes = 2, measurement = "continuous", variances_equal = FALSE,
+    n_init = 5, random_state = 1, cluster = cl, bayes_constants = .s3s_zero)))
+  one <- fit_on(X, seq_len(n))
+  two <- fit_on(rbind(X, X), rep(seq_len(n), 2))
+  se <- function(f) sqrt(diag(f$sm$parameters$V_robust))
+  cov3 <- function(f, Z) suppressWarnings(suppressMessages(
+    add_covariates(f, Z, correction = "ML", assignment = "modal")))
+  cov2 <- function(f, Z) suppressWarnings(suppressMessages(
+    add_covariates(f, Z, n_steps = 2)))
+  a3 <- cov3(one, Z); b3 <- cov3(two, rbind(Z, Z))
+  a2 <- cov2(one, Z); b2 <- cov2(two, rbind(Z, Z))
+  expect_match(a3$sm$parameters$V_method, "survey-linearized step 1")
+  expect_match(a2$sm$parameters$V_method, "survey-linearized step 1")
+  expect_equal(se(b3), se(a3), tolerance = 5e-3)
+  expect_equal(se(b2), se(a2), tolerance = 5e-3)
+
+  info <- .twostep_information(a2, X, Z, rep(1, n))
+  th1 <- .step1_pack_mm(a2$mm); th2 <- .step1_pack_sm(a2$sm)
+  ll <- function(v1, v2) sum(logsumexp(
+    log_likelihood(.step1_unpack_mm(a2$mm, v1), X) +
+      log_likelihood(.step1_unpack_sm(a2$sm, v2), Z), MARGIN = 1))
+  h <- 1e-4
+  for (i in c(1L, length(th1))) for (j in seq_along(th2)) {   # a mean, a log SD
+    e1 <- replace(numeric(length(th1)), i, h)
+    e2 <- replace(numeric(length(th2)), j, h)
+    fd <- (ll(th1 + e1, th2 + e2) - ll(th1 + e1, th2 - e2) -
+             ll(th1 - e1, th2 + e2) + ll(th1 - e1, th2 - e2)) / (4 * h^2)
+    expect_lt(abs(info$H12[i, j] - fd), 1e-3 * max(1, abs(fd)))
+  }
+})
+
 test_that("fit_lta(n_steps = 2) under a design measures both steps by their sandwiches", {
   set.seed(20261217)
   n <- 300
