@@ -22,6 +22,21 @@
   without them, frequency-weighted fits, `se = "robust"` and `se =
   "hessian"`, and a latent transition model as step 1 are unchanged.
 
+* `fit_lta(n_steps = 3)` under a survey design now measures its two steps
+  the same way. Its corrected standard errors were one sandwich over the
+  stacked estimating equations of both steps; they are now step 3's design
+  sandwich plus step 1's own design sandwich carried into step 3, the rule
+  a one-model step 3 and `link_models()` use. The two differ in the
+  covariance between a sampling unit's step-1 and step-3 scores, which the
+  stacked form counted and the corrected variance of Bakk, Oberski and
+  Vermunt (2014), a sum of the two steps' own variances, does not; standard errors of the
+  initial-status and transition coefficients move by up to about 0.05 on
+  the logit scale on clustered simulated data. With sampling weights and
+  no strata or clusters the corrected standard errors used to be
+  model-based and ran about 10% narrow; they are now the same sandwich with
+  every case its own unit. Unweighted and frequency-weighted fits are
+  unchanged.
+
 * A continuous outcome related to the classes with `correction = "ML"`
   under a survey design ignored the clusters in its standard errors: the
   sandwich summed each case's score as if every case were its own sampling

@@ -734,9 +734,12 @@
   # Step 1's own observed-information variance is this very inverse, of the
   # same penalised curvature in the same reduction, so where step 1 carries
   # it nothing is recomputed (12 s of a 20,000-case higher-order fit). The
-  # survey sandwich needs the prior's curvature on its own, and recomputes.
+  # sandwich (a design or sampling weights) needs the prior's curvature on
+  # its own, and recomputes.
   first1 <- match(seq_len(n_red), src)
   own1 <- identical(h12, "chain") && !isTRUE(fit$has_survey_design) &&
+    !(identical(step1$weight_type %||% "sampling", "sampling") &&
+        any(w1 != 1)) &&
     identical(step1$se$method, "Observed information") &&
     !isTRUE(step1$se$robust) && !isTRUE(step1$se$design_based) &&
     is.matrix(step1$se$vcov) &&
@@ -935,25 +938,28 @@
   if (!all(is.finite(V))) return(NULL)
   method <- "Three-step pseudo-ML, first order (Bakk, Oberski and Vermunt, 2014)"
 
-  # Under a survey design the two steps are one stacked set of estimating
-  # equations, and the variance is their sandwich. The bread is block lower
-  # triangular -- step 1 does not read step 3 -- so the step-3 row of its
-  # inverse is [V2 H21' S11, V2], and each case's influence on step 3 is V2
-  # times U_i = s3_i + s1_i S11 H21: its own step-3 score plus its step-1 score
-  # carried through the same cross derivative as above. Summing U within PSU
-  # and comparing across PSUs within stratum (compute_survey_B()) then counts
-  # the clustering of both steps and of their covariance. With independent
-  # cases its expectation is the V above. Scores are taken on the distinct
-  # rows, as everything else here is, and expanded back to the cases. The
-  # scores are the data's; each step's prior curvature joins the meat with a
-  # minus sign -- step 3's directly, step 1's carried through the same cross
-  # derivative as its scores -- so that with each step's meat equal to its
-  # data's information the sandwich is exactly the V above (the cross-sectional
-  # sandwich's form).
+  # Under a survey design, or sampling weights other than one, each step's
+  # estimates come from a pseudo-likelihood, and each is measured by its own
+  # design sandwich: step 3's, V2 (B3 - Hp3) V2, plus step 1's,
+  # S11 (B1 - Hp1) S11, carried through the same cross derivative as above.
+  # B is the meat of the case scores: summed within PSU and compared across
+  # PSUs within stratum under a design (compute_survey_B()), the plain outer
+  # product with weights alone (every case its own unit, .score_meat()). The
+  # scores are the data's, so each step's prior curvature leaves the meat
+  # with a minus sign; with each meat equal to its data's information this is
+  # exactly the V above. The same rule as a cross-sectional step 3's
+  # (.step1_design_vcov(), R/step3_variance.R) and link_models()'s. Scores
+  # are taken on the distinct rows and expanded back to the cases.
   B11 <- B33 <- NULL
-  if (isTRUE(fit$has_survey_design)) {
-    if (!modal || nrow(W3) != length(w1) || length(fit$strata) != length(w1))
+  survey <- isTRUE(fit$has_survey_design)
+  sampw  <- !survey && identical(step1$weight_type %||% "sampling", "sampling") &&
+    any(w1 != 1)
+  if (survey || sampw) {
+    if (!modal || nrow(W3) != length(w1) ||
+        (survey && length(fit$strata) != length(w1)))
       return(NULL)
+    meat <- function(S) .score_meat(S, fit$strata, fit$cluster, survey,
+                                    n = length(w1))
     row_grad <- function(f, v) {
       h <- .step1_fd_step * pmax(1, abs(v))
       vapply(seq_along(v), function(j) {
@@ -971,14 +977,14 @@
     Sc1 <- w1 * G1[pat1$idx, , drop = FALSE]
     Sc3 <- w3 * G3[pat3$idx, , drop = FALSE]
 
-    U <- Sc3 + Sc1 %*% S11 %*% info$H12
-    Hp <- Hp3 + t(info$H12) %*% S11 %*% Hp1 %*% S11 %*% info$H12
-    V <- V2 %*% (compute_survey_B(U, fit$strata, fit$cluster) - Hp) %*% V2
+    B11 <- S11 %*% (meat(Sc1) - Hp1) %*% S11
+    B33 <- V2 %*% (meat(Sc3) - Hp3) %*% V2
+    V <- B33 + V2 %*% t(info$H12) %*% B11 %*% info$H12 %*% V2
     V <- (V + t(V)) / 2
     if (!all(is.finite(V))) return(NULL)
-    B11 <- S11 %*% (compute_survey_B(Sc1, fit$strata, fit$cluster) - Hp1) %*% S11
-    B33 <- V2 %*% (compute_survey_B(Sc3, fit$strata, fit$cluster) - Hp3) %*% V2
-    method <- paste(method, "with the survey-linearized sandwich over both steps")
+    method <- paste(method, if (survey)
+      "with each step's survey-linearized sandwich" else
+      "with each step's robust sandwich")
   }
 
   # Back onto the stored layout, which repeats each shared vector once per

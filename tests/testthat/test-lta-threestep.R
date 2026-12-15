@@ -1068,7 +1068,7 @@ test_that("with the prior on, V2 is the penalised objective's inverse informatio
 })
 
 # ==============================================================================
-# W6b -- strata and cluster under modal assignment: the stacked sandwich.
+# W6b -- strata and cluster under modal assignment: each step's own sandwich.
 #
 # Graded against printed reference numbers in the validation suite; here, two
 # properties of the estimator itself, on fits with the item prior off so that
@@ -1094,7 +1094,7 @@ test_that("with every case its own PSU the design variance is the model's, rough
   m  <- .ts3_w6b(X)
   d  <- .ts3_w6b(X, cluster = seq_len(nrow(X)))
   expect_true(d$has_survey_design)
-  expect_match(d$se$method, "survey-linearized sandwich over both steps")
+  expect_match(d$se$method, "each step.s survey-linearized sandwich")
   expect_equal(d$delta, m$delta, tolerance = 1e-8)
   r <- sqrt(diag(d$se$vcov) / diag(m$se$vcov))
   expect_gt(min(r), 0.7)
