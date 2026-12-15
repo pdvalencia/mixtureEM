@@ -275,9 +275,14 @@ cat_assoc_model <- function(n_components, ca_scale, ca_levels, ca_pairs,
   })
 }
 
+# Each class's log cell probabilities, the log-sum-exp taken about the row's
+# maximum. The fits call this inside every Newton step and line search, so
+# the maximum is taken row by row over the few classes (exact, as max() is):
+# apply() cost a third of a bootstrap draw on a residual-association model.
 .ca_logp <- function(D, theta) {
   eta <- tcrossprod(theta, D)
-  eta - (apply(eta, 1L, max) + log(rowSums(exp(eta - apply(eta, 1L, max)))))
+  m   <- vapply(seq_len(nrow(eta)), function(k) max(eta[k, ]), 0)
+  eta - (m + log(rowSums(exp(eta - m))))
 }
 
 .ca_set_logp <- function(ms) {

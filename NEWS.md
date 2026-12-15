@@ -269,6 +269,15 @@
   simulated sets with such an item the corrected errors move by up to 10%.
   Fits without a boundary item are unchanged to 1e-5.
 
+## Residual associations between categorical items are faster
+
+* A model with `residual_associations` turns each class's loglinear
+  parameters into cell probabilities inside every Newton step of its
+  M-step, and found each row's maximum for that with `apply()`, a third of
+  the time of a bootstrap draw. It now takes the maximum row by row. The
+  numbers are identical to the last digit; a `blrt()` draw on a six-item
+  model with one association takes about a quarter less time.
+
 ## Second-order growth mixtures are faster
 
 * `fit_gmm(second_order = )` now writes out how each class's means and
