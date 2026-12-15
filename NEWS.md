@@ -106,6 +106,19 @@
   simulated sets with such an item the corrected errors move by up to 10%.
   Fits without a boundary item are unchanged to 1e-5.
 
+## Second-order growth mixtures are faster
+
+* `fit_gmm(second_order = )` now writes out how each class's means and
+  covariances change with every parameter, instead of evaluating the
+  model once per parameter in complex arithmetic. The Newton finish needs
+  those rates of change twice per parameter for each curvature it builds,
+  so they were four fifths of a fit's time. The numbers are the same to
+  rounding (the two forms agree to 1e-16), and log-likelihoods, estimates
+  and standard errors are unchanged. On simulated sets at four cores a
+  factor of curves with 15 residual covariances and 100 starts fits in
+  34 s instead of 134 s, smaller sets in a half to a quarter of the time,
+  and 30,000 cases in 39 s instead of 41 s.
+
 ## Mixture regressions with binary or count outcomes are faster
 
 * A binomial or Poisson outcome in `fit_mixture_regression()` whose rows

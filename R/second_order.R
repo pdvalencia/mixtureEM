@@ -42,9 +42,9 @@
 # (as R/factor_mixture.R climbs it in the loadings), and the packing behind
 # the Newton finish and the standard errors is those parameters.
 #
-# The class moments are polynomial in the parameters, so their derivatives
-# are taken by complex step (Squire & Trapp 1998): exact to rounding, with no
-# derivative written out by hand.
+# The class moments are products of the parameters' matrices, so their
+# derivatives are written out (.sog_jacobians()), and checked against a
+# complex step (Squire & Trapp 1998), which needs none written.
 
 .sog_types <- c("curve_of_factors", "factor_of_curves")
 
@@ -428,9 +428,95 @@
 # Derivatives of the class moments
 # ------------------------------------------------------------------------------
 
-# Every class's mean and covariance at `u`, with their Jacobians in `u` taken
-# by complex step: Jm[[k]] (Jt x n) and JS[[k]] (Jt^2 x n, vec of Sigma_k).
+# Every class's mean and covariance at `u`, with their Jacobians in `u`:
+# Jm[[k]] (Jt x n) and JS[[k]] (Jt^2 x n, vec of Sigma_k). The moments are
+# products of the parts,
+#
+#   mu_k = nu + L1 m_k,         m_k   = kappa + G a_k,
+#   S_k  = L1 Phi_k L1' + Th,   Phi_k = G Psi2_k G' + Psi1,
+#
+# and every parameter enters one part linearly (a residual variance through
+# exp(2u) until the fit carries it as itself), so each column is a product of
+# matrices the moments already need. A finish's curvature differences these
+# Jacobians twice per parameter; taken by complex step they were 80% of a
+# second-order fit's time. The complex-step form, .sog_jacobians_cs(), is kept
+# as the check the tests run against this one.
 .sog_jacobians <- function(ms, u, lay = .sog_lay(ms)) {
+  sp <- ms$sog; K <- ms$n_components; Jt <- sp$Jt; n <- lay$n
+  pt <- .sog_parts(sp, lay, u, K, ms$theta_pairs)
+  mo <- lapply(seq_len(K), function(k) .sog_moments(pt, k))
+  L <- pt$L1; G <- pt$G
+  off <- lay$off
+  cell <- function(r, c) (c - 1L) * Jt + r
+  # Shared blocks that do not depend on the class's own Phi or m: their
+  # columns are the same in every class.
+  Jm0 <- matrix(0, Jt, n); JS0 <- matrix(0, Jt * Jt, n)
+  ix <- which(sp$nup > 0L)
+  for (r in ix) { i <- off[["nu"]] + sp$nup[r]; Jm0[r, i] <- Jm0[r, i] + 1 }
+  ix <- which(sp$kapp > 0L)
+  for (c in ix) { i <- off[["kap"]] + sp$kapp[c]; Jm0[, i] <- Jm0[, i] + L[, c] }
+  p1 <- sp$p1
+  for (s in seq_len(nrow(p1))) {
+    r <- p1[s, 1L]; c <- p1[s, 2L]; i <- off[["psi1"]] + s
+    D <- if (r == c) tcrossprod(L[, r]) else
+      tcrossprod(L[, r], L[, c]) + tcrossprod(L[, c], L[, r])
+    JS0[, i] <- JS0[, i] + as.vector(D)
+  }
+  th_i <- off[["theta"]] + seq_len(lay$size[["theta"]])
+  if (length(th_i)) {
+    slot <- if (is.null(sp$thp)) seq_len(Jt) else sp$thp
+    d <- if (isTRUE(sp$theta_nat)) rep(1, length(th_i)) else 2 * exp(2 * u[th_i])
+    for (r in which(slot > 0L)) {
+      i <- off[["theta"]] + slot[r]
+      JS0[cell(r, r), i] <- JS0[cell(r, r), i] + d[slot[r]]
+    }
+  }
+  pairs <- ms$theta_pairs
+  if (!is.null(pairs) && nrow(pairs)) for (s in seq_len(nrow(pairs))) {
+    r <- pairs[s, 1L]; c <- pairs[s, 2L]; i <- off[["cov"]] + s
+    JS0[cell(r, c), i] <- JS0[cell(r, c), i] + 1
+    JS0[cell(c, r), i] <- JS0[cell(c, r), i] + 1
+  }
+  lam <- which(sp$L1p > 0L, arr.ind = TRUE)
+  gam <- which(sp$Gp > 0L, arr.ind = TRUE)
+  li2 <- sp$li2
+  Jm <- JS <- vector("list", K)
+  for (k in seq_len(K)) {
+    Jmk <- Jm0; JSk <- JS0
+    m <- mo[[k]]$m; Phi <- mo[[k]]$Phi; a <- pt$A[k, ]
+    PL <- Phi %*% t(L)
+    for (e in seq_len(nrow(lam))) {
+      r <- lam[e, 1L]; c <- lam[e, 2L]; i <- off[["lam"]] + sp$L1p[r, c]
+      Jmk[r, i] <- Jmk[r, i] + m[c]
+      D <- matrix(0, Jt, Jt); D[r, ] <- PL[c, ]
+      JSk[, i] <- JSk[, i] + as.vector(D + t(D))
+    }
+    if (nrow(gam)) {
+      P2Gt <- pt$P2[[k]] %*% t(G)
+      for (e in seq_len(nrow(gam))) {
+        r <- gam[e, 1L]; c <- gam[e, 2L]; i <- off[["gam"]] + sp$Gp[r, c]
+        Jmk[, i] <- Jmk[, i] + L[, r] * a[c]
+        LP <- tcrossprod(L[, r], L %*% P2Gt[c, ])
+        JSk[, i] <- JSk[, i] + as.vector(LP + t(LP))
+      }
+    }
+    LGam <- L %*% G
+    for (j in seq_len(sp$m2))
+      Jmk[, off[["alpha"]] + (k - 1L) * sp$m2 + j] <- LGam[, j]
+    for (s in seq_len(nrow(li2))) {
+      r <- li2[s, 1L]; c <- li2[s, 2L]; i <- off[["psi2"]] + lay$ps2[k, s]
+      D <- if (r == c) tcrossprod(LGam[, r]) else
+        tcrossprod(LGam[, r], LGam[, c]) + tcrossprod(LGam[, c], LGam[, r])
+      JSk[, i] <- JSk[, i] + as.vector(D)
+    }
+    Jm[[k]] <- Jmk; JS[[k]] <- JSk
+  }
+  list(mo = mo, Jm = Jm, JS = JS)
+}
+
+# The same Jacobians by complex step (Squire & Trapp 1998): exact to rounding,
+# one evaluation of the moments per parameter. The check on .sog_jacobians().
+.sog_jacobians_cs <- function(ms, u, lay = .sog_lay(ms)) {
   sp <- ms$sog; K <- ms$n_components; Jt <- sp$Jt
   pt <- .sog_parts(sp, lay, u, K, ms$theta_pairs)
   mo <- lapply(seq_len(K), function(k) .sog_moments(pt, k))
@@ -730,7 +816,7 @@
 # d2 l_ik part, summed over a pattern's cases with weights r_ik w_i, depends
 # on the data only through the pattern's weighted count, total and cross-
 # product, so its gradient is cheap at any point and it is differenced there
-# (the moments' own derivatives exact by complex step), with no further pass
+# (the moments' own derivatives exact, .sog_jacobians()), with no further pass
 # over the cases.
 .sog_hessian <- function(ms, X, R, w, weights, sm_rows = NULL, sm_curv = NULL) {
   X <- as.matrix(X); K <- ms$n_components

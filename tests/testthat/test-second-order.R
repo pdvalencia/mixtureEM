@@ -161,6 +161,34 @@ test_that("a second-order step 1's curvature and scores in closed form equal the
   expect_lt(max(abs(Sc - Sf)) / max(abs(Sf)), 1e-5)
 })
 
+test_that("the class moments' Jacobians written out equal their complex-step values", {
+  X <- .sog_sim("cf", 300, 15)
+  tie <- data.frame(parameter = c("intercept", rep("variance", 3), "variance"),
+                    item = c("ANX@T1", "ANX@T1", "ANX@T4", "ANX@T5", "HOS@T1"),
+                    label = c("anx1", "v1", "v1", "v1", NA),
+                    value = c(NA, NA, NA, NA, 0.36))
+  fits <- list(
+    suppressWarnings(.sog_fit(X, "curve_of_factors", psi = "variances", constraints = tie)),
+    suppressWarnings(.sog_fit(.sog_sim("fc", 300, 16, miss = 0.3), "factor_of_curves",
+                              psi = "free",
+                              residual_covariances = list(c("DEP@T1", "ANX@T1"),
+                                                          c("ANX@T2", "HOS@T2")))))
+  set.seed(4)
+  for (fit in fits) for (nat in c(FALSE, TRUE)) {
+    ms <- fit$mm; lay <- .sog_lay(ms); u <- .sog_get(ms, lay)
+    if (nat) {
+      ms$sog$theta_nat <- TRUE
+      i <- lay$off[["theta"]] + seq_len(lay$size[["theta"]]); u[i] <- exp(2 * u[i])
+    }
+    u <- u + rnorm(length(u), sd = 0.02)
+    a <- .sog_jacobians(ms, u, lay); b <- .sog_jacobians_cs(ms, u, lay)
+    for (k in seq_along(a$Jm)) {
+      expect_equal(a$Jm[[k]], b$Jm[[k]], tolerance = 1e-12)
+      expect_equal(a$JS[[k]], b$JS[[k]], tolerance = 1e-12)
+    }
+  }
+})
+
 test_that("class predictors and distal outcomes ride a second-order fit", {
   X <- .sog_sim("cf", 300, 17)
   set.seed(5); x <- rnorm(300); d <- rnorm(300); u <- rbinom(300, 1, .5)
