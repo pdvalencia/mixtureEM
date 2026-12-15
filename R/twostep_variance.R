@@ -263,14 +263,58 @@
 # derivative already holds it: on those fits every interior coordinate sat
 # three or more orders of magnitude below the line and every boundary one
 # eleven above it.
-.step1_drop_unresolved <- function(model_state, X, th1, w1, d1) {
-  V <- d1$V
+#
+# `V` is the matrix whose coordinates are held fixed: d1's own, or step 1's
+# design sandwich built around it (.twostep_design_terms()), which shares its
+# unresolved coordinates.
+.step1_drop_unresolved <- function(model_state, X, th1, w1, d1, V = d1$V) {
+  D <- diag(d1$V)
   L <- sum(abs(w1 * .step1_ll_case(model_state, X, th1)))
   h <- .fd_hessian_step * pmax(1, abs(th1))
-  u <- which(!is.finite(diag(V)) |
-               diag(V) > h^2 / (.Machine$double.eps * max(L, 1)))
+  u <- which(!is.finite(D) | D > h^2 / (.Machine$double.eps * max(L, 1)))
   if (length(u)) { V[u, ] <- 0; V[, u] <- 0 }
   V
+}
+
+# Whether a two-step fit's corrected variance is measured by sandwiches: under
+# a survey design, or with sampling weights other than one. `w1` is step 1's
+# weights: step 2's carry a zero for every case listwise deleted for a
+# missing predictor, which is not a weight.
+.twostep_design_on <- function(model_state, w1, survey) {
+  isTRUE(survey) || (identical(model_state$weight_type %||% "sampling", "sampling") &&
+                       any(w1 != 1))
+}
+
+# The two terms of a two-step corrected variance under a design or sampling
+# weights (.twostep_design_on()), each step measured by its own sandwich as in
+# a three-step (DECISIONS "Two-step under a design"): step 2's term is its
+# design sandwich V2 (B2 - Hp) V2, the matrix `se = "robust"` reports, and
+# step 1's variance is its own design sandwich (.step1_design_vcov(),
+# R/step3_variance.R), with the coordinates d1 cannot resolve held fixed.
+# The inverse information in either place treats every case as an
+# independent draw. `S1` are step 1's case scores (carrying w1), `S2` step
+# 2's (carrying w). Returns D2, the step-1 matrix S11 and a label.
+.twostep_design_terms <- function(model_state, X, th1, w, w1, S1, S2, V2, Hp, d1,
+                                  strata, cluster, survey) {
+  wtype <- model_state$weight_type %||% "sampling"
+  S  <- S2 * (.meat_weights(w, wtype) / pmax(w, 1e-300))
+  D2 <- V2 %*% (.score_meat(S, strata, cluster, isTRUE(survey),
+                            n = .meat_n(w, wtype)) - Hp) %*% V2
+  D1 <- .step1_design_vcov(model_state, X, th1, S1, w1, d1$V, strata, cluster,
+                           survey)
+  list(D2 = (D2 + t(D2)) / 2,
+       S11 = .step1_drop_unresolved(model_state, X, th1, w1, d1, D1 %||% d1$V),
+       label = if (isTRUE(survey)) "survey-linearized" else "robust",
+       step1 = !is.null(D1))
+}
+
+# The method label of a two-step corrected variance.
+.twostep_method <- function(d1, des, tail = "") {
+  sprintf("Two-step pseudo-ML (Bakk and Kuha, 2018; %s%s step 1%s)%s",
+          if (is.null(des)) "" else paste(des$label, "step 2, "),
+          if (!is.null(des) && des$step1) des$label else d1$method, tail,
+          if (isTRUE(d1$fallback)) "; step-1 Hessian was not positive definite"
+          else "")
 }
 
 # Variance-covariance matrix of a two-step covariate model.
@@ -350,23 +394,26 @@
   # The case scores are passed unevaluated: .step1_variance() reads them
   # only for the outer-product estimator, which a positive definite step-1
   # Hessian never reaches (one 2p-pass difference over every case, a second
-  # of a 30,000-case corrected two-step).
+  # of a 30,000-case corrected two-step). A design needs them either way.
+  survey <- isTRUE(sm$has_survey_design) && length(sm$strata) == nrow(X) &&
+    length(sm$cluster) == nrow(X)
+  on  <- .twostep_design_on(model_state, w1, survey)
+  S1  <- if (on) .step1_case_scores(model_state, X, th1, w1)
   d1  <- .step1_variance(model_state, X, th1,
-                         .step1_case_scores(model_state, X, th1, w1), w1,
-                         d1_method)
-  S1v <- .step1_drop_unresolved(model_state, X, th1, w1, d1)
+                         if (on) S1 else .step1_case_scores(model_state, X, th1, w1),
+                         w1, d1_method)
+  des <- if (on) .twostep_design_terms(model_state, X, th1, w, w1, S1, info$S2,
+                                       V2, Hp, d1, sm$strata, sm$cluster, survey)
+  S1v <- if (is.null(des)) .step1_drop_unresolved(model_state, X, th1, w1, d1)
+         else des$S11
   nm  <- nrow(info$H12)
   S11 <- S1v[seq_len(nm), seq_len(nm), drop = FALSE]
 
   V1 <- V2 %*% t(info$H12) %*% S11 %*% info$H12 %*% V2
-  V  <- V2 + V1
+  V  <- (if (is.null(des)) V2 else des$D2) + V1
   V  <- (V + t(V)) / 2
 
-  list(V = pad(V),
-       method = sprintf("Two-step pseudo-ML (Bakk and Kuha, 2018; %s step 1)%s",
-                        d1$method,
-                        if (isTRUE(d1$fallback))
-                          "; step-1 Hessian was not positive definite" else ""))
+  list(V = pad(V), method = .twostep_method(d1, des))
 }
 
 # The outcome models the distal two-step variance covers: a lone continuous
@@ -487,20 +534,24 @@
   # only for the outer-product estimator, which a positive definite step-1
   # Hessian never reaches (one 2p-pass difference over every case, a second
   # of a 30,000-case corrected two-step).
+  survey <- isTRUE(sm$has_survey_design) && length(sm$strata) == nrow(X) &&
+    length(sm$cluster) == nrow(X)
+  on  <- .twostep_design_on(model_state, w1, survey)
+  S1  <- if (on) .step1_case_scores(model_state, X, th1, w1)
   d1  <- .step1_variance(model_state, X, th1,
-                         .step1_case_scores(model_state, X, th1, w1), w1,
-                         d1_method)
-  S11 <- .step1_drop_unresolved(model_state, X, th1, w1, d1)
+                         if (on) S1 else .step1_case_scores(model_state, X, th1, w1),
+                         w1, d1_method)
+  des <- if (on) .twostep_design_terms(model_state, X, th1, w, w1, S1, info$S2,
+                                       V2, Hp, d1, sm$strata, sm$cluster, survey)
+  S11 <- if (is.null(des)) .step1_drop_unresolved(model_state, X, th1, w1, d1)
+         else des$S11
   G   <- V2 %*% t(info$H12)
-  V   <- V2 + G %*% S11 %*% t(G)
+  V   <- (if (is.null(des)) V2 else des$D2) + G %*% S11 %*% t(G)
   V   <- (V + t(V)) / 2
   iq  <- p1 - (K - 1L) + q
   list(V = V,
        Vq = joint(V, S11[iq, iq, drop = FALSE], G %*% S11[, iq, drop = FALSE]),
-       method = sprintf("Two-step pseudo-ML (Bakk and Kuha, 2018; %s step 1)%s",
-                        d1$method,
-                        if (isTRUE(d1$fallback))
-                          "; step-1 Hessian was not positive definite" else ""))
+       method = .twostep_method(d1, des))
 }
 
 # Write a two-step distal variance where the step-3 readers look for one
@@ -585,8 +636,14 @@
   # sum of squared scores under the weight rule (.meat_weights()), which a
   # count does not reproduce, so `"robust"` keeps the rows; step 1's own
   # variance always does.
+  # Under a design the corrected variance takes step 2's sandwich too, so it
+  # keeps the rows as well.
+  survey <- isTRUE(model_state$has_survey_design) &&
+    length(model_state$strata) == nrow(X) &&
+    length(model_state$cluster) == nrow(X)
+  on <- identical(se, "corrected") && .twostep_design_on(model_state, w1, survey)
   Xi <- X; Yi <- Y; wi <- w
-  if (!is.null(table) && se %in% c("hessian", "corrected")) {
+  if (!is.null(table) && se %in% c("hessian", "corrected") && !on) {
     Xi <- table$X; Yi <- table$Y; wi <- table$w
   }
   if (!all(vapply(sm$models, .nested_packable, logical(1)))) return(NULL)
@@ -617,9 +674,6 @@
     return(out(V2, "Two-step observed information (step 2 only; joint model)"))
 
   if (identical(se, "robust")) {
-    survey <- isTRUE(model_state$has_survey_design) &&
-      length(model_state$strata) == nrow(X) &&
-      length(model_state$cluster) == nrow(X)
     wtype <- model_state$weight_type %||% "sampling"
     S2 <- info$S2 * (.meat_weights(w, wtype) / pmax(w, 1e-300))
     D2 <- V2 %*% (.score_meat(S2, model_state$strata, model_state$cluster,
@@ -647,18 +701,20 @@
   # only for the outer-product estimator, which a positive definite step-1
   # Hessian never reaches (one 2p-pass difference over every case, a second
   # of a 30,000-case corrected two-step).
+  S1  <- if (on) .step1_case_scores(model_state, X, th1, w1)
   d1  <- .step1_variance(model_state, X, th1,
-                         .step1_case_scores(model_state, X, th1, w1), w1,
-                         d1_method)
-  S1v <- .step1_drop_unresolved(model_state, X, th1, w1, d1)
+                         if (on) S1 else .step1_case_scores(model_state, X, th1, w1),
+                         w1, d1_method)
+  des <- if (on) .twostep_design_terms(model_state, X, th1, w, w1, S1, info$S2,
+                                       V2, Hp, d1, model_state$strata,
+                                       model_state$cluster, survey)
+  S1v <- if (is.null(des)) .step1_drop_unresolved(model_state, X, th1, w1, d1)
+         else des$S11
   nm  <- nrow(info$H12)
   S11 <- S1v[seq_len(nm), seq_len(nm), drop = FALSE]
   G   <- V2 %*% t(info$H12)
-  out(V2 + G %*% S11 %*% t(G),
-      sprintf("Two-step pseudo-ML (Bakk and Kuha, 2018; %s step 1; joint model)%s",
-              d1$method,
-              if (isTRUE(d1$fallback))
-                "; step-1 Hessian was not positive definite" else ""))
+  out((if (is.null(des)) V2 else des$D2) + G %*% S11 %*% t(G),
+      .twostep_method(d1, des, "; joint model"))
 }
 
 # Compute and attach the two-step variance to the structural sub-model, the

@@ -50,6 +50,20 @@
   of its prior's curvature and keeps the old step-1 term until it is
   refitted.
 
+* The two-step estimator (`n_steps = 2` in `add_covariates()`,
+  `add_outcome()` and `fit_mixture()`) under a survey design or with
+  sampling weights now measures both of its steps by their sandwiches. Its
+  corrected standard errors (`se = "corrected"`, the default) were step 2's
+  inverse information plus step 1's carried through, both of which treat
+  every case as an independent draw, so they came out narrower than step 2's
+  own design-based errors (`se = "robust"`) alone. They are now step 2's
+  design sandwich plus step 1's own design sandwich carried into step 2, the
+  rule the three-step corrections use. On clustered simulated data the
+  corrected standard errors of class regressions and outcome means rose by
+  16-52%. The estimates, `se = "robust"`, `se = "hessian"`, and fits without
+  a design or weights are unchanged; the method label now names both
+  steps' estimators.
+
 * A continuous outcome related to the classes with `correction = "ML"`
   under a survey design ignored the clusters in its standard errors: the
   sandwich summed each case's score as if every case were its own sampling

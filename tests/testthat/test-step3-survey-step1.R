@@ -103,3 +103,37 @@ test_that("an LTA as step 1 of add_outcome() is measured by its own design sandw
   expect_match(c1$sm$parameters$V_method, "hessian step 1")
   expect_gt(max(abs(c2$sm$parameters$ses / a$sm$parameters$ses - 1)), 5e-3)
 })
+
+test_that("a two-step fit under a design measures both steps by their sandwiches", {
+  # The duplication check for the two-step estimator: both its terms were
+  # inverse information, so the corrected errors fell below even the
+  # step-2-only sandwich (`se = "robust"`).
+  d <- .s3s_sim()
+  n <- nrow(d$X)
+  one <- suppressMessages(fit_mixture(
+    d$X, n_classes = 2, measurement = "binary", n_init = 5, random_state = 1,
+    cluster = seq_len(n), bayes_constants = .s3s_zero))
+  two <- suppressMessages(fit_mixture(
+    rbind(d$X, d$X), n_classes = 2, measurement = "binary", n_init = 5,
+    random_state = 1, cluster = rep(seq_len(n), 2),
+    bayes_constants = .s3s_zero))
+  cov2 <- function(f, Z, se = "corrected") suppressWarnings(suppressMessages(
+    add_covariates(f, Z, n_steps = 2, se = se)))
+  a <- cov2(one, d$Z); b <- cov2(two, rbind(d$Z, d$Z))
+  expect_match(a$sm$parameters$V_method,
+               "survey-linearized step 2, survey-linearized step 1")
+  se <- function(f) sqrt(diag(f$sm$parameters$V_robust))
+  expect_equal(se(b), se(a), tolerance = 5e-3)
+  expect_true(all(se(a) >= se(cov2(one, d$Z, "robust")) - 1e-10))
+  out2 <- function(f, y) suppressWarnings(suppressMessages(
+    add_outcome(f, y, n_steps = 2, variances = "equal")))
+  oa <- out2(one, d$y); ob <- out2(two, c(d$y, d$y))
+  expect_equal(diag(ob$sm$parameters$Sigma_mu), diag(oa$sm$parameters$Sigma_mu),
+               tolerance = 5e-3)
+  # Without a design or weights the label, and so the estimator, is as before.
+  plain <- suppressMessages(fit_mixture(
+    d$X, n_classes = 2, measurement = "binary", n_init = 5, random_state = 1,
+    bayes_constants = .s3s_zero))
+  expect_match(cov2(plain, d$Z)$sm$parameters$V_method,
+               "2018; hessian step 1)", fixed = TRUE)
+})
