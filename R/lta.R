@@ -3625,7 +3625,8 @@ fit_lta <- function(indicators,
   if (!is.null(ts) && (design_based ||
                        (identical(state$weight_type %||% "sampling", "sampling") &&
                           any(w != 1))))
-    ts <- .lta_twostep_design(ts, state, X, S, w, step1, design_based)
+    ts <- .lta_twostep_design(ts, state, X, S, w, step1, design_based, alpha,
+                              n_cores)
   if (!is.null(ts)) {
     V <- matrix(0, ncol(S), ncol(S))
     V[ts$idx2, ts$idx2] <- ts$V

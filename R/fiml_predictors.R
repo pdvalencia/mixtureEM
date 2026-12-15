@@ -560,10 +560,10 @@
     }
     if (!identical(se, "hessian")) {
       lab <- if (isTRUE(sm$has_survey_design)) "survey-linearized" else "robust"
+      survey <- isTRUE(sm$has_survey_design) && length(sm$strata) == length(w) &&
+        length(sm$cluster) == length(w)
       if (!(two_step && identical(se, "corrected"))) {
         S  <- .fiml_eval(th, ctx, "scores") * .meat_weights(w, wtype)
-        survey <- isTRUE(sm$has_survey_design) && length(sm$strata) == nrow(S) &&
-          length(sm$cluster) == nrow(S)
         V <- Hinv %*% (.score_meat(S, sm$strata, sm$cluster, survey,
                                    n = .meat_n(w, wtype)) - Hp) %*% Hinv
         method <- sprintf("%s sandwich (%s; FIML over missing predictors)",
@@ -619,15 +619,32 @@
                                 if (length(th1) <= .step1_hessian_max)
                                   "hessian" else "outer")
           J <- Hinv %*% Cmat
-          V1 <- if (two_step) .step1_drop_unresolved(model_state, X, th1, w1, d1)
-                else d1$V
+          # Under a survey design or sampling weights other than one each
+          # step is measured by its own sandwich, as on the complete-case
+          # routes (.twostep_design_terms(), .step1_design_vcov()).
+          des <- D1s <- NULL
+          if (two_step) {
+            des <- if (.twostep_design_on(model_state, w1, survey))
+              .twostep_design_terms(model_state, X, th1, w, w1, S1,
+                                    .fiml_eval(th, ctx, "scores") * w, Hinv, Hp,
+                                    d1, sm$strata, sm$cluster, survey)
+            V1 <- if (is.null(des))
+              .step1_drop_unresolved(model_state, X, th1, w1, d1) else des$S11
+            if (!is.null(des)) V <- des$D2
+          } else {
+            D1s <- .step1_design_vcov(model_state, X, th1, S1, w1, d1$V,
+                                      sm$strata, sm$cluster, survey)
+            V1 <- D1s %||% d1$V
+          }
           V <- V + J %*% V1 %*% t(J)
-          method <- if (two_step)
+          method <- if (two_step && !is.null(des))
+            .twostep_method(d1, des, "; FIML over missing predictors")
+          else if (two_step)
             sprintf(paste("Two-step pseudo-ML (Bakk and Kuha, 2018; %s step 1;",
                           "FIML over missing predictors)"), d1$method)
           else sprintf(paste("Bakk-Oberski-Vermunt corrected (%s step 3,",
                              "%s step 1; FIML over missing predictors)"),
-                       lab, d1$method)
+                       lab, if (is.null(D1s)) d1$method else lab)
         }
       }
     }
@@ -953,10 +970,17 @@
                                 if (length(th1) <= .step1_hessian_max)
                                   "hessian" else "outer")
           J <- Hinv %*% Cmat
-          V <- V + J %*% d1$V %*% t(J)
+          # Step 1 by its own sandwich under a design or sampling weights, as
+          # step 3 already is (.step1_design_vcov()).
+          D1s <- .step1_design_vcov(model_state, X, th1, S1, w1, d1$V,
+                                    model_state$strata, model_state$cluster,
+                                    survey)
+          V <- V + J %*% (D1s %||% d1$V) %*% t(J)
+          lab <- if (survey) "survey-linearized" else "robust"
           method <- sprintf(paste("Bakk-Oberski-Vermunt corrected (joint model;",
-                                  "robust step 3, %s step 1; FIML over missing",
-                                  "predictors)"), d1$method)
+                                  "%s step 3, %s step 1; FIML over missing",
+                                  "predictors)"), lab,
+                            if (is.null(D1s)) d1$method else lab)
         }
       }
     }

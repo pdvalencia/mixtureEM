@@ -74,6 +74,32 @@
   parameters still report step 1's own standard errors. Estimates and fits
   without a design or weights are unchanged.
 
+* `fit_joint_classes()` under a survey design or with sampling weights now
+  follows the same rule on every path. With `n_steps = 2`, step 1 (the two
+  latent variables' separate latent class models) contributed its inverse
+  information while the method label named a survey-linearized step 1; its
+  share is now its own design sandwich, and the measurement parameters
+  report that sandwich too. With `association = "none"` and no covariate on
+  `y`, both the one-step fit and the two-step one ignored the design
+  altogether and reported model-based standard errors; they now report the
+  survey-linearized sandwich (one step) and both steps' sandwiches (two
+  steps). On clustered simulated data the standard errors of the class
+  regressions and the association had been as small as half their
+  design-based size, and a few up to 10% too wide. With
+  sampling weights alone the one-step fits keep their model-based standard
+  errors, as one-step `fit_lta()` does. Estimates and fits without a design
+  or weights are unchanged.
+
+* Missing predictors handled by FIML (`missing_predictors = "fiml"`) under a
+  survey design or with sampling weights now measure step 1 by its own design
+  sandwich, as the complete-case analysis already did: in the three-step,
+  the two-step (whose step 2 is now its design sandwich as well) and the
+  nested joint step 3. On clustered simulated data with 1% of a predictor
+  missing the corrected standard errors had been up to 9% (three-step) and
+  51% (two-step) too narrow; they now sit within about 2% of the
+  complete-data answer. Fits
+  without a design or weights are unchanged.
+
 * A continuous outcome related to the classes with `correction = "ML"`
   under a survey design ignored the clusters in its standard errors: the
   sandwich summed each case's score as if every case were its own sampling

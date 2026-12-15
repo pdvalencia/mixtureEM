@@ -158,3 +158,77 @@ test_that("fit_lta(n_steps = 2) under a design measures both steps by their sand
   se <- function(f) sqrt(diag(f$se$vcov)[i2])
   expect_equal(se(b), se(a), tolerance = 5e-3)
 })
+
+.s3s_joint_sim <- function(n = 300, seed = 20261218) {
+  set.seed(seed)
+  x  <- rnorm(n)
+  s1 <- 1L + rbinom(n, 1, plogis(-0.2 + 0.8 * x))
+  s2 <- ifelse(runif(n) < 0.75, s1, 3L - s1)
+  P  <- function(s) ifelse(rep(s, 4) == 1L, 0.8, 0.2)
+  list(A = as.data.frame(matrix(rbinom(n * 4, 1, P(s1)), n, 4)),
+       B = as.data.frame(matrix(rbinom(n * 4, 1, P(s2)), n, 4)), x = x)
+}
+
+.s3s_joint_pair <- function(...) {
+  # The joint model fitted to the data and to every case duplicated inside
+  # its own PSU, `...` its arguments; `x` names a covariate on both.
+  d <- .s3s_joint_sim()
+  n <- nrow(d$A)
+  fit_on <- function(k) {
+    dup <- function(v) if (is.data.frame(v)) v[rep(seq_len(n), k), , drop = FALSE]
+                       else rep(v, k)
+    a <- list(dup(d$A), dup(d$B), n_x = 2, n_y = 2, cluster = dup(seq_len(n)),
+              smoothing = 0, bayes_constants = .s3s_zero, n_init = 5,
+              random_state = 1, n_cores = 1, ...)
+    for (nm in c("predictors_x", "predictors_y"))
+      if (identical(a[[nm]], "x")) a[[nm]] <- data.frame(x = dup(d$x))
+    suppressWarnings(suppressMessages(do.call(fit_joint_classes, a)))
+  }
+  list(one = fit_on(1), two = fit_on(2))
+}
+
+test_that("the joint model's two-step measures a transition-free step 1 by its design sandwich", {
+  # Step 1 here is the occasions' separate LCAs, which report no variance of
+  # their own; its share was the inverse information while the label said
+  # survey-linearized.
+  f <- .s3s_joint_pair(n_steps = 2, predictors_x = "x", predictors_y = "x")
+  expect_match(f$one$se$method, "survey-linearized step 2, survey-linearized step 1")
+  expect_true(f$one$se$design_based)
+  expect_equal(f$two$loglik, 2 * f$one$loglik, tolerance = 1e-6)
+  se <- function(g) sqrt(diag(g$se$vcov))
+  expect_equal(se(f$two), se(f$one), tolerance = 5e-3)
+})
+
+test_that("the joint model without association measures both steps by their sandwiches", {
+  # n_steps = 2 with a class regression on x only (the shared packing) and
+  # the one-step fit: both were model-based under a design.
+  se <- function(g) sqrt(diag(g$se$vcov))
+  f <- .s3s_joint_pair(association = "none", n_steps = 2, predictors_x = "x")
+  expect_match(f$one$se$method, "survey-linearized step 2, survey-linearized step 1")
+  expect_true(f$one$se$design_based)
+  expect_equal(se(f$two), se(f$one), tolerance = 5e-3)
+  g <- .s3s_joint_pair(association = "none")
+  expect_identical(g$one$se$method,
+                   "Survey-linearized sandwich around the observed information")
+  expect_equal(se(g$two), se(g$one), tolerance = 5e-3)
+})
+
+test_that("FIML over a missing predictor measures step 1 by its design sandwich", {
+  d <- .s3s_sim()
+  n <- nrow(d$X)
+  Z <- d$Z; Z$z[c(3, 50, 120)] <- NA
+  fit_on <- function(k) suppressMessages(fit_mixture(
+    d$X[rep(seq_len(n), k), ], n_classes = 2, measurement = "binary",
+    n_init = 5, random_state = 1, cluster = rep(seq_len(n), k),
+    bayes_constants = .s3s_zero))
+  one <- fit_on(1); two <- fit_on(2)
+  se <- function(f) sqrt(diag(f$sm$parameters$V_robust))
+  for (steps in 2:3) {
+    cov <- function(f, Z) suppressWarnings(suppressMessages(do.call(
+      add_covariates, c(list(f, Z, n_steps = steps, missing_predictors = "fiml"),
+                        if (steps == 3) list(correction = "ML", assignment = "modal")))))
+    a <- cov(one, Z); b <- cov(two, rbind(Z, Z))
+    expect_match(a$sm$parameters$V_method, "survey-linearized step 1")
+    expect_equal(se(b), se(a), tolerance = 5e-3)
+  }
+})

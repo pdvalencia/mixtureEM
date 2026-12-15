@@ -1254,6 +1254,46 @@
   list(V = (V + t(V)) / 2, Hp = Hp, Ht = Ht, red = red)
 }
 
+# Under a survey design, or with sampling weights other than one, a
+# transition-free fit is measured by its own sandwich on the reduced vector,
+# as every other step of a stepwise estimator is (.step1_design_vcov(),
+# R/step3_variance.R; .lta_twostep_design() below): V (B - Hp) V, with V and
+# Hp the penalised curvature's inverse and the prior's share
+# (.lta_shared_curvature()), and B the meat of the case scores folded onto the
+# reduced vector -- the linearization meat over PSUs within strata under a
+# design, the weighted outer product with sampling weights alone. NULL
+# otherwise, and when the scores do not line up with the reduction. `cv` is
+# a curvature already in hand. The fit's own weights and design are read, so
+# a step 1 is measured on every case it was fitted to.
+.lta_shared_design_on <- function(state) {
+  isTRUE(state$has_survey_design) ||
+    (identical(state$weight_type %||% "sampling", "sampling") &&
+       any(state$weights_vec != 1))
+}
+
+.lta_shared_design_vcov <- function(state, X, alpha, cv = NULL, n_cores = 1L) {
+  if (!.lta_shared_design_on(state)) return(NULL)
+  if (is.null(cv))
+    cv <- tryCatch(.lta_shared_curvature(state, X, alpha, n_cores = n_cores),
+                   error = function(e) NULL)
+  if (is.null(cv) || !all(is.finite(cv$V))) return(NULL)
+  red <- cv$red
+  w   <- state$weights_vec
+  sc  <- tryCatch(.lta_score_matrix(red$state, X, shared_ok = TRUE),
+                  error = function(e) NULL)
+  if (is.null(sc) || ncol(sc$S) != length(red$src) || nrow(sc$S) != length(w))
+    return(NULL)
+  survey <- isTRUE(state$has_survey_design)
+  wt <- state$weight_type %||% "sampling"
+  Sr <- t(rowsum(t(sc$S), red$src))
+  B  <- .score_meat(sweep(Sr, 1, .meat_weights(w, wt), "*"), state$strata,
+                    state$cluster, survey, n = .meat_n(w, wt))
+  V  <- cv$V %*% (B - cv$Hp) %*% cv$V
+  V  <- (V + t(V)) / 2
+  if (!all(is.finite(V))) return(NULL)
+  list(V = V, survey = survey, cv = cv, Sr = Sr, sc = sc)
+}
+
 # Standard errors of a transition-free fit with no transition regression: the
 # joint model with no association (fit_joint_classes(association = "none")).
 # The variance on the reduced vector is expanded back onto the ordinary
@@ -1272,7 +1312,17 @@
   sc  <- .lta_score_matrix(red$state, X, shared_ok = TRUE)
   if (is.null(sc) || ncol(sc$S) != length(red$src)) return(NULL)
   Vr <- cv$V
-  if (isTRUE(robust)) {
+  # A survey design gets the linearization sandwich whether or not `robust`
+  # was asked for, as the packable fit does (.lta_standard_errors()).
+  design_based <- FALSE
+  if (isTRUE(state$has_survey_design)) {
+    dv <- .lta_shared_design_vcov(state, X, alpha, cv)
+    if (!is.null(dv)) {
+      Vr <- dv$V
+      design_based <- TRUE
+    }
+  }
+  if (!design_based && isTRUE(robust)) {
     w  <- state$weights_vec
     Sr <- t(rowsum(t(sc$S), red$src))
     n  <- state$n_eff %||% length(w)
@@ -1282,9 +1332,13 @@
   }
   V <- Vr[red$src, red$src, drop = FALSE]
   list(vcov = V, blocks = sc$blocks, prob_se = .lta_prob_se(sc$blocks, V),
-       loading_se = NULL, conditional = sc$conditional, design_based = FALSE,
-       robust = isTRUE(robust), twostep = FALSE, twostep_V2 = NULL,
-       method = if (isTRUE(robust))
+       loading_se = NULL, conditional = sc$conditional,
+       design_based = design_based,
+       robust = !design_based && isTRUE(robust), twostep = FALSE,
+       twostep_V2 = NULL,
+       method = if (design_based)
+         "Survey-linearized sandwich around the observed information"
+       else if (isTRUE(robust))
          "Robust sandwich around the observed information"
        else "Observed information")
 }
@@ -1348,7 +1402,34 @@
   V2  <- .psd_pinv(-Ht[r2, r2, drop = FALSE])
   V2  <- (V2 + t(V2)) / 2
   H12 <- Ht[r1, r2, drop = FALSE]
-  V   <- V2 + V2 %*% t(H12) %*% S11 %*% H12 %*% V2
+  D2  <- V2
+  # Under a survey design or sampling weights other than one, each step is
+  # measured by its own sandwich, as in .lta_twostep_design(): step 2's over
+  # its structural scores folded onto the reduced vector, step 1's from
+  # .lta_shared_design_vcov() (transition-free) or its fit's own matrix
+  # (packable, already the design sandwich under a design).
+  design <- .lta_shared_design_on(state)
+  survey <- isTRUE(state$has_survey_design)
+  own1   <- FALSE
+  if (design) {
+    w  <- state$weights_vec
+    wt <- state$weight_type %||% "sampling"
+    Sr <- t(rowsum(t(sc$S), red$src))
+    B2 <- .score_meat(sweep(Sr[, r2, drop = FALSE], 1, .meat_weights(w, wt), "*"),
+                      state$strata, state$cluster, survey, n = .meat_n(w, wt))
+    Hp22 <- if (is.matrix(cv$Hp)) cv$Hp[r2, r2, drop = FALSE] else 0
+    D2 <- V2 %*% (B2 - Hp22) %*% V2
+    D2 <- (D2 + t(D2)) / 2
+    if (isTRUE(step1$tau_independent)) {
+      dv <- .lta_shared_design_vcov(step1, as.matrix(step1$data), alpha,
+                                    n_cores = n_cores)
+      if (!is.null(dv)) {
+        S11  <- dv$V[j1, j1, drop = FALSE]
+        own1 <- TRUE
+      }
+    } else own1 <- survey && isTRUE(se1$design_based)
+  }
+  V   <- D2 + V2 %*% t(H12) %*% S11 %*% H12 %*% V2
   V   <- (V + t(V)) / 2
   if (!all(is.finite(V))) return(NULL)
 
@@ -1360,11 +1441,16 @@
   V2r[r2, r2] <- V2
   Vf <- Vr[red$src, red$src, drop = FALSE]
   i2 <- split$structural
+  lab <- if (survey) "survey-linearized" else "robust"
   list(vcov = Vf, blocks = sc$blocks, prob_se = .lta_prob_se(sc$blocks, Vf),
-       loading_se = NULL, conditional = sc$conditional, design_based = FALSE,
-       robust = FALSE, twostep = TRUE,
+       loading_se = NULL, conditional = sc$conditional,
+       design_based = design && survey, robust = design && !survey,
+       twostep = TRUE,
        twostep_V2 = V2r[red$src[i2], red$src[i2], drop = FALSE],
-       method = "Two-step pseudo-ML (Bakk and Kuha, 2018)")
+       method = if (design)
+         sprintf("Two-step pseudo-ML (Bakk and Kuha, 2018; %s step 2, %s step 1)",
+                 lab, if (own1) lab else "observed-information")
+       else "Two-step pseudo-ML (Bakk and Kuha, 2018)")
 }
 
 # Pseudo-maximum-likelihood variance of a two-step latent transition fit.
@@ -1491,17 +1577,34 @@
 # matrix, which under a design is already its design sandwich; with weights
 # alone that matrix is model-based, so the sandwich is rebuilt around it from
 # step 1's case scores and its prior's curvature (`prior_hessian`). A
-# transition-free step 1 (`indep`) or a step 1 without those pieces keeps its
-# variance as it was. `ts` is .lta_twostep_vcov()'s list, returned updated.
-.lta_twostep_design <- function(ts, state, X, S, w, step1, survey) {
+# transition-free step 1 (`indep`, the joint model's) reports no variance of
+# its own, so its sandwich is formed on the reduced vector it was measured on
+# (.lta_shared_design_vcov()). A step 1 without those pieces keeps its
+# variance as it was, and the method label says so. `ts` is
+# .lta_twostep_vcov()'s list, returned updated.
+.lta_twostep_design <- function(ts, state, X, S, w, step1, survey, alpha = 0,
+                                n_cores = 1L) {
   wt   <- state$weight_type %||% "sampling"
   meat <- function(Sc) .score_meat(sweep(Sc, 1, .meat_weights(w, wt), "*"),
                                    state$strata, state$cluster, isTRUE(survey),
                                    n = .meat_n(w, wt))
   D2 <- ts$V2 %*% (meat(S[, ts$idx2, drop = FALSE]) - ts$Hp22) %*% ts$V2
   S11 <- ts$S11
-  own1 <- isTRUE(survey)
-  if (!own1 && !isTRUE(ts$indep)) {
+  own1 <- isTRUE(survey) && !isTRUE(ts$indep)
+  if (isTRUE(ts$indep)) {
+    # The curvature is .lta_twostep_vcov()'s, kept by .lta_shared_curvature().
+    dv <- .lta_shared_design_vcov(step1, as.matrix(step1$data), alpha,
+                                  n_cores = n_cores)
+    if (!is.null(dv)) {
+      j <- dv$cv$red$src[ts$idx1_s1]
+      S11 <- dv$V[j, j, drop = FALSE]
+      # The measurement block reports it too: this step 1 has no SEs of its
+      # own to report, and under a design a packable step 1's are its design
+      # sandwich, so the item SEs read the same estimator on both.
+      ts$S11 <- S11
+      own1 <- TRUE
+    }
+  } else if (!own1) {
     se1 <- step1$se
     sc1 <- tryCatch(.lta_score_matrix(step1, X), error = function(e) NULL)
     if (!is.null(se1$prior_hessian) && !is.null(sc1) &&
