@@ -210,3 +210,32 @@ test_that("a table that ties nothing across groups reaches the groups' own maxim
   expect_equal(af$df, 6)
   expect_lt(abs(af$g2 - 3.132), 1.5e-3)
 })
+
+test_that("continuous items take the table with `group`", {
+  set.seed(5); n <- 600
+  g <- factor(sample(c("A", "B"), n, TRUE)); k <- rbinom(n, 1, .5) + 1
+  X <- rbind(c(0, 0, 0), c(2, 1.5, 2))[k, ] + matrix(rnorm(3 * n), n) +
+    (g == "B") * 0.3
+  X[sample(length(X), 40)] <- NA
+  colnames(X) <- paste0("y", 1:3)
+  fit <- function(tab) suppressMessages(fit_mixture(X, 2, "continuous",
+    group = g, n_steps = 1, variances_equal = FALSE, constraints = tab,
+    n_init = 10, random_state = 1, n_cores = 1))
+  # A one-cell label: the padded route and the multiple-group engine are one
+  # model and one objective.
+  noop <- data.frame(parameter = "mean", item = "y3", class = 1, group = "A",
+                     label = "free")
+  expect_equal(as.numeric(logLik(fit(noop))), as.numeric(logLik(fit(NULL))),
+               tolerance = 1e-8)
+  tab <- data.frame(parameter = c("mean", "mean", "variance"),
+                    item = c("y1", "y1", "y2"), class = c(1, 1, 2),
+                    group = c("A", "B", "B"), value = c(NA, NA, 1),
+                    label = c("m", "m", NA))
+  f <- fit(tab)
+  e <- measurement_estimates(f)
+  m1 <- e[e$parameter == "mean" & e$item == "y1" & e$class == 1, ]
+  expect_equal(m1$estimate[1], m1$estimate[2])
+  v <- e[e$parameter == "variance" & e$item == "y2" & e$class == 2 & e$block == "G2", ]
+  expect_identical(v$estimate, 1)
+  expect_identical(attr(logLik(f), "df"), attr(logLik(fit(noop)), "df") - 2L)
+})

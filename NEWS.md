@@ -1,5 +1,28 @@
 # mixtureEM (development version)
 
+## Thresholds, mixed measurement and continuous groups in the constraint table
+
+* `fit_mixture(constraints =)` now takes `parameter = "threshold"` rows on
+  categorical items whose codes are ordered: the threshold with
+  `category = m` is the cumulative logit of answering m or lower in that
+  class. A `value` fixes it; a `label` holds it equal to other thresholds,
+  across classes, cuts or items. The update is a Newton step on the
+  cumulative logits, which keeps every iteration of the EM algorithm
+  climbing. The category probabilities remain what
+  `measurement_estimates()` reports, marked `"threshold"`, with standard
+  errors from the constrained model. Probability rows (`category` fixed,
+  whole vector tied) work on ordered items as on nominal ones.
+* Mixed measurement models (a named list for `measurement`) take the table:
+  each row goes to the block holding its item and behaves there as it does
+  in a model of that type alone. A label joining items of two types is
+  refused, since a probability, a mean and a rate are not on one scale.
+* With `group`, the table now covers continuous items as well as binary and
+  nominal ones: means and variances can be fixed in one group or held equal
+  across groups, and `group_invariant_items` holds a continuous item's mean
+  and variance equal across groups in every class. A table that restricts
+  nothing gives the same fit as the multiple-group model without one.
+* Fits without these rows are unchanged.
+
 ## Fixed and equal rates on count items
 
 * `fit_mixture(constraints =)` now takes rows on count items

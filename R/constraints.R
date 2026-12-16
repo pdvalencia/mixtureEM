@@ -47,9 +47,12 @@
 .constraints_params <- list(
   bernoulli     = c(probability = "pis"),
   gaussian_diag = c(mean = "means", variance = "covariances"),
-  multinoulli   = c(probability = "pis"),
+  multinoulli   = c(probability = "pis", threshold = "tau"),
   # Count items: a class's rate, the mean count. A negative binomial item's
   # overdispersion is shared by the classes already and takes no rows.
+  # Ordinal items: category probabilities as for a nominal item, or the
+  # cumulative thresholds (R/ordinal_constraints.R).
+  ordinal       = c(probability = "pis", threshold = "tau"),
   poisson       = c(rate = "rates"),
   negbin        = c(rate = "rates"),
   # A latent profile model with residual covariances (R/sn_constraints.R).
@@ -81,10 +84,9 @@
          call. = FALSE)
   fam <- .constraints_family(mm)
   if (is.na(fam))
-    stop("`constraints` covers binary, continuous, nominal polytomous and ",
-         "count items so far; this measurement model is none of them. Fixed ",
-         "values and equalities on ordinal items are on the way.",
-         call. = FALSE)
+    stop("`constraints` covers binary, continuous, categorical and count ",
+         "items (Poisson and negative binomial); this measurement model is ",
+         "none of them.", call. = FALSE)
   need <- c("parameter", "item", "class")
   miss <- setdiff(need, names(constraints))
   if (length(miss))
@@ -131,10 +133,13 @@
                  if (length(bad) > 1L) "s" else "",
                  paste0("\"", bad, "\"", collapse = ", "),
                  switch(fam, bernoulli = "binary", multinoulli = "polytomous",
+                        ordinal = "polytomous", poisson = , negbin = "count",
                         "continuous"),
                  switch(fam,
                    bernoulli = "only \"probability\" (the probability of a 1)",
-                   multinoulli = "only \"probability\" (one per category)",
+                   multinoulli = , ordinal = paste0("\"probability\" (one per category) and ",
+                                    "\"threshold\" (one per cut)"),
+                   poisson = , negbin = "only \"rate\" (a class's mean count)",
                    structured_normal = if (.is_fmm(mm))
                      paste0("\"loading\", \"mean\" (an intercept) and ",
                             "\"variance\" (a residual variance)") else
@@ -162,15 +167,19 @@
   if (anyNA(cn$class) || any(cn$class < 1L | cn$class > K))
     stop(sprintf("Every `class` in `constraints` must be a class number from 1 to %d.",
                  K), call. = FALSE)
-  if (fam != "multinoulli" && any(!is.na(cn$category)))
+  if (!fam %in% c("multinoulli", "ordinal") && any(!is.na(cn$category)))
     stop(switch(fam,
       bernoulli = "A binary item has one probability per class, the probability of a 1, ",
       poisson = , negbin = "A count item has one rate per class, ",
       "A continuous item has one mean and one variance per class, "),
       "so `category` must be NA for it.", call. = FALSE)
   has_v <- !is.na(cn$value); has_l <- !is.na(cn$label) & nzchar(cn$label)
-  if (fam == "multinoulli") .constraints_validate_cat(cn, has_v, has_l, mm,
-                                                     item_names)
+  if (fam %in% c("multinoulli", "ordinal")) {
+    pr <- cn$parameter == "probability"
+    .constraints_validate_cat(cn[pr, , drop = FALSE], has_v[pr], has_l[pr],
+                              mm, item_names)
+  }
+  if (fam %in% c("multinoulli", "ordinal")) .oc_validate(cn, item_names, mm)
   if (any(has_v & has_l))
     stop("A row of `constraints` holds a `value` or a `label`, not both: a ",
          "fixed parameter is equal to anything tied to it already.",
@@ -265,8 +274,13 @@
 # the constrained packing and count reproduce the unconstrained ones there.
 .constraints_build <- function(cn, item_names, K, mm) {
   if (inherits(mm, "cat_assoc")) return(.ca_cons_build(cn, item_names, K, mm))
-  if (.constraints_family(mm) == "multinoulli")
-    return(.constraints_build_cat(cn, item_names, K, mm))
+  if (.constraints_family(mm) %in% c("multinoulli", "ordinal")) {
+    out <- .constraints_build_cat(cn[cn$parameter == "probability", , drop = FALSE],
+                                  item_names, K, mm)
+    out$table <- cn
+    out$grids$tau <- .oc_build_tau(cn, item_names, K, mm)
+    return(out)
+  }
   if (.constraints_family(mm) == "structured_normal")
     return(.sn_cons_build(cn, item_names, K, mm))
   J    <- length(item_names)
@@ -311,11 +325,59 @@
   matrix(slot, nrow(g$tie), ncol(g$tie))
 }
 
+# A mixed measurement model (a `nested` emission, R/nested.R) is one emission
+# per item type, each on its own columns. Its table is split by item and each
+# part attached to the sub-model that owns those items, which then fixes and
+# ties them exactly as it would alone. A label is a tie within one sub-model:
+# items of two types have parameters on different scales (a probability, a
+# mean, a rate), so a label spanning blocks is refused. The nested model keeps
+# the whole table, for a refit and for the report.
+.constraints_attach_nested <- function(mm, constraints, X, K) {
+  item_names <- colnames(X) %||% paste0("Item_", seq_len(ncol(X)))
+  if (!is.data.frame(constraints) || is.null(constraints$item))
+    return(.constraints_validate(constraints, item_names, K, mm))
+  items <- as.character(constraints$item)
+  bad <- setdiff(unique(items), item_names)
+  if (length(bad))
+    stop(sprintf("`constraints` names %s, which %s not among the indicators.",
+                 paste0("\"", bad, "\"", collapse = ", "),
+                 if (length(bad) > 1L) "are" else "is"), call. = FALSE)
+  off <- cumsum(c(0L, mm$columns_per_model))
+  owner <- character(length(item_names))
+  for (i in seq_along(mm$models))
+    owner[off[i] + seq_len(mm$columns_per_model[[i]])] <- names(mm$models)[i]
+  block <- owner[match(items, item_names)]
+  if (!is.null(constraints$label)) {
+    lab <- as.character(constraints$label)
+    span <- tapply(block[!is.na(lab)], lab[!is.na(lab)],
+                   function(b) length(unique(b)) > 1L)
+    if (any(span))
+      stop(sprintf(paste0("The label%s %s join%s items of different types. ",
+                          "A label holds parameters equal on one scale, so ",
+                          "it can only join items of the same measurement ",
+                          "type."), if (sum(span) > 1L) "s" else "",
+                   paste0("\"", names(span)[span], "\"", collapse = ", "),
+                   if (sum(span) > 1L) "" else "s"), call. = FALSE)
+  }
+  for (i in seq_along(mm$models)) {
+    nm <- names(mm$models)[i]
+    r <- block == nm
+    if (!any(r)) next
+    cols <- off[i] + seq_len(mm$columns_per_model[[i]])
+    mm$models[[nm]] <- .constraints_attach(mm$models[[nm]],
+                                           constraints[r, , drop = FALSE],
+                                           X[, cols, drop = FALSE], K)
+  }
+  mm$constraints <- list(table = constraints)
+  mm
+}
+
 # Attach the table to a freshly built emission. Called once per fit, before
 # the search.
 .constraints_attach <- function(mm, constraints, X, K) {
   if (is.null(constraints)) return(mm)
-  if (inherits(mm, c("blocks", "nested")))
+  if (inherits(mm, "nested")) return(.constraints_attach_nested(mm, constraints, X, K))
+  if (inherits(mm, "blocks"))
     stop("`constraints` is not available yet on a model with several blocks ",
          "of items (mixed measurement, groups, occasions).", call. = FALSE)
   item_names <- colnames(X) %||% paste0("Item_", seq_len(ncol(X)))
@@ -338,6 +400,8 @@
   }
   cn <- .constraints_validate(constraints, item_names, K, mm)
   mm$constraints <- .constraints_build(cn, item_names, K, mm)
+  if (.constraints_family(mm) %in% c("multinoulli", "ordinal"))
+    mm$constraints$cat_groups <- .constraints_cat_groups(mm)
   # Kept on the table, so a refit under it (.refit_cat_args()) keeps the layout.
   if (!is.null(gf)) attr(mm$constraints$table, "group_flat") <- gf
   if (!is.null(gn)) attr(mm$constraints$table, "growth_factors") <- gn
@@ -490,7 +554,8 @@
 .constraints_pack_grids <- function(emis, items) {
   gs <- emis$constraints$grids
   if (is.null(gs)) return(NULL)
-  nj <- ncol(gs[[1L]]$slot) %/% (emis$max_val %||% 1L)
+  nj <- if (is.null(emis$max_val) && !is.null(emis$cats)) length(emis$cats) else
+    ncol(gs[[1L]]$slot) %/% (emis$max_val %||% 1L)
   if (!identical(as.integer(items), seq_len(nj)))
     stop("A constrained measurement model is packed over all its items at ",
          "once.", call. = FALSE)
@@ -501,11 +566,30 @@
 # (class fastest within each item, the parameter matrices in reporting order):
 # "fixed", the tie's label, or NA. `n_rows` caps it, since
 # measurement_summary() shows a continuous item's means alone.
-.constraints_row_labels <- function(mm, n_rows) {
+.constraints_row_labels <- function(mm, n_rows, block = NULL) {
+  # A mixed measurement model labels each sub-model's rows (`block`) from
+  # that sub-model's own table.
+  if (inherits(mm, "nested")) {
+    out <- rep(NA_character_, n_rows)
+    for (nm in names(mm$models)) {
+      r <- which(block %in% nm)
+      if (length(r) && !is.null(mm$models[[nm]]$constraints))
+        out[r] <- .constraints_row_labels(mm$models[[nm]], length(r))
+    }
+    return(out)
+  }
   if (inherits(mm, "cat_assoc")) return(.ca_cons_row_labels(mm, n_rows))
   if (.is_fmm(mm)) return(.fmm_row_labels(mm, n_rows))
   out <- rep(NA_character_, n_rows)
-  lab <- unlist(lapply(mm$constraints$grids, function(g) {
+  grids <- mm$constraints$grids
+  # A polytomous item constrained by its thresholds (R/ordinal_constraints.R)
+  # marks its probability rows "threshold"; the thresholds are not rows here.
+  if (!is.null(grids$tau)) {
+    grids$pis$label[, unlist(lapply(grids$tau$items, function(j)
+      .qn_cat_cols(mm, j)))] <- "threshold"
+    grids$tau <- NULL
+  }
+  lab <- unlist(lapply(grids, function(g) {
     L <- g$label
     if (!is.null(g$sign)) L[g$sign < 0] <- paste("1 -", L[g$sign < 0])
     as.vector(if (is.null(mm$max_val)) L else
@@ -549,14 +633,20 @@
 # `cols` is the first member's columns, against which `free` and `fixed` are
 # positions (every member has the same categories).
 .constraints_cat_groups <- function(emis) {
+  # Fixed by the table and the layout, so built once when the table is
+  # attached (.constraints_attach()) and read from there.
+  if (!is.null(emis$constraints$cat_groups)) return(emis$constraints$cat_groups)
   g <- emis$constraints$grids$pis
   K <- emis$n_components
-  J <- length(.multinoulli_cats(emis))
-  first <- vapply(seq_len(J), function(j) .multinoulli_item_cols(emis, j)[1L], 1L)
+  J <- .cons_cat_J(emis)
+  first <- vapply(seq_len(J), function(j) .qn_cat_cols(emis, j)[1L], 1L)
   out  <- list()
   seen <- matrix(FALSE, K, J)
+  # An ordinal item constrained by its thresholds is no group of this kind
+  # (R/ordinal_constraints.R).
+  seen[, .oc_items(emis)] <- TRUE
   for (j in seq_len(J)) {
-    cols <- .multinoulli_item_cols(emis, j)
+    cols <- .qn_cat_cols(emis, j)
     for (k in seq_len(K)) {
       if (seen[k, j]) next
       t <- g$tie[k, cols[1L]]
@@ -571,7 +661,7 @@
       fx <- !is.na(g$fixed[k, cols])
       out[[length(out) + 1L]] <- list(
         classes = ks, ks = ks, item = j,
-        colsets = lapply(js, function(jj) .multinoulli_item_cols(emis, jj)),
+        colsets = lapply(js, function(jj) .qn_cat_cols(emis, jj)),
         cols = cols, free = which(!fx),
         fixed = which(fx), fvals = g$fixed[k, cols[fx]],
         mass = 1 - sum(g$fixed[k, cols[fx]]))
@@ -579,6 +669,10 @@
   }
   out
 }
+
+# The number of items of a polytomous emission, nominal or ordinal.
+.cons_cat_J <- function(emis)
+  if (is.null(emis$max_val)) length(emis$cats) else length(.multinoulli_cats(emis))
 
 # Number of free coordinates of the constrained polytomous emission.
 .constraints_cat_n <- function(emis)
@@ -744,19 +838,20 @@
 # The polytomous grid: K x (items x max_val) cells, a vector tie's label on
 # each of its categories with one tie id per category.
 .constraints_build_cat <- function(cn, item_names, K, mm) {
-  M <- mm$max_val
-  ncols <- length(item_names) * M
+  # Nominal items are padded to the widest (max_val columns each); ordinal
+  # items sit at their own ragged offsets (R/ordinal.R).
+  ncols <- if (is.null(mm$max_val)) sum(mm$cats) else length(item_names) * mm$max_val
   fixed <- matrix(NA_real_, K, ncols)
   lab   <- matrix(NA_character_, K, ncols)
   key   <- matrix(NA_character_, K, ncols)
   for (i in seq_len(nrow(cn))) {
     j <- match(cn$item[i], item_names)
     if (!is.na(cn$value[i])) {
-      c0 <- (j - 1L) * M + cn$category[i]
+      c0 <- .qn_cat_cols(mm, j)[cn$category[i]]
       fixed[cn$class[i], c0] <- cn$value[i]
       lab[cn$class[i], c0]   <- "fixed"
     } else {
-      cs <- .multinoulli_item_cols(mm, j)
+      cs <- .qn_cat_cols(mm, j)
       lab[cn$class[i], cs] <- cn$label[i]
       key[cn$class[i], cs] <- paste(cn$label[i], seq_along(cs))
     }

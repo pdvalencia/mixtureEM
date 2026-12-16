@@ -154,7 +154,7 @@ measurement_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # A constrained fit says which rows were fixed or tied (R/constraints.R); a
   # value fixed at 0 or 1 was put there, not run into.
   if (!is.null(fit$mm$constraints)) {
-    out$constrained <- .constraints_row_labels(fit$mm, nrow(out))
+    out$constrained <- .constraints_row_labels(fit$mm, nrow(out), out$block)
     out$boundary    <- out$boundary & !(out$constrained %in% "fixed")
   }
   rownames(out) <- NULL

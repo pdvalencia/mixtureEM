@@ -193,19 +193,31 @@
 .qn_pack_multinoulli <- function(emis, items = NULL) {
   items <- items %||% seq_len(.step1_n_items(emis))
   if (!is.null(.constraints_pack_grids(emis, items)))
-    return(.qn_part(.constraints_pack_cat(emis), "logit"))
+    return(.qn_join(list(.qn_part(.constraints_pack_cat(emis), "logit"),
+                         .qn_part(.oc_pack_tau(emis), "free"))))
   .qn_pack_cat(emis, items)
 }
 .qn_unpack_multinoulli <- function(emis, par, items = NULL) {
   items <- items %||% seq_len(.step1_n_items(emis))
   if (!is.null(.constraints_pack_grids(emis, items)))
-    return(.constraints_unpack_cat(emis, par))
+    return(.oc_unpack(emis, par))
   .qn_unpack_cat(emis, par, items)
 }
-.qn_pack_ordinal <- function(emis, items = NULL)
-  .qn_pack_cat(emis, items %||% seq_along(emis$cats))
-.qn_unpack_ordinal <- function(emis, par, items = NULL)
-  .qn_unpack_cat(emis, par, items %||% seq_along(emis$cats))
+# A constrained ordinal item block packs its probability groups and its
+# threshold coordinates (R/ordinal_constraints.R).
+.qn_pack_ordinal <- function(emis, items = NULL) {
+  items <- items %||% seq_along(emis$cats)
+  if (!is.null(.constraints_pack_grids(emis, items)))
+    return(.qn_join(list(.qn_part(.constraints_pack_cat(emis), "logit"),
+                         .qn_part(.oc_pack_tau(emis), "free"))))
+  .qn_pack_cat(emis, items)
+}
+.qn_unpack_ordinal <- function(emis, par, items = NULL) {
+  items <- items %||% seq_along(emis$cats)
+  if (!is.null(.constraints_pack_grids(emis, items)))
+    return(.oc_unpack(emis, par))
+  .qn_unpack_cat(emis, par, items)
+}
 
 # Growth mixture (R/structured_normal.R): the growth-factor means, then the
 # covariate regressions, then Psi, then Theta. Psi is packed as its elements
@@ -429,8 +441,7 @@
 .qn_items_len <- function(sub, items) {
   if (!is.null(items) && !inherits(sub, "nested") &&
       .step1_family(sub) %in% c("multinoulli", "ordinal") &&
-      (.step1_family(sub) == "ordinal" ||
-         is.null(.constraints_pack_grids(sub, items))))
+      is.null(sub$constraints))
     return(sub$n_components * sum(vapply(items, function(j)
       length(.qn_cat_cols(sub, j)) - 1L, integer(1))))
   .qn_len(.qn_pack_items(sub, items))

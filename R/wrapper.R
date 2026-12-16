@@ -659,14 +659,21 @@ measurement_summary.default <- function(object,
   # A constrained fit marks its fixed and tied rows (R/constraints.R), and a
   # value fixed at 0 or 1 is not a boundary estimate.
   if (!is.null(mm$constraints) && !is.null(tab)) {
-    tab$constrained <- .constraints_row_labels(mm, nrow(tab))
+    tab$constrained <- .constraints_row_labels(mm, nrow(tab), tab$block)
     lab <- tab$constrained[!is.na(tab$constrained)]
+    # Items constrained through their thresholds (R/ordinal_constraints.R)
+    # are counted as items: their rows are probabilities, not the thresholds.
+    n_thr <- length(unique(tab$item[tab$constrained %in% "threshold"]))
+    lab <- lab[lab != "threshold"]
     # A mirrored cell ("1 - e") belongs to the tie of its label.
     n_tie <- length(unique(sub("^1 - ", "", lab[lab != "fixed"])))
     cat(sprintf(paste0("\nConstrained: %d parameter%s fixed, %d held equal ",
-                       "in %d tie%s (column `constrained`).\n"),
+                       "in %d tie%s%s (column `constrained`).\n"),
                 sum(lab == "fixed"), if (sum(lab == "fixed") == 1L) "" else "s",
-                sum(lab != "fixed"), n_tie, if (n_tie == 1L) "" else "s"))
+                sum(lab != "fixed"), n_tie, if (n_tie == 1L) "" else "s",
+                if (n_thr) sprintf("; %d item%s constrained through %s thresholds",
+                                   n_thr, if (n_thr == 1L) "" else "s",
+                                   if (n_thr == 1L) "its" else "their") else ""))
   }
   if (!isTRUE(object$.ri_fit))
     .print_boundary_note(if (is.null(tab$constrained)) tab else
@@ -4378,6 +4385,18 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   what is left; a \code{label} with \code{category = NA} holds the item's
 #'   whole vector of category probabilities equal across classes.
 #'
+#'   When a categorical item's codes are ordered, its categories can instead
+#'   be constrained through their cumulative logits, \code{parameter =
+#'   "threshold"}: the threshold with \code{category = m} is
+#'   \eqn{\log[P(y \le m) / P(y > m)]} in that class, from 1 to the number
+#'   of categories less one. With every threshold free this is the same
+#'   model; a row fixes one threshold at a \code{value}, and a \code{label}
+#'   holds thresholds equal across classes, cuts or items, which no row on
+#'   the probabilities can say. Fixed thresholds of one item and class must
+#'   increase with the cut, and an item is constrained by probability rows
+#'   or by threshold rows, not both. Its probabilities are still what
+#'   \code{\link{measurement_estimates}} reports, marked \code{"threshold"}.
+#'
 #'   For a count item (\code{"count"} or \code{"negbin"}) the parameter is
 #'   \code{"rate"}, a class's mean count. A tied rate pools its classes'
 #'   counts; a negative binomial item keeps its one overdispersion, shared
@@ -4389,7 +4408,14 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   class's pattern says 0 as likely as a false 0 where it says 1). A
 #'   mirrored label needs at least one plain row.
 #'
-#'   With \code{group} on a binary or nominal model, a \code{group} column
+#'   In a mixed measurement model (a named list for \code{measurement})
+#'   each row is applied to the block that holds its item, exactly as it
+#'   would be in a model of that type alone; a \code{label} can join items of
+#'   one type only, since the parameters of different types are on different
+#'   scales.
+#'
+#'   With \code{group} on a binary, nominal or continuous model, a
+#'   \code{group} column
 #'   names the group a row is about (a level of the grouping variable or its
 #'   number); \code{NA}, or no \code{group} column, means every group. A
 #'   \code{label} on such a row, or shared by rows of different groups, holds
@@ -5020,7 +5046,8 @@ fit_mixture <- function(indicators = NULL,
     variances_equal <- FALSE
   }
 
-  # A multiple-group fit takes the table on binary and nominal items, its
+  # A multiple-group fit takes the table on binary, nominal and continuous
+  # items, its
   # rows naming a `group`, plus rows that fix a class's size in a group
   # (R/group_constraints.R, R/group_prevalence.R).
   cons_prev <- NULL
@@ -5033,8 +5060,9 @@ fit_mixture <- function(indicators = NULL,
                length(measurement) == 1L &&
                measurement %in% .group_cons_measurements))
     if (any(why))
-      stop("`constraints` together with `group` covers binary and nominal ",
-           "(categorical) items so far; it is not available yet with ",
+      stop("`constraints` together with `group` covers binary, nominal ",
+           "(categorical) and continuous items so far; it is not available ",
+           "yet with ",
            paste(names(why)[why], collapse = ", "), ".", call. = FALSE)
     sp <- .group_cons_split(constraints)
     constraints <- sp$items
@@ -5395,8 +5423,9 @@ fit_mixture <- function(indicators = NULL,
       # group's copies of the items (R/group_constraints.R). The search runs
       # on the constraint surface from random starts.
       if (!is.null(group_invariant_params))
-        stop("`group_invariant_params` describes continuous items; with ",
-             "`constraints` on categorical items use `group_invariant_items`.",
+        stop("`group_invariant_params` is not available with `constraints`: ",
+             "hold items equal across groups with `group_invariant_items`, ",
+             "or tie single parameters with rows of the table.",
              call. = FALSE)
       item_names <- colnames(X_use) %||% paste0("Item", seq_len(ncol(X_use)))
       inv <- if (is.null(group_invariant_items)) character(0) else
@@ -5404,7 +5433,8 @@ fit_mixture <- function(indicators = NULL,
                                        item_names, measurement)$invariant_items]
       G  <- nlevels(group_info$factor)
       gc <- .group_cons_setup(constraints, X_use, group_info$factor, inv,
-                              n_classes, cats = cat_args$cats)
+                              n_classes, cats = cat_args$cats,
+                              params = .group_cons_item_params(measurement))
       # Warm start: each group fitted alone under its own rows of the table
       # (R/group_constraints.R), side by side as one extra start beside the
       # random ones. A table that ties nothing across groups is separable, and

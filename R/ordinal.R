@@ -95,7 +95,19 @@ init_params.ordinal <- function(model_state, X, resp, random_state = NULL, ...) 
                         rowSums(pis[, cols, drop = FALSE]), "/")
   }
   model_state$parameters$pis <- pis
+  # A constrained fit starts on its constraint surface (R/constraints.R,
+  # R/ordinal_constraints.R): the draw, read as counts, through the
+  # constrained update.
+  if (!is.null(model_state$constraints))
+    model_state$parameters$pis <- .ordinal_constrained_pis(model_state, pis)
   model_state
+}
+
+# The constrained update from the K x columns counts `num`: probability
+# groups as for a nominal item, then the threshold items by Newton's method.
+.ordinal_constrained_pis <- function(model_state, num) {
+  P <- .constraints_mstep_cat(model_state, num)
+  .oc_mstep(model_state, num, P)
 }
 
 #' @exportS3Method
@@ -134,6 +146,11 @@ m_step.ordinal <- function(model_state, X, resp, weights = NULL, alpha = NULL,
 
   pis <- t(resp) %*% X_oh
   pis <- pis + rep(prior_obs * marginal_prob, each = nrow(pis))
+  # Fixed and tied probabilities or thresholds (R/constraints.R).
+  if (!is.null(model_state$constraints)) {
+    model_state$parameters$pis <- .ordinal_constrained_pis(model_state, pis)
+    return(model_state)
+  }
 
   sum_resp <- colSums(resp) + prior_obs
   pis <- pis / sum_resp
@@ -161,6 +178,7 @@ log_likelihood.ordinal <- function(model_state, X, ...) {
 
 #' @exportS3Method
 n_parameters.ordinal <- function(model_state, ...) {
+  if (!is.null(model_state$constraints)) return(.oc_n(model_state))
   model_state$n_components * sum(model_state$cats - 1L)
 }
 

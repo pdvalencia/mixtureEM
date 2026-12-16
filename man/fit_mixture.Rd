@@ -464,6 +464,18 @@ For a polytomous (nominal) item a fixed value names its
 what is left; a \code{label} with \code{category = NA} holds the item's
 whole vector of category probabilities equal across classes.
 
+When a categorical item's codes are ordered, its categories can instead
+be constrained through their cumulative logits, \code{parameter =
+  "threshold"}: the threshold with \code{category = m} is
+\eqn{\log[P(y \le m) / P(y > m)]} in that class, from 1 to the number
+of categories less one. With every threshold free this is the same
+model; a row fixes one threshold at a \code{value}, and a \code{label}
+holds thresholds equal across classes, cuts or items, which no row on
+the probabilities can say. Fixed thresholds of one item and class must
+increase with the cut, and an item is constrained by probability rows
+or by threshold rows, not both. Its probabilities are still what
+\code{\link{measurement_estimates}} reports, marked \code{"threshold"}.
+
 For a count item (\code{"count"} or \code{"negbin"}) the parameter is
 \code{"rate"}, a class's mean count. A tied rate pools its classes'
 counts; a negative binomial item keeps its one overdispersion, shared
@@ -475,7 +487,14 @@ an error rate is held equal in both directions (a false 1 where the
 class's pattern says 0 as likely as a false 0 where it says 1). A
 mirrored label needs at least one plain row.
 
-With \code{group} on a binary or nominal model, a \code{group} column
+In a mixed measurement model (a named list for \code{measurement})
+each row is applied to the block that holds its item, exactly as it
+would be in a model of that type alone; a \code{label} can join items of
+one type only, since the parameters of different types are on different
+scales.
+
+With \code{group} on a binary, nominal or continuous model, a
+\code{group} column
 names the group a row is about (a level of the grouping variable or its
 number); \code{NA}, or no \code{group} column, means every group. A
 \code{label} on such a row, or shared by rows of different groups, holds

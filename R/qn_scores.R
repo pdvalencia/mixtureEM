@@ -112,8 +112,15 @@
     ordinal <- fam == "ordinal"
     Xo <- if (ordinal) one_hot_ragged(as.matrix(X), emis$cats) else
       one_hot(as.matrix(X), emis$max_val, emis$cats)
-    if (!ordinal && !is.null(emis$constraints))
-      return(.constraints_cat_scores(emis, Xo, R))
+    if (!is.null(emis$constraints)) {
+      # Probability groups, then the threshold coordinates
+      # (R/ordinal_constraints.R), in the packing's order.
+      cs <- .constraints_cat_scores(emis, Xo, R)
+      if (!length(.oc_items(emis))) return(cs)
+      ts <- .oc_scores(emis, Xo, R)
+      return(list(S = cbind(cs$S, ts$S), item = c(cs$item, ts$item),
+                  part = c(cs$part, ts$part)))
+    }
     J  <- if (ordinal) length(emis$cats) else .step1_n_items(emis)
     P  <- p$pis
     cols <- list(); item <- integer(0)
@@ -1146,8 +1153,13 @@
   }
   if (fam %in% c("multinoulli", "ordinal")) {
     A <- scale * .bayes_alpha(sub, "categorical") / K
-    if (fam == "multinoulli" && !is.null(sub$constraints))
-      return(.constraints_cat_prior_gh(sub, mg$m, A))
+    if (!is.null(sub$constraints)) {
+      cs <- .constraints_cat_prior_gh(sub, mg$m, A)
+      if (!length(.oc_items(sub))) return(cs)
+      ts <- .oc_prior_gh(sub, mg$m, A)
+      return(list(g = c(cs$g, ts$g), h = c(cs$h, ts$h), item = c(cs$item, ts$item),
+                  part = c(cs$part, ts$part)))
+    }
     J <- if (fam == "ordinal") length(sub$cats) else .step1_n_items(sub)
     g <- h <- numeric(0); item <- integer(0)
     for (j in seq_len(J)) {

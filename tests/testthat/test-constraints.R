@@ -172,7 +172,7 @@ test_that("the table is checked before anything is fitted", {
   expect_error(suppressMessages(fit_mixture(
     matrix(rpois(200, 2), 100), n_classes = 2, measurement = "zip",
     constraints = data.frame(parameter = "rate", item = "V1", class = 1,
-                             value = 1), n_cores = 1)), "items so far")
+                             value = 1), n_cores = 1)), "none of them")
 })
 
 test_that("blrt() refuses a constrained fit", {
@@ -424,4 +424,110 @@ test_that("constrained rates pack, unpack and score as the table says", {
   a  <- pg(pr$unpack(par))
   nd <- .qn_fd_grad2(pr$prior, par)
   expect_lt(max(abs(a$g[free] - nd$g[free])), 1e-5)
+})
+
+# Ordered categories: thresholds fixed and tied (R/ordinal_constraints.R).
+.cn_ordered <- function(n = 500, seed = 21) {
+  set.seed(seed)
+  tau <- list(rbind(c(-1, 0, 1), c(-1.5, -0.5, 0.5), c(-1, 0.5, 1.5)),
+              rbind(c(0.5, 1.5, 2.5), c(0, 1, 2), c(-0.5, 0.5, 2.5)))
+  cl <- sample(2, n, TRUE, c(.55, .45))
+  X <- sapply(1:3, function(j) vapply(cl, function(k) {
+    p <- diff(c(0, plogis(tau[[k]][j, ]), 1)); sample(4, 1, prob = p) }, 1L))
+  colnames(X) <- paste0("u", 1:3)
+  X
+}
+.cn_tau_table <- function()
+  data.frame(parameter = "threshold", item = c("u1", "u2", "u2"),
+             category = c(1, 2, 2), class = c(1, 1, 2), value = c(-1, NA, NA),
+             label = c(NA, "t", "t"))
+.cn_taus <- function(P, cols) qlogis(cumsum(P[cols])[-length(cols)])
+
+test_that("a categorical item's thresholds are fixed and tied", {
+  X <- .cn_ordered()
+  free <- .cn_fit(X, NULL, K = 2, measurement = "categorical")
+  fit  <- .cn_fit(X, .cn_tau_table(), K = 2, measurement = "categorical")
+  P <- fit$mm$parameters$pis
+  c1 <- .qn_cat_cols(fit$mm, 1); c2 <- .qn_cat_cols(fit$mm, 2)
+  expect_equal(.cn_taus(P[1, ], c1)[1], -1, tolerance = 1e-8)
+  expect_equal(.cn_taus(P[1, ], c2)[2], .cn_taus(P[2, ], c2)[2], tolerance = 1e-8)
+  expect_identical(attr(logLik(fit), "df"), attr(logLik(free), "df") - 2L)
+  expect_lte(as.numeric(logLik(fit)), as.numeric(logLik(free)) + 1e-6)
+  est <- measurement_estimates(fit)
+  expect_true(all(est$constrained[est$item %in% c("u1", "u2")] == "threshold"))
+  expect_true(all(is.na(est$constrained[est$item == "u3"])))
+})
+
+test_that("constrained thresholds pack and score as the table says", {
+  X <- .cn_ordered()
+  X[sample(length(X), 30)] <- NA
+  tab <- rbind(.cn_tau_table(),
+               data.frame(parameter = "probability", item = "u3", category = NA,
+                          class = 1:2, value = NA, label = "p"))
+  fit <- .cn_fit(X, tab, K = 2, measurement = "categorical")
+  par <- .step1_pack_sub(fit$mm)
+  back <- .step1_unpack_sub(fit$mm, par)
+  expect_equal(back$parameters$pis, fit$mm$parameters$pis, tolerance = 1e-8)
+  pr <- .qn_mixture_problem(fit, fit$data, NULL)
+  free <- setdiff(seq_along(pr$par), pr$fixed)
+  set.seed(3)
+  par <- pr$par + rnorm(length(pr$par), sd = 0.05)
+  an <- .qn_mixture_scores(pr$unpack(par), pr$lay, fit$data, pr$Yp)
+  fd <- .qn_fd_scores(pr$case_ll, par, free)
+  expect_lt(max(abs(an$S[, free, drop = FALSE] - fd)), 1e-5)
+  pg <- .qn_mixture_prior_grad(fit, pr$lay, fit$data, NULL, pr$wt)
+  a  <- pg(pr$unpack(par))
+  nd <- .qn_fd_grad2(pr$prior, par)
+  expect_lt(max(abs(a$g[free] - nd$g[free])), 1e-5)
+})
+
+test_that("the threshold rows are checked", {
+  X <- .cn_ordered()
+  bad <- function(tab, msg) expect_error(.cn_fit(X, tab, K = 2,
+                                                 measurement = "categorical"), msg)
+  row <- function(...) data.frame(parameter = "threshold", ...)
+  bad(row(item = "u1", category = 4, class = 1, value = 0), "names its cut")
+  bad(row(item = "u1", category = 1:2, class = 1, value = c(1, 0)), "must increase")
+  bad(rbind(row(item = "u1", category = 1, class = 1, value = 0, label = NA),
+            data.frame(parameter = "probability", item = "u1", category = 2,
+                       class = 2, value = 0.2, label = NA)), "one form or the other")
+})
+
+# A mixed measurement model: each row goes to the block holding its item.
+.cn_mixed <- function(n = 600, seed = 31) {
+  set.seed(seed)
+  k <- sample(3, n, TRUE)
+  P <- rbind(c(.9, .8), c(.85, .2), c(.1, .3))
+  M <- rbind(c(0, 1), c(2, 1), c(2, -1))
+  L <- c(1, 3, 1)
+  X <- cbind(matrix(rbinom(2 * n, 1, P[k, ]), n),
+             M[k, ] + matrix(rnorm(2 * n), n), rpois(n, L[k]))
+  colnames(X) <- c("u1", "u2", "y1", "y2", "c1")
+  X
+}
+
+test_that("a mixed model takes rows on each of its blocks", {
+  X <- .cn_mixed()
+  meas <- list(binary = 1:2, continuous = 3:4, count = 5)
+  tab <- data.frame(parameter = c("probability", "probability", "mean", "mean", "rate", "rate"),
+                    item = c("u1", "u1", "y1", "y2", "c1", "c1"),
+                    class = c(1, 2, 2, 1, 1, 3), value = c(NA, NA, NA, 0, NA, NA),
+                    label = c("p", "p", NA, NA, "r", "r"))
+  tab$value[3] <- 2
+  free <- .cn_fit(X, NULL, K = 3, measurement = meas)
+  fit  <- .cn_fit(X, tab, K = 3, measurement = meas)
+  m <- fit$mm$models
+  expect_equal(m$binary$parameters$pis[1, 1], m$binary$parameters$pis[2, 1])
+  expect_identical(unname(m$continuous$parameters$means[2, 1]), 2)
+  expect_identical(unname(m$continuous$parameters$means[1, 2]), 0)
+  expect_equal(m$count$parameters$rates[1, 1], m$count$parameters$rates[3, 1])
+  expect_identical(attr(logLik(fit), "df"), attr(logLik(free), "df") - 4L)
+  est <- measurement_estimates(fit)
+  expect_identical(sum(est$constrained %in% "fixed"), 2L)
+  expect_identical(sort(unique(est$constrained[!is.na(est$constrained) &
+                                                 est$constrained != "fixed"])),
+                   c("p", "r"))
+  bad <- data.frame(parameter = c("probability", "mean"), item = c("u1", "y1"),
+                    class = 1, label = "x")
+  expect_error(.cn_fit(X, bad, K = 3, measurement = meas), "different types")
 })

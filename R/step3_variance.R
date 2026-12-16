@@ -579,7 +579,7 @@ NULL
              as.vector(p$covariances[, cols, drop = FALSE])
       c(as.vector(p$means[, cols, drop = FALSE]), 0.5 * log(pmax(v, 1e-12)))
     },
-    multinoulli = if (!is.null(g)) .constraints_pack_cat(emis) else {
+    multinoulli = if (!is.null(g)) .oc_pack(emis) else {
       # Each item over its own categories, anchored on its own last one. The
       # padding above an item's count is fixed at 0 and is not a parameter;
       # anchoring on it would put every log-ratio at +27.
@@ -631,7 +631,7 @@ NULL
       else
         matrix(exp(2 * vp), K, nc)
   } else if (fam == "multinoulli" && !is.null(g)) {
-    emis <- .constraints_unpack_cat(emis, par)
+    emis <- .oc_unpack(emis, par)
   } else if (fam == "multinoulli") {
     at <- 0L
     for (j in items) {

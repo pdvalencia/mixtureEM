@@ -28,9 +28,20 @@
 # constraint table take this one, and every other fit's numbers stay where
 # they were.
 
-# The measurements this route takes: binary and nominal items.
+# The measurements this route takes: binary, nominal and continuous items.
 .group_cons_measurements <- c("binary", "bernoulli", "categorical",
-                              "multinoulli", "nominal")
+                              "multinoulli", "nominal", "continuous",
+                              "gaussian")
+
+# The parameters a held-equal item ties across groups, by measurement.
+.group_cons_item_params <- function(measurement)
+  if (measurement %in% c("continuous", "gaussian")) c("mean", "variance") else
+    "probability"
+
+# The parameter matrices of the padded emission that hold one column per
+# item copy (K x G J), and the polytomous one (K x G J M).
+.group_cons_mats <- function(mm)
+  if (!is.null(mm$parameters$means)) c("means", "covariances") else "pis"
 
 # Split the user's table into the rows on item parameters and the rows that
 # fix a class's size in a group (`parameter = "prevalence"`).
@@ -63,7 +74,8 @@
 # Set up a constrained multiple-group fit: the padded data, the table written
 # on its columns, and what the emission needs to know about the layout.
 # `inv` are the held-equal items' names.
-.group_cons_setup <- function(constraints, X, group_factor, inv, K, cats = NULL) {
+.group_cons_setup <- function(constraints, X, group_factor, inv, K, cats = NULL,
+                              params = "probability") {
   lv    <- levels(group_factor)
   G     <- length(lv)
   items <- colnames(X) %||% paste0("Item", seq_len(ncol(X)))
@@ -110,11 +122,11 @@
     covered <- if (is.null(tab)) character(0) else
       paste(sub("^G[0-9]+[.]", "", tab$item), as.integer(tab$class))
     add <- list()
-    for (j in inv) for (k in seq_len(K)) {
+    for (j in inv) for (k in seq_len(K)) for (pa in params) {
       if (paste(j, k) %in% covered) next
       add[[length(add) + 1L]] <- data.frame(
-        parameter = "probability", item = padded(seq_len(G), j), class = k,
-        label = sprintf(".same_%s_%d", j, k), stringsAsFactors = FALSE)
+        parameter = pa, item = padded(seq_len(G), j), class = k,
+        label = sprintf(".same_%s_%s_%d", pa, j, k), stringsAsFactors = FALSE)
     }
     if (length(add)) {
       add <- do.call(rbind, add)
@@ -193,29 +205,33 @@
     return(NULL)
   function(model_state, X, Y) {
     mm <- init_params(model_state$mm, X, NULL)
-    P  <- mm$parameters$pis
-    K  <- nrow(P)
+    # Each parameter matrix the family carries (.group_cons_mats()), the
+    # first of them (probabilities or means) the one classes are matched on.
+    mats <- .group_cons_mats(mm)
+    P  <- mm$parameters[mats]
+    K  <- nrow(P[[1L]])
     M  <- if (!is.null(mm$cats)) as.integer(mm$max_val) else 1L
-    if (ncol(P) != G * J * M) return(NULL)
-    ref  <- group_fits[[1L]]$mm$parameters$pis
+    if (any(vapply(P, ncol, 1L) != G * J * M)) return(NULL)
+    ref  <- group_fits[[1L]]$mm$parameters[[mats[1L]]]
     W <- matrix(NA_real_, G, K)
     for (g in seq_len(G)) {
-      Pg <- group_fits[[g]]$mm$parameters$pis
+      Pg <- group_fits[[g]]$mm$parameters[mats]
       wg <- group_fits[[g]]$weights
-      if (!identical(dim(Pg), c(K, J * M)) || length(wg) != K) return(NULL)
+      if (any(vapply(Pg, function(x) !identical(dim(x), c(K, J * M)), TRUE)) ||
+          length(wg) != K) return(NULL)
       free <- setdiff(seq_len(K), pinned[[g]])
       if (g > 1L && length(free) > 1L) {
         perm <- try(align_classes(ref[free, , drop = FALSE],
-                                  Pg[free, , drop = FALSE]), silent = TRUE)
+                                  Pg[[1L]][free, , drop = FALSE]), silent = TRUE)
         if (!inherits(perm, "try-error")) {
           o <- seq_len(K); o[free] <- free[perm]
-          Pg <- Pg[o, , drop = FALSE]; wg <- wg[o]
+          Pg <- lapply(Pg, function(x) x[o, , drop = FALSE]); wg <- wg[o]
         }
       }
-      P[, (g - 1L) * J * M + seq_len(J * M)] <- Pg
+      for (a in mats) P[[a]][, (g - 1L) * J * M + seq_len(J * M)] <- Pg[[a]]
       W[g, ] <- wg
     }
-    mm$parameters$pis <- P
+    mm$parameters[mats] <- P
     n <- vapply(group_fits, function(f) as.numeric(f$n), numeric(1))
     out <- list(weights = colSums(W * n) / sum(n),
                 mm = .constraints_enforce(mm))
@@ -288,8 +304,10 @@
     if (!is.null(mm$cats)) s$cats <- mm$cats[(q - 1L) * J + seq_len(J)]
   } else {
     cols <- (q - 1L) * J + seq_len(J)
-    s$parameters$pis <- mm$parameters$pis[, cols, drop = FALSE]
-    colnames(s$parameters$pis) <- mm$group_flat$items
+    for (a in .group_cons_mats(mm)) {
+      s$parameters[[a]] <- mm$parameters[[a]][, cols, drop = FALSE]
+      colnames(s$parameters[[a]]) <- mm$group_flat$items
+    }
   }
   s$item_names <- mm$group_flat$items
   s
