@@ -1,5 +1,20 @@
 # mixtureEM (development version)
 
+## Residual checks for a mixture regression on long data
+
+* `bivariate_residuals()` now accepts a `fit_mixture_regression()` fit with
+  an `id` and returns five checks per outcome, each asking whether something
+  the classes were meant to explain is left over: `Case` (people still
+  differ beyond their class), `Pairs` (two records of one person are more
+  alike than their class predicts), `Time` (the occasion still shifts the
+  outcome) and `Lag1`/`Lag2` (records one or two positions apart are more
+  alike than their class predicts). Each is a chi-square per degree of
+  freedom for a categorical outcome and a scaled variance or squared
+  correlation difference for a continuous or count outcome. Gaussian,
+  binomial, Poisson, negative binomial and nominal outcomes are covered;
+  ordinal outcomes print a dash for now, and fits with sampling weights are
+  declined with a message. Nothing else changes.
+
 ## Corrected step-3 standard errors under a survey design
 
 * A three-step analysis under a survey design (`strata`, `cluster`) or with

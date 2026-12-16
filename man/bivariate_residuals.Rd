@@ -14,7 +14,8 @@ bivariate_residuals(
 }
 \arguments{
 \item{object}{A model fitted by \code{\link[=fit_mixture]{fit_mixture()}} or \code{\link[=fit_rmlca]{fit_rmlca()}} with
-categorical indicators, or with a plain continuous measurement model.}
+categorical indicators, or with a plain continuous measurement model, or
+by \code{\link[=fit_mixture_regression]{fit_mixture_regression()}} with an \code{id}.}
 
 \item{n_reps}{Number of parametric bootstrap replicates used to calibrate the
 residuals. The default, \code{0}, computes the residuals alone and is the
@@ -53,6 +54,10 @@ object of class \code{bivariate_residuals_gaussian} holding the modification
 index and expected parameter change per pair per class, the model-implied
 residual covariance and correlation, and a count of pairs where the
 information matrix needed the outer-product fallback.
+For a mixture regression, an object of class \code{bivariate_residuals_long}:
+a data frame with one row per outcome and columns \code{Case}, \code{Pairs},
+\code{Time}, \code{Lag1} and \code{Lag2} (\code{NA} where a statistic has no data, such as
+Lag2 with two records per person).
 \code{NULL} (with a message) when neither applies.
 }
 \description{
@@ -167,6 +172,27 @@ only when the offending effects are few and the measurement model is
 strong (Janssen, van Laar, de Rooij, Kuha & Bakk, 2019); unmodelled
 within-class dependence is worth taking seriously mainly because it can
 manufacture spurious classes (Bauer & Curran, 2004).
+
+For a \code{\link[=fit_mixture_regression]{fit_mixture_regression()}} fit with an \code{id}, five statistics are
+returned per outcome instead, each asking whether something the classes
+were meant to explain is left over. \strong{Case}: do people still differ from
+each other beyond their class? (the person treated as a category).
+\strong{Pairs}: are two records of the same person more alike than their class
+predicts? (Nagelkerke, Oberski & Vermunt, 2016). \strong{Time}: does the
+occasion (the record's position in the person's rows, missing outcome
+values included) still shift the outcome? \strong{Lag1} and \strong{Lag2}: are
+records one or two positions apart more alike than their class predicts?
+Case and Pairs weight each person's classes by the posterior; Time and the
+lags by the prior class probabilities. For a categorical (binary or
+nominal) outcome each is a Pearson chi-square divided by its degrees of
+freedom, the expected table adjusted to the observed margins. For a
+continuous or count outcome Case and Time are between-group variances of
+the residuals relative to the outcome's variance, and Pairs and the lags
+squared differences between the observed and the model-implied
+correlation. Time's variance is taken over every occasion of each person
+observed at the first one, an occasion with no value counting as zero, so
+with gaps in the data it moves if a constant is added to the outcome.
+Ordinal outcomes and fits with sampling weights are not yet covered.
 }
 
 \examples{
@@ -197,6 +223,11 @@ opportunities. \emph{Psychological Methods}, \emph{9}(1), 3-29.
 van Kollenburg, G. H., Mulder, J., & Vermunt, J. K. (2015). Assessing model
 fit in latent class analysis when asymptotics do not hold.
 \emph{Methodology}, \emph{11}(2), 65-79.
+
+Nagelkerke, E., Oberski, D. L., & Vermunt, J. K. (2016). Goodness-of-fit
+of multilevel latent class models for categorical data.
+\emph{Sociological Methodology}, \emph{46}(1), 252-282.
+\doi{10.1177/0081175015581379}
 
 Asparouhov, T., & Muthen, B. (2015). Residual associations in latent class
 and latent transition analysis. \emph{Structural Equation Modeling},
