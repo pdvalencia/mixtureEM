@@ -295,3 +295,33 @@ test_that("negative binomial items take the table with `group`, one overdispersi
   r <- e[e$parameter == "rate" & e$item == "c1" & e$class == 2, ]
   expect_equal(r$estimate[1], r$estimate[2])
 })
+
+test_that("step 3 on a constrained group step 1 carries its uncertainty", {
+  set.seed(7); n <- 600
+  g <- factor(sample(c("A", "B"), n, TRUE)); k <- rbinom(n, 1, .5) + 1
+  X <- sapply(1:3, function(j) rpois(n, rbind(c(.5, 1, 2), c(3, 4, .5))[k, j] *
+                                       ifelse(g == "B", 1.2, 1)))
+  X[sample(length(X), 30)] <- NA
+  colnames(X) <- paste0("c", 1:3)
+  tab <- data.frame(parameter = "rate", item = c("c1", "c1", "c2"),
+                    class = c(1, 1, 2), group = c("A", "B", "B"),
+                    value = c(NA, NA, 4), label = c("r", "r", NA))
+  fit <- suppressMessages(fit_mixture(X, 2, "count", group = g, constraints = tab,
+    n_init = 10, random_state = 1, n_cores = 1,
+    bayes_constants = list(latent = 0, categorical = 0, poisson = 0, variances = 0)))
+  x <- rnorm(n) + (k == 2)
+  # Class sizes per group are step 1's class regression on the group; the
+  # packing counts them with the rates, and the step-1 term is J Sigma1 J'.
+  chk <- .step1_term_fd(fit, x)
+  expect_identical(chk$n_par, as.integer(attr(logLik(fit), "df")))
+  expect_lt(abs(chk$round_trip), 1e-8)
+  expect_gt(chk$size, 1e-5)
+  expect_lt(chk$gap, 1e-6 + 1e-4 * chk$size)
+  z <- rnorm(n, ifelse(k == 2, 1, 0))
+  for (cr in c("BCH", "ML")) {
+    o <- suppressWarnings(suppressMessages(add_outcome(fit, z, correction = cr)))
+    expect_true(all(is.finite(o$sm$models$distal$parameters$ses)))
+  }
+  two <- suppressMessages(add_covariates(fit, x, n_steps = 2))
+  expect_true(all(is.finite(two$sm$parameters$V_robust)))
+})

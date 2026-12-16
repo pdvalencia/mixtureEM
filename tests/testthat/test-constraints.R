@@ -564,3 +564,29 @@ test_that("a mixed model takes rows on each of its blocks", {
                     class = 1, label = "x")
   expect_error(.cn_fit(X, bad, K = 3, measurement = meas), "different types")
 })
+
+test_that("step 3 on a constrained mixed step 1 carries its uncertainty", {
+  X <- .cn_mixed()
+  meas <- list(binary = 1:2, continuous = 3:4, count = 5)
+  tab <- data.frame(parameter = c("probability", "probability", "mean", "rate", "rate"),
+                    item = c("u1", "u1", "y2", "c1", "c1"), class = c(1, 2, 1, 1, 3),
+                    value = c(NA, NA, 0, NA, NA), label = c("p", "p", NA, "r", "r"))
+  fit <- .cn_fit(X, tab, K = 3, measurement = meas,
+                 bayes_constants = list(latent = 0, categorical = 0, poisson = 0,
+                                        variances = 0))
+  set.seed(32); x <- rnorm(nrow(X))
+  # A fixed cell is no coordinate and a tie one, so the packing counts the
+  # fit's own parameters, and the step-1 term is J Sigma1 J'.
+  chk <- .step1_term_fd(fit, x)
+  expect_identical(chk$n_par, as.integer(attr(logLik(fit), "df")))
+  expect_lt(abs(chk$round_trip), 1e-8)
+  expect_gt(chk$size, 1e-5)
+  expect_lt(chk$gap, 1e-6 + 1e-4 * chk$size)
+  # Every route runs on it.
+  z <- rnorm(nrow(X))
+  for (cr in c("BCH", "ML"))
+    expect_true(all(is.finite(suppressWarnings(suppressMessages(
+      add_outcome(fit, z, correction = cr)))$sm$parameters$ses)))
+  two <- suppressMessages(add_covariates(fit, x, n_steps = 2))
+  expect_true(all(is.finite(two$sm$parameters$V_robust)))
+})
