@@ -264,19 +264,15 @@ print.bivariate_residuals_long <- function(x, digits = 4, ...) {
     vy / (n_people - 1)
 
   # Time: the variance of the occasions' mean residuals (prior weights, centred
-  # on the overall mean residual), scaled by the variance of the outcome over
-  # T occasions for each person observed at the first one, an occasion with no
-  # value counting as zero. On data where everyone observed at the first
-  # occasion has all T, that is the outcome's variance.
+  # on the overall mean residual), scaled by the variance of the observed
+  # values, so adding a constant to the outcome leaves it unchanged.
   T <- max(pos[ob])
   if (T > 1L) {
     e <- (y - rowSums(Wp * mu))[ob]
     e <- e - mean(e)
     tt <- pos[ob]
     A <- sum(rowsum(e, tt)^2 / as.vector(table(tt))) / (T - 1)
-    S <- T * sum(ob & pos == 1L)
-    vt <- sum(yo^2) / S - (sum(yo) / S)^2
-    out["Time"] <- A / vt
+    out["Time"] <- A / vy
   }
 
   # The squared difference between the observed and the model-implied

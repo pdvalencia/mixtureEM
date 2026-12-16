@@ -82,8 +82,10 @@
   adjacent-category) outcomes are covered. An ordinal outcome's tables are
   first smoothed to a one-directional association, its categories scored by
   their codes, so each statistic counts one parameter per column instead of
-  one per category. Fits with sampling weights are declined with a message.
-  Nothing else changes.
+  one per category. For a continuous or count outcome, `Time` is scaled by
+  the variance of the observed values, so adding a constant to the outcome
+  leaves it unchanged, whatever records are missing. Fits with sampling
+  weights are declined with a message. Nothing else changes.
 
 ## Corrected step-3 standard errors under a survey design
 

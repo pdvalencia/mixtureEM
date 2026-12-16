@@ -1189,9 +1189,7 @@ print.mcar_test <- function(x, ...) {
 #' continuous or count outcome Case and Time are between-group variances of
 #' the residuals relative to the outcome's variance, and Pairs and the lags
 #' squared differences between the observed and the model-implied
-#' correlation. Time's variance is taken over every occasion of each person
-#' observed at the first one, an occasion with no value counting as zero, so
-#' with gaps in the data it moves if a constant is added to the outcome.
+#' correlation.
 #' For an ordinal outcome each observed table is first smoothed so that higher
 #' categories go with a column (a person, an occasion) or with the other
 #' record in one direction only, the categories scored by their codes; the

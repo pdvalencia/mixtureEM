@@ -31,9 +31,7 @@ hand_numeric <- function(d, v, scaled) {
   y <- o[[v]]; e <- y - mean(y); s2 <- mean(e^2)
   N <- length(unique(d$id)); T <- max(o$pos); n <- nrow(o)
   case <- sum(tapply(e, o$id, sum)^2 / tapply(e, o$id, length)) / s2 / (N - 1)
-  S <- T * sum(o$pos == 1)
-  time <- sum(tapply(e, o$pos, sum)^2 / tapply(e, o$pos, length)) / (T - 1) /
-    (sum(y^2) / S - (sum(y) / S)^2)
+  time <- sum(tapply(e, o$pos, sum)^2 / tapply(e, o$pos, length)) / (T - 1) / s2
   rc <- function(p) {
     a <- c(p$a, p$b); b <- c(p$b, p$a); m <- mean(a)
     c(cov = mean((a - m) * (b - m)), v = mean((a - m)^2), n = length(p$a))
@@ -53,6 +51,18 @@ test_that("one-class continuous residuals equal their closed forms, gaps include
   b <- bivariate_residuals(fit)
   expect_s3_class(b, "bivariate_residuals_long")
   expect_equal(unlist(b["y", ]), hand_numeric(d, "y", TRUE), tolerance = 1e-8)
+})
+
+test_that("adding a constant to the outcome leaves every statistic unchanged, gaps included", {
+  d <- long_data(7)
+  set.seed(8); d$y[sample(nrow(d), 25)] <- NA
+  d <- d[!(d$id %% 4 == 0 & d$t == 1), ]          # some people miss the first occasion
+  fit2 <- function(data) fit_mixture_regression(data, id = "id", n_classes = 2,
+    n_init = 3, random_state = 1, bayes_constants = off,
+    outcomes = list(y = list(family = "gaussian")), n_cores = 1)
+  d2 <- d; d2$y <- d2$y + 50
+  expect_equal(unlist(bivariate_residuals(fit2(d2))["y", ]),
+               unlist(bivariate_residuals(fit2(d))["y", ]), tolerance = 1e-6)
 })
 
 test_that("one-class count residuals use the unscaled pair difference", {
