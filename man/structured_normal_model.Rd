@@ -69,15 +69,15 @@ its \code{residual_covariances} argument.}
 covariances equal across classes; \code{NULL} follows \code{residual_equal}. Set
 apart from it by \code{\link[=fit_mixture]{fit_mixture()}}'s \code{covariances_equal}.}
 
-\item{theta_prior}{Logical. Put the variance prior on the residual
-covariance matrix (see Details of \code{\link[=fit_mixture]{fit_mixture()}}'s
-\code{residual_covariances}). Set by \code{fit_mixture()} for a latent profile model
-with residual covariances.}
+\item{theta_prior}{Logical. Put the variance prior on each class's
+covariance matrix, centred on each column's own variance (see Details of
+\code{\link[=fit_mixture]{fit_mixture()}}'s \code{residual_covariances}). Set by \code{fit_mixture()} for a
+latent profile model with residual covariances and by \code{\link[=fit_gmm]{fit_gmm()}} for
+one outcome.}
 
 \item{theta_prior_resid}{Logical. Put the variance prior on the residual
-variances alone, centred on the pooled variance of every observed score
-(the growth models' prior; set by \code{\link[=fit_gmm]{fit_gmm()}} for one outcome, with
-\code{prior_scale} one over the number of occasions).}
+variances alone, centred on the pooled variance of every observed score,
+usually with \code{prior_scale} one over the number of occasions.}
 
 \item{ties, prior_s2, prior_scale}{Set by \code{fit_mixture()} for a
 multiple-group latent profile model with residual covariances, fitted on

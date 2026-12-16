@@ -335,6 +335,7 @@ generate_synthetic_data <- function(mm, classes, N) {
          theta_pairs             = g$residual_pairs,
          theta_cov_equal         = if (!is.null(g$residual_pairs))
                                      .sn_cov_equal(fit$mm),
+         theta_prior             = isTRUE(fit$mm$theta_prior),
          theta_prior_resid       = isTRUE(fit$mm$theta_prior_resid),
          prior_scale             = fit$mm$theta_prior_scale %||% 1,
          growth_covariates       = fit$mm$xmat,

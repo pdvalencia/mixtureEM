@@ -1099,20 +1099,24 @@
   direct effects alone ran silently with one pooled table; that warning is
   the only change for existing code.**
 
-## Growth models: a prior on the residual variances
+## Growth models: a variance prior on the occasions' covariance
 
 * A Gaussian growth model of one outcome (`fit_gmm()`, and `fit_lcga(family
   = "gaussian")`, which fits through it) now carries the variance prior its
-  default `bayes_constants` promise, on its residual variances: each class
-  gains `variances / K` pseudo-cases spread evenly over the occasions, at the
-  pooled variance of every observed score. Until now the growth models had
-  none, so `fit_lcga()` and `fit_mixture_regression()` gave two answers to
-  the same model under the defaults. The growth factors' variances carry no
-  prior. **Default-prior estimates of these models move slightly** (on
-  simulated sets of 500 cases by up to about 1e-3, the log-likelihood by
-  under 1e-3); with `bayes_constants = list(variances = 0)` the fit is plain
-  ML and unchanged. Several outcomes, residual covariances and binary
-  outcomes are unchanged.
+  default `bayes_constants` promise: each class gains `variances / K`
+  pseudo-cases on its whole covariance over the occasions (what the growth
+  factors and the residuals imply together), each occasion centred on its
+  own observed variance, the prior a latent profile model with residual
+  covariances already carries. Until now the growth models had none. It
+  keeps a class's covariance from collapsing onto its few cases. **Default-
+  prior estimates of these models move slightly** (on simulated sets of
+  1,000 cases the log-likelihood by under 0.03); with `bayes_constants =
+  list(variances = 0)` the fit is plain ML and unchanged. The same model
+  fitted by `fit_mixture_regression()` on long data centres its residual
+  variance on the pooled variance of every record, so under the default
+  priors the two now give slightly different answers, as they should for
+  differently shaped data; without priors they agree. Several outcomes,
+  residual covariances and binary outcomes are unchanged.
 
 ## Profiles of profiles: higher-order latent class analysis
 

@@ -99,14 +99,14 @@
 #' @param theta_cov_equal Logical or `NULL`. Hold the free residual
 #'   covariances equal across classes; `NULL` follows `residual_equal`. Set
 #'   apart from it by [`fit_mixture()`]'s `covariances_equal`.
-#' @param theta_prior Logical. Put the variance prior on the residual
-#'   covariance matrix (see Details of [`fit_mixture()`]'s
-#'   `residual_covariances`). Set by `fit_mixture()` for a latent profile model
-#'   with residual covariances.
+#' @param theta_prior Logical. Put the variance prior on each class's
+#'   covariance matrix, centred on each column's own variance (see Details of
+#'   [`fit_mixture()`]'s `residual_covariances`). Set by `fit_mixture()` for a
+#'   latent profile model with residual covariances and by [`fit_gmm()`] for
+#'   one outcome.
 #' @param theta_prior_resid Logical. Put the variance prior on the residual
-#'   variances alone, centred on the pooled variance of every observed score
-#'   (the growth models' prior; set by [`fit_gmm()`] for one outcome, with
-#'   `prior_scale` one over the number of occasions).
+#'   variances alone, centred on the pooled variance of every observed score,
+#'   usually with `prior_scale` one over the number of occasions.
 #' @param factor_spec Set by `fit_mixture()` for a factor mixture
 #'   (its `factors` argument): `lambda_free`, an indicators-by-factors logical
 #'   matrix of the loadings estimated (the design's factor columns hold the
@@ -209,11 +209,12 @@ structured_normal_model <- function(n_components, design,
     # and the two mixed settings): by default the variances' one.
     theta_cov_equal        = if (is.null(theta_cov_equal))
       isTRUE(residual_equal) else isTRUE(theta_cov_equal),
-    # The latent profile model's variance prior, carried to the residual
-    # covariance matrix (.sn_theta_prior()). A growth model's
-    # (`theta_prior_resid`, set by fit_gmm()) sits on its residual variances
-    # alone, centred on the pooled variance of every observed record
-    # (.sn_prior_centre()): the random effects' variances carry none.
+    # The latent profile model's variance prior, carried to the class's
+    # covariance matrix (.sn_theta_prior()); a growth model of one outcome
+    # carries the same. With `theta_prior_resid` it sits on the residual
+    # variances alone, centred on the pooled variance of every observed
+    # record (.sn_prior_centre()), and the random effects' variances carry
+    # none.
     theta_prior            = isTRUE(theta_prior) || isTRUE(theta_prior_resid),
     theta_prior_resid      = isTRUE(theta_prior_resid),
 
@@ -584,8 +585,9 @@ structured_normal_model <- function(n_components, design,
   lo <- .qn_sn_layout(ms); pr <- ms$theta_pairs
   one_col <- length(lo$th$cols) == 1L
   for (k in seq_len(K)) {
-    # Only residual coordinates are walked below, so pricing the residual
-    # matrix instead of Sigma is all a growth model's prior changes.
+    # A prior on the residual matrix alone (`theta_prior_resid`) is priced
+    # there and moves with the residual coordinates only; a prior on the
+    # whole Sigma moves with Psi's too (below).
     Sig <- .sn_prior_sigma(ms, k)
     ch  <- tryCatch(chol(Sig), error = function(e) NULL)
     if (is.null(ch)) return(NULL)
@@ -609,6 +611,19 @@ structured_normal_model <- function(n_components, design,
       id <- c(id, lo$off_pc + (j - 1L) * lo$ncr + (if (lo$ncr == 1L) 1L else k))
       Dl[[length(Dl) + 1L]] <- E
       D2[[length(Dl)]] <- matrix(0, Tn, Tn)
+    }
+    # A growth model whose prior is on the whole Sigma: its Psi coordinates
+    # move Sigma too, linearly, by D_b as .qn_sn_hessian_full() builds it.
+    if (length(ms$r_cols) && !isTRUE(ms$theta_prior_resid)) {
+      Lr <- ms$design[, ms$r_cols, drop = FALSE]
+      pc <- lo$psi_col(k)
+      for (j in which(!is.na(pc))) {
+        a1 <- lo$li[j, 1L]; b1 <- lo$li[j, 2L]
+        id <- c(id, lo$off_psi + pc[j])
+        Dl[[length(Dl) + 1L]] <- lo$fl[j] *
+          (tcrossprod(Lr[, a1], Lr[, b1]) + tcrossprod(Lr[, b1], Lr[, a1]))
+        D2[[length(Dl)]] <- matrix(0, Tn, Tn)
+      }
     }
     Hk  <- c * (Si %*% D %*% Si - Si) / 2
     # Every pair of directions at once: with the directions stacked as the
