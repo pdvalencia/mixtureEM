@@ -119,8 +119,13 @@
   g <- mm$constraints$grids$tau
   tau <- matrix(NA_real_, nrow(P), ncol(g$slot))
   if (!is.null(lay)) {
-    Fc <- pmax(P[, lay$ccol, drop = FALSE], 0) %*% lay$Ucum
-    tau[, lay$tcol] <- stats::qlogis(pmin(pmax(Fc, 1e-12), 1 - 1e-12))
+    # The clamps as pmax()/pmin(), without their copies of the attributes.
+    Pc <- P[, lay$ccol, drop = FALSE]
+    Pc[Pc < 0] <- 0
+    Fc <- Pc %*% lay$Ucum
+    Fc[Fc < 1e-12] <- 1e-12
+    Fc[Fc > 1 - 1e-12] <- 1 - 1e-12
+    tau[, lay$tcol] <- stats::qlogis(Fc)
     return(tau)
   }
   for (j in g$items) {
@@ -138,6 +143,12 @@
 .oc_theta <- function(g, tau) {
   ok <- !is.na(g$slot)
   s  <- g$slot[ok]
+  # No tie among the thresholds: each coordinate is its one cell.
+  if (length(s) == g$n_slot) {
+    th <- numeric(g$n_slot)
+    th[s] <- tau[ok]
+    return(th)
+  }
   as.vector(rowsum(tau[ok], s, reorder = TRUE)) / tabulate(s, g$n_slot)
 }
 
@@ -182,7 +193,23 @@
 # `tcol` (nT + 1 stands for F = 0 below the first, nT + 2 for F = 1 above the
 # last), `ilo`/`ihi` the categories either side of each cut as positions in
 # `ccol`, and `nxt` the cuts whose next cut belongs to the same item.
+#
+# The layout reads only the grid and the emission's column map, neither of
+# which changes during a fit, so .constraints_build() stores it on the grid
+# (`lay`, with the column map it was built for, `lay_key`) and every M-step
+# reads it from there; building it on each step was 6% of a threshold fit.
 .oc_layout <- function(mm) {
+  g <- mm$constraints$grids$tau
+  if (!is.null(g$lay) && identical(g$lay_key, .oc_lay_key(mm))) return(g$lay)
+  .oc_layout_build(mm)
+}
+
+# The fields the column map is read from (.qn_cat_cols()), as stored: a
+# polytomous emission's columns follow from `max_val` (and `cats`, where it
+# has them), an ordinal one's from `offsets`.
+.oc_lay_key <- function(mm) list(mm$max_val, mm$cats, mm$offsets)
+
+.oc_layout_build <- function(mm) {
   g <- mm$constraints$grids$tau
   tcol <- ccol <- up <- lo <- ilo <- integer(0); nxt <- logical(0)
   for (j in g$items) {

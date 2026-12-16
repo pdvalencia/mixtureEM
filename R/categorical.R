@@ -296,9 +296,13 @@ one_hot <- function(X, max_val, cats = NULL)
     }
   }
   out <- build()
-  if (length(out) <= 1e7) {
+  # A table kept as a list (the blocks' slices, R/time_blocks.R) counts its
+  # members' cells.
+  size <- function(o) if (is.list(o)) sum(vapply(o, size, 0)) else
+    as.numeric(length(o))
+  if (size(out) <= 1e7) {
     keep  <- c(list(list(X = X, a = a, b = b, out = out)), hits)
-    cells <- cumsum(vapply(keep, function(h) as.numeric(length(h$out)), 0))
+    cells <- cumsum(vapply(keep, function(h) size(h$out), 0))
     .one_hot_cache[[tag]] <- keep[cells <= 1e7 & seq_along(keep) <= 8L]
   }
   out

@@ -16,6 +16,14 @@
   cases with each count: the same values, several times faster.
 * The Newton-type finish now has exact per-case scores for zero-inflated
   and negative binomial items, instead of differencing the likelihood.
+* Count and zero-inflated items with missing answers build their missing-
+  and zero-cell indicators once per fit instead of at every EM step, the
+  threshold update keeps the map of its coordinates for the whole fit, a
+  multiple-group fit cuts each group's columns once, and a tied parameter
+  pools its numerators and denominators in one pass. The estimates are
+  unchanged (equal to the last digit, or to 1e-15 for count items with
+  missing answers); a constrained zero-inflated fit runs about a third
+  faster, a constrained count or threshold fit with groups about a tenth.
 * Corrected step-3 standard errors on a step 1 whose two parameterisations
   are not linearly related (ordered items with missing answers under a
   threshold table, for example) take the step-1 curvature once, at the

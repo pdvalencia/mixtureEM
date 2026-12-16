@@ -116,6 +116,22 @@ m_step.poisson <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   })
 
 #' @exportS3Method
+# The data's own matrices for the count families' updates and likelihoods,
+# unnamed: `O` the observed cells, `Z` the observed zeros, `N` the observed
+# non-zero counts (all 0/1), `X0` the counts with a missing cell at 0, and
+# each item's number of observed cells `n_obs` and sum `sum_x`. Functions of
+# the data alone, so built once per data and kept as the one-hot tables are
+# (.one_hot_memo()); rebuilding them and copying their names at every step
+# was over half of a small zero-inflated fit.
+.count_data <- function(X)
+  .one_hot_memo("count_data", X, NULL, NULL, function() {
+    obs <- !is.na(X)
+    X0  <- unname(replace(X, !obs, 0))
+    O   <- unname(obs + 0)
+    list(O = O, Z = unname((obs & X0 == 0) + 0), N = (X0 != 0) + 0, X0 = X0,
+         n_obs = colSums(O), sum_x = colSums(X0))
+  })
+
 log_likelihood.poisson <- function(model_state, X, ...) {
   lam <- model_state$parameters$rates
   out <- X %*% t(log(lam)) - rep(rowSums(lam), each = nrow(X)) -
@@ -144,33 +160,25 @@ n_parameters.poisson_nan <- n_parameters.poisson
 m_step.poisson_nan <- function(model_state, X, resp, weights = NULL, alpha = NULL,
                                prior_scale = 1, ...) {
   alpha <- alpha %||% .bayes_alpha(model_state, "poisson")
-  if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
+  if (!is.null(weights)) resp <- resp * weights
 
   K         <- model_state$n_components
   prior_a   <- prior_scale * alpha / K
-  num <- den <- matrix(0, nrow = K, ncol = ncol(X),
-                       dimnames = list(NULL, colnames(X)))
 
   # Each item is updated over the cases that observed it, so a missing cell
-  # informs neither the numerator nor the effective count for that item.
-  for (j in seq_len(ncol(X))) {
-    valid <- !is.na(X[, j])
-    if (any(valid)) {
-      resp_valid <- resp[valid, , drop = FALSE]
-      x_j        <- X[valid, j]
-
-      marg_j <- if (!is.null(weights))
-        sum(x_j * weights[valid]) / sum(weights[valid])
-      else mean(x_j)
-
-      ev_j <- .poisson_prior_events(prior_a, marg_j)
-      num[, j] <- as.vector(t(resp_valid) %*% x_j) + ev_j
-      den[, j] <- colSums(resp_valid) + ev_j / max(marg_j, 1e-300)
-    } else {
-      # Item never observed: hold at the init_params floor.
-      num[, j] <- 1e-2; den[, j] <- 1
-    }
-  }
+  # informs neither the numerator nor the effective count for that item: it
+  # sits at 0 in `X0` and `O` (.count_data()), so every class and item is
+  # two cross-products.
+  cd   <- .count_data(X)
+  marg <- if (is.null(weights)) cd$sum_x / pmax(cd$n_obs, 1) else
+    colSums(cd$X0 * weights) / colSums(cd$O * weights)
+  ev   <- .poisson_prior_events(prior_a, marg)
+  num  <- crossprod(resp, cd$X0) + rep(ev, each = K)
+  den  <- crossprod(resp, cd$O) + rep(ev / pmax(marg, 1e-300), each = K)
+  # Item never observed: hold at the init_params floor.
+  none <- cd$n_obs == 0
+  num[, none] <- 1e-2; den[, none] <- 1
+  dimnames(num) <- dimnames(den) <- list(NULL, colnames(X))
   rates <- .poisson_constrained_rates(model_state, num, den)
   model_state$parameters$rates <- pmax(rates, 1e-10)
   return(model_state)
@@ -179,10 +187,8 @@ m_step.poisson_nan <- function(model_state, X, resp, weights = NULL, alpha = NUL
 #' @exportS3Method
 log_likelihood.poisson_nan <- function(model_state, X, ...) {
   lam <- model_state$parameters$rates
-  X0  <- X
-  X0[is.na(X0)] <- 0
-  M   <- (!is.na(X)) * 1
-  out <- X0 %*% t(log(lam)) - M %*% t(lam) - .poisson_log_factorials(X)
+  cd  <- .count_data(X)
+  out <- cd$X0 %*% t(log(lam)) - cd$O %*% t(lam) - .poisson_log_factorials(X)
   dimnames(out) <- NULL
   return(out)
 }
@@ -231,13 +237,11 @@ init_params.zip <- function(model_state, X, resp, random_state = NULL, ...) {
 m_step.zip <- function(model_state, X, resp, weights = NULL, alpha = NULL,
                        prior_scale = 1, ...) {
   alpha <- alpha %||% .bayes_alpha(model_state, "poisson")
-  if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
+  if (!is.null(weights)) resp <- resp * weights
   K   <- model_state$n_components
-  obs <- !is.na(X)
-  X0  <- replace(X, !obs, 0)
-  zer <- obs & X0 == 0
-  marg <- colSums(X0 * (if (is.null(weights)) 1 else weights)) /
-    pmax(colSums(obs * (if (is.null(weights)) 1 else weights)), 1e-12)
+  cd  <- .count_data(X)
+  marg <- if (is.null(weights)) cd$sum_x / pmax(cd$n_obs, 1e-12) else
+    colSums(cd$X0 * weights) / pmax(colSums(cd$O * weights), 1e-12)
   prior_ev  <- .poisson_prior_events(prior_scale * alpha / K, marg)
 
   lam <- model_state$parameters$rates
@@ -251,22 +255,29 @@ m_step.zip <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   # and item only, W[k, j] = pi / (pi + (1 - pi) exp(-lambda)), so each
   # class's sums are its weighted counts of observed answers, observed zeros
   # and counts: three cross-products for every class at once.
-  W  <- pz / (pz + (1 - pz) * exp(-lam))
-  RO <- crossprod(resp, obs + 0)
-  RZ <- crossprod(resp, zer + 0) * W
-  nl <- unname(crossprod(resp, X0)) + rep(prior_ev, each = K)
-  dl <- unname(RO - RZ) + rep(prior_ev / pmax(marg, 1e-300), each = K)
-  nz <- unname(RZ)
-  dz <- unname(pmax(RO, 1e-300))
+  # The data matrices are unnamed (.count_data()), so these are too: no
+  # names to copy or strip on every step.
+  resp <- unname(resp)
+  W  <- unname(pz / (pz + (1 - pz) * exp(-lam)))
+  RO <- crossprod(resp, cd$O)
+  RZ <- crossprod(resp, cd$Z) * W
+  nl <- crossprod(resp, cd$X0) + rep(prior_ev, each = K)
+  dl <- RO - RZ + rep(prior_ev / pmax(marg, 1e-300), each = K)
+  nz <- RZ
+  dz <- RO
+  dz[dz < 1e-300] <- 1e-300
   gr  <- model_state$constraints$grids
   lam <- if (is.null(gr$rates)) nl / dl else .constraints_pool(nl, dl, gr$rates)
   pz  <- if (is.null(gr$inflation)) nz / dz else
     .constraints_pool(nz, dz, gr$inflation)
+  lam[lam < 1e-10] <- 1e-10
+  pz[pz < 0] <- 0
+  pz[pz > 1 - 1e-10] <- 1 - 1e-10
   # The items' names, as the Poisson M-step's `t(resp) %*% X` carries them;
   # without them measurement_estimates() labelled the items "Count_j".
-  colnames(lam) <- colnames(pz) <- colnames(X)
-  model_state$parameters$rates     <- pmax(lam, 1e-10)
-  model_state$parameters$inflation <- pmin(pmax(pz, 0), 1 - 1e-10)
+  dimnames(lam) <- dimnames(pz) <- list(NULL, colnames(X))
+  model_state$parameters$rates     <- lam
+  model_state$parameters$inflation <- pz
   model_state
 }
 
@@ -274,9 +285,7 @@ m_step.zip <- function(model_state, X, resp, weights = NULL, alpha = NULL,
 log_likelihood.zip <- function(model_state, X, ...) {
   lam <- model_state$parameters$rates
   pz  <- model_state$parameters$inflation
-  obs <- !is.na(X)
-  X0  <- replace(X, !obs, 0)
-  zer <- X0 == 0
+  cd  <- .count_data(X)
   # Per class the case's sum over items is linear in three indicator
   # matrices: an observed zero adds log(pi + (1 - pi) exp(-lambda)), an
   # observed count x > 0 adds log(1 - pi) - lambda + x log(lambda) -
@@ -287,12 +296,12 @@ log_likelihood.zip <- function(model_state, X, ...) {
   A <- log(pz + (1 - pz) * exp(-lam))
   B <- log1p(-pz) - lam
   C <- log(lam)
-  if (all(is.finite(A)) && all(is.finite(B)) && all(is.finite(C))) {
-    Z <- (zer & obs) + 0
-    N <- (!zer) + 0
-    return(unname(Z %*% t(A) + N %*% t(B) + X0 %*% t(C) -
+  if (all(is.finite(A)) && all(is.finite(B)) && all(is.finite(C)))
+    return(unname(cd$Z %*% t(A) + cd$N %*% t(B) + cd$X0 %*% t(C) -
                     .poisson_log_factorials(X)))
-  }
+  obs <- cd$O > 0
+  X0  <- cd$X0
+  zer <- X0 == 0
   out <- vapply(seq_len(model_state$n_components), function(k) {
     L  <- matrix(lam[k, ], nrow(X), ncol(X), byrow = TRUE)
     P  <- matrix(pz[k, ],  nrow(X), ncol(X), byrow = TRUE)
@@ -363,7 +372,7 @@ init_params.negbin <- function(model_state, X, resp, random_state = NULL, ...) {
 m_step.negbin <- function(model_state, X, resp, weights = NULL, alpha = NULL,
                           prior_scale = 1, ...) {
   alpha <- alpha %||% .bayes_alpha(model_state, "poisson")
-  if (!is.null(weights)) resp <- sweep(resp, 1, weights, "*")
+  if (!is.null(weights)) resp <- resp * weights
   K   <- model_state$n_components
   obs <- !is.na(X)
   X0  <- replace(X, !obs, 0)

@@ -291,6 +291,11 @@
                                   item_names, K, mm)
     out$table <- cn
     out$grids$tau <- .oc_build_tau(cn, item_names, K, mm)
+    if (length(out$grids$tau$items)) {
+      mm$constraints <- out
+      out$grids$tau$lay_key <- .oc_lay_key(mm)
+      out$grids$tau$lay     <- .oc_layout_build(mm)
+    }
     return(out)
   }
   if (.constraints_family(mm) == "structured_normal")
@@ -462,8 +467,13 @@
     mi <- if (is.null(g$sign)) logical(length(num)) else g$sign < 0
     nm <- num
     nm[mi] <- den[mi] - num[mi]
-    P[ok] <- (rowsum(nm[ok], g$tie[ok]) / rowsum(den[ok], g$tie[ok]))[
-      as.character(g$tie[ok]), 1]
+    # rowsum() sorts the ties: where they are 1 .. T, as every table builds
+    # them, row t is tie t and no lookup by name is needed.
+    # Numerators and denominators in one pass (each column is summed on its
+    # own, in the same order as two calls would).
+    tt <- g$tie[ok]
+    S  <- rowsum(cbind(nm[ok], den[ok]), tt)
+    P[ok] <- (S[, 1] / S[, 2])[if (nrow(S) == max(tt)) tt else as.character(tt)]
     P[mi] <- 1 - P[mi]
   }
   f <- !is.na(g$fixed)

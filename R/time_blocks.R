@@ -322,9 +322,9 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
       })
       X_all <- pz$X_all
     }
+    sl <- if (!pooled) .block_slices(X, J, Bn)
     for (b in seq_len(Bn)) {
-      if (!pooled)
-        X_sub <- .strip_block_prefix(X[, .time_block_cols(b, J), drop = FALSE])
+      if (!pooled) X_sub <- sl$stripped[[b]]
       model_state$models[[b]] <- if (pooled) {
         r_b <- resp_at(b)
         r_b[pz$empty[[b]], ] <- 0
@@ -681,12 +681,24 @@ m_step.blocks <- function(model_state, X, resp, weights = NULL, ...) {
 log_likelihood.blocks <- function(model_state, X, ...) {
   J <- model_state$n_items
   log_eps <- matrix(0, nrow = nrow(X), ncol = model_state$n_components)
-  for (b in seq_len(model_state$n_blocks)) {
-    X_sub   <- X[, .time_block_cols(b, J), drop = FALSE]
-    log_eps <- log_eps + log_likelihood(model_state$models[[b]], X_sub)
-  }
+  sl <- .block_slices(X, J, model_state$n_blocks)
+  for (b in seq_len(model_state$n_blocks))
+    log_eps <- log_eps + log_likelihood(model_state$models[[b]], sl$raw[[b]])
   log_eps
 }
+
+# Each block's columns of the data, as cut (`raw`, what the likelihood reads)
+# and with the block prefix taken off the names (`stripped`, what the update
+# reads). Functions of the data alone, so cut once per data (.one_hot_memo(),
+# R/categorical.R): cut afresh at every step each slice was a new matrix, and
+# every table a block's family keeps per data (its one-hot coding, its
+# count indicators) then had to compare it cell by cell to know it again.
+.block_slices <- function(X, J, Bn)
+  .one_hot_memo("block_slices", X, J, Bn, function() {
+    raw <- lapply(seq_len(Bn), function(b)
+      X[, .time_block_cols(b, J), drop = FALSE])
+    list(raw = raw, stripped = lapply(raw, .strip_block_prefix))
+  })
 
 # ------------------------------------------------------------------------------
 # Flat view for the L-BFGS refinement in em_core.R
