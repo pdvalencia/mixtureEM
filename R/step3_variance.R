@@ -1137,6 +1137,10 @@ NULL
   if (!all(is.finite(fd)) ||
       max(abs(g0 - fd)) > 1e-5 * (1 + max(abs(fd))) + 1e-9 * abs(f0))
     return(NULL)
+  if (!lin) {
+    Hq <- .step1_hessian_at_stationary(ms, lay, Xh, wh, prior_on, pg, J0, p, Yh)
+    if (!is.null(Hq)) return(Hq)
+  }
   H <- matrix(NA_real_, p, p)
   for (j in seq_len(p)) {
     e  <- numeric(p); e[j] <- h[j]
@@ -1152,6 +1156,60 @@ NULL
   }
   (H + t(H)) / 2
 }
+
+# The step-one curvature where the map between the two packings is not
+# linear. The objective is F(q(theta)), so its Hessian is
+#   J' H_q J + sum_m g_q,m d2 q_m / d theta^2,
+# J the map's Jacobian and g_q, H_q the gradient and Hessian in the finish's
+# packing. At a maximum g_q is zero wherever J is square and invertible (the
+# gradient in theta, J' g_q, is zero), so the second term vanishes and the
+# curvature is the finish packing's, carried over by J once: 2 nq passes of
+# the analytic scores. Differencing theta's gradient instead rebuilds the
+# Jacobian at each of its 2p points (4 p^2 packings; on a threshold model with
+# groups, p = 47, most of a fit's time). Used only where J is square and well
+# conditioned and g_q is zero to the finish's own standard, so the term left
+# out is below the differencing error; NULL otherwise.
+.step1_hessian_at_stationary <- function(ms, lay, Xh, wh, prior_on, pg, J0, p,
+                                         Yh = NULL) {
+  nq <- length(lay$par)
+  if (nq != p || !is.finite(rc <- rcond(J0)) || rc < 1e-10) return(NULL)
+  gradq <- function(q) {
+    st <- .qn_mixture_unpack(ms, lay, q)
+    sc <- tryCatch(.qn_mixture_scores(st, lay, Xh, Yh), error = function(e) NULL)
+    if (is.null(sc)) return(NULL)
+    g <- colSums(wh * sc$S)
+    if (prior_on) {
+      a <- pg(st, q)
+      if (is.null(a)) return(NULL)
+      g <- g + a$g
+    }
+    if (length(g) == nq && all(is.finite(g))) g
+  }
+  q0 <- lay$par
+  g0 <- gradq(q0)
+  if (is.null(g0)) return(NULL)
+  hq  <- .step1_fd_step * pmax(1, abs(q0))
+  inw <- ifelse(abs(q0) > .qn_wall, -sign(q0), 0)
+  Hq  <- matrix(NA_real_, nq, nq)
+  for (j in seq_len(nq)) {
+    e <- numeric(nq); e[j] <- hq[j]
+    if (inw[j] != 0) {
+      ga <- gradq(q0 + inw[j] * e)
+      if (is.null(ga)) return(NULL)
+      Hq[, j] <- (ga - g0) / (inw[j] * hq[j])
+      next
+    }
+    ga <- gradq(q0 + e); gb <- gradq(q0 - e)
+    if (is.null(ga) || is.null(gb)) return(NULL)
+    Hq[, j] <- (ga - gb) / (2 * hq[j])
+  }
+  Hq <- (Hq + t(Hq)) / 2
+  if (max(abs(g0)) > .step1_stationary_tol * max(1, abs(diag(Hq)))) return(NULL)
+  H <- crossprod(J0, Hq %*% J0)
+  (H + t(H)) / 2
+}
+
+.step1_stationary_tol <- 1e-6
 
 # The step-one data as distinct response patterns with their summed weights,
 # where the measurement model is one of the plain categorical families (whose

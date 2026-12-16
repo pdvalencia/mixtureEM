@@ -325,3 +325,56 @@ test_that("step 3 on a constrained group step 1 carries its uncertainty", {
   two <- suppressMessages(add_covariates(fit, x, n_steps = 2))
   expect_true(all(is.finite(two$sm$parameters$V_robust)))
 })
+
+test_that("threshold items with groups: the step-one curvature at the maximum equals the differenced route", {
+  # Ordered items with 10% of answers missing, a threshold tied across the
+  # groups, one held equal across items and one fixed. The curvature taken at
+  # the maximum in the finish's packing and carried over by the Jacobian
+  # (.step1_hessian_at_stationary()) is the curvature differenced from the
+  # gradient in the step-one packing.
+  set.seed(52)
+  n   <- 600
+  g   <- sample(2, n, TRUE)
+  k   <- vapply(g, function(gg) sample(2, 1, prob = if (gg == 1) c(.55, .45) else c(.45, .55)), 1L)
+  tau <- list(rbind(c(-1, 0, 1), c(-1.5, -.5, .5), c(-.5, .5, 1.5), c(-1, 0, 1.2)),
+              rbind(c(.5, 1.5, 2.5), c(0, 1, 2), c(-.5, .5, 2.5), c(.8, 1.6, 2.4)))
+  X <- sapply(1:4, function(j) vapply(seq_len(n), function(i) {
+    cp <- plogis(tau[[k[i]]][j, ] + c(0, .3)[g[i]])
+    sample(4, 1, prob = diff(c(0, cp, 1)))
+  }, 1L))
+  X[matrix(runif(n * 4) < .1, n)] <- NA
+  colnames(X) <- paste0("u", 1:4)
+  g <- factor(g)
+  tab <- data.frame(parameter = "threshold", item = c("u1", "u1", "u2", "u3"),
+                    category = c(1, 1, 2, 3), class = c(1, 1, 2, 1),
+                    group = c("1", "2", NA, "2"), value = c(NA, NA, NA, 1),
+                    label = c("t", "t", "s", NA))
+  ns  <- asNamespace("mixtureEM")
+  got <- NULL
+  orig <- ns$.step1_grad_hessian
+  fit <- with_mocked_bindings(
+    .step1_grad_hessian = function(model_state, X, par, Xh, wh, prior_on, obj) {
+      H <- orig(model_state, X, par, Xh, wh, prior_on, obj)
+      got <<- list(ms = model_state, par = par, Xh = Xh, wh = wh, H = H); H },
+    suppressWarnings(suppressMessages(fit_mixture(
+      X, 2, "categorical", group = g, constraints = tab, n_init = 4,
+      random_state = 2, bayes_constants = list(latent = 0, categorical = 0)))),
+    .env = ns)
+  expect_false(is.null(got$H))
+  ms <- got$ms; Yh <- ms$step1_Y
+  sync <- function(st) { st$sm <- st$step1_sm; st }
+  ms$sm <- NULL; ms$frozen <- NULL
+  ms  <- sync(.step1_unpack(ms, got$par))
+  lay <- .qn_mixture_layout(ms, Yh)
+  q_of <- function(v) .qn_mixture_layout(sync(.step1_unpack(ms, v)), Yh)$par
+  p  <- length(got$par)
+  J0 <- vapply(seq_len(p), function(j) {
+    h <- 1e-6 * max(1, abs(got$par[j])); a <- b <- got$par
+    a[j] <- a[j] + h; b[j] <- b[j] - h
+    (q_of(a) - q_of(b)) / (2 * h)
+  }, numeric(length(lay$par)))
+  Hs <- .step1_hessian_at_stationary(ms, lay, got$Xh, got$wh, FALSE, NULL, J0, p, Yh)
+  expect_false(is.null(Hs))
+  expect_lt(max(abs(Hs - got$H)) / max(abs(got$H)), 1e-5)
+})
+

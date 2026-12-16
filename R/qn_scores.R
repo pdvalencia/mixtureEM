@@ -108,6 +108,7 @@
     return(list(S = cbind(Smu, Ssd), item = c(ix$jj, vj),
                 part = c(rep("mean", K * J), rep("var", length(vj)))))
   }
+  if (fam %in% c("zip", "negbin")) return(.qn_count_scores(emis, X, R, fam))
   if (fam %in% c("multinoulli", "ordinal")) {
     ordinal <- fam == "ordinal"
     Xo <- if (ordinal) one_hot_ragged(as.matrix(X), emis$cats) else
@@ -142,6 +143,78 @@
     return(list(S = S, item = item, part = rep("p", length(item))))
   }
   NULL
+}
+
+# Zero-inflated Poisson and negative binomial items (R/poisson.R), in
+# .qn_pack_zip()'s and .qn_pack_negbin()'s order. Neither is an exponential
+# family in its packed coordinates, so the score is written out cell by cell.
+#
+# Zero-inflated Poisson, rate lambda = exp(r) and inflation pi = plogis(z): an
+# observed zero has density f0 = pi + (1 - pi) exp(-lambda), so it moves by
+# -(1 - pi) exp(-lambda) lambda / f0 in r and by pi (1 - pi) (1 - exp(-lambda))
+# / f0 in z; an observed count x > 0 has log(1 - pi) - lambda + x log lambda -
+# log x!, so it moves by x - lambda in r and by -pi in z.
+#
+# Negative binomial (NB2), mean mu = exp(r) and dispersion a = exp(s) shared
+# by the classes: the log density moves by (x - mu) / (1 + a mu) in r and by
+#   (x - mu) / (1 + a mu) - [psi(x + 1/a) - psi(1/a) - log(1 + a mu)] / a
+# in s. For a whole count psi(x + 1/a) - psi(1/a) is the sum of 1 / (1/a + i)
+# over i < x, one cumulative table per item, which stays accurate as a falls
+# towards the Poisson boundary; below 1e-12 the item is Poisson and s does not
+# move it. A dispersion coordinate is one per item, so its column sums the
+# classes' terms.
+.qn_count_scores <- function(emis, X, R, fam) {
+  K  <- emis$n_components
+  p  <- emis$parameters
+  o  <- .qn_obs(X)
+  n  <- nrow(o$X); J <- ncol(o$X)
+  kk <- rep(seq_len(K), J); jj <- rep(seq_len(J), each = K)
+  Rk <- R[, kk, drop = FALSE]
+  Y  <- o$X[, jj, drop = FALSE]
+  Mo <- o$M[, jj, drop = FALSE]
+  lam <- p$rates[cbind(kk, jj)]
+  gr  <- emis$constraints$grids
+  rate_cols <- function(S) {
+    if (is.null(gr$rates)) return(list(S = S, item = jj))
+    list(S = .constraints_collapse(S, gr$rates), item = .constraints_slot_items(gr$rates))
+  }
+  if (fam == "zip") {
+    pz <- p$inflation[cbind(kk, jj)]
+    e  <- exp(-lam)
+    f0 <- pmax(pz + (1 - pz) * e, 1e-300)
+    Z0 <- Mo * (Y == 0)
+    Pp <- Mo - Z0
+    Dr <- sweep(Z0, 2, -(1 - pz) * e * lam / f0, "*") +
+      Pp * (Y - rep(lam, each = n))
+    Dz <- sweep(Z0, 2, pz * (1 - pz) * (1 - e) / f0, "*") -
+      sweep(Pp, 2, pz, "*")
+    sr <- rate_cols(Rk * Dr)
+    sz <- if (is.null(gr$inflation)) list(S = Rk * Dz, item = jj) else
+      list(S = .constraints_collapse(Rk * Dz, gr$inflation),
+           item = .constraints_slot_items(gr$inflation))
+    return(list(S = cbind(sr$S, sz$S), item = c(sr$item, sz$item),
+                part = rep("p", length(sr$item) + length(sz$item))))
+  }
+  a   <- p$overdispersion[1L, ]
+  den <- 1 + a[jj] * lam
+  Dr  <- sweep(Y - sweep(Mo, 2, lam, "*"), 2, den, "/")
+  sr  <- rate_cols(Rk * Dr)
+  Sa  <- matrix(0, n, J)
+  Rs  <- rowSums(R)
+  for (j in seq_len(J)) {
+    if (a[j] < 1e-12) next
+    t  <- 1 / a[j]
+    x  <- o$X[, j]
+    ym <- max(x)
+    dg <- if (all(x == round(x)) && ym <= max(1e4, n))
+      c(0, cumsum(1 / (t + seq_len(ym) - 1)))[x + 1] else digamma(x + t) - digamma(t)
+    cj <- jj == j
+    cls <- sweep(Mo[, cj, drop = FALSE], 2, log1p(a[j] * lam[cj]) / a[j], "*") +
+      Dr[, cj, drop = FALSE]
+    Sa[, j] <- rowSums(R * cls) - o$M[, j] * Rs * dg / a[j]
+  }
+  list(S = cbind(sr$S, Sa), item = c(sr$item, seq_len(J)),
+       part = rep("p", length(sr$item) + J))
 }
 
 # The growth mixture (R/structured_normal.R), in .qn_pack_sn()'s order. Within
@@ -1142,6 +1215,20 @@
     }
     return(list(g = c(out$g, gs), h = c(out$h, hs), item = c(jj, vj),
                 part = c(out$part, rep("var", length(vj)))))
+  }
+  # Zero-inflated Poisson and negative binomial items carry the Poisson
+  # model's prior on their rates (.em_flat_family_log_prior()) and none on
+  # the inflation or the dispersion, which follow the rates in the packing.
+  if (fam %in% c("zip", "negbin")) {
+    pois <- sub
+    class(pois) <- c("poisson", "model")
+    out <- .qn_flat_prior_gh(pois, mg, scale)
+    g2  <- if (fam == "zip") sub$constraints$grids$inflation
+    n2  <- if (fam == "negbin") ncol(p$rates) else g2$n_slot %||% length(p$inflation)
+    it2 <- if (fam == "negbin") seq_len(n2) else if (is.null(g2))
+      rep(seq_len(ncol(p$rates)), each = K) else .constraints_slot_items(g2)
+    return(list(g = c(out$g, numeric(n2)), h = c(out$h, numeric(n2)),
+                item = c(out$item, it2), part = c(out$part, rep("p", n2))))
   }
   if (fam == "ordinal_dif") return(.qn_ordinal_dif_prior_gh(sub, mg$m, scale))
   if (fam == "located") return(.loc_prior_gh(sub, mg, scale))

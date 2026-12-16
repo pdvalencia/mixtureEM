@@ -388,6 +388,28 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
   class(view$mm)[1] %in% .refine_supported
 }
 
+# The staged search a constrained fit runs when its emission names none
+# (`em_stage1`, .fit_em_search()). A fixed or tied item parameter
+# (R/constraints.R) turns off the per-start polish (.is_refinable()), so on
+# the families without one -- counts, zero-inflated and negative binomial
+# counts, nominal and threshold items -- each of 20 starts climbs by EM alone
+# to the tight rule, hundreds of steps apiece, to rank maxima that a short
+# pass already tells apart. Twenty steps rank the starts, the best fifth (at
+# least four) are run on, and where fewer than half of those reach the
+# reported maximum the next ones in line are run on too, until half do or
+# the starts are spent (`replicate`): a maximum found by one finalist alone
+# is what a fuller search exists to check (Hipp & Bauer, 2006). Graded on
+# 21 constrained stress sets at three seeds each: the same maximum as
+# running every start, at a quarter to a half of the time (RECORDS.md,
+# "0.8-A59 speed: the staged search for constrained fits").
+.em_table_stage <- function(mm) {
+  view <- .refine_time_block_view(mm) %||% list(mm = mm)
+  if (is.null(view$mm$constraints) || inherits(mm, "nested") ||
+      class(view$mm)[1] %in% .refine_supported)
+    return(NULL)
+  list(iter = 20L, frac = 0.2, min_keep = 4L, replicate = TRUE)
+}
+
 # The EM stopping rule. Applied to every emission since 0.3.0; the name is kept
 # because it is referenced from R/lcga.R and R/structured_normal.R.
 #
@@ -2142,7 +2164,7 @@ fit_em <- function(model_state, X, Y, ...) {
   warm <- NULL
   if (is.function(warm_start)) warm <- warm_start(model_state, X, Y)
 
-  stage <- model_state$mm$em_stage1
+  stage <- model_state$mm$em_stage1 %||% .em_table_stage(model_state$mm)
   if (!is.null(stage) && n_init > 1L) {
     # Stage 1 — rank the starting values cheaply.
     #
@@ -2205,11 +2227,13 @@ fit_em <- function(model_state, X, Y, ...) {
     # fit_single_init()), so the refill costs little; the list is never
     # extended past the `n_init` starts drawn.
     bad   <- vapply(fitted, function(s) .em_state_degenerate(s, X), logical(1))
+    tried <- ord[seq_len(n_keep)]
     if (identical(stage$refill, "until_kept")) {
       pos <- n_keep
       while (sum(!bad) < n_keep && pos < n_init) {
         nxt <- ord[(pos + 1L):min(n_init, pos + max(n_cores, n_keep - sum(!bad)))]
         pos <- pos + length(nxt)
+        tried <- c(tried, nxt)
         nxt <- nxt[!cbad[nxt]]
         if (!length(nxt)) next
         more   <- run2(nxt)
@@ -2218,6 +2242,7 @@ fit_em <- function(model_state, X, Y, ...) {
       }
     } else {
       nxt <- ord[n_keep + seq_len(min(sum(bad), n_init - n_keep))]
+      tried <- c(tried, nxt)
       nxt <- nxt[!cbad[nxt]]
       if (length(nxt)) fitted <- c(fitted, run2(nxt))
     }
@@ -2226,7 +2251,18 @@ fit_em <- function(model_state, X, Y, ...) {
     # pass would defeat its purpose, since the basin it seeds is the one a short
     # pass is worst at recognising (the GMM measurements in the roadmap).
     if (!is.null(warm)) fitted <- c(fitted, list(warm_fit))
-    return(select(fitted))
+    best <- select(fitted)
+    if (isTRUE(stage$replicate)) repeat {
+      if (is.null(best) || 2 * (best$n_replicated %||% 0) >= best$n_starts) break
+      rest <- setdiff(ord, tried)
+      rest <- rest[!cbad[rest]]
+      if (!length(rest)) break
+      nxt   <- rest[seq_len(min(n_keep, length(rest)))]
+      tried <- c(tried, nxt)
+      fitted <- c(fitted, run2(nxt))
+      best   <- select(fitted)
+    }
+    return(best)
   }
 
   # Every restart is built here, in restart order, and then fitted. Splitting

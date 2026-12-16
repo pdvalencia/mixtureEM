@@ -590,3 +590,28 @@ test_that("step 3 on a constrained mixed step 1 carries its uncertainty", {
   two <- suppressMessages(add_covariates(fit, x, n_steps = 2))
   expect_true(all(is.finite(two$sm$parameters$V_robust)))
 })
+
+test_that("a constrained count fit runs the staged search, and a binary one does not", {
+  set.seed(4)
+  n  <- 400
+  cl <- sample(1:2, n, TRUE)
+  X  <- matrix(rpois(n * 3, ifelse(cl == 1, 0.7, 3)), n,
+               dimnames = list(NULL, paste0("y", 1:3)))
+  tab <- data.frame(parameter = "rate", item = c("y1", "y2"), class = 1,
+                    value = NA, label = "r")
+  f <- suppressMessages(fit_mixture(X, 2, "count", constraints = tab, n_init = 20,
+                                    random_state = 1, n_cores = 1))
+  expect_false(is.null(.em_table_stage(f$mm)))
+  # Twenty steps rank the starts; the best fifth are run on, more where
+  # fewer than half of those reach the maximum.
+  expect_lt(f$n_starts, 20L)
+  expect_gte(2 * f$n_replicated, f$n_starts)
+  expect_null(.em_table_stage(suppressMessages(fit_mixture(X, 2, "count", n_init = 2,
+                                                            random_state = 1))$mm))
+  B <- (X > 1) * 1
+  tb <- data.frame(parameter = "probability", item = c("y1", "y2"), class = 1,
+                   value = NA, label = "p")
+  fb <- suppressMessages(fit_mixture(B, 2, "binary", constraints = tb, n_init = 2,
+                                     random_state = 1))
+  expect_null(.em_table_stage(fb$mm))
+})

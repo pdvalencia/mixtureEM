@@ -1,5 +1,27 @@
 # mixtureEM (development version)
 
+## Faster constrained count, zero-inflated and threshold fits
+
+* A fit with a constraint table on count, zero-inflated, negative binomial,
+  nominal or ordered items now runs a staged search: twenty EM steps rank
+  the random starts, the best fifth (at least four) are run to convergence,
+  and where fewer than half of those reach the reported maximum the next
+  starts in line are run on as well. On simulated stress sets the reported
+  maximum is the one the full search finds, at a quarter to a half of the
+  time. `n_starts` and `n_replicated` count the starts that were run to
+  convergence. Binary and continuous items, and fits without a table, search
+  as before.
+* Negative binomial items evaluate their density from one table of whole
+  counts per item and class, and fit the overdispersion pooled over the
+  cases with each count: the same values, several times faster.
+* The Newton-type finish now has exact per-case scores for zero-inflated
+  and negative binomial items, instead of differencing the likelihood.
+* Corrected step-3 standard errors on a step 1 whose two parameterisations
+  are not linearly related (ordered items with missing answers under a
+  threshold table, for example) take the step-1 curvature once, at the
+  maximum, instead of rebuilding a Jacobian at every differencing point.
+  The standard errors agree with the previous ones to about nine digits.
+
 ## Thresholds, mixed measurement and continuous groups in the constraint table
 
 * `fit_mixture(constraints =)` now takes `parameter = "threshold"` rows on

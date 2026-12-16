@@ -389,8 +389,9 @@ m_step.negbin <- function(model_state, X, resp, weights = NULL, alpha = NULL,
 
   for (j in seq_len(ncol(X))) {
     o <- obs[, j]
-    od[, j] <- .nb_alpha_fit(rep(X0[o, j], K), rep(lam[, j], each = sum(o)),
-                             as.vector(resp[o, , drop = FALSE]))
+    od[, j] <- .nb_alpha_fit_classes(X0[o, j], resp[o, , drop = FALSE], lam[, j]) %||%
+      .nb_alpha_fit(rep(X0[o, j], K), rep(lam[, j], each = sum(o)),
+                    as.vector(resp[o, , drop = FALSE]))
   }
   model_state$parameters$rates          <- lam
   model_state$parameters$overdispersion <- od
@@ -421,12 +422,47 @@ m_step.negbin <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   lam
 }
 
+# The dispersion's M-step for one item at fixed class means: the same
+# one-dimensional search as .nb_alpha_fit() on the same interval, over the
+# part of the weighted log-likelihood that moves with alpha. With r = 1 / alpha
+# and a whole count y,
+#   log f(y) = sum_{j < y} log1p(j / r) - (r + y) log1p(mu / r) + y log mu
+#              - lgamma(y + 1),
+# so the first term depends on the count alone and is pooled over the cases
+# with that count (one cumulative sum an evaluation), and the second over the
+# cases of a class, which share one mean: each evaluation costs the largest
+# count plus K, not the n K densities .nb_alpha_fit() evaluates. NULL for
+# counts that are not whole or too large for the cumulative sum, which take
+# .nb_alpha_fit().
+.nb_alpha_fit_classes <- function(y, resp, mu) {
+  if (!length(y)) return(NULL)
+  my <- max(y)
+  if (any(y != round(y)) || my > 1e5) return(NULL)
+  Wy <- as.vector(rowsum(rowSums(resp), y, reorder = TRUE))
+  yu <- sort(unique(y))
+  Wk <- colSums(resp)
+  Yk <- colSums(resp * y)
+  j  <- seq_len(my) - 1
+  f <- function(la) {
+    r <- exp(-la)
+    sum(Wy * c(0, cumsum(log1p(j / r)))[yu + 1]) - sum((Wk * r + Yk) * log1p(mu / r))
+  }
+  exp(stats::optimize(f, c(log(1e-8), log(1e4)), maximum = TRUE,
+                      tol = 1e-10)$maximum)
+}
+
 #' @exportS3Method
 log_likelihood.negbin <- function(model_state, X, ...) {
   lam <- model_state$parameters$rates
   od  <- model_state$parameters$overdispersion
   obs <- !is.na(X)
   X0  <- replace(X, !obs, 0)
+  # Whole counts read their densities off one table per item and class
+  # (.lcga_nb_log_eps(), R/lcga.R), the same values cell by cell.
+  if (all(X0 == round(X0))) {
+    out <- .lcga_nb_log_eps(X0, obs, t(lam), od)
+    if (!is.null(out)) return(out)
+  }
   out <- vapply(seq_len(model_state$n_components), function(k) {
     ll <- .nb_log_dens(X0, matrix(lam[k, ], nrow(X), ncol(X), byrow = TRUE),
                        matrix(od[k, ], nrow(X), ncol(X), byrow = TRUE))

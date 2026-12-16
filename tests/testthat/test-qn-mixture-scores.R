@@ -183,6 +183,37 @@ test_that("residual-association scores equal central differences", {
             label = "assoc mixed")
 })
 
+test_that("zero-inflated and negative binomial scores equal central differences", {
+  set.seed(5)
+  n  <- 300
+  cl <- sample(1:2, n, TRUE)
+  Xz <- matrix(rpois(n * 3, ifelse(cl == 1, 0.6, 3)), n)
+  Xz[cbind(seq_len(n), 1)][runif(n) < 0.3] <- 0
+  Xn <- matrix(rnbinom(n * 3, size = 2, mu = ifelse(cl == 1, 0.8, 4)), n)
+  colnames(Xz) <- colnames(Xn) <- paste0("y", 1:3)
+  na <- function(X) { X[sample(length(X), 30)] <- NA; X }
+  for (ms in c("zip", "negbin")) {
+    X <- if (ms == "zip") Xz else Xn
+    .sc_check(.sc_fm(X, K = 2, measurement = ms), label = ms)
+    .sc_check(.sc_fm(na(X), K = 2, measurement = ms), label = paste(ms, "NA"))
+  }
+  cz <- data.frame(parameter = c("rate", "rate", "inflation", "inflation", "inflation"),
+                   item = c("y2", "y3", "y1", "y3", "y2"), class = c(1, 1, 2, 2, 1),
+                   value = c(NA, NA, NA, NA, 0.1), label = c("r", "r", "z", "z", NA))
+  .sc_check(.sc_fm(na(Xz), K = 2, measurement = "zip", constraints = cz),
+            label = "zip tie and fixed cell")
+  cn <- data.frame(parameter = "rate", item = c("y2", "y3", "y1"), class = c(1, 1, 2),
+                   value = c(NA, NA, 4), label = c("r", "r", NA))
+  .sc_check(.sc_fm(na(Xn), K = 2, measurement = "negbin", constraints = cn),
+            label = "negbin tie and fixed cell")
+  g <- .sc_grp(n)
+  cg <- data.frame(parameter = "rate", item = c("y1", "y1", "y2"), class = c(1, 1, 2),
+                   group = c("1", "2", "2"), value = c(NA, NA, 3),
+                   label = c("r", "r", NA))
+  .sc_check(.sc_fm(na(Xn), K = 2, measurement = "negbin", group = g, constraints = cg),
+            label = "negbin groups with a table")
+})
+
 test_that("multiple-group measurement scores equal central differences", {
   g <- .sc_grp()
   .sc_check(.sc_fm(.sc_bin(), measurement = "binary", group = g,

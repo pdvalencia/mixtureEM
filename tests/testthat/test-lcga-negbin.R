@@ -93,3 +93,26 @@ test_that("blrt(from_fit =) keeps the dispersion structure and inflation design"
   expect_identical(ncol(mixtureEM:::.blrt_growth_spec(fz)$args$inflation_design),
                    2L)
 })
+
+test_that("the cross-sectional NB density and dispersion step equal the cell-by-cell ones", {
+  set.seed(8)
+  n <- 300
+  X <- matrix(rnbinom(n * 3, size = 1.5, mu = rep(c(1, 4), length.out = n)), n)
+  X[sample(length(X), 20)] <- NA
+  f  <- suppressWarnings(suppressMessages(fit_mixture(X, 2, "negbin", n_init = 2,
+                                                      random_state = 1, n_cores = 1)))
+  mm <- f$mm
+  obs <- !is.na(X); X0 <- replace(X, !obs, 0)
+  cell <- function(m) vapply(1:2, function(k) rowSums(.nb_log_dens(X0,
+    matrix(m$parameters$rates[k, ], n, 3, byrow = TRUE),
+    matrix(m$parameters$overdispersion[k, ], n, 3, byrow = TRUE)) * obs), numeric(n))
+  expect_lt(max(abs(log_likelihood(mm, X) - cell(mm))), 1e-10)
+  R <- exp(f$log_resp)
+  for (j in 1:3) {
+    o <- obs[, j]
+    a0 <- .nb_alpha_fit(rep(X0[o, j], 2), rep(mm$parameters$rates[, j], each = sum(o)),
+                        as.vector(R[o, ]))
+    a1 <- .nb_alpha_fit_classes(X0[o, j], R[o, , drop = FALSE], mm$parameters$rates[, j])
+    expect_lt(abs(a1 / a0 - 1), 1e-6)
+  }
+})
