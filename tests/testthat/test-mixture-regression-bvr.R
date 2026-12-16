@@ -87,6 +87,62 @@ test_that("one-class binary residuals are Pearson statistics per degree of freed
   expect_equal(got[["Pairs"]], sum((nn - EE)^2 / EE) / 1 / T, tolerance = 1e-6)
 })
 
+# One-class ordinal statistics by hand: each observed table is smoothed to an
+# ordinal association by ten cycles of a Newton step per association parameter
+# then a column and a row scaling, from the independence table, with the codes
+# centred at the outcome's mean as scores; Pearson against independence, one
+# parameter per column.
+hand_ordinal <- function(d, v) {
+  d$pos <- ave(d$id, d$id, FUN = seq_along)
+  lev <- sort(unique(d[[v]][!is.na(d[[v]])])); M <- length(lev)
+  o <- d[!is.na(d[[v]]), ]; yi <- match(o[[v]], lev)
+  N <- length(unique(d$id)); T <- max(o$pos)
+  sc <- lev - mean(o[[v]])
+  indep <- function(n) outer(rowSums(n), colSums(n)) / sum(n)
+  x2 <- function(n, E) { k <- E > 0; sum((n[k] - E[k])^2 / E[k]) }
+  smooth <- function(n, X) {
+    mu <- indep(n)
+    for (i in 1:10) {
+      for (x in X) mu <- mu * exp(x * sum(x * (n - mu)) / sum(x^2 * mu))
+      mu <- mu * rep(colSums(n) / colSums(mu), each = nrow(mu))
+      mu <- mu * (rowSums(n) / rowSums(mu))
+    }
+    mu
+  }
+  percol <- function(n) lapply(seq_len(ncol(n)), function(c) {
+    x <- matrix(0, nrow(n), ncol(n)); x[, c] <- sc; x })
+  tab <- function(g) table(factor(yi, 1:M), g)
+  n <- unclass(tab(o$id)); case <- x2(smooth(n, percol(n)), indep(n)) / (N - 1)
+  n <- unclass(tab(o$pos)); time <- x2(smooth(n, percol(n)), indep(n)) / (T - 1)
+  lagstat <- function(l) {
+    p <- hand_pairs(d, v, l)
+    n <- unclass(table(factor(p$a, lev), factor(p$b, lev)))
+    x2(smooth(n, list(outer(sc, sc))), indep(n)) / (length(p$a) / N)
+  }
+  c(Case = case, Time = time, Lag1 = lagstat(1), Lag2 = lagstat(2))
+}
+
+test_that("one-class ordinal residuals smooth each table to one association per column", {
+  set.seed(6)
+  N <- 40; T <- 4
+  d <- data.frame(id = rep(seq_len(N), each = T), t = rep(seq_len(T), N))
+  z <- rnorm(N)[d$id] + 0.3 * d$t + rlogis(nrow(d))
+  d$o <- findInterval(z, quantile(z, 1:3 / 4)) + 1L
+  d$o[c(3, 17, 60)] <- NA
+  fit1 <- function(fam, data = d) fit_mixture_regression(data, id = "id", n_classes = 1,
+    bayes_constants = off, outcomes = list(o = list(family = fam)), n_cores = 1)
+  got <- unlist(bivariate_residuals(fit1("ordinal"))["o", ])
+  expect_equal(got[c("Case", "Time", "Lag1", "Lag2")], hand_ordinal(d, "o"), tolerance = 1e-6)
+  # With one class both ordinal links reproduce the margins: the same numbers.
+  expect_equal(unlist(bivariate_residuals(fit1("ordinal_adjacent"))["o", ]), got,
+               tolerance = 1e-6)
+  # The codes are the scores: spreading the top category moves the statistics.
+  d2 <- d; d2$o <- c(1, 2, 3, 6)[d2$o]
+  got2 <- unlist(bivariate_residuals(fit1("ordinal", d2))["o", ])
+  expect_equal(got2[c("Case", "Time", "Lag1", "Lag2")], hand_ordinal(d2, "o"), tolerance = 1e-6)
+  expect_false(isTRUE(all.equal(got2[["Time"]], got[["Time"]])))
+})
+
 test_that("two-class residuals run for several outcomes and refuse what is not covered", {
   d <- long_data(5)
   d$o <- cut(d$y, c(-Inf, 1.5, 2.5, Inf), labels = FALSE)
@@ -95,10 +151,9 @@ test_that("two-class residuals run for several outcomes and refuse what is not c
                     o = list(family = "ordinal")), n_cores = 1)
   b <- bivariate_residuals(fit)
   expect_equal(rownames(b), c("y", "b", "o"))
-  expect_true(all(is.finite(unlist(b[c("y", "b"), ]))))
-  expect_true(all(unlist(b[c("y", "b"), ]) >= 0))
-  expect_true(all(is.na(unlist(b["o", ]))))
-  expect_output(print(b), "Ordinal outcomes: not yet available")
+  expect_true(all(is.finite(unlist(b))))
+  expect_true(all(unlist(b) >= 0))
+  expect_output(print(b), "Lag1")
   f1 <- fit_mixture_regression(d[d$id <= 20 & d$t == 1, ], n_classes = 1,
     outcomes = list(y = list(family = "gaussian")), n_cores = 1)
   expect_message(expect_null(bivariate_residuals(f1)), "id")

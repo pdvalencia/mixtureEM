@@ -1192,7 +1192,13 @@ print.mcar_test <- function(x, ...) {
 #' correlation. Time's variance is taken over every occasion of each person
 #' observed at the first one, an occasion with no value counting as zero, so
 #' with gaps in the data it moves if a constant is added to the outcome.
-#' Ordinal outcomes and fits with sampling weights are not yet covered.
+#' For an ordinal outcome each observed table is first smoothed so that higher
+#' categories go with a column (a person, an occasion) or with the other
+#' record in one direction only, the categories scored by their codes; the
+#' Pearson chi-square then counts one parameter per column, or one for a table
+#' of the outcome against itself. The smoothing runs ten fixed cycles, which
+#' keeps the statistic finite for a person whose records all sit in an
+#' extreme category. Fits with sampling weights are not yet covered.
 #'
 #' @param object A model fitted by [`fit_mixture()`] or [`fit_rmlca()`] with
 #'   categorical indicators, or with a plain continuous measurement model, or

@@ -11,9 +11,12 @@
   alike than their class predicts). Each is a chi-square per degree of
   freedom for a categorical outcome and a scaled variance or squared
   correlation difference for a continuous or count outcome. Gaussian,
-  binomial, Poisson, negative binomial and nominal outcomes are covered;
-  ordinal outcomes print a dash for now, and fits with sampling weights are
-  declined with a message. Nothing else changes.
+  binomial, Poisson, negative binomial, nominal and ordinal (cumulative or
+  adjacent-category) outcomes are covered. An ordinal outcome's tables are
+  first smoothed to a one-directional association, its categories scored by
+  their codes, so each statistic counts one parameter per column instead of
+  one per category. Fits with sampling weights are declined with a message.
+  Nothing else changes.
 
 ## Corrected step-3 standard errors under a survey design
 
