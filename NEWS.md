@@ -1213,7 +1213,11 @@
   logit, one slope per term and a threshold between each pair of
   neighbouring categories; `"ordinal_adjacent"` fits them by the
   adjacent-category logit, where each slope moves the log-odds of every
-  category against the one below it. For both ordinal families the
+  category against the one below it, in proportion to the distance between
+  their codes (`scores = "codes"`, the default: on codes 1, 2, 3, 5, 8 the
+  step from 5 to 8 counts three times the step from 1 to 2), or by one per
+  step whatever the codes (`scores = "position"`); the two agree on codes
+  1, 2, ..., J. For both ordinal families the
   intercept becomes the thresholds (or steps), class-specific when it is in
   `by_class`. `"negbin"` fits counts whose variance exceeds their mean, with
   the overdispersion by class or shared (`dispersion =`). Categorical

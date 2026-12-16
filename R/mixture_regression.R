@@ -44,9 +44,10 @@
 #'   categories, cumulative logit: \eqn{P(y \le j) = \mathrm{logit}^{-1}(\tau_j
 #'   - \eta)}, one slope per term and \eqn{J - 1} thresholds) or
 #'   `"ordinal_adjacent"` (ordered categories, adjacent-category logit:
-#'   \eqn{\log P(y = j + 1) / P(y = j) = \alpha_j + \eta}). For the two
-#'   ordinal families the intercept becomes the thresholds (or steps), class
-#'   specific when it is in `by_class`;
+#'   \eqn{\log P(y = j + 1) / P(y = j) = \alpha_j + (s_{j+1} - s_j)\eta},
+#'   with \eqn{s_j} the category scores, see `scores`). For the two ordinal
+#'   families the intercept becomes the thresholds (or steps), class specific
+#'   when it is in `by_class`;
 #' * `by_class`: a one-sided formula of the terms whose effects differ between
 #'   classes. It includes a class-specific intercept unless written
 #'   `~ 0 + ...`. Default `~ 1`: the classes differ in level only;
@@ -55,7 +56,14 @@
 #' * `variance` (gaussian only): `"by_class"` (default), one residual
 #'   variance per class, or `"shared"`;
 #' * `dispersion` (negbin only): `"by_class"` (default) or `"shared"`, the
-#'   overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2}.
+#'   overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2};
+#' * `scores` (`"ordinal_adjacent"` only): `"codes"` (default) steps each
+#'   effect by the distance between the category codes, so on codes 1, 2, 3,
+#'   5, 8 an effect moves the odds of 8 against 5 three times as much as those
+#'   of 2 against 1; `"position"` steps it by one between neighbouring
+#'   categories whatever their codes. The two agree on codes 1, 2, ..., J
+#'   (and on a factor, whose categories are stepped by their codes only when
+#'   every label is a number).
 #'
 #' Formula terms are ordinary R model terms, so `I(age^2)`, factors and
 #' `splines::bs(age, df = 4)` work as they do in [stats::glm()].
@@ -362,10 +370,11 @@ equal_knots <- function(x, n = 1) {
     stop(sprintf("Outcome `%s`: `family` must be one of %s.", o,
                  paste0("\"", .mr_families, "\"", collapse = ", ")), call. = FALSE)
   extra <- setdiff(names(s), c("family", "by_class", "shared", "variance",
-                               "dispersion"))
+                               "dispersion", "scores"))
   if (length(extra))
     stop(sprintf(paste0("Outcome `%s`: unknown entr%s %s; the entries are ",
-                        "family, by_class, shared, variance and dispersion."), o,
+                        "family, by_class, shared, variance, dispersion and ",
+                        "scores."), o,
                  if (length(extra) > 1L) "ies" else "y",
                  paste0("`", extra, "`", collapse = ", ")), call. = FALSE)
   bc <- s$by_class %||% ~ 1
@@ -438,6 +447,21 @@ equal_knots <- function(x, n = 1) {
   if (!dispersion %in% c("by_class", "shared"))
     stop(sprintf("Outcome `%s`: `dispersion` must be \"by_class\" or \"shared\".", o),
          call. = FALSE)
+  scores <- s$scores %||% "codes"
+  if (!(is.character(scores) && length(scores) == 1L &&
+        scores %in% c("codes", "position")))
+    stop(sprintf("Outcome `%s`: `scores` must be \"codes\" or \"position\".", o),
+         call. = FALSE)
+  if (!is.null(s$scores) && fam != "ordinal_adjacent")
+    stop(sprintf(paste0("Outcome `%s`: `scores` belongs to family ",
+                        "\"ordinal_adjacent\"."), o), call. = FALSE)
+  # The category scores the adjacent-category logit steps by: the codes, or a
+  # factor's labels when every one is a number; else the positions.
+  cat_scores <- if (fam == "ordinal_adjacent") {
+    sc <- if (scores == "codes")
+      suppressWarnings(as.numeric(labels %||% levels)) else NA
+    if (anyNA(sc)) as.numeric(seq_along(levels)) else sc
+  }
   if (fam %in% c("ordinal", "ordinal_adjacent") &&
       !"(Intercept)" %in% c(colnames(Xb), colnames(Xs)))
     stop(sprintf(paste0("Outcome `%s`: an ordinal outcome needs an intercept ",
@@ -445,7 +469,7 @@ equal_knots <- function(x, n = 1) {
          call. = FALSE)
   x_ok <- stats::complete.cases(Xb) & stats::complete.cases(Xs)
   list(family = fam, y = as.numeric(y), Xb = Xb, Xs = Xs, levels = levels,
-       labels = labels,
+       labels = labels, cat_scores = cat_scores,
        var_shared = fam == "gaussian" && identical(variance, "shared"),
        disp_shared = fam == "negbin" && identical(dispersion, "shared"),
        x_ok = x_ok,
@@ -1776,7 +1800,10 @@ print.mixture_regression <- function(x, ...) {
                 switch(s$family, binomial = ", log-odds", poisson = , negbin = ", log rate",
                        nominal = ", log-odds against the first category",
                        ordinal = ", cumulative logit: P(y <= j) = plogis(threshold j - x'b)",
-                       ordinal_adjacent = ", adjacent-category logit", "")))
+                       ordinal_adjacent = if (!is.null(s$cat_scores) &&
+                         any(diff(s$cat_scores) != 1))
+                         ", adjacent-category logit, steps by the category codes"
+                       else ", adjacent-category logit", "")))
     print(round(B, 4))
     cat("\n")
   }

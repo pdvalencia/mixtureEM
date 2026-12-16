@@ -309,6 +309,35 @@ test_that("the new families' scores are derivatives of the case log-likelihood",
   expect_lt(max(abs(ph$fd - ref$fd)), 1e-6)
 })
 
+test_that("an adjacent-category outcome steps by its codes or by position", {
+  d <- .mr_long_cat(n = 100)
+  d$o[c(3, 8, 40)] <- NA
+  d$u <- c(1, 2, 4, 7)[d$o]                     # uneven codes
+  fit_adj <- function(v, sc = NULL, data = d) .mr_q(fit_mixture_regression(data,
+    stats::setNames(list(c(list(family = "ordinal_adjacent", by_class = ~ age),
+                           if (!is.null(sc)) list(scores = sc))), v),
+    n_classes = 2, id = "id", predictors = ~ z, n_init = 3, random_state = 1,
+    bayes_constants = .mr_off, n_cores = 1))
+  codes <- fit_adj("u")
+  pos <- fit_adj("u", "position")
+  # Stepping by position is the codes model on the codes 1..J.
+  expect_equal(pos$metrics$ll, fit_adj("o")$metrics$ll, tolerance = 1e-8)
+  expect_equal(fit_adj("o", "position")$metrics$ll, fit_adj("o")$metrics$ll, tolerance = 1e-8)
+  expect_false(isTRUE(all.equal(codes$metrics$ll, pos$metrics$ll)))
+  expect_output(print(codes), "steps by the category codes")
+  # A factor with numeric labels is stepped by them; text labels by position.
+  d$uf <- factor(d$u); d$ot <- factor(c("a", "b", "c", "d")[d$o])
+  expect_equal(fit_adj("uf")$metrics$ll, codes$metrics$ll, tolerance = 1e-8)
+  expect_equal(fit_adj("ot")$metrics$ll, pos$metrics$ll, tolerance = 1e-8)
+  # The scores stay the case log-likelihood's derivatives on uneven codes.
+  pr <- .qn_mixture_problem(codes, codes$data, codes$Y)
+  an <- .qn_mixture_scores(pr$unpack(pr$par), pr$lay, codes$data, pr$Yp)
+  expect_lt(max(abs(an$S - .qn_fd_scores(pr$case_ll, pr$par, seq_along(pr$par)))), 1e-5)
+  expect_error(fit_adj("u", "ranks"), "`scores` must be")
+  expect_error(.mr_q(fit_mixture_regression(d, list(o = list(family = "ordinal",
+    scores = "codes")), n_classes = 2, id = "id", n_cores = 1)), "belongs to family")
+})
+
 test_that("the categorical families' observed information is the differenced scores'", {
   d <- .mr_long_cat(n = 100)
   d$o[c(3, 8, 40)] <- NA

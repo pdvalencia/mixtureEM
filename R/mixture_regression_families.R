@@ -13,9 +13,11 @@
 #   ordinal           eta_l = tau_l - x'b, P(y <= l) = plogis(eta_l): the
 #                     cumulative (proportional-odds) logit, one slope per
 #                     term, L thresholds.
-#   ordinal_adjacent  eta_l = log P(l+1) / P(1) = a_1 + ... + a_l + l x'b:
-#                     the adjacent-category logit, log P(j+1) / P(j) =
-#                     a_j + x'b, one slope per term, L steps.
+#   ordinal_adjacent  eta_l = log P(l+1) / P(1) = a_1 + ... + a_l +
+#                     (s_{l+1} - s_1) x'b: the adjacent-category logit,
+#                     log P(j+1) / P(j) = a_j + (s_{j+1} - s_j) x'b, one slope
+#                     per term, L steps, s the category scores (the codes by
+#                     default, 1..J by position; `cat_scores`).
 #
 # The ordinal families' intercept becomes the L thresholds (or steps): class
 # specific when the intercept is in `by_class`, shared when it is in `shared`.
@@ -33,7 +35,8 @@
 # column, once per category (`zix[[l]]`: where category l + 1's coefficients
 # sit in phi); for an ordinal one the non-intercept columns, whose slopes are
 # common to the L predictors and enter predictor l times `slope[l]` (-1 for
-# the cumulative logit's tau_l - x'b, l for the adjacent-category form),
+# the cumulative logit's tau_l - x'b, s_{l+1} - s_1 for the adjacent-category
+# form),
 # while the L cuts (`cix` in phi) enter through Cmat (identity for
 # thresholds, lower-triangular ones for steps). Nothing N x L x p is stored.
 .mr_cat_layout <- function(s) {
@@ -71,7 +74,10 @@
   s$zix <- c(cb + seq_len(ncol(Xb1)), nb + cg + seq_len(ncol(Xs1)))
   s$Z <- cbind(Xb1, Xs1)
   s$Cmat <- if (adj) 1 * lower.tri(diag(L), diag = TRUE) else diag(L)
-  s$slope <- if (adj) as.numeric(seq_len(L)) else rep(-1, L)
+  s$slope <- if (adj) {
+    sc <- s$cat_scores %||% seq_len(J)
+    as.numeric(sc[-1L] - sc[1L])
+  } else rep(-1, L)
   if (!adj) s$ix <- .mr_ord_index(s$yi, L)
   s
 }

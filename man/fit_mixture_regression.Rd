@@ -87,9 +87,10 @@ against the first has its own coefficients), \code{"ordinal"} (ordered
 categories, cumulative logit: \eqn{P(y \le j) = \mathrm{logit}^{-1}(\tau_j
   - \eta)}, one slope per term and \eqn{J - 1} thresholds) or
 \code{"ordinal_adjacent"} (ordered categories, adjacent-category logit:
-\eqn{\log P(y = j + 1) / P(y = j) = \alpha_j + \eta}). For the two
-ordinal families the intercept becomes the thresholds (or steps), class
-specific when it is in \code{by_class};
+\eqn{\log P(y = j + 1) / P(y = j) = \alpha_j + (s_{j+1} - s_j)\eta},
+with \eqn{s_j} the category scores, see \code{scores}). For the two ordinal
+families the intercept becomes the thresholds (or steps), class specific
+when it is in \code{by_class};
 \item \code{by_class}: a one-sided formula of the terms whose effects differ between
 classes. It includes a class-specific intercept unless written
 \code{~ 0 + ...}. Default \code{~ 1}: the classes differ in level only;
@@ -98,7 +99,14 @@ every class (default none);
 \item \code{variance} (gaussian only): \code{"by_class"} (default), one residual
 variance per class, or \code{"shared"};
 \item \code{dispersion} (negbin only): \code{"by_class"} (default) or \code{"shared"}, the
-overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2}.
+overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2};
+\item \code{scores} (\code{"ordinal_adjacent"} only): \code{"codes"} (default) steps each
+effect by the distance between the category codes, so on codes 1, 2, 3,
+5, 8 an effect moves the odds of 8 against 5 three times as much as those
+of 2 against 1; \code{"position"} steps it by one between neighbouring
+categories whatever their codes. The two agree on codes 1, 2, ..., J
+(and on a factor, whose categories are stepped by their codes only when
+every label is a number).
 }
 
 Formula terms are ordinary R model terms, so \code{I(age^2)}, factors and
