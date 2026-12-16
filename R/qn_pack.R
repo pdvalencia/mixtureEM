@@ -383,10 +383,16 @@
 # logits, each kind with its wall, as for the Poisson rates and Bernoulli
 # probabilities: an item with no excess zeros in a class has its inflation at 0.
 .qn_pack_zip <- function(ms) {
-  p <- ms$parameters
-  .qn_join(list(.qn_part(log(pmax(p$rates, 1e-300)), "log_pos"),
-                .qn_part(stats::qlogis(pmin(pmax(p$inflation, 1e-12), 1 - 1e-12)),
-                         "logit")))
+  p  <- ms$parameters
+  g  <- ms$constraints$grids
+  lr <- log(pmax(p$rates, 1e-300))
+  lz <- stats::qlogis(pmin(pmax(p$inflation, 1e-12), 1 - 1e-12))
+  # A constrained fit packs each kind on the table's coordinates
+  # (R/constraints.R).
+  .qn_join(list(
+    .qn_part(if (is.null(g$rates)) lr else .constraints_pack(lr, g$rates), "log_pos"),
+    .qn_part(if (is.null(g$inflation)) lz else .constraints_pack(lz, g$inflation),
+             "logit")))
 }
 
 # Negative binomial items (R/poisson.R): rates as logs, then one log alpha per
@@ -414,9 +420,16 @@
 }
 
 .qn_unpack_zip <- function(ms, par) {
-  n <- length(ms$parameters$rates)
-  ms$parameters$rates[]     <- exp(par[seq_len(n)])
-  ms$parameters$inflation[] <- stats::plogis(par[n + seq_len(n)])
+  g  <- ms$constraints$grids
+  nr <- g$rates$n_slot %||% length(ms$parameters$rates)
+  nz <- g$inflation$n_slot %||% length(ms$parameters$inflation)
+  pr <- par[seq_len(nr)]; pzv <- par[nr + seq_len(nz)]
+  if (is.null(g$rates)) ms$parameters$rates[] <- exp(pr) else
+    ms$parameters$rates <- .constraints_unpack(pr, g$rates, ms$parameters$rates, exp)
+  if (is.null(g$inflation)) ms$parameters$inflation[] <- stats::plogis(pzv) else
+    ms$parameters$inflation <- .constraints_unpack(pzv, g$inflation,
+                                                   ms$parameters$inflation,
+                                                   stats::plogis)
   ms
 }
 

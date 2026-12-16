@@ -37,7 +37,9 @@
 # items (`gaussian_diag`, `gaussian_diag_nan`), polytomous items
 # (`multinoulli`, `multinoulli_nan`; see the section at the end) and count
 # items (`poisson`, `poisson_nan`, `negbin`, `negbin_nan`: a tied rate pools
-# its classes' counts, R/poisson.R). Every other family, and the composite
+# its classes' counts, R/poisson.R; `zip`, `zip_nan` with their structural-zero
+# probability as well, each pooled the same way within the M-step's inner
+# E-step). Every other family, and the composite
 # models (blocks, nested, groups), are refused by name until their slice of
 # the work lands.
 
@@ -55,6 +57,9 @@
   ordinal       = c(probability = "pis", threshold = "tau"),
   poisson       = c(rate = "rates"),
   negbin        = c(rate = "rates"),
+  # A zero-inflated count: the rate of its at-risk part and the probability
+  # that a case is a structural zero.
+  zip           = c(rate = "rates", inflation = "inflation"),
   # A latent profile model with residual covariances (R/sn_constraints.R).
   structured_normal = c(mean = "alpha", variance = "theta",
                         covariance = "theta_cov", loading = "lambda"))
@@ -85,8 +90,8 @@
   fam <- .constraints_family(mm)
   if (is.na(fam))
     stop("`constraints` covers binary, continuous, categorical and count ",
-         "items (Poisson and negative binomial); this measurement model is ",
-         "none of them.", call. = FALSE)
+         "items (Poisson, negative binomial and zero-inflated Poisson); this ",
+         "measurement model is none of them.", call. = FALSE)
   need <- c("parameter", "item", "class")
   miss <- setdiff(need, names(constraints))
   if (length(miss))
@@ -133,13 +138,16 @@
                  if (length(bad) > 1L) "s" else "",
                  paste0("\"", bad, "\"", collapse = ", "),
                  switch(fam, bernoulli = "binary", multinoulli = "polytomous",
-                        ordinal = "polytomous", poisson = , negbin = "count",
+                        ordinal = "polytomous", poisson = , negbin = , zip = "count",
                         "continuous"),
                  switch(fam,
                    bernoulli = "only \"probability\" (the probability of a 1)",
                    multinoulli = , ordinal = paste0("\"probability\" (one per category) and ",
                                     "\"threshold\" (one per cut)"),
                    poisson = , negbin = "only \"rate\" (a class's mean count)",
+                   zip = paste0("\"rate\" (the mean count of its at-risk part) ",
+                                "and \"inflation\" (the probability of a ",
+                                "structural zero)"),
                    structured_normal = if (.is_fmm(mm))
                      paste0("\"loading\", \"mean\" (an intercept) and ",
                             "\"variance\" (a residual variance)") else
@@ -171,6 +179,7 @@
     stop(switch(fam,
       bernoulli = "A binary item has one probability per class, the probability of a 1, ",
       poisson = , negbin = "A count item has one rate per class, ",
+      zip = "A zero-inflated item has one rate and one inflation per class, ",
       "A continuous item has one mean and one variance per class, "),
       "so `category` must be NA for it.", call. = FALSE)
   has_v <- !is.na(cn$value); has_l <- !is.na(cn$label) & nzchar(cn$label)
@@ -192,6 +201,9 @@
   if (any(cn$mirror)) .constraints_validate_mirror(cn, has_l, fam)
   if (any(cn$parameter == "probability" & has_v & (cn$value < 0 | cn$value > 1)))
     stop("A fixed probability must lie between 0 and 1.", call. = FALSE)
+  if (any(cn$parameter == "inflation" & has_v & (cn$value < 0 | cn$value >= 1)))
+    stop("A fixed inflation is a probability of a structural zero: at least ",
+         "0 and below 1.", call. = FALSE)
   if (any(cn$parameter == "rate" & has_v & !(cn$value > 0)))
     stop("A fixed rate must be positive: it is a class's mean count.",
          call. = FALSE)

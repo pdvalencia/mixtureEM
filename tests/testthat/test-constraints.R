@@ -170,8 +170,8 @@ test_that("the table is checked before anything is fitted", {
                  value = c(0, 1)), "more than once")
   bad(cbind(.cn_table(), group = 1), "fitted with `group =`")
   expect_error(suppressMessages(fit_mixture(
-    matrix(rpois(200, 2), 100), n_classes = 2, measurement = "zip",
-    constraints = data.frame(parameter = "rate", item = "V1", class = 1,
+    matrix(rnorm(200), 100), n_classes = 2, measurement = "gaussian_unit",
+    constraints = data.frame(parameter = "mean", item = "V1", class = 1,
                              value = 1), n_cores = 1)), "none of them")
 })
 
@@ -424,6 +424,35 @@ test_that("constrained rates pack, unpack and score as the table says", {
   a  <- pg(pr$unpack(par))
   nd <- .qn_fd_grad2(pr$prior, par)
   expect_lt(max(abs(a$g[free] - nd$g[free])), 1e-5)
+})
+
+test_that("a zero-inflated item's rates and inflations are fixed and tied", {
+  set.seed(31); n <- 800
+  k <- sample(2, n, TRUE, c(.6, .4))
+  L <- rbind(c(1, 2, .8, 3), c(4, .5, 2.5, 1))
+  P <- rbind(c(.3, .1, .4, .2), c(.1, .35, .1, .3))
+  X <- sapply(1:4, function(j) ifelse(runif(n) < P[k, j], 0, rpois(n, L[k, j])))
+  X[sample(length(X), 100)] <- NA
+  colnames(X) <- paste0("y", 1:4)
+  tab <- data.frame(parameter = c("rate", "rate", "inflation", "inflation", "inflation"),
+                    item = c("y1", "y3", "y2", "y2", "y4"), class = c(1, 2, 1, 2, 1),
+                    value = c(NA, NA, NA, NA, .2), label = c("r", "r", "z", "z", NA))
+  free <- .cn_fit(X, NULL, K = 2, measurement = "zip")
+  fit  <- .cn_fit(X, tab, K = 2, measurement = "zip")
+  p <- fit$mm$parameters
+  expect_identical(unname(p$rates[1, "y1"]), unname(p$rates[2, "y3"]))
+  expect_identical(p$inflation[1, "y2"], p$inflation[2, "y2"])
+  expect_identical(unname(p$inflation[1, "y4"]), 0.2)
+  expect_identical(attr(logLik(fit), "df"), attr(logLik(free), "df") - 3L)
+  expect_lte(as.numeric(logLik(fit)), as.numeric(logLik(free)) + 1e-6)
+  # The packed coordinates are the table's: one per slot, the fixed cell out.
+  par <- .qn_pack_flat(fit$mm)$par
+  expect_length(par, 13)
+  back <- .qn_unpack_flat(fit$mm, par)
+  expect_equal(back$parameters$inflation, p$inflation, tolerance = 1e-10)
+  expect_equal(back$parameters$rates, p$rates, tolerance = 1e-10)
+  expect_error(.cn_fit(X, transform(tab[5, ], value = 1), K = 2,
+                       measurement = "zip"), "below 1")
 })
 
 # Ordered categories: thresholds fixed and tied (R/ordinal_constraints.R).

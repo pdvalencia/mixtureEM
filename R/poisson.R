@@ -81,6 +81,8 @@ m_step.poisson <- function(model_state, X, resp, weights = NULL, alpha = NULL,
     marginal <- colMeans(X, na.rm = TRUE)
   }
   marginal[!is.finite(marginal)] <- 0
+  # A centre fixed from outside this fit's data (.group_prior_centre()).
+  marginal <- model_state$prior_marginals$m %||% marginal
 
   K         <- model_state$n_components
   prior_ev  <- .poisson_prior_events(prior_scale * alpha / K, marginal)
@@ -201,16 +203,23 @@ init_params.zip <- function(model_state, X, resp, random_state = NULL, ...) {
   # zeros beyond what a Poisson at the item mean would produce -- kept off
   # 0 and 1 and spread by the same random factor as the rates.
   K  <- model_state$n_components
-  m  <- colMeans(X, na.rm = TRUE)
+  # On a pattern table (.collapse_patterns(), R/em_core.R) each row counts as
+  # `row_counts` cases, so these are the full rows' shares.
+  rc <- model_state$row_counts
+  wmean <- function(M) if (is.null(rc)) colMeans(M, na.rm = TRUE) else {
+    ok <- !is.na(M); colSums(replace(M, !ok, 0) * rc) / colSums(ok * rc)
+  }
+  m  <- wmean(X)
   m[!is.finite(m)] <- 0
   p0  <- exp(-m)
-  exc <- (colMeans(X == 0, na.rm = TRUE) - p0) / pmax(1 - p0, 1e-10)
+  exc <- (wmean(X == 0) - p0) / pmax(1 - p0, 1e-10)
   exc[!is.finite(exc)] <- 0
   exc <- pmin(pmax(exc, 0.05), 0.6)
   model_state$parameters$inflation <-
     matrix(runif(K * ncol(X), 0.5, 1.5), nrow = K) *
     matrix(exc, nrow = K, ncol = ncol(X), byrow = TRUE)
-  model_state
+  # A constrained fit starts on its constraint surface (R/constraints.R).
+  .constraints_enforce(model_state)
 }
 
 # Inner E-step and closed-form M-step. z is the chance that an observed zero is
@@ -233,16 +242,26 @@ m_step.zip <- function(model_state, X, resp, weights = NULL, alpha = NULL,
 
   lam <- model_state$parameters$rates
   pz  <- model_state$parameters$inflation
+  # Each update is a ratio, numerator over denominator (data plus the rate's
+  # pseudo-counts); under a constraint table (R/constraints.R) a tie takes
+  # the ratio of its cells' sums and a fixed cell its value, the exact
+  # maximiser of the tied cells' expected complete-data terms, so each
+  # iteration still climbs.
+  nl <- dl <- nz <- dz <- lam
   for (k in seq_len(K)) {
     L  <- matrix(lam[k, ], nrow(X), ncol(X), byrow = TRUE)
     P  <- matrix(pz[k, ],  nrow(X), ncol(X), byrow = TRUE)
     Z  <- ifelse(zer, P / (P + (1 - P) * exp(-L)), 0)
     rk <- resp[, k]
-    at_risk  <- colSums(rk * obs * (1 - Z))
-    lam[k, ] <- (colSums(rk * X0 * (1 - Z)) + prior_ev) /
-      (at_risk + prior_ev / pmax(marg, 1e-300))
-    pz[k, ]  <- colSums(rk * Z) / pmax(colSums(rk * obs), 1e-300)
+    nl[k, ] <- colSums(rk * X0 * (1 - Z)) + prior_ev
+    dl[k, ] <- colSums(rk * obs * (1 - Z)) + prior_ev / pmax(marg, 1e-300)
+    nz[k, ] <- colSums(rk * Z)
+    dz[k, ] <- pmax(colSums(rk * obs), 1e-300)
   }
+  gr  <- model_state$constraints$grids
+  lam <- if (is.null(gr$rates)) nl / dl else .constraints_pool(nl, dl, gr$rates)
+  pz  <- if (is.null(gr$inflation)) nz / dz else
+    .constraints_pool(nz, dz, gr$inflation)
   # The items' names, as the Poisson M-step's `t(resp) %*% X` carries them;
   # without them measurement_estimates() labelled the items "Count_j".
   colnames(lam) <- colnames(pz) <- colnames(X)
@@ -269,8 +288,11 @@ log_likelihood.zip <- function(model_state, X, ...) {
 }
 
 #' @exportS3Method
-n_parameters.zip <- function(model_state, ...)
-  length(model_state$parameters$rates) + length(model_state$parameters$inflation)
+n_parameters.zip <- function(model_state, ...) {
+  g <- model_state$constraints$grids
+  (g$rates$n_slot %||% length(model_state$parameters$rates)) +
+    (g$inflation$n_slot %||% length(model_state$parameters$inflation))
+}
 
 #' @exportS3Method init_params zip_nan
 init_params.zip_nan <- init_params.zip
@@ -294,9 +316,20 @@ n_parameters.zip_nan <- n_parameters.zip
 init_params.negbin <- function(model_state, X, resp, random_state = NULL, ...) {
   model_state <- init_params.poisson(model_state, X, resp, random_state)
   # The item's moment estimate (var - mean) / mean^2, kept off the Poisson
-  # boundary, from which the one-dimensional search could still leave.
-  m  <- pmax(colMeans(X, na.rm = TRUE), 1e-2)
-  v  <- apply(X, 2, stats::var, na.rm = TRUE)
+  # boundary, from which the one-dimensional search could still leave. On a
+  # pattern table (.collapse_patterns(), R/em_core.R) each row counts as
+  # `row_counts` cases, so these are the full rows' mean and variance.
+  rc <- model_state$row_counts
+  if (is.null(rc)) {
+    m <- pmax(colMeans(X, na.rm = TRUE), 1e-2)
+    v <- apply(X, 2, stats::var, na.rm = TRUE)
+  } else {
+    ok <- !is.na(X); X0 <- replace(X, !ok, 0)
+    nn <- colSums(ok * rc)
+    mu <- colSums(X0 * rc) / nn
+    v  <- colSums(ok * rc * sweep(X0, 2, mu)^2) / (nn - 1)
+    m  <- pmax(mu, 1e-2)
+  }
   a0 <- (v - m) / m^2
   a0[!is.finite(a0)] <- 0.05
   a0 <- pmin(pmax(a0, 0.05), 10)

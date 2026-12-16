@@ -18,11 +18,14 @@
   each row goes to the block holding its item and behaves there as it does
   in a model of that type alone. A label joining items of two types is
   refused, since a probability, a mean and a rate are not on one scale.
-* With `group`, the table now covers continuous items as well as binary and
-  nominal ones: means and variances can be fixed in one group or held equal
-  across groups, and `group_invariant_items` holds a continuous item's mean
-  and variance equal across groups in every class. A table that restricts
-  nothing gives the same fit as the multiple-group model without one.
+* With `group`, the table now covers continuous and count items (Poisson
+  and negative binomial) as well as binary and nominal ones: means,
+  variances and rates can be fixed in one group or held equal across
+  groups, and `group_invariant_items` holds a continuous item's mean and
+  variance, or a count item's rate, equal across groups in every class. A
+  negative binomial item keeps one overdispersion per group, as without a
+  table. A table that restricts nothing gives the same fit as the
+  multiple-group model without one.
 * Fits without these rows are unchanged.
 
 ## Fixed and equal rates on count items
@@ -32,12 +35,19 @@
   mean count, with a `value` to fix it or a `label` to hold it equal to
   other rates. A tied rate is the pooled rate of its classes; a negative
   binomial item keeps one overdispersion shared by the classes.
+  Zero-inflated items (`measurement = "zip"`) take `"rate"` rows and
+  `"inflation"` rows, the probability of a structural zero, fixed or tied
+  in the same way.
 * Poisson latent class models now run their search on the table of distinct
   response patterns when at least half the rows repeat one, as the
   categorical models already did, and no longer recompute each case's
   log-factorial term at every step. On 50,000 cases with five count items
   a three-class fit takes about 2 seconds instead of 24. The starting values
   are the ones the full rows give, so the estimates do not change.
+  Negative binomial and zero-inflated Poisson models do the same: on
+  30,000 cases with four count items a three-class negative binomial fit
+  took 29 seconds instead of 210, and a two-class zero-inflated fit 32
+  instead of 530, with the same estimates.
 
 ## Fixed and equal growth means and residual variances
 

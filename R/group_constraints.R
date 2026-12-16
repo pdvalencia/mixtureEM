@@ -28,20 +28,27 @@
 # constraint table take this one, and every other fit's numbers stay where
 # they were.
 
-# The measurements this route takes: binary, nominal and continuous items.
+# The measurements this route takes: binary, nominal, continuous and count
+# items. A negative binomial item's copy in each group has its own
+# overdispersion, shared by that group's classes, as in the multiple-group
+# engine; its prior is left at each copy's own marginal (.group_prior_centre()
+# passes it by), which is where that engine centres it.
 .group_cons_measurements <- c("binary", "bernoulli", "categorical",
                               "multinoulli", "nominal", "continuous",
-                              "gaussian")
+                              "gaussian", "count", "poisson", "negbin")
 
 # The parameters a held-equal item ties across groups, by measurement.
 .group_cons_item_params <- function(measurement)
   if (measurement %in% c("continuous", "gaussian")) c("mean", "variance") else
-    "probability"
+    if (measurement %in% c("count", "poisson", "negbin")) "rate" else
+      "probability"
 
 # The parameter matrices of the padded emission that hold one column per
 # item copy (K x G J), and the polytomous one (K x G J M).
 .group_cons_mats <- function(mm)
-  if (!is.null(mm$parameters$means)) c("means", "covariances") else "pis"
+  if (!is.null(mm$parameters$means)) c("means", "covariances") else
+    if (!is.null(mm$parameters$overdispersion)) c("rates", "overdispersion") else
+      if (!is.null(mm$parameters$rates)) "rates" else "pis"
 
 # Split the user's table into the rows on item parameters and the rows that
 # fix a class's size in a group (`parameter = "prevalence"`).

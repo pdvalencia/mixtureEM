@@ -239,3 +239,59 @@ test_that("continuous items take the table with `group`", {
   expect_identical(v$estimate, 1)
   expect_identical(attr(logLik(f), "df"), attr(logLik(fit(noop)), "df") - 2L)
 })
+
+test_that("Poisson count items take the table with `group`", {
+  set.seed(7); n <- 600
+  g <- factor(sample(c("A", "B"), n, TRUE)); k <- rbinom(n, 1, .5) + 1
+  X <- sapply(1:3, function(j) rpois(n, rbind(c(.5, 1, 2), c(3, 4, .5))[k, j] *
+                                       ifelse(g == "B", 1.2, 1)))
+  X[sample(length(X), 30)] <- NA
+  colnames(X) <- paste0("c", 1:3)
+  fit <- function(tab) suppressMessages(fit_mixture(X, 2, "count",
+    group = g, n_steps = 1, constraints = tab, n_init = 10, random_state = 1,
+    n_cores = 1))
+  # A one-cell label: the padded route and the multiple-group engine are one
+  # model and one objective, default priors on and with gaps.
+  noop <- data.frame(parameter = "rate", item = "c3", class = 1, group = "A",
+                     label = "free")
+  expect_equal(as.numeric(logLik(fit(noop))), as.numeric(logLik(fit(NULL))),
+               tolerance = 1e-8)
+  tab <- data.frame(parameter = "rate", item = c("c1", "c1", "c2"),
+                    class = c(1, 1, 2), group = c("A", "B", "B"),
+                    value = c(NA, NA, 4), label = c("r", "r", NA))
+  f <- fit(tab)
+  e <- measurement_estimates(f)
+  r1 <- e[e$parameter == "rate" & e$item == "c1" & e$class == 1, ]
+  expect_equal(r1$estimate[1], r1$estimate[2])
+  r2 <- e[e$parameter == "rate" & e$item == "c2" & e$class == 2 & e$block == "G2", ]
+  expect_identical(r2$estimate, 4)
+  expect_identical(attr(logLik(f), "df"), attr(logLik(fit(noop)), "df") - 2L)
+})
+
+test_that("negative binomial items take the table with `group`, one overdispersion per group", {
+  set.seed(8); n <- 600
+  g <- factor(sample(c("A", "B"), n, TRUE)); k <- rbinom(n, 1, .5) + 1
+  X <- sapply(1:3, function(j) rnbinom(n, size = 2,
+    mu = rbind(c(.5, 1, 2), c(3, 4, .5))[k, j] * ifelse(g == "B", 1.2, 1)))
+  X[sample(length(X), 30)] <- NA
+  colnames(X) <- paste0("c", 1:3)
+  fit <- function(tab) suppressMessages(fit_mixture(X, 2, "negbin",
+    group = g, n_steps = 1, constraints = tab, n_init = 10, random_state = 1,
+    n_cores = 1))
+  noop <- data.frame(parameter = "rate", item = "c3", class = 1, group = "A",
+                     label = "free")
+  f0 <- fit(noop)
+  # The same model as the multiple-group engine's; that engine's EM stops a
+  # few 1e-4 short on negative binomial items, the padded route's finish
+  # does not.
+  d <- as.numeric(logLik(f0)) - as.numeric(logLik(fit(NULL)))
+  expect_gt(d, -1e-7)
+  expect_lt(d, 1e-3)
+  # Three items' overdispersion in each of the two groups.
+  expect_identical(attr(logLik(f0), "df"), attr(logLik(fit(NULL)), "df"))
+  tab <- data.frame(parameter = "rate", item = c("c1", "c1"), class = 2,
+                    group = c("A", "B"), label = "r")
+  e <- measurement_estimates(fit(tab))
+  r <- e[e$parameter == "rate" & e$item == "c1" & e$class == 2, ]
+  expect_equal(r$estimate[1], r$estimate[2])
+})

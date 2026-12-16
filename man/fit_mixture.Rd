@@ -479,7 +479,10 @@ or by threshold rows, not both. Its probabilities are still what
 For a count item (\code{"count"} or \code{"negbin"}) the parameter is
 \code{"rate"}, a class's mean count. A tied rate pools its classes'
 counts; a negative binomial item keeps its one overdispersion, shared
-by the classes.
+by the classes. A zero-inflated item (\code{"zip"}) takes \code{"rate"},
+the mean count of its at-risk part, and \code{"inflation"}, the
+probability that a case in the class is a structural zero, at least 0
+and below 1.
 
 A binary item's row may also carry \code{mirror = TRUE} with a
 \code{label}: that cell is then 1 minus the label's value, which is how
@@ -493,7 +496,7 @@ would be in a model of that type alone; a \code{label} can join items of
 one type only, since the parameters of different types are on different
 scales.
 
-With \code{group} on a binary, nominal or continuous model, a
+With \code{group} on a binary, nominal, continuous or count model, a
 \code{group} column
 names the group a row is about (a level of the grouping variable or its
 number); \code{NA}, or no \code{group} column, means every group. A

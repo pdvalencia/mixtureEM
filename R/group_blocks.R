@@ -331,7 +331,7 @@ group_blocks_model <- function(n_components, n_items, n_groups,
 .group_prior_centre <- function(mm, pc) {
   if (inherits(mm, c("blocks", "nested"))) return(mm)
   fam <- sub("_nan$", "", class(mm)[1])
-  if (!fam %in% c("bernoulli", "gaussian_diag", "multinoulli")) return(mm)
+  if (!fam %in% c("bernoulli", "gaussian_diag", "multinoulli", "poisson")) return(mm)
   if (fam == "multinoulli" && is.null(mm$max_val)) return(mm)
   # The _nan form of each family's marginal, since the other groups' cases may
   # carry gaps this group's do not.
@@ -345,7 +345,7 @@ group_blocks_model <- function(n_components, n_items, n_groups,
   # that item's marginal over every case.
   if (!is.null(pc$rep)) mg <- lapply(mg, function(v) rep(v, pc$rep))
   mm$prior_marginals <- mg
-  for (nm in c("categorical", "variances"))
+  for (nm in c("categorical", "variances", "poisson"))
     mm$bayes_constants[[nm]] <- .bayes_alpha(mm, nm) * pc$scale
   mm
 }

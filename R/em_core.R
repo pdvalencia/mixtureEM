@@ -193,6 +193,9 @@ e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
   # each pattern counted as often as it occurs (`row_counts`), so a start is
   # the start the full rows would draw. Counts with small rates repeat: at
   # n = 50,000 and five items, 7,956 patterns, a sixth of the E-step's rows.
+  # The negative binomial and the zero-inflated Poisson likewise: their M-steps
+  # weight each case's responsibilities, and their starts take the item
+  # moments with `row_counts`.
   if (!.collapsible_mm(model_state)) return(NULL)
 
   n  <- nrow(X)
@@ -245,7 +248,7 @@ e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
   loc_discrete <- inherits(mm, "located") && !length(mm$cont_items)
   if (!lcga_discrete && !rm_discrete && !loc_discrete && !class(mm)[1] %in%
       c(categorical, "bernoulli_dif", "ordinal_dif", "binary_growth",
-        "poisson", "poisson_nan"))
+        "poisson", "poisson_nan", "negbin", "negbin_nan", "zip", "zip_nan"))
     return(FALSE)
   # A binary growth mixture with growth covariates holds them row by row and
   # groups its cases itself, by answers and covariates (.bg_units()).
