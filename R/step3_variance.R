@@ -556,7 +556,9 @@ NULL
       .constraints_pack(qlogis(pmin(pmax(p$pis, 1e-10), 1 - 1e-10)), g$pis) else
       qlogis(pmin(pmax(as.vector(p$pis[, cols, drop = FALSE]),
                                  1e-10), 1 - 1e-10)),
-    poisson   = log(pmax(as.vector(p$rates[, cols, drop = FALSE]), 1e-12)),
+    poisson   = if (!is.null(g))
+      .constraints_pack(log(pmax(p$rates, 1e-12)), g$rates) else
+      log(pmax(as.vector(p$rates[, cols, drop = FALSE]), 1e-12)),
     gaussian_unit = as.vector(p$means[, cols, drop = FALSE]),
     gaussian_diag = {
       # Under `variances_equal` the K rows of `covariances` hold one shared
@@ -611,6 +613,9 @@ NULL
     emis$parameters$covariances <- .constraints_unpack(
       par[nm + seq_len(g$covariances$n_slot)], g$covariances,
       emis$parameters$covariances, function(x) exp(2 * x))
+  } else if (fam == "poisson" && !is.null(g)) {
+    emis$parameters$rates <- .constraints_unpack(par, g$rates,
+                                                 emis$parameters$rates, exp)
   } else if (fam == "bernoulli") {
     emis$parameters$pis[, cols] <- matrix(plogis(par), K, nc)
   } else if (fam == "poisson") {

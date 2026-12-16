@@ -464,6 +464,11 @@ For a polytomous (nominal) item a fixed value names its
 what is left; a \code{label} with \code{category = NA} holds the item's
 whole vector of category probabilities equal across classes.
 
+For a count item (\code{"count"} or \code{"negbin"}) the parameter is
+\code{"rate"}, a class's mean count. A tied rate pools its classes'
+counts; a negative binomial item keeps its one overdispersion, shared
+by the classes.
+
 A binary item's row may also carry \code{mirror = TRUE} with a
 \code{label}: that cell is then 1 minus the label's value, which is how
 an error rate is held equal in both directions (a false 1 where the

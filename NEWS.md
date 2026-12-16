@@ -1,5 +1,19 @@
 # mixtureEM (development version)
 
+## Fixed and equal rates on count items
+
+* `fit_mixture(constraints =)` now takes rows on count items
+  (`measurement = "count"` and `"negbin"`): `parameter = "rate"`, a class's
+  mean count, with a `value` to fix it or a `label` to hold it equal to
+  other rates. A tied rate is the pooled rate of its classes; a negative
+  binomial item keeps one overdispersion shared by the classes.
+* Poisson latent class models now run their search on the table of distinct
+  response patterns when at least half the rows repeat one, as the
+  categorical models already did, and no longer recompute each case's
+  log-factorial term at every step. On 50,000 cases with five count items
+  a three-class fit takes about 2 seconds instead of 24. The starting values
+  are the ones the full rows give, so the estimates do not change.
+
 ## Fixed and equal growth means and residual variances
 
 * `fit_gmm(fix =)` now takes `growth_mean` and `residual_variance` rows

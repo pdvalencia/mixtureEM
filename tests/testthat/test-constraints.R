@@ -170,7 +170,7 @@ test_that("the table is checked before anything is fitted", {
                  value = c(0, 1)), "more than once")
   bad(cbind(.cn_table(), group = 1), "fitted with `group =`")
   expect_error(suppressMessages(fit_mixture(
-    matrix(rpois(200, 2), 100), n_classes = 2, measurement = "count",
+    matrix(rpois(200, 2), 100), n_classes = 2, measurement = "zip",
     constraints = data.frame(parameter = "rate", item = "V1", class = 1,
                              value = 1), n_cores = 1)), "items so far")
 })
@@ -371,4 +371,57 @@ test_that("the polytomous table is checked", {
       "leave nothing")
   bad(row(item = "u1", category = 1:3, class = 1, value = c(.5, .3, .1)),
       "must sum to 1")
+})
+
+# Count items: a class's rate fixed or tied (R/poisson.R).
+.cn_counts <- function(n = 600, seed = 11) {
+  set.seed(seed)
+  L  <- rbind(c(1, 2, 0.5, 3), c(1, 2, 3, 0.8), c(4, 0.5, 2, 2))
+  cl <- sample(3, n, TRUE, c(.4, .35, .25))
+  X  <- matrix(rpois(n * 4, L[cl, ]), n)
+  colnames(X) <- paste0("y", 1:4)
+  X
+}
+.cn_rate_table <- function()
+  data.frame(parameter = "rate", item = c("y1", "y1", "y2", "y2", "y3"),
+             class = c(1, 2, 1, 2, 3), value = c(NA, NA, NA, NA, 2),
+             label = c("a", "a", "b", "b", NA))
+
+test_that("a count item's rates are fixed and tied, Poisson and NB2", {
+  X <- .cn_counts()
+  for (ms in c("count", "negbin")) {
+    free <- .cn_fit(X, NULL, K = 3, measurement = ms)
+    fit  <- .cn_fit(X, .cn_rate_table(), K = 3, measurement = ms)
+    R <- fit$mm$parameters$rates
+    expect_identical(R[1, "y1"], R[2, "y1"])
+    expect_identical(R[1, "y2"], R[2, "y2"])
+    expect_identical(unname(R[3, "y3"]), 2)
+    expect_identical(attr(logLik(fit), "df"), attr(logLik(free), "df") - 3L)
+    expect_lte(as.numeric(logLik(fit)), as.numeric(logLik(free)) + 1e-6)
+    est <- measurement_estimates(fit)
+    expect_identical(sum(est$constrained == "fixed", na.rm = TRUE), 1L)
+  }
+  expect_error(.cn_fit(X, transform(.cn_rate_table()[5, ], value = 0), K = 3,
+                       measurement = "count"), "must be positive")
+})
+
+test_that("constrained rates pack, unpack and score as the table says", {
+  X <- .cn_counts()
+  X[sample(length(X), 40)] <- NA
+  fit <- .cn_fit(X, .cn_rate_table(), K = 3, measurement = "count")
+  par <- .step1_pack_sub(fit$mm)
+  expect_length(par, 9)
+  back <- .step1_unpack_sub(fit$mm, par)
+  expect_equal(back$parameters$rates, fit$mm$parameters$rates, tolerance = 1e-10)
+  pr <- .qn_mixture_problem(fit, fit$data, NULL)
+  free <- setdiff(seq_along(pr$par), pr$fixed)
+  set.seed(3)
+  par <- pr$par + rnorm(length(pr$par), sd = 0.05)
+  an <- .qn_mixture_scores(pr$unpack(par), pr$lay, fit$data, pr$Yp)
+  fd <- .qn_fd_scores(pr$case_ll, par, free)
+  expect_lt(max(abs(an$S[, free, drop = FALSE] - fd)), 1e-5)
+  pg <- .qn_mixture_prior_grad(fit, pr$lay, fit$data, NULL, pr$wt)
+  a  <- pg(pr$unpack(par))
+  nd <- .qn_fd_grad2(pr$prior, par)
+  expect_lt(max(abs(a$g[free] - nd$g[free])), 1e-5)
 })

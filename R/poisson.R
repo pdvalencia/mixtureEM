@@ -44,14 +44,21 @@ poisson_model <- function(n_components, type = "poisson", ...) {
 init_params.poisson <- function(model_state, X, resp, random_state = NULL, ...) {
   if (!is.null(random_state)) set.seed(random_state)
   K <- model_state$n_components
-  marginal <- colMeans(X, na.rm = TRUE)
+  # On a pattern table (.collapse_patterns(), R/em_core.R) each row stands for
+  # `row_counts` cases, so the means are the full rows' means.
+  rc <- model_state$row_counts
+  marginal <- if (is.null(rc)) colMeans(X, na.rm = TRUE) else {
+    ok <- !is.na(X)
+    colSums(replace(X, !ok, 0) * rc) / colSums(ok * rc)
+  }
   # An item that is all-missing or entirely zero would otherwise seed a rate of
   # zero, which is an absorbing state: the M-step can never move it away.
   marginal[!is.finite(marginal) | marginal <= 0] <- 1e-2
   model_state$parameters$rates <-
     matrix(runif(K * ncol(X), 0.5, 1.5), nrow = K) *
     matrix(marginal, nrow = K, ncol = ncol(X), byrow = TRUE)
-  return(model_state)
+  # A constrained fit starts on its constraint surface (R/constraints.R).
+  .constraints_enforce(model_state)
 }
 
 # The weighted-mean update is the Poisson M-step, with a conservative gamma
@@ -78,25 +85,47 @@ m_step.poisson <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   K         <- model_state$n_components
   prior_ev  <- .poisson_prior_events(prior_scale * alpha / K, marginal)
 
-  rates    <- t(resp) %*% X
-  rates    <- sweep(rates, 2, prior_ev, "+")
-  rates    <- rates / outer(colSums(resp), prior_ev / pmax(marginal, 1e-300), "+")
+  num      <- sweep(t(resp) %*% X, 2, prior_ev, "+")
+  den      <- outer(colSums(resp), prior_ev / pmax(marginal, 1e-300), "+")
+  rates    <- .poisson_constrained_rates(model_state, num, den)
 
   model_state$parameters$rates <- pmax(rates, 1e-10)
   return(model_state)
 }
 
+# The rate update num / den, or under a constraint table (R/constraints.R) a
+# tie's pooled ratio sum(num) / sum(den) over its cells and a fixed cell's
+# value: the exact maximiser of the tied cells' Poisson terms, each member's
+# gamma pseudo-counts included, as a tie keeps one prior term per class.
+.poisson_constrained_rates <- function(model_state, num, den) {
+  g <- model_state$constraints$grids$rates
+  if (is.null(g)) num / den else .constraints_pool(num, den, g)
+}
+
+# Each case's sum of log(x!) over its observed counts: a constant of the data,
+# the same at every E-step of every start, and on large data most of the
+# E-step's cost when recomputed (lgamma() is slow). Kept the way the one-hot
+# tables are (.one_hot_memo(), R/categorical.R).
+.poisson_log_factorials <- function(X)
+  .one_hot_memo("poisson_lfact", X, NULL, NULL, function() {
+    X0 <- X
+    X0[is.na(X0)] <- 0
+    rowSums(lgamma(X0 + 1))
+  })
+
 #' @exportS3Method
 log_likelihood.poisson <- function(model_state, X, ...) {
   lam <- model_state$parameters$rates
   out <- X %*% t(log(lam)) - rep(rowSums(lam), each = nrow(X)) -
-         rowSums(lgamma(X + 1))
+         .poisson_log_factorials(X)
   dimnames(out) <- NULL
   return(out)
 }
 
 #' @exportS3Method
 n_parameters.poisson <- function(model_state, ...) {
+  g <- model_state$constraints$grids$rates
+  if (!is.null(g)) return(g$n_slot)
   return(length(model_state$parameters$rates))
 }
 
@@ -117,8 +146,8 @@ m_step.poisson_nan <- function(model_state, X, resp, weights = NULL, alpha = NUL
 
   K         <- model_state$n_components
   prior_a   <- prior_scale * alpha / K
-  rates     <- matrix(0, nrow = K, ncol = ncol(X),
-                      dimnames = list(NULL, colnames(X)))
+  num <- den <- matrix(0, nrow = K, ncol = ncol(X),
+                       dimnames = list(NULL, colnames(X)))
 
   # Each item is updated over the cases that observed it, so a missing cell
   # informs neither the numerator nor the effective count for that item.
@@ -133,12 +162,14 @@ m_step.poisson_nan <- function(model_state, X, resp, weights = NULL, alpha = NUL
       else mean(x_j)
 
       ev_j <- .poisson_prior_events(prior_a, marg_j)
-      rates[, j] <- (as.vector(t(resp_valid) %*% x_j) + ev_j) /
-        (colSums(resp_valid) + ev_j / max(marg_j, 1e-300))
+      num[, j] <- as.vector(t(resp_valid) %*% x_j) + ev_j
+      den[, j] <- colSums(resp_valid) + ev_j / max(marg_j, 1e-300)
     } else {
-      rates[, j] <- 1e-2   # item never observed: hold at the init_params floor
+      # Item never observed: hold at the init_params floor.
+      num[, j] <- 1e-2; den[, j] <- 1
     }
   }
+  rates <- .poisson_constrained_rates(model_state, num, den)
   model_state$parameters$rates <- pmax(rates, 1e-10)
   return(model_state)
 }
@@ -149,7 +180,7 @@ log_likelihood.poisson_nan <- function(model_state, X, ...) {
   X0  <- X
   X0[is.na(X0)] <- 0
   M   <- (!is.na(X)) * 1
-  out <- X0 %*% t(log(lam)) - M %*% t(lam) - rowSums(lgamma(X0 + 1) * M)
+  out <- X0 %*% t(log(lam)) - M %*% t(lam) - .poisson_log_factorials(X)
   dimnames(out) <- NULL
   return(out)
 }
@@ -303,6 +334,9 @@ m_step.negbin <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   lam <- 2 * C / (B + sqrt(B^2 + 4 * A * C))
   lam[!is.finite(lam)] <- 1e-10
   lam <- pmax(lam, 1e-10)
+  # Fixed and tied rates (R/constraints.R).
+  g <- model_state$constraints$grids$rates
+  if (!is.null(g)) lam <- .negbin_constrained_rates(lam, g, Sx, R, p, M, od)
 
   for (j in seq_len(ncol(X))) {
     o <- obs[, j]
@@ -312,6 +346,30 @@ m_step.negbin <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   model_state$parameters$rates          <- lam
   model_state$parameters$overdispersion <- od
   model_state
+}
+
+# The constrained rate update of the ECM step above. A tie's rate solves the
+# sum over its cells of each cell's stationarity condition, multiplied through
+# by mu:
+#   sum_cells [ (Sx - R mu) / (1 + alpha_j mu) + p_j (m_j - mu) ] = 0,
+# which falls strictly in mu (its derivative is a sum of negative terms), so
+# it has one positive root; the cells may sit on different items, each with
+# its own alpha and prior. A fixed cell takes its value.
+.negbin_constrained_rates <- function(lam, g, Sx, R, p, M, od) {
+  ok <- !is.na(g$tie)
+  for (t in unique(g$tie[ok])) {
+    cl <- which(g$tie == t)
+    f  <- function(mu) sum((Sx[cl] - R[cl] * mu) / (1 + od[cl] * mu) +
+                             p[cl] * (M[cl] - mu))
+    lo <- 1e-10
+    hi <- max(lam[cl], 1e-8)
+    while (f(hi) > 0) hi <- hi * 2
+    lam[cl] <- if (f(lo) <= 0) lo else
+      stats::uniroot(f, c(lo, hi), tol = 1e-12)$root
+  }
+  fx <- !is.na(g$fixed)
+  lam[fx] <- g$fixed[fx]
+  lam
 }
 
 #' @exportS3Method
@@ -330,7 +388,9 @@ log_likelihood.negbin <- function(model_state, X, ...) {
 
 #' @exportS3Method
 n_parameters.negbin <- function(model_state, ...)
-  length(model_state$parameters$rates) + ncol(model_state$parameters$overdispersion)
+  (model_state$constraints$grids$rates$n_slot %||%
+     length(model_state$parameters$rates)) +
+  ncol(model_state$parameters$overdispersion)
 
 #' @exportS3Method init_params negbin_nan
 init_params.negbin_nan <- init_params.negbin

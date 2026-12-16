@@ -3223,9 +3223,11 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
   if (!is.null(coll)) model_state$sample_weights <- coll$w
   if (!is.null(coll$dif)) model_state$mm$dif <- coll$dif
   # The growth models' starts fit the pooled trajectory to the cases
-  # (init_params.binary_growth(), init_params.lcga()), which on the pattern
-  # table means each pattern counted as often as it occurs.
-  if (!is.null(coll) && inherits(model_state$mm, c("binary_growth", "lcga")))
+  # (init_params.binary_growth(), init_params.lcga()), and a count model's
+  # scale its item means (init_params.poisson()), which on the pattern table
+  # means each pattern counted as often as it occurs.
+  if (!is.null(coll) && inherits(model_state$mm, c("binary_growth", "lcga",
+                                                    "poisson", "poisson_nan")))
     model_state$mm$row_counts <- coll$count
 
   # A multiple-group measurement model with a class regression in one step
@@ -4375,6 +4377,11 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   \code{category}, and the item's other categories in that class share
 #'   what is left; a \code{label} with \code{category = NA} holds the item's
 #'   whole vector of category probabilities equal across classes.
+#'
+#'   For a count item (\code{"count"} or \code{"negbin"}) the parameter is
+#'   \code{"rate"}, a class's mean count. A tied rate pools its classes'
+#'   counts; a negative binomial item keeps its one overdispersion, shared
+#'   by the classes.
 #'
 #'   A binary item's row may also carry \code{mirror = TRUE} with a
 #'   \code{label}: that cell is then 1 minus the label's value, which is how

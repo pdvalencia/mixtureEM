@@ -76,7 +76,8 @@
     Rk <- R[, ix$kk, drop = FALSE]
     D  <- o$X[, ix$jj, drop = FALSE] -
       sweep(o$M[, ix$jj, drop = FALSE], 2, E[cbind(ix$kk, ix$jj)], "*")
-    g <- if (fam == "bernoulli") emis$constraints$grids$pis
+    g <- switch(fam, bernoulli = emis$constraints$grids$pis,
+                poisson = emis$constraints$grids$rates)
     if (!is.null(g)) {
       # A fixed cell is no coordinate and a tie is one (R/constraints.R).
       it <- .constraints_slot_items(g)
@@ -1097,7 +1098,8 @@
       list(g = numeric(K * J), h = numeric(K * J)))
     out$item <- jj
     out$part <- rep(if (fam == "gaussian_diag") "mean" else "p", K * J)
-    cg <- if (fam == "bernoulli") sub$constraints$grids$pis
+    cg <- switch(fam, bernoulli = sub$constraints$grids$pis,
+                 poisson = sub$constraints$grids$rates)
     if (!is.null(cg)) {
       # Onto the constrained coordinates, as the scores (R/constraints.R).
       it <- .constraints_slot_items(cg)

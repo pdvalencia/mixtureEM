@@ -381,14 +381,21 @@
 # item (the classes share it), walled at the Poisson boundary.
 .qn_pack_negbin <- function(ms) {
   p <- ms$parameters
-  .qn_join(list(.qn_part(log(pmax(p$rates, 1e-300)), "log_pos"),
+  g <- ms$constraints$grids$rates
+  lr <- log(pmax(p$rates, 1e-300))
+  # A constrained fit packs its rates on the table's coordinates (R/constraints.R).
+  .qn_join(list(.qn_part(if (is.null(g)) lr else .constraints_pack(lr, g), "log_pos"),
                 .qn_part(log(pmax(p$overdispersion[1L, ], 1e-300)), "log_pos")))
 }
 
 .qn_unpack_negbin <- function(ms, par) {
-  n  <- length(ms$parameters$rates)
+  g  <- ms$constraints$grids$rates
+  n  <- g$n_slot %||% length(ms$parameters$rates)
   od <- ms$parameters$overdispersion
-  ms$parameters$rates[] <- exp(par[seq_len(n)])
+  ms$parameters$rates <- if (is.null(g))
+    array(exp(par[seq_len(n)]), dim(ms$parameters$rates),
+          dimnames(ms$parameters$rates)) else
+    .constraints_unpack(par[seq_len(n)], g, ms$parameters$rates, exp)
   ms$parameters$overdispersion[] <-
     matrix(exp(par[n + seq_len(ncol(od))]), nrow(od), ncol(od), byrow = TRUE)
   ms

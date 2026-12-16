@@ -187,6 +187,12 @@ e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
   # emission with groups for occasions: a case's other groups' blocks are
   # structurally missing, so its pattern carries its group, and its
   # likelihood is a function of that pattern alone.
+  # Count items (R/poisson.R): the Poisson likelihood is a function of the
+  # counts alone and its M-step folds the case weights into each rate. Its
+  # starts scale the item means, which on the pattern table are taken with
+  # each pattern counted as often as it occurs (`row_counts`), so a start is
+  # the start the full rows would draw. Counts with small rates repeat: at
+  # n = 50,000 and five items, 7,956 patterns, a sixth of the E-step's rows.
   if (!.collapsible_mm(model_state)) return(NULL)
 
   n  <- nrow(X)
@@ -238,7 +244,8 @@ e_step <- function(model_state, X, Y = NULL, resp = FALSE) {
   # that is a function of the pattern and an M-step on weighted class tables.
   loc_discrete <- inherits(mm, "located") && !length(mm$cont_items)
   if (!lcga_discrete && !rm_discrete && !loc_discrete && !class(mm)[1] %in%
-      c(categorical, "bernoulli_dif", "ordinal_dif", "binary_growth"))
+      c(categorical, "bernoulli_dif", "ordinal_dif", "binary_growth",
+        "poisson", "poisson_nan"))
     return(FALSE)
   # A binary growth mixture with growth covariates holds them row by row and
   # groups its cases itself, by answers and covariates (.bg_units()).
@@ -698,6 +705,9 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
       lam <- pmax(mm$parameters$rates, 1e-300)
       m   <- matrix(marginals$m, nrow = K, ncol = ncol(lam), byrow = TRUE)
       on  <- m > 0
+      # A fixed rate carries no prior (R/constraints.R).
+      g <- mm$constraints$grids$rates
+      if (!is.null(g)) on <- on & is.na(g$fixed)
       val <- val + (a / K) * sum((log(lam) - lam / m)[on])
     }
   } else if (fam %in% c("gaussian_diag", "gaussian_diag_nan")) {

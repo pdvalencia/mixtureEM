@@ -34,10 +34,12 @@
 # adds every member's pseudo-counts to the pooled data.
 #
 # Covered so far: binary items (`bernoulli`, `bernoulli_nan`), continuous
-# items (`gaussian_diag`, `gaussian_diag_nan`) and polytomous items
-# (`multinoulli`, `multinoulli_nan`; see the section at the end). Every other
-# family, and the composite models (blocks, nested, groups), are refused by
-# name until their slice of the work lands.
+# items (`gaussian_diag`, `gaussian_diag_nan`), polytomous items
+# (`multinoulli`, `multinoulli_nan`; see the section at the end) and count
+# items (`poisson`, `poisson_nan`, `negbin`, `negbin_nan`: a tied rate pools
+# its classes' counts, R/poisson.R). Every other family, and the composite
+# models (blocks, nested, groups), are refused by name until their slice of
+# the work lands.
 
 # The parameters a row may name, per family, each with the slot in
 # `parameters` that holds it, in the order measurement_estimates() reports
@@ -46,6 +48,10 @@
   bernoulli     = c(probability = "pis"),
   gaussian_diag = c(mean = "means", variance = "covariances"),
   multinoulli   = c(probability = "pis"),
+  # Count items: a class's rate, the mean count. A negative binomial item's
+  # overdispersion is shared by the classes already and takes no rows.
+  poisson       = c(rate = "rates"),
+  negbin        = c(rate = "rates"),
   # A latent profile model with residual covariances (R/sn_constraints.R).
   structured_normal = c(mean = "alpha", variance = "theta",
                         covariance = "theta_cov", loading = "lambda"))
@@ -75,9 +81,9 @@
          call. = FALSE)
   fam <- .constraints_family(mm)
   if (is.na(fam))
-    stop("`constraints` covers binary, continuous and nominal polytomous ",
-         "items so far; this measurement model is none of them. Fixed values ",
-         "and equalities on ordinal and count items are on the way.",
+    stop("`constraints` covers binary, continuous, nominal polytomous and ",
+         "count items so far; this measurement model is none of them. Fixed ",
+         "values and equalities on ordinal items are on the way.",
          call. = FALSE)
   need <- c("parameter", "item", "class")
   miss <- setdiff(need, names(constraints))
@@ -157,9 +163,10 @@
     stop(sprintf("Every `class` in `constraints` must be a class number from 1 to %d.",
                  K), call. = FALSE)
   if (fam != "multinoulli" && any(!is.na(cn$category)))
-    stop(if (fam == "bernoulli")
-      "A binary item has one probability per class, the probability of a 1, " else
-      "A continuous item has one mean and one variance per class, ",
+    stop(switch(fam,
+      bernoulli = "A binary item has one probability per class, the probability of a 1, ",
+      poisson = , negbin = "A count item has one rate per class, ",
+      "A continuous item has one mean and one variance per class, "),
       "so `category` must be NA for it.", call. = FALSE)
   has_v <- !is.na(cn$value); has_l <- !is.na(cn$label) & nzchar(cn$label)
   if (fam == "multinoulli") .constraints_validate_cat(cn, has_v, has_l, mm,
@@ -176,6 +183,9 @@
   if (any(cn$mirror)) .constraints_validate_mirror(cn, has_l, fam)
   if (any(cn$parameter == "probability" & has_v & (cn$value < 0 | cn$value > 1)))
     stop("A fixed probability must lie between 0 and 1.", call. = FALSE)
+  if (any(cn$parameter == "rate" & has_v & !(cn$value > 0)))
+    stop("A fixed rate must be positive: it is a class's mean count.",
+         call. = FALSE)
   # A residual variance beside random effects or factors may be fixed at
   # zero, the remedy for one estimated below it (.sn_theta_negative_message()):
   # Lambda Psi Lambda' keeps Sigma positive definite. Without them Sigma is
