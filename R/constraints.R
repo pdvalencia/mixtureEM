@@ -53,10 +53,13 @@
 .constraints_family <- function(mm) {
   if (inherits(mm, "cat_assoc")) return("cat_assoc")
   fam <- sub("_nan$", "", class(mm)[1])
-  # The structured-normal emission only on the latent profile route; the
-  # growth models take their own `fix`.
-  # A factor mixture (R/factor_mixture.R) is the same emission with loadings.
-  if (fam == "structured_normal" && !.is_lpa_cov(mm) && !.is_fmm(mm))
+  # The structured-normal emission on the latent profile route, a factor
+  # mixture (R/factor_mixture.R, the same emission with loadings), and a
+  # growth mixture whose `fix` names growth means or residual variances
+  # (.gmm_split_fix(), R/gmm.R), which marks the emission with its growth
+  # factors' names.
+  if (fam == "structured_normal" && !.is_lpa_cov(mm) && !.is_fmm(mm) &&
+      is.null(mm$growth_factor_names))
     return(NA_character_)
   if (fam %in% names(.constraints_params)) fam else NA_character_
 }
@@ -132,7 +135,19 @@
                      paste0("\"mean\", \"variance\" and ",
                             "\"covariance\" (a freed pair)"),
                    "\"mean\" and \"variance\"")), call. = FALSE)
-  bad <- setdiff(unique(cn$item[cn$parameter != "covariance"]), item_names)
+  # A growth mixture's means are its growth factors' (.gmm_split_fix()).
+  gn <- mm$growth_factor_names
+  if (!is.null(gn)) {
+    bad <- setdiff(unique(cn$item[cn$parameter == "mean"]), gn)
+    if (length(bad))
+      stop(sprintf("`fix` names the growth factor%s %s; this model has %s.",
+                   if (length(bad) > 1L) "s" else "",
+                   paste0("\"", bad, "\"", collapse = ", "),
+                   paste(gn, collapse = ", ")), call. = FALSE)
+  }
+  bad <- setdiff(unique(cn$item[cn$parameter != "covariance" &
+                                  !(cn$parameter == "mean" & !is.null(gn))]),
+                 item_names)
   if (length(bad))
     stop(sprintf("`constraints` names %s, which %s not among the indicators (%s).",
                  paste0("\"", bad, "\"", collapse = ", "),
@@ -294,6 +309,8 @@
     stop("`constraints` is not available yet on a model with several blocks ",
          "of items (mixed measurement, groups, occasions).", call. = FALSE)
   item_names <- colnames(X) %||% paste0("Item_", seq_len(ncol(X)))
+  gn <- attr(constraints, "growth_factors")
+  if (!is.null(gn)) mm$growth_factor_names <- gn
   # A multiple-group fit on the padded data (R/group_constraints.R): each
   # column's item, and every copy of an item over the item's own categories.
   gf <- attr(constraints, "group_flat")
@@ -313,6 +330,7 @@
   mm$constraints <- .constraints_build(cn, item_names, K, mm)
   # Kept on the table, so a refit under it (.refit_cat_args()) keeps the layout.
   if (!is.null(gf)) attr(mm$constraints$table, "group_flat") <- gf
+  if (!is.null(gn)) attr(mm$constraints$table, "growth_factors") <- gn
   if (inherits(mm, "cat_assoc"))
     mm <- .ca_apply_map(mm, mm$constraints$lab, mm$constraints$fix)
   mm

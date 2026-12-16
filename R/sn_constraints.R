@@ -292,6 +292,43 @@
   cm
 }
 
+# The same constrained means from a growth model's normal equations: class k
+# maximises -a_k' A_k a_k / 2 + rhs_k' a_k (R/structured_normal.R's
+# .sn_solve_coef(), without growth covariates), and with a_k = f_k + E_k u
+# the classes' systems add on u. A coordinate no class with cases reads
+# keeps its value.
+.sn_cons_solve_coef <- function(ms, A_k, rhs_k, den, ga) {
+  K <- ms$n_components; p <- ncol(ms$design)
+  alpha <- ms$parameters$alpha
+  ns <- ga$n_slot
+  old <- numeric(ns)
+  for (k in seq_len(K)) {
+    sl <- ga$slot[k, ]; ok <- !is.na(sl)
+    old[sl[ok]] <- alpha[k, ok]
+  }
+  A <- matrix(0, ns, ns); b <- numeric(ns)
+  for (k in which(den > 1e-8)) {
+    f0 <- ga$fixed[k, ]; f0[is.na(f0)] <- 0
+    sl <- ga$slot[k, ]; ok <- which(!is.na(sl))
+    E  <- matrix(0, p, ns); E[cbind(ok, sl[ok])] <- 1
+    A  <- A + crossprod(E, A_k[[k]] %*% E)
+    b  <- b + as.vector(crossprod(E, rhs_k[[k]] - A_k[[k]] %*% f0))
+  }
+  empty <- diag(A) <= 1e-12
+  if (any(empty)) {
+    A[empty, ] <- 0; A[, empty] <- 0
+    diag(A)[empty] <- 1; b[empty] <- old[empty]
+  }
+  u <- tryCatch(solve(A, b), error = function(e) NULL)
+  if (!is.null(u) && all(is.finite(u)))
+    for (k in seq_len(K)) {
+      sl <- ga$slot[k, ]; ok <- !is.na(sl)
+      a <- ga$fixed[k, ]; a[ok] <- u[sl[ok]]
+      alpha[k, ] <- a
+    }
+  list(alpha = alpha, gamma = ms$parameters$gamma)
+}
+
 # n_parameters(): the coordinates.
 .sn_cons_n <- function(gs) gs$alpha$n_slot + gs$theta$n_slot + gs$theta_cov$n_slot +
   (gs$lambda$n_slot %||% 0L)
@@ -339,7 +376,10 @@
   if (any(cn$parameter == "loading"))
     stop("`constraints` names a loading, but this model has no factors. ",
          "Loadings belong to a factor mixture (`factors =`).", call. = FALSE)
-  if (any(cn$parameter == "variance") && isTRUE(mm$theta_equal))
+  # A growth mixture's `fix` names a shared residual variance for every class
+  # at once (.gmm_split_fix()), which the column's tie keeps one coordinate.
+  if (any(cn$parameter == "variance") && isTRUE(mm$theta_equal) &&
+      is.null(mm$growth_factor_names))
     stop("`constraints` fixes or ties class variances, but `variances_equal` ",
          "already holds every item's variance equal across the classes. Set ",
          "`variances_equal = FALSE` and say in the table which variances are ",
@@ -353,7 +393,9 @@
     return(list(table = cn, grids = .fmm_grids(mm, mm$fmm$reference %||% 1L, cn)))
   pr <- mm$theta_pairs
   P  <- NROW(pr)
-  shape <- list(alpha = length(items), theta = length(items), theta_cov = P)
+  # A growth mixture's means are its growth factors', named in `fix`.
+  gn <- mm$growth_factor_names
+  shape <- list(alpha = length(gn %||% items), theta = length(items), theta_cov = P)
   fixed <- lab <- list()
   for (nm in names(shape)) {
     fixed[[nm]] <- matrix(NA_real_, K, shape[[nm]])
@@ -362,6 +404,7 @@
   for (i in seq_len(nrow(cn))) {
     nm <- .sn_cons_kinds[[cn$parameter[i]]]
     j  <- if (nm == "theta_cov") .sn_cons_pair(cn$item[i], items, pr) else
+      if (nm == "alpha" && !is.null(gn)) match(cn$item[i], gn) else
       match(cn$item[i], items)
     k  <- cn$class[i]
     if (!is.na(cn$value[i])) {

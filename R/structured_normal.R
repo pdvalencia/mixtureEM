@@ -763,14 +763,16 @@ structured_normal_model <- function(n_components, design,
 # can report: the columns, their values, and what to do about them. `items`:
 # the outcomes are a factor mixture's items rather than occasions, so the
 # second remedy ties the item's residual variance to other items'.
-.sn_theta_negative_message <- function(cols, values, items = FALSE) {
+.sn_theta_negative_message <- function(cols, values, items = FALSE,
+                                       growth = FALSE) {
   what <- .warn_list(sprintf("%s (%s)", cols, format(signif(values, 2))), 2L,
                      "the residual variances")
   paste0(if (length(cols) == 1L) "The residual variance of " else
            "The residual variances of ", what,
          if (length(cols) == 1L) " is" else " are", " estimated below zero. The fit is ",
          "valid, but this is no readable variance. To fix it at zero: a ",
-         "`constraints` row parameter = \"variance\", item = \"",
+         if (growth) "`fix` row parameter = \"residual_variance\", item = \"" else
+           "`constraints` row parameter = \"variance\", item = \"",
          sub(" in class [0-9]+$", "", cols[1L]), "\", value = 0; or tie it to ",
          if (items) "a similar item's" else "the same outcome at other occasions",
          " with a shared `label`. See ?variance_warnings.")
@@ -1147,6 +1149,10 @@ structured_normal_model <- function(n_components, design,
 .sn_solve_coef <- function(model_state, A_k, rhs_k, den) {
   K <- model_state$n_components; p <- ncol(model_state$design)
   m <- .sn_m(model_state); d <- m + 1L
+  # Fixed and tied growth means (a growth mixture's `fix`, R/gmm.R).
+  cg <- .sn_cons(model_state)
+  if (m == 0L && !is.null(cg))
+    return(.sn_cons_solve_coef(model_state, A_k, rhs_k, den, cg$alpha))
   alpha <- model_state$parameters$alpha
   gamma <- model_state$parameters$gamma
   if (m == 0L || !model_state$gamma_equal) {
@@ -2545,8 +2551,21 @@ m_step.structured_normal <- function(model_state, X, resp, weights = NULL, ...) 
     th_den[] <- rep(colSums(th_den), each = K)
   }
 
+  # Fixed and tied residual variances (a growth mixture's `fix`): Q is a sum
+  # of one term per cell, so a tie takes the pooled ratio of its cells and a
+  # fixed cell its value, each the exact constrained maximiser.
+  gt <- .sn_cons(model_state)$theta
+  if (!is.null(gt)) {
+    tl <- !is.na(gt$tie)
+    if (any(tl)) {
+      th_num[tl] <- stats::ave(th_num[tl], gt$tie[tl], FUN = sum)
+      th_den[tl] <- stats::ave(th_den[tl], gt$tie[tl], FUN = sum)
+    }
+  }
   keep  <- th_den > 1e-8
   theta[keep] <- pmax(th_num[keep] / th_den[keep], .sn_theta_floor)
+  if (!is.null(gt) && any(!is.na(gt$fixed)))
+    theta[!is.na(gt$fixed)] <- gt$fixed[!is.na(gt$fixed)]
 
   model_state$parameters$alpha <- alpha_new
   model_state$parameters$gamma <- gamma_new

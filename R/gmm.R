@@ -509,12 +509,27 @@
 #'   equal across classes (the conventional default). Set `FALSE` to let each class have its
 #'   own, which asks whether a covariate matters differently in different
 #'   trajectory groups.
-#' @param fix Optional data frame of growth-factor variances and covariances
-#'   to hold at a given value in a given class, one row per value, with
-#'   columns `parameter` (`"growth_variance"` or `"growth_covariance"`),
-#'   `item` (a growth factor such as `"linear"`, or a pair such as
-#'   `"intercept with linear"`), `class` and `value` -- the names
-#'   [`growth_estimates()`] prints. Fixing every variance of one class at zero
+#' @param fix Optional data frame of parameters to hold at a given value or
+#'   equal to each other, one row per parameter, in the names
+#'   [`growth_estimates()`] prints: columns `parameter`, `item`, `class`, and
+#'   `value` or `label`.
+#'
+#'   `"growth_mean"` rows name a growth factor (`item = "linear"`) in a class;
+#'   `"residual_variance"` rows name an occasion as printed (`"T3"`, or the
+#'   column with several outcomes). Either takes a `value` (fixed there) or
+#'   a `label`: rows sharing a label are one parameter, so two rows labelled
+#'   `"s"` for classes 1 and 2 give those classes one slope mean, and
+#'   residual variances labelled alike are equal across those occasions. A
+#'   row with `class` missing (or no `class` column) stands for every class.
+#'   While the residual variances are shared by the classes
+#'   (`residual_equal = TRUE`) their rows name no class. These rows keep the
+#'   classes in the numbering the table gives them rather than ordering them
+#'   by size, need `residual = "occasion"` for residual variances, and are not
+#'   available with `growth_predictors` or `family = "binomial"`.
+#'
+#'   `"growth_variance"` and `"growth_covariance"` rows (a growth factor, or
+#'   a pair such as `"intercept with linear"`) take a `value` in a class.
+#'   Fixing every variance of one class at zero
 #'   makes it a class with no variation around its own trajectory beside
 #'   classes that have some (a partially constrained growth mixture); a
 #'   variance fixed at zero needs its covariances fixed at zero too. Elements
@@ -762,6 +777,11 @@ fit_gmm <- function(indicators,
   }
 
   if (identical(family, "binomial")) {
+    if (.gmm_fix_has_cells(fix))
+      stop(paste0("`fix` holds growth_mean or residual_variance rows, which are ",
+                  "available for family = \"gaussian\" only; a binary outcome ",
+                  "takes growth_variance and growth_covariance rows."),
+           call. = FALSE)
     if (residual_given)
       stop(paste0("A binary outcome has no residual variance to specify: on ",
                   "the logit scale it is fixed by the distribution. Drop ",
@@ -819,7 +839,22 @@ fit_gmm <- function(indicators,
   q <- length(r_cols)
   .gmm_check_identified(Tn * J, q, identical(residual, "constant"),
                         NROW(pairs))
-  psi_fixed <- .gmm_psi_fixed(fix, colnames(design)[r_cols], n_classes)
+  # `constraints`, the table's name on fit_mixture(), is `fix`'s other name.
+  cons_dots <- list(...)$constraints
+  if (!is.null(cons_dots)) {
+    if (!is.null(fix))
+      stop(paste0("Give every fixed value and equality as a row of `fix`; ",
+                  "`constraints` is its other name, so use one of them."),
+           call. = FALSE)
+    fix <- cons_dots
+  }
+  sf <- .gmm_split_fix(fix, colnames(design), colnames(prep$X), n_classes,
+                       residual_equal, residual,
+                       if (J == 1L) prep$time_labels)
+  psi_fixed <- .gmm_psi_fixed(sf$psi, colnames(design)[r_cols], n_classes)
+  if (!is.null(sf$cons) && !is.null(growth_predictors))
+    stop(paste0("`fix` rows on growth means or residual variances are not ",
+                "available with `growth_predictors` yet."), call. = FALSE)
 
   if (!is.null(predictors))
     predictors <- .as_named_covariates(predictors, substitute(predictors),
@@ -828,7 +863,10 @@ fit_gmm <- function(indicators,
   gx <- .gmm_growth_covariates(growth_predictors, growth_predictors_expr,
                                prep$X, .gmm_distal_retained(list(...), prep$X))
 
-  fit <- fit_mixture(
+  # `...` without `constraints`, which reaches fit_mixture() as the table.
+  fit_mixture_cons <- function(..., constraints = NULL)
+    fit_mixture(..., constraints = sf$cons)
+  fit <- fit_mixture_cons(
     indicators              = prep$X,
     n_classes               = n_classes,
     measurement             = "structured_normal",
@@ -904,7 +942,8 @@ fit_gmm <- function(indicators,
             call. = FALSE)
   neg <- .gmm_theta_negative(mm, colnames(prep$X))
   if (length(neg$cols))
-    warning(.sn_theta_negative_message(neg$cols, neg$values), call. = FALSE)
+    warning(.sn_theta_negative_message(neg$cols, neg$values, growth = TRUE),
+            call. = FALSE)
   fit$growth$theta_inadmissible <- .gmm_theta_inadmissible(mm)
   if (length(fit$growth$theta_inadmissible))
     warning(.gmm_theta_inadmissible_message(fit$growth$theta_inadmissible),
@@ -948,8 +987,8 @@ fit_gmm <- function(indicators,
   cls <- fix$class; val <- fix$value
   bad <- setdiff(unique(par), c("growth_variance", "growth_covariance"))
   if (length(bad))
-    stop(sprintf(paste0("`fix` can only hold growth_variance and ",
-                        "growth_covariance rows for now; got %s."),
+    stop(sprintf(paste0("`fix` holds growth_mean, growth_variance, ",
+                        "growth_covariance and residual_variance rows; got %s."),
                  paste(sQuote(bad, FALSE), collapse = ", ")), call. = FALSE)
   if (!is.numeric(cls) || anyNA(cls) || any(cls != round(cls)) ||
       any(cls < 1 | cls > K))
@@ -997,6 +1036,78 @@ fit_gmm <- function(indicators,
            call. = FALSE)
   }
   out
+}
+
+# Whether `fix` has rows the constraint table carries (growth means, residual
+# variances) rather than Psi's own fixed values.
+.gmm_fix_has_cells <- function(fix)
+  is.data.frame(fix) && "parameter" %in% names(fix) &&
+  any(as.character(fix$parameter) %in% c("growth_mean", "residual_variance"))
+
+# Split `fix` in two. Growth-factor variances and covariances stay rows for
+# .gmm_psi_fixed(). Growth means and residual variances become the table the
+# structured-normal emission reads (R/constraints.R, R/sn_constraints.R):
+# parameter "mean" naming a growth factor, "variance" naming a column of the
+# data. A row with a `value` fixes the cell; rows sharing a `label` are held
+# equal, across classes (a slope shared by two classes) or across occasions
+# (a residual variance the same at several). A row with no `class` stands
+# for every class. Residual variances held equal across the classes
+# (`residual_equal = TRUE`) are one parameter per occasion, so their rows
+# name no class.
+.gmm_split_fix <- function(fix, factor_names, columns, n_classes,
+                           residual_equal, residual, time_labels = NULL) {
+  if (!.gmm_fix_has_cells(fix)) return(list(psi = fix, cons = NULL))
+  if (length(n_classes) != 1L)
+    stop("`fix` names classes, so it needs a single `n_classes`.", call. = FALSE)
+  K <- as.integer(n_classes)
+  par  <- as.character(fix$parameter)
+  cell <- par %in% c("growth_mean", "residual_variance")
+  rows <- fix[cell, , drop = FALSE]
+  n <- nrow(rows)
+  col <- function(nm, default) if (nm %in% names(rows)) rows[[nm]] else rep(default, n)
+  if (!"item" %in% names(rows))
+    stop("`fix` needs an `item` column: the growth factor or the data column.",
+         call. = FALSE)
+  value <- suppressWarnings(as.numeric(col("value", NA_real_)))
+  label <- as.character(col("label", NA_character_))
+  label[!is.na(label) & !nzchar(label)] <- NA_character_
+  cls   <- col("class", NA_integer_)
+  rv    <- par[cell] == "residual_variance"
+  # A residual variance is named as growth_estimates() prints it: the time
+  # label with one outcome, the column with several.
+  item  <- as.character(rows$item)
+  if (any(rv) && !is.null(time_labels)) {
+    at <- match(item, time_labels)
+    item[rv & !is.na(at)] <- columns[at[rv & !is.na(at)]]
+  }
+  if (any(is.na(value) == is.na(label)))
+    stop(paste0("Each growth_mean or residual_variance row of `fix` takes a ",
+                "`value` (to fix it) or a `label` (to hold it equal to the ",
+                "rows with that label), not both."), call. = FALSE)
+  if (any(rv) && identical(residual, "constant"))
+    stop(paste0("With residual = \"constant\" there is one residual variance ",
+                "for every occasion; fix or tie it per occasion with ",
+                "residual = \"occasion\"."), call. = FALSE)
+  if (any(rv & !is.na(cls)) && isTRUE(residual_equal))
+    stop(paste0("The residual variances are shared by the classes ",
+                "(`residual_equal = TRUE`), so a residual_variance row names no ",
+                "class: leave `class` NA, or set residual_equal = FALSE."),
+         call. = FALSE)
+  ok <- is.na(cls) | (suppressWarnings(as.numeric(cls)) %in% seq_len(K))
+  if (!all(ok))
+    stop(sprintf("`fix$class` must be class numbers between 1 and %d, or NA for every class.",
+                 K), call. = FALSE)
+  each <- ifelse(is.na(cls), K, 1L)
+  idx  <- rep(seq_len(n), each)
+  cl   <- unlist(lapply(seq_len(n), function(i)
+    if (is.na(cls[i])) seq_len(K) else as.integer(cls[i])))
+  cn <- data.frame(parameter = ifelse(rv, "variance", "mean")[idx],
+                   item = item[idx], class = cl,
+                   value = value[idx], label = label[idx],
+                   stringsAsFactors = FALSE)
+  attr(cn, "growth_factors") <- factor_names
+  psi <- if (any(!cell)) fix[!cell, , drop = FALSE]
+  list(psi = psi, cons = cn)
 }
 
 # The fixed values of a fitted state, as `fix` rows under the classes' final
@@ -1281,10 +1392,10 @@ fit_gmm <- function(indicators,
 #' may be estimated below zero while the fit stays a valid maximum. A variance
 #' below zero has no reading as a variance, though; it usually means the
 #' outcome is measured with almost no error beyond what the model explains.
-#' Two common remedies, each a `constraints` row: fix it at zero
-#' (`parameter = "variance"`, the `item`, `value = 0`), or hold it equal to the
-#' same outcome's residual variance at other occasions (or to a similar
-#' item's), by giving the rows a shared `label`. Compare the result on BIC.
+#' Two common remedies, each a row of `fix`: fix it at zero
+#' (`parameter = "residual_variance"`, the occasion as `item`, `value = 0`),
+#' or hold it equal to the same outcome's residual variance at other
+#' occasions by giving those rows a shared `label`. Compare the result on BIC.
 #'
 #' @section A growth-factor covariance outside its range:
 #' The same holds for the growth factors: the likelihood depends on their

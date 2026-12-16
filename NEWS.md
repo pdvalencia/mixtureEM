@@ -1,5 +1,20 @@
 # mixtureEM (development version)
 
+## Fixed and equal growth means and residual variances
+
+* `fit_gmm(fix =)` now takes `growth_mean` and `residual_variance` rows
+  besides the growth-factor variances and covariances, in the names
+  `growth_estimates()` prints. A row with a `value` holds the parameter
+  there; rows sharing a `label` are one parameter, such as one slope mean
+  for two classes or one residual variance for several occasions. A row
+  with no class stands for every class. `constraints`, the table's name on
+  `fit_mixture()`, is accepted as `fix`'s other name. The fits are on the
+  model's own closed-form updates, as fast as the unconstrained ones, and
+  each fixed or tied parameter counts once or not at all in BIC and the
+  likelihood-ratio tests. The warning on a residual variance estimated below
+  zero now writes the `fix` row that holds it at zero. Fits without these
+  rows are unchanged.
+
 ## Faster standard errors for a latent transition model with predictors
 
 * The standard errors of a one-class-chain latent transition model with

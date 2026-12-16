@@ -174,12 +174,27 @@ equal across classes (the conventional default). Set \code{FALSE} to let each cl
 own, which asks whether a covariate matters differently in different
 trajectory groups.}
 
-\item{fix}{Optional data frame of growth-factor variances and covariances
-to hold at a given value in a given class, one row per value, with
-columns \code{parameter} (\code{"growth_variance"} or \code{"growth_covariance"}),
-\code{item} (a growth factor such as \code{"linear"}, or a pair such as
-\code{"intercept with linear"}), \code{class} and \code{value} -- the names
-\code{\link[=growth_estimates]{growth_estimates()}} prints. Fixing every variance of one class at zero
+\item{fix}{Optional data frame of parameters to hold at a given value or
+equal to each other, one row per parameter, in the names
+\code{\link[=growth_estimates]{growth_estimates()}} prints: columns \code{parameter}, \code{item}, \code{class}, and
+\code{value} or \code{label}.
+
+\code{"growth_mean"} rows name a growth factor (\code{item = "linear"}) in a class;
+\code{"residual_variance"} rows name an occasion as printed (\code{"T3"}, or the
+column with several outcomes). Either takes a \code{value} (fixed there) or
+a \code{label}: rows sharing a label are one parameter, so two rows labelled
+\code{"s"} for classes 1 and 2 give those classes one slope mean, and
+residual variances labelled alike are equal across those occasions. A
+row with \code{class} missing (or no \code{class} column) stands for every class.
+While the residual variances are shared by the classes
+(\code{residual_equal = TRUE}) their rows name no class. These rows keep the
+classes in the numbering the table gives them rather than ordering them
+by size, need \code{residual = "occasion"} for residual variances, and are not
+available with \code{growth_predictors} or \code{family = "binomial"}.
+
+\code{"growth_variance"} and \code{"growth_covariance"} rows (a growth factor, or
+a pair such as \code{"intercept with linear"}) take a \code{value} in a class.
+Fixing every variance of one class at zero
 makes it a class with no variation around its own trajectory beside
 classes that have some (a partially constrained growth mixture); a
 variance fixed at zero needs its covariances fixed at zero too. Elements

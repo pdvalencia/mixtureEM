@@ -50,8 +50,8 @@ test_that("fix refuses what it cannot hold", {
                                    n_init = 1, family = "gaussian", ...)
   expect_error(go(data.frame(parameter = "growth_variance", item = "linear",
                              class = 2, value = 0)), "covariance with intercept")
-  expect_error(go(data.frame(parameter = "growth_mean", item = "linear",
-                             class = 2, value = 0)), "growth_variance and")
+  expect_error(go(data.frame(parameter = "loading", item = "linear",
+                             class = 2, value = 0)), "growth_mean, growth_variance")
   expect_error(go(data.frame(parameter = "growth_variance", item = "slope",
                              class = 1, value = 1)), "not a random growth factor")
   expect_error(go(zero_class(3)), "between 1 and 2")
@@ -67,4 +67,75 @@ test_that("blrt() refuses a fit with fixed values", {
                random_state = 3, family = "gaussian")
   expect_error(blrt(k_small = 1, k_large = 2, from_fit = f, n_reps = 2,
                     verbose = FALSE), "fixed values")
+})
+
+# Growth means and residual variances: fixed values and labels.
+
+off_prior <- list(categorical = 0, latent = 0, poisson = 0, variances = 0)
+fit_cells <- function(y, fix = NULL, ...)
+  fit_gmm(y, times = 4, n_classes = 2, fix = fix, n_init = 5, random_state = 3,
+          family = "gaussian", bayes_constants = off_prior, ...)
+
+test_that("a mean or residual variance fixed at its own estimate leaves the maximum where it was", {
+  y <- sim_fix(seed = 21)
+  free <- fit_cells(y)
+  est <- growth_estimates(free, se = "hessian")
+  at <- function(p, i, k) est$estimate[est$parameter == p & est$item == i & est$class == k]
+  m <- fit_cells(y, data.frame(parameter = "growth_mean", item = "linear", class = 2,
+                               value = at("growth_mean", "linear", 2)))
+  r <- fit_cells(y, data.frame(parameter = "residual_variance", item = "T2",
+                               value = at("residual_variance", "T2", 1)))
+  for (f in list(m, r)) {
+    expect_equal(as.numeric(logLik(f)), as.numeric(logLik(free)), tolerance = 1e-6)
+    expect_equal(attr(logLik(f), "df"), attr(logLik(free), "df") - 1)
+  }
+  em <- growth_estimates(m, se = "hessian")
+  cell <- em$parameter == "growth_mean" & em$item == "linear" & em$class == 2
+  expect_equal(em$estimate[cell], at("growth_mean", "linear", 2))
+  expect_true(is.na(em$se[cell]))
+})
+
+test_that("rows sharing a label are one parameter", {
+  y <- sim_fix(seed = 22)
+  free <- fit_cells(y)
+  tied <- fit_cells(y, data.frame(parameter = "growth_mean", item = "linear",
+                                  class = 1:2, label = "s"))
+  e <- growth_estimates(tied, se = "hessian")
+  s <- e[e$parameter == "growth_mean" & e$item == "linear", ]
+  expect_equal(s$estimate[1], s$estimate[2])
+  expect_equal(s$se[1], s$se[2])
+  expect_equal(attr(logLik(tied), "df"), attr(logLik(free), "df") - 1)
+  expect_lte(as.numeric(logLik(tied)), as.numeric(logLik(free)) + 1e-6)
+  # The same table under fit_mixture()'s name for it.
+  alias <- fit_gmm(y, times = 4, n_classes = 2, n_init = 5, random_state = 3,
+                   family = "gaussian", bayes_constants = off_prior,
+                   constraints = data.frame(parameter = "growth_mean", item = "linear",
+                                            class = 1:2, label = "s"))
+  expect_equal(as.numeric(logLik(alias)), as.numeric(logLik(tied)))
+
+  rv <- fit_cells(y, data.frame(parameter = "residual_variance", item = c("T1", "T2"),
+                                label = "e12"))
+  th <- rv$growth$residual_variance
+  expect_equal(th[, 1], th[, 2])
+  expect_equal(attr(logLik(rv), "df"), attr(logLik(free), "df") - 1)
+})
+
+test_that("fix refuses growth mean and residual rows it cannot hold", {
+  y <- sim_fix(seed = 23)
+  expect_error(fit_cells(y, data.frame(parameter = "growth_mean", item = "linear",
+                                       class = 1, value = 0, label = "a")),
+               "not both")
+  expect_error(fit_cells(y, data.frame(parameter = "residual_variance", item = "T1",
+                                       class = 1, value = 1)),
+               "names no\\s+class")
+  expect_error(fit_cells(y, data.frame(parameter = "growth_mean", item = "cubic",
+                                       class = 1, value = 0)),
+               "growth factor")
+  expect_error(fit_cells(y, data.frame(parameter = "residual_variance", item = "T1",
+                                       value = 1), residual = "constant"),
+               "one residual variance")
+  expect_error(fit_gmm(y > 3, times = 4, n_classes = 2, family = "binomial",
+                       fix = data.frame(parameter = "growth_mean", item = "linear",
+                                        class = 1, value = 0)),
+               "gaussian")
 })

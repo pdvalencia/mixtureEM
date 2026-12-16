@@ -53,10 +53,10 @@ positive definite, not each piece it is built from, so a residual variance
 may be estimated below zero while the fit stays a valid maximum. A variance
 below zero has no reading as a variance, though; it usually means the
 outcome is measured with almost no error beyond what the model explains.
-Two common remedies, each a \code{constraints} row: fix it at zero
-(\code{parameter = "variance"}, the \code{item}, \code{value = 0}), or hold it equal to the
-same outcome's residual variance at other occasions (or to a similar
-item's), by giving the rows a shared \code{label}. Compare the result on BIC.
+Two common remedies, each a row of \code{fix}: fix it at zero
+(\code{parameter = "residual_variance"}, the occasion as \code{item}, \code{value = 0}),
+or hold it equal to the same outcome's residual variance at other
+occasions by giving those rows a shared \code{label}. Compare the result on BIC.
 }
 
 \section{A growth-factor covariance outside its range}{
