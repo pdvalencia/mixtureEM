@@ -404,6 +404,11 @@
       list(g = a$g[free], h = a$h[free])
     }
     g  <- colSums(S * w) + gp$g
+    # A score that is not a number (a cell whose probability has reached
+    # exactly 0 or 1 at a constrained point) gives no direction to step in:
+    # the finish stops at the point it has, which is never worse than where
+    # it started.
+    if (!all(is.finite(g))) break
     if (max(abs(g)) < gtol_stop * sw || it > maxit) break
     # Ten steps in a row that gained no more than the rounding and left the
     # gradient no smaller: the point is as good as the arithmetic allows. A
@@ -485,6 +490,7 @@
     sb <- rep(1, length(db))
     big <- is.finite(db) & is.finite(cap) & db > cap
     sb[big] <- sqrt(db[big] / cap)
+    if (!all(is.finite(B))) break
     e  <- eigen(B / outer(sb, sb), symmetric = TRUE)
     lam <- pmax(e$values, 1e-10 * max(e$values, 1e-300))
     d  <- as.vector(e$vectors %*% (crossprod(e$vectors, g / sb) / lam)) / sb

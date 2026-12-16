@@ -470,9 +470,30 @@ growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
   # ~0, its other logits are all measured from nothing, and one may stop
   # inside the wall (-12 against a wall of 25) with the likelihood flat
   # along it all the same.
+  # So is a coordinate whose curvature is not a finite number: a threshold
+  # run to the edge, where a category's probability has underflowed to
+  # ~1e-300 and its score overflows; it is at the wall in all but name.
+  # Those with a non-finite diagonal go first; then, while a non-finite entry
+  # remains, the coordinate carrying the most of them.
+  bad_fin <- !is.finite(diag(info)) | !is.finite(diag(opg)) |
+    !is.finite(diag(meat))
+  fin <- is.finite(info) & is.finite(opg)
+  repeat {
+    nb <- rowSums(!fin[!bad_fin, !bad_fin, drop = FALSE])
+    if (!length(nb) || all(nb == 0L)) break
+    bad_fin[which(!bad_fin)[which.max(nb)]] <- TRUE
+  }
+  # Their rows and columns carry no information into the products below
+  # (0 times an overflowed entry would be NaN everywhere).
+  if (drop_walls && any(bad_fin)) {
+    info[bad_fin, ] <- info[, bad_fin] <- 0
+    opg[bad_fin, ]  <- opg[, bad_fin]  <- 0
+    meat[bad_fin, ] <- meat[, bad_fin] <- 0
+  }
   keep <- if (drop_walls) !.qn_wall_hit(par, pr$kind) & !.lcga_runaway(pr, sum(w)) &
             !.mr_runaway_mask(pr, fit) &
-            !(pr$kind == "logit" & abs(diag(info)) < .rv_flat_logit_info)
+            !(pr$kind == "logit" & abs(diag(info)) < .rv_flat_logit_info) &
+            !bad_fin
           else rep(TRUE, p)
   # Judged and inverted on a unit diagonal and scaled back, so that whether
   # the information counts as singular does not depend on a covariate's units

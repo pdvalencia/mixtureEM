@@ -13,7 +13,10 @@
   errors from the constrained model. Probability rows (`category` fixed,
   whole vector tied) work on ordered items as on nominal ones. The
   measurement summary's "Constrained:" line names only the kinds of
-  constraint a fit has, e.g. "2 items through their thresholds".
+  constraint a fit has, e.g. "2 items through their thresholds". A tied
+  threshold whose cells include a category with probability ~0 no longer
+  stops the fit or `measurement_estimates()` with an `eigen()` error: it is
+  held as a parameter on the boundary, with no standard error.
 * Mixed measurement models (a named list for `measurement`) take the table:
   each row goes to the block holding its item and behaves there as it does
   in a model of that type alone. A label joining items of two types is
