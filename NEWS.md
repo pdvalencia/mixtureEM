@@ -29,6 +29,13 @@
   threshold table, for example) take the step-1 curvature once, at the
   maximum, instead of rebuilding a Jacobian at every differencing point.
   The standard errors agree with the previous ones to about nine digits.
+* The corrected standard errors of a multiple-group fit's class sizes, and
+  the threshold update of a constrained ordered item, skip repeated
+  bookkeeping: the step-1 parameters are no longer re-packed at every
+  differencing point, and the threshold update takes its derivatives only
+  where it uses them. Every estimate and standard error is unchanged to the
+  last digit; a constrained threshold fit with groups runs about a tenth
+  faster, its standard errors about two fifths faster.
 
 ## Thresholds, mixed measurement and continuous groups in the constraint table
 

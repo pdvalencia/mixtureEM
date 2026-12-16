@@ -237,9 +237,14 @@
   Ucum <- matrix(0, length(ccol), nT)
   Ucum[cbind(ilo, seq_len(nT))] <- 1
   for (t in seq_len(nT)[-1L]) if (nxt[t - 1L]) Ucum[, t] <- Ucum[, t] + Ucum[, t - 1L]
+  # Without a tie every free cell is its own coordinate and every pair of
+  # neighbours its own off-diagonal cell, so the sums the one-hot maps form
+  # are single terms: `sg`, `sa`, `sb` place them by index instead (.oc_q()).
+  sg <- S[ok]
   list(tcol = tcol, ccol = ccol, up = up, lo = lo, ilo = ilo, ihi = ilo + 1L,
-       nxt = i, ok = ok, Mg = hot(S[ok]), both = both, Ma = hot(a[both]),
-       Mb = hot(b[both]), Ucum = Ucum)
+       nxt = i, ok = ok, Mg = hot(sg), both = both, Ma = hot(a[both]),
+       Mb = hot(b[both]), Ucum = Ucum, untied = !anyDuplicated(sg),
+       sg = sg, sa = a[both], sb = b[both])
 }
 
 # Q(theta) and its gradient and Hessian on the coordinates, from the counts
@@ -248,34 +253,55 @@
 # each cut's terms, summed over the cells a coordinate covers, give its row
 # of the gradient and its tridiagonal band of the Hessian.
 .oc_q <- function(mm, theta, num, derivs = TRUE, lay = .oc_layout(mm)) {
-  g   <- mm$constraints$grids$tau
-  tau <- .oc_tau(g, theta)
-  ns  <- g$n_slot
+  v <- .oc_q_value(mm, theta, num, lay)
+  if (is.null(v$p)) return(v)
+  ns <- mm$constraints$grids$tau$n_slot
+  if (!derivs || !ns) return(list(q = v$q, g = numeric(ns), H = matrix(0, ns, ns)))
+  .oc_q_derivs(v, lay, ns)
+}
+
+# Q alone, with the pieces its derivatives are built from (.oc_q_derivs()):
+# the M-step asks for the derivatives only at a point it moves to and does
+# not stop at, never at a trial step it rejects or at its last point.
+.oc_q_value <- function(mm, theta, num, lay) {
+  tau <- .oc_tau(mm$constraints$grids$tau, theta)
   Fm  <- stats::plogis(tau[, lay$tcol, drop = FALSE])
   Fp  <- cbind(Fm, 0, 1)
   p   <- Fp[, lay$up, drop = FALSE] - Fp[, lay$lo, drop = FALSE]
   n   <- num[, lay$ccol, drop = FALSE]
   if (any(p <= 0)) return(list(q = -Inf))
-  q <- sum(n * log(p))
-  G <- numeric(ns); H <- matrix(0, ns, ns)
-  if (!derivs || !ns) return(list(q = q, g = G, H = H))
+  list(q = sum(n * log(p)), Fm = Fm, p = p, n = n)
+}
+
+.oc_q_derivs <- function(v, lay, ns) {
+  Fm <- v$Fm; p <- v$p; n <- v$n
   f  <- Fm * (1 - Fm); f1 <- f * (1 - 2 * Fm)
   nl <- n[, lay$ilo, drop = FALSE]; pl <- p[, lay$ilo, drop = FALSE]
   nh <- n[, lay$ihi, drop = FALSE]; ph <- p[, lay$ihi, drop = FALSE]
   d  <- nl / pl - nh / ph
   ok <- lay$ok
-  G  <- drop(crossprod(lay$Mg, (f * d)[ok]))
-  H  <- diag(drop(crossprod(lay$Mg, (f1 * d - f^2 * (nl / pl^2 + nh / ph^2))[ok])),
-             ns, ns)
-  # Neighbouring cuts of one item, both free: the band either side.
+  gc <- (f * d)[ok]
+  hc <- (f1 * d - f^2 * (nl / pl^2 + nh / ph^2))[ok]
   i  <- lay$nxt
-  if (length(i) && nrow(lay$Ma)) {
+  band <- length(i) && nrow(lay$Ma)
+  # Neighbouring cuts of one item, both free: the band either side.
+  if (band)
     od <- (f[, i, drop = FALSE] * f[, i + 1L, drop = FALSE] * nh[, i, drop = FALSE] /
              ph[, i, drop = FALSE]^2)[lay$both]
+  if (isTRUE(lay$untied)) {
+    G <- numeric(ns); G[lay$sg] <- gc
+    H <- matrix(0, ns, ns)
+    H[cbind(lay$sg, lay$sg)] <- hc
+    if (band) { H[cbind(lay$sa, lay$sb)] <- od; H[cbind(lay$sb, lay$sa)] <- od }
+    return(list(q = v$q, g = G, H = H))
+  }
+  G  <- drop(crossprod(lay$Mg, gc))
+  H  <- diag(drop(crossprod(lay$Mg, hc)), ns, ns)
+  if (band) {
     B  <- crossprod(lay$Ma * od, lay$Mb)
     H  <- H + B + t(B)
   }
-  list(q = q, g = G, H = H)
+  list(q = v$q, g = G, H = H)
 }
 
 # Make an iterate feasible where its own free, untied cells can: within each
@@ -323,16 +349,15 @@
     step <- tryCatch(solve(-cur$H, cur$g), error = function(e) cur$g * 1e-2)
     s <- 1
     repeat {
-      new <- .oc_q(mm, theta + s * step, num, lay = lay)
+      new <- .oc_q_value(mm, theta + s * step, num, lay)
       if (is.finite(new$q) && new$q >= cur$q - 1e-12) break
       s <- s / 2
       if (s < 1e-10) { new <- NULL; break }
     }
     if (is.null(new)) break
     theta <- theta + s * step
-    done <- abs(new$q - cur$q) < 1e-13 * (1 + abs(cur$q))
-    cur <- new
-    if (done) break
+    if (abs(new$q - cur$q) < 1e-13 * (1 + abs(cur$q))) break
+    cur <- .oc_q_derivs(new, lay, g$n_slot)
   }
   P <- .oc_pis(mm, .oc_tau(g, theta), P, lay = lay)
   attr(P, "feasible") <- NULL

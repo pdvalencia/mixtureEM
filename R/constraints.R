@@ -727,12 +727,18 @@
 .constraints_cat_ref <- function(P, gr)
   gr$free[which.max(P[gr$classes[1L], gr$cols[gr$free]])]
 
+# The group's free categories other than its reference `r`: setdiff()'s
+# answer, without its argument coercions, which on a threshold model with
+# groups were a seventh of the step-one curvature (one call per group per
+# unpack).
+.constraints_cat_others <- function(gr, r) unique(gr$free[gr$free != r])
+
 .constraints_pack_cat <- function(emis) {
   P <- pmax(emis$parameters$pis, 1e-12)
   unlist(lapply(.constraints_cat_groups(emis), function(gr) {
     if (length(gr$free) < 2L) return(numeric(0))
     r <- .constraints_cat_ref(P, gr)
-    o <- setdiff(gr$free, r)
+    o <- .constraints_cat_others(gr, r)
     log(P[gr$classes[1L], gr$cols[o]] / P[gr$classes[1L], gr$cols[r]])
   }), use.names = FALSE)
 }
@@ -747,7 +753,7 @@
     if (length(gr$free) == 1L) p[gr$free] <- gr$mass
     if (length(gr$free) >= 2L) {
       r <- .constraints_cat_ref(P0, gr)
-      o <- setdiff(gr$free, r)
+      o <- .constraints_cat_others(gr, r)
       eta <- numeric(length(gr$cols))
       eta[o] <- par[at + seq_along(o)]
       at <- at + length(o)
@@ -772,7 +778,7 @@
   for (gr in .constraints_cat_groups(emis)) {
     if (length(gr$free) < 2L) next
     r <- .constraints_cat_ref(pmax(P, 1e-12), gr)
-    o <- setdiff(gr$free, r)
+    o <- .constraints_cat_others(gr, r)
     obs <- lapply(gr$colsets, function(cs) rowSums(Xo[, cs[gr$free], drop = FALSE]))
     for (c in o) {
       s <- 0
@@ -794,7 +800,7 @@
   for (gr in .constraints_cat_groups(emis)) {
     if (length(gr$free) < 2L) next
     r <- .constraints_cat_ref(pmax(P, 1e-12), gr)
-    o <- setdiff(gr$free, r)
+    o <- .constraints_cat_others(gr, r)
     for (c in o) {
       gc <- hc <- 0
       for (mm_ in seq_along(gr$ks)) {

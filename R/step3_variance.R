@@ -700,6 +700,50 @@ NULL
   .step1_pack_sub(mm)
 }
 
+# The length of each part an unpack splits its vector into: a block's, a
+# nested model's sub-model's, or the whole measurement model's. A property of
+# the model's shape, never of its values, so .step1_keep_lens() stores it on
+# the measurement model before a run of unpacks on one shape and this reads it
+# back; without it each part is packed to be measured. On a threshold model
+# with groups that packing was 0.7 of an unpack's 1.05 ms, and the step-one
+# curvature unpacks some 400 times.
+.step1_part_lens <- function(mm) {
+  l <- attr(mm, "step1_lens")
+  if (!is.null(l)) return(l)
+  if (inherits(mm, "blocks") && !length(mm$status_groups) &&
+      !inherits(mm, c("bernoulli_dif", "ordinal_dif")) &&
+      !.step1_family(mm) %in% .step1_growth_families) {
+    free <- .blocks_free_items(mm)
+    return(vapply(seq_along(mm$models), function(b)
+      length(.step1_pack_sub(mm$models[[b]], free[[b]])), integer(1)))
+  }
+  if (inherits(mm, "nested") && !inherits(mm, "blocks") &&
+      !inherits(mm, c("bernoulli_dif", "ordinal_dif")) &&
+      !.step1_family(mm) %in% .step1_growth_families)
+    return(vapply(mm$models, function(m) length(.step1_pack_sub(m)), integer(1)))
+  length(.step1_pack_mm(mm))
+}
+
+# The measurement model's whole packed length, from the stored part lengths
+# where there are some.
+.step1_mm_len <- function(mm) {
+  l <- attr(mm, "step1_lens")
+  if (is.null(l)) length(.step1_pack_mm(mm)) else sum(l)
+}
+
+# The model state with its measurement model's part lengths stored
+# (.step1_part_lens()), for a run of unpacks that changes values only. Only a
+# model that packs whole: one that does not is never unpacked.
+.step1_keep_lens <- function(model_state) {
+  mm <- model_state$mm
+  if (is.null(mm) || inherits(mm, "lta_frozen")) return(model_state)
+  attr(mm, "step1_lens") <- NULL
+  if (is.null(.step1_pack_mm(mm))) return(model_state)
+  attr(mm, "step1_lens") <- .step1_part_lens(mm)
+  model_state$mm <- mm
+  model_state
+}
+
 .step1_unpack_mm <- function(mm, par) {
   if (inherits(mm, "bernoulli_dif")) return(.dif_unpack(mm, par))
   if (inherits(mm, "ordinal_dif")) return(.ordinal_dif_unpack(mm, par))
@@ -719,9 +763,10 @@ NULL
       return(mm)
     }
     free <- .blocks_free_items(mm)
+    lens <- .step1_part_lens(mm)
     at   <- 0L
     for (b in seq_along(mm$models)) {
-      n <- length(.step1_pack_sub(mm$models[[b]], free[[b]]))
+      n <- lens[[b]]
       mm$models[[b]] <- .step1_unpack_sub(mm$models[[b]],
                                           par[at + seq_len(n)], free[[b]])
       at <- at + n
@@ -734,9 +779,10 @@ NULL
     return(mm)
   }
   if (inherits(mm, "nested")) {
+    lens <- .step1_part_lens(mm)
     at <- 0L
     for (nm in names(mm$models)) {
-      n <- length(.step1_pack_sub(mm$models[[nm]]))
+      n <- lens[[nm]]
       mm$models[[nm]] <- .step1_unpack_sub(mm$models[[nm]], par[at + seq_len(n)])
       at <- at + n
     }
@@ -766,7 +812,7 @@ NULL
   if (inherits(model_state$mm, "lta_frozen"))
     return(.lta_frozen_unpack(model_state, par))
   if (!is.null(model_state$step1_sm)) {
-    nm <- length(.step1_pack_mm(model_state$mm))
+    nm <- .step1_mm_len(model_state$mm)
     model_state$mm <- .step1_unpack_mm(model_state$mm, par[seq_len(nm)])
     model_state$step1_sm <- .step1_unpack_sm(model_state$step1_sm,
                                              par[seq_along(par) > nm])
@@ -885,7 +931,7 @@ NULL
   sm <- model_state$sm
   if (is.null(sm) || !.supplies_class_probs(sm))
     return(.step1_unpack(model_state, par))
-  nm <- length(.step1_pack_mm(model_state$mm))
+  nm <- .step1_mm_len(model_state$mm)
   model_state$mm <- .step1_unpack_mm(model_state$mm, par[seq_len(nm)])
   model_state$sm <- .step1_unpack_sm(sm, par[seq_along(par) > nm])
   model_state
@@ -946,6 +992,8 @@ NULL
   # The sum runs over the distinct response patterns where the step-one model
   # is a plain categorical one (.step1_patterns()): the same sum, grouped, for
   # the 2p^2 evaluations the Hessian needs. The prior keeps the full data.
+  # Every evaluation below unpacks a vector on this one model's shape.
+  model_state <- .step1_keep_lens(model_state)
   cp <- .step1_patterns(model_state, X, w)
   Xh <- if (is.null(cp)) X else cp$X
   wh <- if (is.null(cp)) w else cp$w
@@ -1117,12 +1165,14 @@ NULL
     if (is.null(sc)) return(NULL)
     gq <- colSums(wh * sc$S)
     if (prior_on) {
-      a <- pg(st, q_of(v))
+      # q_of(v), from the state already unpacked at v.
+      a <- pg(st, .qn_mixture_layout(st, Yh)$par)
       if (is.null(a)) return(NULL)
       gq <- gq + a$g
     }
     if (length(gq) != nq) return(NULL)
-    g <- as.vector(crossprod(if (lin) J0 else jac(v), gq))
+    # At `par` itself the Jacobian is J0, built there just above.
+    g <- as.vector(crossprod(if (lin || identical(v, par)) J0 else jac(v), gq))
     if (all(is.finite(g))) g
   }
   g0 <- grad(par)
@@ -1456,6 +1506,8 @@ NULL
 
   p1 <- length(th1)
   h1 <- .step1_fd_step * pmax(1, abs(th1))
+  # The differencing below unpacks ~4 p1 vectors on this one model's shape.
+  model_state <- .step1_keep_lens(model_state)
 
   # Total step-three score as a function of theta1, at theta3 held fixed. The
   # posteriors and the classification table move with theta1, and so does the
