@@ -667,13 +667,16 @@ measurement_summary.default <- function(object,
     lab <- lab[lab != "threshold"]
     # A mirrored cell ("1 - e") belongs to the tie of its label.
     n_tie <- length(unique(sub("^1 - ", "", lab[lab != "fixed"])))
-    cat(sprintf(paste0("\nConstrained: %d parameter%s fixed, %d held equal ",
-                       "in %d tie%s%s (column `constrained`).\n"),
-                sum(lab == "fixed"), if (sum(lab == "fixed") == 1L) "" else "s",
-                sum(lab != "fixed"), n_tie, if (n_tie == 1L) "" else "s",
-                if (n_thr) sprintf("; %d item%s constrained through %s thresholds",
-                                   n_thr, if (n_thr == 1L) "" else "s",
-                                   if (n_thr == 1L) "its" else "their") else ""))
+    n_fix <- sum(lab == "fixed"); n_eq <- sum(lab != "fixed")
+    s <- function(n, one, many) sprintf("%d %s", n, if (n == 1L) one else many)
+    # Only the kinds of constraint the fit has.
+    parts <- c(if (n_fix) paste(s(n_fix, "parameter", "parameters"), "fixed"),
+               if (n_eq) sprintf("%d held equal in %s", n_eq, s(n_tie, "tie", "ties")),
+               if (n_thr) paste(s(n_thr, "item", "items"), "through",
+                                if (n_thr == 1L) "its thresholds" else "their thresholds"))
+    if (length(parts))
+      cat(sprintf("\nConstrained: %s (column `constrained`).\n",
+                  paste(parts, collapse = "; ")))
   }
   if (!isTRUE(object$.ri_fit))
     .print_boundary_note(if (is.null(tab$constrained)) tab else

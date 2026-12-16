@@ -456,6 +456,10 @@ test_that("a categorical item's thresholds are fixed and tied", {
   est <- measurement_estimates(fit)
   expect_true(all(est$constrained[est$item %in% c("u1", "u2")] == "threshold"))
   expect_true(all(is.na(est$constrained[est$item == "u3"])))
+  # The summary line names only the kinds of constraint the fit has.
+  out <- capture.output(measurement_summary(fit))
+  expect_true(any(grepl("^Constrained: 2 items through their thresholds \\(column", out)))
+  expect_false(any(grepl("0 parameters fixed|0 held equal", out)))
 })
 
 test_that("constrained thresholds pack and score as the table says", {

@@ -11,7 +11,9 @@
   climbing. The category probabilities remain what
   `measurement_estimates()` reports, marked `"threshold"`, with standard
   errors from the constrained model. Probability rows (`category` fixed,
-  whole vector tied) work on ordered items as on nominal ones.
+  whole vector tied) work on ordered items as on nominal ones. The
+  measurement summary's "Constrained:" line names only the kinds of
+  constraint a fit has, e.g. "2 items through their thresholds".
 * Mixed measurement models (a named list for `measurement`) take the table:
   each row goes to the block holding its item and behaves there as it does
   in a model of that type alone. A label joining items of two types is
