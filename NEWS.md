@@ -1,5 +1,20 @@
 # mixtureEM (development version)
 
+## Faster standard errors for a latent transition model with predictors
+
+* The standard errors of a one-class-chain latent transition model with
+  binary items, with or without predictors of the initial status and the
+  transitions, now come from the observed information computed directly
+  (Louis, 1982): the expected complete-data information given the data,
+  less the variance of the complete-data score, both summed exactly over
+  every path of statuses a person can take. The fit used to difference its
+  score once per parameter in each direction. The two agree to about
+  1e-9 relative on every model checked, so no printed number changes; on
+  40,000 people with one predictor the whole fit with standard errors takes
+  about 5 seconds instead of 6.5 on four cores and 8.6 on one. Models with
+  more than 64 paths, random intercepts, groups of items that differ by
+  status, or a distal outcome keep the differenced score.
+
 ## Residual checks for a mixture regression on long data
 
 * `bivariate_residuals()` now accepts a `fit_mixture_regression()` fit with

@@ -3703,6 +3703,10 @@ fit_lta <- function(indicators,
     st0 <- .lta_par_unpack(par, state, layout, average = FALSE)
     list(delta = .lta_log_delta(st0, FALSE), tau = .lta_log_tau(st0, FALSE))
   }
+  # Louis's identity, where it covers the model (R/lta_louis.R): one
+  # forward-backward pass in place of 2p, the same matrix to the differencing
+  # error.
+  Hd <- .lta_louis_hessian(state, X)
   tables <- NULL
   grad_at <- function(p, tb = NULL)
     .lta_score_matrix(.lta_par_unpack(p, state, layout, average = FALSE), X,
@@ -3730,7 +3734,7 @@ fit_lta <- function(indicators,
   # most of what each worker was sent. Each worker builds the tables for
   # itself, which costs less than sending them. (The fields are dropped from
   # `state` itself, since a copy would travel too; nothing below reads them.)
-  Hd <- if (n_cores > 1L && length(w) * length(par) >= 1e5) {
+  if (is.null(Hd)) Hd <- if (n_cores > 1L && length(w) * length(par) >= 1e5) {
     state[c("data", "gamma", "ll_case")] <- list(NULL)
     chunks <- split(seq_along(par), (seq_along(par) - 1L) %% n_cores)
     cols <- .par_lapply(chunks, function(js) {
@@ -4193,8 +4197,12 @@ fit_lta <- function(indicators,
 # state with the same initial-status and transition parameters, for a caller
 # that moves only the measurement model (.lta_penalised_hessian()); one
 # class, no random intercept.
+#
+# `fb` is list(gamma =, pairwise =, ll =) to use in place of the
+# forward-backward pass (one class, no random intercept): a path's indicators
+# give the score the case would have on that path (.lta_louis_hessian()).
 .lta_score_matrix <- function(state, X, shared_ok = FALSE, measurement = TRUE,
-                              weights = NULL, tables = NULL) {
+                              weights = NULL, tables = NULL, fb = NULL) {
   K  <- state$n_statuses
   Tn <- state$n_times
   C  <- state$n_classes %||% 1L
@@ -4204,7 +4212,8 @@ fit_lta <- function(indicators,
 
   # A random-intercept fit builds its own per-node emissions in
   # .lta_ri_e_step() below; `logB_fixed` is a frozen finish's (.qn_finish_lta()).
-  logB <- if (is.null(state$ri))
+  given_fb <- fb
+  logB <- if (is.null(state$ri) && is.null(given_fb))
     .lta_clamp_last(state$logB_fixed %||% .lta_emission_loglik(state$mm, X), state)
 
   scores <- list(); blocks <- list(); pos <- 0L
@@ -4256,8 +4265,8 @@ fit_lta <- function(indicators,
       # no branch on whether covariates are present.
       ld_s <- tables$delta %||% .lta_log_delta(state, FALSE)
       lt_s <- tables$tau %||% .lta_log_tau(state, FALSE)
-      fb <- .lta_forward_backward(logB, ld_s, lt_s,
-                                  w, keep_pairwise = TRUE)
+      fb <- given_fb %||% .lta_forward_backward(logB, ld_s, lt_s,
+                                                w, keep_pairwise = TRUE)
       gam <- fb$gamma
       ll  <- fb$ll
     }
