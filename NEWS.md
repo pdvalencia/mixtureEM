@@ -9,13 +9,14 @@
   start built from each group's own fit, it scores every combination of
   class orders over the groups (every combination that reorders one or two
   groups, where there are more than 2000) where it starts, runs the best
-  eight a short way and the best two of those to the end. On simulated
+  eight a short way, and runs to the end at most two of those that are
+  ahead of the first start by then. On simulated
   Poisson, negative binomial and binary sets with three or four classes in
   two or three groups, the default search now reports maxima 0.4 to 136
   log-likelihood units higher than before on six of seven sets (the
   largest on 20,000 cases), each one reached again by searches of 200 to
   4000 random starts. Fits whose best maximum has the classes lined up
-  across groups are unchanged.
+  across groups report the same maximum, a few per cent slower.
 * `print()` and `summary()` of such a fit add a note when a group's classes
   are numbered differently from the first group's, matched on their item
   profiles, so that classes are compared across groups by what they look

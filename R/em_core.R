@@ -2173,7 +2173,10 @@ fit_em <- function(model_state, X, Y, ...) {
   # .group_cons_warm()). Every variant gets the short pass, and the first plus
   # the best `keep - 1` of the others by the penalised objective after it go
   # on to the full run, so the first is never dropped and the list can only
-  # add maxima. The variants are ranked only against each other, never
+  # add maxima. A variant goes on only if it leads the first after the short
+  # pass: one that trails it there is climbing the first's hill or a lower
+  # one, and on fits where no other order is better that rule spares two
+  # full runs. The variants are ranked only against each other, never
   # against the random starts: they share the first one's basin structure,
   # which a short pass compares fairly.
   warms <- if (is.null(warm)) list() else if (!inherits(warm, "em_warm_list"))
@@ -2186,6 +2189,7 @@ fit_em <- function(model_state, X, Y, ...) {
     lls   <- vapply(short, ll_of, numeric(1))
     lls[!is.finite(lls)] <- -Inf
     rest  <- 1L + order(-lls[-1L])[seq_len(keep - 1L)]
+    rest  <- rest[lls[rest] > lls[1L] + 1e-8 * abs(lls[1L])]
     warms <- short[c(1L, rest)]
   }
   if (!is.null(stage) && n_init > 1L) {
