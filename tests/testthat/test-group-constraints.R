@@ -378,3 +378,37 @@ test_that("threshold items with groups: the step-one curvature at the maximum eq
   expect_lt(max(abs(Hs - got$H)) / max(abs(got$H)), 1e-5)
 })
 
+
+test_that("rows naming groups: the search tries other class orders within groups, and says when they differ", {
+  # Poisson items, three classes in three groups. The tie of y3 and y4 in
+  # class 3 of group 2 suits another class of that group better, and the tie
+  # of y1 across the groups' class 2 then prefers other orders in groups 1
+  # and 3: the best maximum (-9582.7556, which a 1000-start search reaches)
+  # has its classes ordered differently by group, 5.7 units above the
+  # maximum whose classes line up.
+  set.seed(13)
+  n <- 1500; K <- 3; G <- 3
+  R <- rbind(c(.3, .5, 1, .4), c(2, 2.5, .6, 3), c(4, .5, 3, 1.2))
+  g <- sample(G, n, TRUE)
+  pk <- c(.45, .35, .2)
+  k <- vapply(g, function(gg) sample(K, 1, prob = pk[c(gg:K, seq_len(gg - 1))][seq_len(K)]), 1L)
+  X <- sapply(1:4, function(j) rpois(n, R[k, j] * c(1, 1.2, .85)[g]))
+  colnames(X) <- paste0("y", 1:4)
+  tab <- data.frame(parameter = "rate", item = c("y1", "y1", "y1", "y3", "y4", "y2"),
+                    class = c(2, 2, 2, 3, 3, 1), group = c("1", "2", "3", "2", "2", "3"),
+                    value = c(NA, NA, NA, NA, NA, .5),
+                    label = c("r1", "r1", "r1", "r2", "r2", NA))
+  f <- suppressWarnings(suppressMessages(fit_mixture(X, K, "count",
+    group = factor(g), n_steps = 1, constraints = tab, n_init = 5,
+    random_state = 1, n_cores = 1,
+    bayes_constants = list(latent = 0, categorical = 0, poisson = 0, variances = 0))))
+  expect_lt(abs(as.numeric(logLik(f)) + 9582.7556), 1e-3)
+  ord <- mixtureEM:::.group_class_order(f)
+  expect_false(is.null(ord))
+  expect_output(print(f), "class numbers do not name the same class")
+
+  # Every order up to four classes, every exchange of two beyond.
+  expect_length(mixtureEM:::.group_cons_orders(3), 5L)
+  expect_length(mixtureEM:::.group_cons_orders(4), 23L)
+  expect_length(mixtureEM:::.group_cons_orders(5), 10L)
+})

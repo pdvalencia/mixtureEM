@@ -2166,6 +2166,28 @@ fit_em <- function(model_state, X, Y, ...) {
   if (is.function(warm_start)) warm <- warm_start(model_state, X, Y)
 
   stage <- model_state$mm$em_stage1 %||% .em_table_stage(model_state$mm)
+
+  # A warm start may offer several states (`em_warm_list`): the first is the
+  # one it would have offered alone, the rest are variants of it (a group
+  # fit's classes under other orderings within one group,
+  # .group_cons_warm()). Every variant gets the short pass, and the first plus
+  # the best `keep - 1` of the others by the penalised objective after it go
+  # on to the full run, so the first is never dropped and the list can only
+  # add maxima. The variants are ranked only against each other, never
+  # against the random starts: they share the first one's basin structure,
+  # which a short pass compares fairly.
+  warms <- if (is.null(warm)) list() else if (!inherits(warm, "em_warm_list"))
+    list(warm) else unclass(warm)
+  if (length(warms) > 1L) {
+    keep  <- min(length(warms), attr(warm, "keep") %||% 3L)
+    short <- .par_lapply(warms, .em_restart_runner(model_state, X, Y,
+                                                   stage$iter %||% 20L, FALSE),
+                         n_cores = n_cores)
+    lls   <- vapply(short, ll_of, numeric(1))
+    lls[!is.finite(lls)] <- -Inf
+    rest  <- 1L + order(-lls[-1L])[seq_len(keep - 1L)]
+    warms <- short[c(1L, rest)]
+  }
   if (!is.null(stage) && n_init > 1L) {
     # Stage 1 — rank the starting values cheaply.
     #
@@ -2196,16 +2218,17 @@ fit_em <- function(model_state, X, Y, ...) {
     # after it: it draws no random numbers, so its fit is the same wherever
     # it runs, and a lone run after the batch was a serial tail on every
     # staged search (3 of a multiple-group fit's 20 s at n = 30,000).
-    run2 <- function(ix, extra = NULL) .par_lapply(c(lapply(ix, function(i)
+    run2 <- function(ix, extra = list()) .par_lapply(c(lapply(ix, function(i)
       list(seed = if (!is.null(random_state)) .start_seed(random_state, i),
-           st = candidates[[i]])), if (!is.null(extra)) list(list(st = extra))),
+           st = candidates[[i]])), lapply(extra, function(st) list(st = st))),
       .em_restart_runner(model_state, X, Y, max_iter, refine, seeded = TRUE),
       n_cores = n_cores)
-    fitted <- run2(ord[seq_len(n_keep)], warm)
-    warm_fit <- NULL
-    if (!is.null(warm)) {
-      warm_fit <- fitted[[length(fitted)]]
-      fitted   <- fitted[-length(fitted)]
+    fitted <- run2(ord[seq_len(n_keep)], warms)
+    warm_fit <- list()
+    if (length(warms)) {
+      at       <- length(fitted) - length(warms) + seq_along(warms)
+      warm_fit <- fitted[at]
+      fitted   <- fitted[-at]
     }
 
     # A survivor that ends degenerate is set aside by select(), and the next
@@ -2251,7 +2274,7 @@ fit_em <- function(model_state, X, Y, ...) {
     # The warm start skips stage 1: ranking it against random starts on a short
     # pass would defeat its purpose, since the basin it seeds is the one a short
     # pass is worst at recognising (the GMM measurements in the roadmap).
-    if (!is.null(warm)) fitted <- c(fitted, list(warm_fit))
+    fitted <- c(fitted, warm_fit)
     best <- select(fitted)
     if (isTRUE(stage$replicate)) repeat {
       if (is.null(best) || 2 * (best$n_replicated %||% 0) >= best$n_starts) break
@@ -2273,7 +2296,7 @@ fit_em <- function(model_state, X, Y, ...) {
     .em_restart_runner(model_state, X, Y, max_iter, refine),
     n_cores = n_cores)
 
-  if (!is.null(warm)) fitted <- c(fitted, list(run_warm(warm)))
+  fitted <- c(fitted, lapply(warms, run_warm))
   select(fitted)
 }
 

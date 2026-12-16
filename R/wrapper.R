@@ -1775,6 +1775,7 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
   # note has to come before the coefficients rather than after them.
   .print_degenerate_note(object)
   .print_identification_note(object)
+  .print_group_order_note(object)
 
   if (is.null(object$sm)) {
     # How many restarts found this solution: print() shows it under the
@@ -4433,7 +4434,12 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   and a \code{value} fixes that class's size in that group (needs
 #'   \code{group_effects = "both"} or \code{"prevalence"}); its other classes
 #'   share what is left. A size fixed at 0 is how a class that cannot occur
-#'   in one group is written.
+#'   in one group is written. A row naming one group binds the class with
+#'   that number in that group, so which of a group's classes carries which
+#'   number is part of the model: the search tries the classes of each group
+#'   in other orders, and when the best solution numbers a group's classes
+#'   differently from the first group's, \code{print()} says so and pairs
+#'   them by their item profiles.
 #'
 #'   On a factor mixture (\code{factors}) the parameters are
 #'   \code{"loading"} (an indicator's loading on its factor; the first
@@ -5469,9 +5475,14 @@ fit_mixture <- function(indicators = NULL,
         if (inherits(out, "try-error")) NULL
         else list(mm = out$mm, weights = out$weights, n = length(rows))
       })
+      # A row naming one group makes the class ordering within groups part of
+      # the model, so the warm start brings its reordered variants along.
+      by_group <- is.data.frame(constraints) && "group" %in% names(constraints) &&
+        any(!is.na(constraints$group))
       group_warm_start <- .group_cons_warm(group_mms, G, ncol(X_use),
                                            .group_cons_pinned(constraints,
-                                             n_classes, levels(group_info$factor)))
+                                             n_classes, levels(group_info$factor)),
+                                           reorder = by_group)
       X_use       <- gc$X
       constraints <- gc$constraints
       if (!is.null(cat_args$cats)) cat_args$cats <- rep(cat_args$cats, G)
@@ -6027,6 +6038,7 @@ print.mixture_model <- function(x, ...) {
   # A warning is transient; someone opening a saved fit months later should
   # still see that its variances collapsed. See R/gaussian_boundary.R.
   .print_degenerate_note(x)
+  .print_group_order_note(x)
   cat("Type summary(model) for structural parameters or measurement_summary(model) for item parameters.\n")
 }
 

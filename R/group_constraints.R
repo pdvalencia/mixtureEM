@@ -205,9 +205,85 @@
 # optima. A class regression on the group (`group_effects = "both"`) gets the
 # coefficients that reproduce each group's sizes; a common class size
 # (`"measurement"`) the case-weighted average.
-.group_cons_warm <- function(group_fits, G, J, pinned) {
+#
+# Other orderings (`reorder`). A table that names classes group by group
+# indexes its cells by (group, class), and a class number means nothing
+# outside its group: which of a group's classes a row binds is part of the
+# model. Under one ordering a row can bind a class it fits badly while another
+# class of the same group would carry it at almost no cost, and the two
+# orderings are separate maxima of the same likelihood. The start above lines
+# every group up with group 1 by profile, so it seeds one ordering only, and
+# random starts reach the others rarely: on a Poisson set with K = G = 3 a
+# maximum 5.7 log-likelihood units higher, with two classes exchanged in two
+# of the three groups at once, took 1000 random starts. So with `reorder` the
+# start comes with variants of itself, each group's classes taken in one of
+# the orders .group_cons_orders() lists: every combination over the groups
+# where there are at most 2000, otherwise every combination that reorders one
+# or two groups. Each variant is scored by its log-likelihood where it starts,
+# on the tie surface (one E-step, no update), and the best `n_top` go to
+# fit_em() (`em_warm_list`), which runs them a short way, keeps the best and
+# runs those to the end beside the first start.
+.group_cons_orders <- function(K) {
+  if (K <= 4L) {
+    all <- lapply(.permutations(K), unlist)
+    return(Filter(function(o) any(o != seq_len(K)), all))
+  }
+  pr <- utils::combn(K, 2L)
+  lapply(seq_len(ncol(pr)), function(i) {
+    o <- seq_len(K); o[pr[, i]] <- o[rev(pr[, i])]; o
+  })
+}
+
+# Which of each group's classes matches each of group 1's, by item profile
+# (probabilities, means, or log rates, so a group whose counts all run higher
+# still matches), on a fit of the padded route: a G x K matrix whose row q
+# holds, for group 1's classes 1..K, the class of group q that matches each.
+# NULL where every group's numbering is group 1's, or nothing can be matched.
+.group_class_order <- function(object) {
+  mm <- if (inherits(object, "mixture_model") || !is.null(object$mm)) object$mm else object
+  if (is.null(mm$group_flat) || mm$group_flat$G < 2L) return(NULL)
+  prof <- function(q) {
+    a <- tryCatch(get_mm_alignment_matrix(.group_flat_slice_mm(mm, q)),
+                  error = function(e) NULL)
+    if (!is.null(a) && !is.null(mm$parameters$rates)) a <- log(pmax(a, 1e-10))
+    a
+  }
+  ref <- prof(1L)
+  if (is.null(ref)) return(NULL)
+  K <- nrow(ref); G <- mm$group_flat$G
+  ord <- matrix(seq_len(K), G, K, byrow = TRUE)
+  for (q in seq_len(G)[-1L]) {
+    p <- tryCatch(align_classes(ref, prof(q)), error = function(e) NULL)
+    if (!is.null(p)) ord[q, ] <- p
+  }
+  if (all(ord == matrix(seq_len(K), G, K, byrow = TRUE))) return(NULL)
+  dimnames(ord) <- list(mm$group_flat$levels, paste0("Class", seq_len(K)))
+  ord
+}
+
+# The note print() and summary() add when .group_class_order() finds a group
+# whose classes are numbered differently from group 1's.
+.print_group_order_note <- function(x) {
+  ord <- tryCatch(.group_class_order(x), error = function(e) NULL)
+  if (is.null(ord)) return(invisible(NULL))
+  K   <- ncol(ord)
+  lv  <- rownames(ord)
+  off <- which(apply(ord, 1L, function(r) any(r != seq_len(K))))
+  cat(sprintf(paste0("\nNote: class numbers do not name the same class in every ",
+                     "group. Matched on\ntheir item profiles, classes %s of ",
+                     "group \"%s\" are\n"),
+              paste(seq_len(K), collapse = ", "), lv[1L]))
+  for (q in off)
+    cat(sprintf("  classes %s in group \"%s\"\n", paste(ord[q, ], collapse = ", "), lv[q]))
+  cat("Compare classes across groups by their profiles, not their numbers.\n")
+  invisible(NULL)
+}
+
+.group_cons_warm <- function(group_fits, G, J, pinned, reorder = FALSE,
+                             n_top = 8L) {
   # Forced now: the caller's data and table are padded right after this call.
-  force(group_fits); force(G); force(J); force(pinned)
+  force(group_fits); force(G); force(J); force(pinned); force(reorder)
+  force(n_top)
   if (!length(group_fits) || any(vapply(group_fits, is.null, logical(1))))
     return(NULL)
   function(model_state, X, Y) {
@@ -220,7 +296,8 @@
     M  <- if (!is.null(mm$cats)) as.integer(mm$max_val) else 1L
     if (any(vapply(P, ncol, 1L) != G * J * M)) return(NULL)
     ref  <- group_fits[[1L]]$mm$parameters[[mats[1L]]]
-    W <- matrix(NA_real_, G, K)
+    # Each group's own fit, its classes in the order that matches group 1's.
+    Pgs <- vector("list", G); W <- matrix(NA_real_, G, K)
     for (g in seq_len(G)) {
       Pg <- group_fits[[g]]$mm$parameters[mats]
       wg <- group_fits[[g]]$weights
@@ -235,27 +312,63 @@
           Pg <- lapply(Pg, function(x) x[o, , drop = FALSE]); wg <- wg[o]
         }
       }
-      for (a in mats) P[[a]][, (g - 1L) * J * M + seq_len(J * M)] <- Pg[[a]]
-      W[g, ] <- wg
+      Pgs[[g]] <- Pg; W[g, ] <- wg
     }
-    mm$parameters[mats] <- P
     n <- vapply(group_fits, function(f) as.numeric(f$n), numeric(1))
-    out <- list(weights = colSums(W * n) / sum(n),
-                mm = .constraints_enforce(mm))
-    sm <- model_state$sm
-    if (inherits(sm, "covariate") && !is.null(Y) && G > 1L) {
-      # Dummy coding with the first group as reference (.group_gamma_matrix()),
-      # the last class the anchor: row K of beta stays zero.
-      sm <- init_params(sm, Y, NULL)
-      if (identical(dim(sm$parameters$beta), c(K, G))) {
-        L <- log(pmax(W, 1e-10))
-        L <- L - L[, K]
-        D <- cbind(1, rbind(0, diag(G - 1L)))
-        sm$parameters$beta <- t(solve(D, L))
-        out$sm <- sm
+    sm0 <- model_state$sm
+    # The start with group q's classes taken in the order `ords[[q]]`.
+    build <- function(ords = rep(list(seq_len(K)), G)) {
+      Wv <- W
+      for (q in seq_len(G)) {
+        oq <- ords[[q]]
+        Wv[q, ] <- W[q, oq]
+        for (a in mats)
+          P[[a]][, (q - 1L) * J * M + seq_len(J * M)] <- Pgs[[q]][[a]][oq, , drop = FALSE]
       }
+      mv <- mm
+      mv$parameters[mats] <- P
+      out <- list(weights = colSums(Wv * n) / sum(n), mm = .constraints_enforce(mv))
+      if (inherits(sm0, "covariate") && !is.null(Y) && G > 1L) {
+        # Dummy coding with the first group as reference (.group_gamma_matrix()),
+        # the last class the anchor: row K of beta stays zero.
+        sm <- init_params(sm0, Y, NULL)
+        if (identical(dim(sm$parameters$beta), c(K, G))) {
+          L <- log(pmax(Wv, 1e-10))
+          L <- L - L[, K]
+          D <- cbind(1, rbind(0, diag(G - 1L)))
+          sm$parameters$beta <- t(solve(D, L))
+          out$sm <- sm
+        }
+      }
+      out
     }
-    out
+    first <- build()
+    if (!reorder || K < 2L) return(first)
+    orders <- c(list(seq_len(K)), .group_cons_orders(K))
+    nO <- length(orders)
+    idx <- if (nO^G <= 2000) {
+      as.matrix(expand.grid(rep(list(seq_len(nO)), G)))[-1L, , drop = FALSE]
+    } else {
+      one <- do.call(rbind, lapply(seq_len(G), function(g) {
+        m <- matrix(1L, nO - 1L, G); m[, g] <- seq_len(nO)[-1L]; m }))
+      two <- do.call(rbind, lapply(seq_len(ncol(utils::combn(G, 2L))), function(i) {
+        gg <- utils::combn(G, 2L)[, i]
+        e  <- as.matrix(expand.grid(seq_len(nO)[-1L], seq_len(nO)[-1L]))
+        m  <- matrix(1L, nrow(e), G); m[, gg] <- e; m }))
+      rbind(one, two)
+    }
+    score <- function(st) {
+      s <- model_state
+      s$mm <- st$mm; s$weights <- st$weights
+      if (!is.null(st$sm)) s$sm <- st$sm
+      lp <- tryCatch(e_step(s, X, Y)$log_prob_norm, error = function(e) NA_real_)
+      v  <- sum(lp * (model_state$sample_weights %||% 1))
+      if (is.finite(v)) v else -Inf
+    }
+    sc  <- vapply(seq_len(nrow(idx)), function(r) score(build(orders[idx[r, ]])), 0)
+    top <- order(-sc)[seq_len(min(n_top, nrow(idx)))]
+    structure(c(list(first), lapply(top, function(r) build(orders[idx[r, ]]))),
+              class = "em_warm_list")
   }
 }
 

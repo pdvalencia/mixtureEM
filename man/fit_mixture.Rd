@@ -509,7 +509,12 @@ in every class; a row naming one group on such an item is refused. A row
 and a \code{value} fixes that class's size in that group (needs
 \code{group_effects = "both"} or \code{"prevalence"}); its other classes
 share what is left. A size fixed at 0 is how a class that cannot occur
-in one group is written.
+in one group is written. A row naming one group binds the class with
+that number in that group, so which of a group's classes carries which
+number is part of the model: the search tries the classes of each group
+in other orders, and when the best solution numbers a group's classes
+differently from the first group's, \code{print()} says so and pairs
+them by their item profiles.
 
 On a factor mixture (\code{factors}) the parameters are
 \code{"loading"} (an indicator's loading on its factor; the first
