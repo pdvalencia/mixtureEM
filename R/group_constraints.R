@@ -31,8 +31,8 @@
 # The measurements this route takes: binary, nominal, continuous and count
 # items. A negative binomial item's copy in each group has its own
 # overdispersion, shared by that group's classes, as in the multiple-group
-# engine; its prior is left at each copy's own marginal (.group_prior_centre()
-# passes it by), which is where that engine centres it.
+# engine; its rates carry the Poisson rule's prior, 1 / G of the constant per
+# copy centred on the item's marginal over every case, as there.
 .group_cons_measurements <- c("binary", "bernoulli", "categorical",
                               "multinoulli", "nominal", "continuous",
                               "gaussian", "count", "poisson", "negbin")

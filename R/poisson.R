@@ -115,7 +115,6 @@ m_step.poisson <- function(model_state, X, resp, weights = NULL, alpha = NULL,
     rowSums(lgamma(X0 + 1))
   })
 
-#' @exportS3Method
 # The data's own matrices for the count families' updates and likelihoods,
 # unnamed: `O` the observed cells, `Z` the observed zeros, `N` the observed
 # non-zero counts (all 0/1), `X0` the counts with a missing cell at 0, and
@@ -132,6 +131,7 @@ m_step.poisson <- function(model_state, X, resp, weights = NULL, alpha = NULL,
          n_obs = colSums(O), sum_x = colSums(X0))
   })
 
+#' @exportS3Method
 log_likelihood.poisson <- function(model_state, X, ...) {
   lam <- model_state$parameters$rates
   out <- X %*% t(log(lam)) - rep(rowSums(lam), each = nrow(X)) -
@@ -378,6 +378,8 @@ m_step.negbin <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   X0  <- replace(X, !obs, 0)
   marg <- colSums(X0 * (if (is.null(weights)) 1 else weights)) /
     pmax(colSums(obs * (if (is.null(weights)) 1 else weights)), 1e-12)
+  # A centre fixed from outside this fit's data (.group_prior_centre()).
+  marg <- model_state$prior_marginals$m %||% marg
   od <- model_state$parameters$overdispersion
   # Per item: the prior's weight in pseudo-cases, a / (K m).
   p  <- matrix(.poisson_prior_events(prior_scale * alpha / K, marg) /

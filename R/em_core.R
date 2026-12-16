@@ -945,6 +945,7 @@ m_step_core <- function(model_state, X, Y, log_resp, alpha = NULL, resp = NULL) 
                                "multinoulli", "multinoulli_nan",
                                "ordinal", "ordinal_nan",
                                "poisson", "poisson_nan",
+                               "negbin", "negbin_nan",
                                "gaussian_diag", "gaussian_diag_nan")
 .em_group_pooled_prior <- function(mm)
   inherits(mm, "group_blocks") &&

@@ -1,5 +1,16 @@
 # mixtureEM (development version)
 
+## Negative binomial items with `group`: the default prior
+
+* With `group`, a negative binomial item's rates now carry the default prior
+  the Poisson item carries there: each group's copy holds 1 / G of the
+  constant, centred on the item's mean count over every case, so the item
+  carries one prior whether its rates are free by group or held equal.
+  Before, each group's copy took the whole constant centred on its own
+  group's mean. Fits under the default priors move slightly (by about 0.01
+  in the log-likelihood on simulated sets); plain maximum-likelihood fits
+  (`bayes_constants` at zero) are unchanged.
+
 ## Faster constrained count, zero-inflated and threshold fits
 
 * A fit with a constraint table on count, zero-inflated, negative binomial,
