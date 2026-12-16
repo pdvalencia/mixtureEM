@@ -115,13 +115,19 @@
 
 # Thresholds from probabilities, K x T (only the threshold items' columns are
 # filled; the rest are NA).
-.oc_tau_from_pis <- function(mm, P) {
+.oc_tau_from_pis <- function(mm, P, lay = NULL) {
   g <- mm$constraints$grids$tau
   tau <- matrix(NA_real_, nrow(P), ncol(g$slot))
+  if (!is.null(lay)) {
+    Fc <- pmax(P[, lay$ccol, drop = FALSE], 0) %*% lay$Ucum
+    tau[, lay$tcol] <- stats::qlogis(pmin(pmax(Fc, 1e-12), 1 - 1e-12))
+    return(tau)
+  }
   for (j in g$items) {
     cs <- .qn_cat_cols(mm, j)
-    Fc <- t(apply(pmax(P[, cs, drop = FALSE], 0), 1L, cumsum))
-    Fc <- Fc[, -length(cs), drop = FALSE]
+    # Running sums along each row: the cumulative probabilities.
+    U  <- outer(seq_along(cs), seq_len(length(cs) - 1L), "<=") + 0
+    Fc <- pmax(P[, cs, drop = FALSE], 0) %*% U
     tau[, .oc_tau_cols(mm, j)] <- stats::qlogis(pmin(pmax(Fc, 1e-12), 1 - 1e-12))
   }
   tau
@@ -131,7 +137,8 @@
 # mean of its cells.
 .oc_theta <- function(g, tau) {
   ok <- !is.na(g$slot)
-  as.vector(tapply(tau[ok], g$slot[ok], mean))
+  s  <- g$slot[ok]
+  as.vector(rowsum(tau[ok], s, reorder = TRUE)) / tabulate(s, g$n_slot)
 }
 
 # The threshold matrix from coordinates.
@@ -146,13 +153,19 @@
 # written into `P`. An out-of-order iterate gives a non-positive gap, which
 # the caller reads as infeasible (`ok` FALSE); `clamp` instead floors it, for
 # unpacking a trial point of the finish.
-.oc_pis <- function(mm, tau, P, clamp = FALSE) {
+.oc_pis <- function(mm, tau, P, clamp = FALSE, lay = NULL) {
+  if (!is.null(lay) && !clamp) {
+    Fp <- cbind(stats::plogis(tau[, lay$tcol, drop = FALSE]), 0, 1)
+    p  <- Fp[, lay$up, drop = FALSE] - Fp[, lay$lo, drop = FALSE]
+    P[, lay$ccol] <- p
+    attr(P, "feasible") <- !any(p <= 0)
+    return(P)
+  }
   ok <- TRUE
   for (j in mm$constraints$grids$tau$items) {
     Fm <- stats::plogis(tau[, .oc_tau_cols(mm, j), drop = FALSE])
-    p  <- t(apply(cbind(0, Fm, 1), 1L, diff))
     if (ncol(Fm) == 0L) next
-    if (nrow(P) == 1L) p <- matrix(p, 1L)
+    p  <- cbind(Fm, 1) - cbind(0, Fm)
     if (any(p <= 0)) {
       ok <- FALSE
       if (clamp) { p <- pmax(p, 1e-300); p <- p / rowSums(p) }
@@ -163,49 +176,90 @@
   P
 }
 
+# Where each threshold item's cuts and categories sit: `tcol` the cuts'
+# columns of the threshold matrix, `ccol` the categories' columns of the
+# emission, `up`/`lo` each category's upper and lower cut as a position in
+# `tcol` (nT + 1 stands for F = 0 below the first, nT + 2 for F = 1 above the
+# last), `ilo`/`ihi` the categories either side of each cut as positions in
+# `ccol`, and `nxt` the cuts whose next cut belongs to the same item.
+.oc_layout <- function(mm) {
+  g <- mm$constraints$grids$tau
+  tcol <- ccol <- up <- lo <- ilo <- integer(0); nxt <- logical(0)
+  for (j in g$items) {
+    tc <- .oc_tau_cols(mm, j); M1 <- length(tc)
+    if (!M1) next
+    pos <- length(tcol) + seq_len(M1); at <- length(ccol)
+    tcol <- c(tcol, tc); ccol <- c(ccol, .qn_cat_cols(mm, j))
+    up <- c(up, pos, -1L); lo <- c(lo, -2L, pos)
+    ilo <- c(ilo, at + seq_len(M1)); nxt <- c(nxt, seq_len(M1) < M1)
+  }
+  nT <- length(tcol)
+  up[up == -1L] <- nT + 2L; lo[lo == -2L] <- nT + 1L
+  # One-hot maps from cells to coordinates: `Mg` for every free cell (the
+  # gradient and the Hessian's diagonal), `Ma`/`Mb` for the pairs of
+  # neighbouring free cuts (its off-diagonal band).
+  ns <- g$n_slot
+  S  <- g$slot[, tcol, drop = FALSE]
+  ok <- !is.na(S)
+  hot <- function(s) { m <- matrix(0, length(s), ns); m[cbind(seq_along(s), s)] <- 1; m }
+  i  <- which(nxt)
+  a  <- S[, i, drop = FALSE]; b <- S[, i + 1L, drop = FALSE]
+  both <- !is.na(a) & !is.na(b)
+  # `Ucum`: category c counts towards cut t's cumulative probability when it
+  # is one of the categories at or below that cut in the same item.
+  Ucum <- matrix(0, length(ccol), nT)
+  Ucum[cbind(ilo, seq_len(nT))] <- 1
+  for (t in seq_len(nT)[-1L]) if (nxt[t - 1L]) Ucum[, t] <- Ucum[, t] + Ucum[, t - 1L]
+  list(tcol = tcol, ccol = ccol, up = up, lo = lo, ilo = ilo, ihi = ilo + 1L,
+       nxt = i, ok = ok, Mg = hot(S[ok]), both = both, Ma = hot(a[both]),
+       Mb = hot(b[both]), Ucum = Ucum)
+}
+
 # Q(theta) and its gradient and Hessian on the coordinates, from the counts
-# `num` (K x columns of the emission).
-.oc_q <- function(mm, theta, num, derivs = TRUE) {
+# `num` (K x columns of the emission). Every class, item and cut at once:
+# the category probabilities are differences of the cumulative ones, and
+# each cut's terms, summed over the cells a coordinate covers, give its row
+# of the gradient and its tridiagonal band of the Hessian.
+.oc_q <- function(mm, theta, num, derivs = TRUE, lay = .oc_layout(mm)) {
   g   <- mm$constraints$grids$tau
   tau <- .oc_tau(g, theta)
-  q   <- 0
   ns  <- g$n_slot
-  G   <- numeric(ns); H <- matrix(0, ns, ns)
-  for (j in g$items) {
-    tc <- .oc_tau_cols(mm, j); cc <- .qn_cat_cols(mm, j)
-    for (k in seq_len(nrow(tau))) {
-      Fm <- stats::plogis(tau[k, tc])
-      p  <- diff(c(0, Fm, 1))
-      n  <- num[k, cc]
-      if (any(p <= 0)) return(list(q = -Inf))
-      q  <- q + sum(n * log(p))
-      if (!derivs) next
-      s  <- g$slot[k, tc]
-      if (all(is.na(s))) next
-      f  <- Fm * (1 - Fm); f1 <- f * (1 - 2 * Fm)
-      M1 <- length(tc)
-      lo <- n[1:M1] / p[1:M1]; hi <- n[2:(M1 + 1L)] / p[2:(M1 + 1L)]
-      gm <- f * (lo - hi)
-      hd <- f1 * (lo - hi) - f^2 * (n[1:M1] / p[1:M1]^2 + n[2:(M1 + 1L)] / p[2:(M1 + 1L)]^2)
-      for (m in seq_len(M1)) {
-        a <- s[m]
-        if (is.na(a)) next
-        G[a] <- G[a] + gm[m]
-        H[a, a] <- H[a, a] + hd[m]
-        if (m < M1 && !is.na(s[m + 1L])) {
-          b <- s[m + 1L]
-          od <- f[m] * f[m + 1L] * n[m + 1L] / p[m + 1L]^2
-          H[a, b] <- H[a, b] + od; H[b, a] <- H[b, a] + od
-        }
-      }
-    }
+  Fm  <- stats::plogis(tau[, lay$tcol, drop = FALSE])
+  Fp  <- cbind(Fm, 0, 1)
+  p   <- Fp[, lay$up, drop = FALSE] - Fp[, lay$lo, drop = FALSE]
+  n   <- num[, lay$ccol, drop = FALSE]
+  if (any(p <= 0)) return(list(q = -Inf))
+  q <- sum(n * log(p))
+  G <- numeric(ns); H <- matrix(0, ns, ns)
+  if (!derivs || !ns) return(list(q = q, g = G, H = H))
+  f  <- Fm * (1 - Fm); f1 <- f * (1 - 2 * Fm)
+  nl <- n[, lay$ilo, drop = FALSE]; pl <- p[, lay$ilo, drop = FALSE]
+  nh <- n[, lay$ihi, drop = FALSE]; ph <- p[, lay$ihi, drop = FALSE]
+  d  <- nl / pl - nh / ph
+  ok <- lay$ok
+  G  <- drop(crossprod(lay$Mg, (f * d)[ok]))
+  H  <- diag(drop(crossprod(lay$Mg, (f1 * d - f^2 * (nl / pl^2 + nh / ph^2))[ok])),
+             ns, ns)
+  # Neighbouring cuts of one item, both free: the band either side.
+  i  <- lay$nxt
+  if (length(i) && nrow(lay$Ma)) {
+    od <- (f[, i, drop = FALSE] * f[, i + 1L, drop = FALSE] * nh[, i, drop = FALSE] /
+             ph[, i, drop = FALSE]^2)[lay$both]
+    B  <- crossprod(lay$Ma * od, lay$Mb)
+    H  <- H + B + t(B)
   }
   list(q = q, g = G, H = H)
 }
 
 # Make an iterate feasible where its own free, untied cells can: within each
 # item and class, push those cells apart from their neighbours.
-.oc_repair <- function(mm, tau) {
+.oc_repair <- function(mm, tau, lay = NULL) {
+  # Cuts already strictly increasing within every item and class: nothing
+  # to push apart.
+  if (!is.null(lay)) {
+    i <- lay$nxt
+    if (!length(i) || all(tau[, lay$tcol[i + 1L]] > tau[, lay$tcol[i]])) return(tau)
+  }
   g <- mm$constraints$grids$tau
   for (j in g$items) {
     tc <- .oc_tau_cols(mm, j)
@@ -226,12 +280,13 @@
 .oc_mstep <- function(mm, num, P, P0 = mm$parameters$pis %||% P) {
   g <- mm$constraints$grids$tau
   if (is.null(g) || !length(g$items)) return(P)
-  tau0 <- .oc_tau_from_pis(mm, P0)
+  lay  <- .oc_layout(mm)
+  tau0 <- .oc_tau_from_pis(mm, P0, lay)
   fx <- !is.na(g$fixed); tau0[fx] <- g$fixed[fx]
   # Ties start at their cells' mean; then the free cells make room.
-  tau0 <- .oc_repair(mm, .oc_tau(g, .oc_theta(g, tau0)))
+  tau0 <- .oc_repair(mm, .oc_tau(g, .oc_theta(g, tau0)), lay)
   theta <- .oc_theta(g, tau0)
-  cur <- .oc_q(mm, theta, num)
+  cur <- .oc_q(mm, theta, num, lay = lay)
   if (!is.finite(cur$q))
     stop("The threshold rows of `constraints` cannot hold together: no set ",
          "of thresholds keeps every item's cuts in increasing order under ",
@@ -241,7 +296,7 @@
     step <- tryCatch(solve(-cur$H, cur$g), error = function(e) cur$g * 1e-2)
     s <- 1
     repeat {
-      new <- .oc_q(mm, theta + s * step, num)
+      new <- .oc_q(mm, theta + s * step, num, lay = lay)
       if (is.finite(new$q) && new$q >= cur$q - 1e-12) break
       s <- s / 2
       if (s < 1e-10) { new <- NULL; break }
@@ -252,7 +307,7 @@
     cur <- new
     if (done) break
   }
-  P <- .oc_pis(mm, .oc_tau(g, theta), P)
+  P <- .oc_pis(mm, .oc_tau(g, theta), P, lay = lay)
   attr(P, "feasible") <- NULL
   P
 }

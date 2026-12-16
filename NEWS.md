@@ -51,6 +51,10 @@
   30,000 cases with four count items a three-class negative binomial fit
   took 29 seconds instead of 210, and a two-class zero-inflated fit 32
   instead of 530, with the same estimates.
+* Zero-inflated Poisson fits compute each step for every class at once, so
+  they run three to four times faster (a two-class fit on 30,000 cases in
+  about 4 seconds), and fits with `parameter = "threshold"` rows about
+  twice as fast. Estimates are unchanged.
 
 ## Fixed and equal growth means and residual variances
 

@@ -247,17 +247,17 @@ m_step.zip <- function(model_state, X, resp, weights = NULL, alpha = NULL,
   # the ratio of its cells' sums and a fixed cell its value, the exact
   # maximiser of the tied cells' expected complete-data terms, so each
   # iteration still climbs.
-  nl <- dl <- nz <- dz <- lam
-  for (k in seq_len(K)) {
-    L  <- matrix(lam[k, ], nrow(X), ncol(X), byrow = TRUE)
-    P  <- matrix(pz[k, ],  nrow(X), ncol(X), byrow = TRUE)
-    Z  <- ifelse(zer, P / (P + (1 - P) * exp(-L)), 0)
-    rk <- resp[, k]
-    nl[k, ] <- colSums(rk * X0 * (1 - Z)) + prior_ev
-    dl[k, ] <- colSums(rk * obs * (1 - Z)) + prior_ev / pmax(marg, 1e-300)
-    nz[k, ] <- colSums(rk * Z)
-    dz[k, ] <- pmax(colSums(rk * obs), 1e-300)
-  }
+  # A case's chance that an observed zero is structural depends on its class
+  # and item only, W[k, j] = pi / (pi + (1 - pi) exp(-lambda)), so each
+  # class's sums are its weighted counts of observed answers, observed zeros
+  # and counts: three cross-products for every class at once.
+  W  <- pz / (pz + (1 - pz) * exp(-lam))
+  RO <- crossprod(resp, obs + 0)
+  RZ <- crossprod(resp, zer + 0) * W
+  nl <- unname(crossprod(resp, X0)) + rep(prior_ev, each = K)
+  dl <- unname(RO - RZ) + rep(prior_ev / pmax(marg, 1e-300), each = K)
+  nz <- unname(RZ)
+  dz <- unname(pmax(RO, 1e-300))
   gr  <- model_state$constraints$grids
   lam <- if (is.null(gr$rates)) nl / dl else .constraints_pool(nl, dl, gr$rates)
   pz  <- if (is.null(gr$inflation)) nz / dz else
@@ -277,6 +277,22 @@ log_likelihood.zip <- function(model_state, X, ...) {
   obs <- !is.na(X)
   X0  <- replace(X, !obs, 0)
   zer <- X0 == 0
+  # Per class the case's sum over items is linear in three indicator
+  # matrices: an observed zero adds log(pi + (1 - pi) exp(-lambda)), an
+  # observed count x > 0 adds log(1 - pi) - lambda + x log(lambda) -
+  # log(x!). So every class at once is three matrix products and one
+  # class-free row sum. A rate of 0 or an inflation of 1 makes a term
+  # infinite, and 0 * Inf has no value in a product: those fits take the
+  # cell-by-cell form below, which never evaluates the branch it does not use.
+  A <- log(pz + (1 - pz) * exp(-lam))
+  B <- log1p(-pz) - lam
+  C <- log(lam)
+  if (all(is.finite(A)) && all(is.finite(B)) && all(is.finite(C))) {
+    Z <- (zer & obs) + 0
+    N <- (!zer) + 0
+    return(unname(Z %*% t(A) + N %*% t(B) + X0 %*% t(C) -
+                    .poisson_log_factorials(X)))
+  }
   out <- vapply(seq_len(model_state$n_components), function(k) {
     L  <- matrix(lam[k, ], nrow(X), ncol(X), byrow = TRUE)
     P  <- matrix(pz[k, ],  nrow(X), ncol(X), byrow = TRUE)
