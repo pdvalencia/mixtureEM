@@ -3828,15 +3828,6 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #' For a continuous outcome, \code{slopes = "class_specific"} is the same
 #' model as naming every covariate in \code{slopes}.
 #'
-#' @section When a start stops:
-#' Each random start stops once the log-likelihood improves by less than
-#' \code{1e-6}, or a relative \code{1e-8}, whichever is looser. No argument
-#' changes this. A looser rule ranks the starts on values too coarse to tell a
-#' good solution from a mediocre one, so the multi-start search
-#' (\code{n_init}) stops doing its job. If a fit is slow, lower \code{n_init}
-#' or \code{max_iter}; if it seems to miss the best solution, raise
-#' \code{n_init}.
-#'
 #' @param indicators Matrix or data frame of the items that define the
 #'   classes: one row per case, one column per item.
 #' @param n_classes Number of classes (or profiles) to estimate.
@@ -4455,297 +4446,307 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #' \code{group}, binary, nominal, continuous and count items and factor
 #' mixtures. Not together with \code{predictors_items}, \code{start_from} or
 #' \code{refine_from}.
-#' @param n_steps Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
-#'   (bias-adjusted three-step; recommended when a structural model is
-#'   present). Defaults to 3 when \code{predictors} or \code{outcome} is
-#'   supplied and left unset, otherwise 1.
+#' @param n_steps How the classes and the \code{predictors} or \code{outcome}
+#'   are estimated: 1 (together, in one model), 2 (two-step) or 3
+#'   (bias-adjusted three-step). Defaults to 3 when \code{predictors} or
+#'   \code{outcome} is given, otherwise 1. Use 2 or 3 to keep the classes the
+#'   items alone define. See "Stepwise estimation" below.
+#' @param correction Bias correction for the three-step: \code{"none"},
+#'   \code{"ML"} or \code{"BCH"}. Left unset, ML is used for predictors and
+#'   categorical outcomes and BCH for continuous outcomes.
+#' @param assignment How step 1's posteriors become the assigned class whose
+#'   classification error the correction undoes: \code{"proportional"}
+#'   (default; each case counts in every class by its posterior probability)
+#'   or \code{"modal"} (each case goes to its most likely class). See
+#'   [add_covariates()].
+#' @section Stepwise estimation:
+#' \code{n_steps = 2} is the two-step estimator of Bakk and Kuha (2018). The
+#' measurement model is fitted alone and held fixed at that estimate; the
+#' structural model is then estimated by maximising the full likelihood with
+#' the measurement parameters as constants, so each case's class
+#' probabilities are recomputed under the joint model at every iteration.
+#' There is no classification step and no classification table: the
+#' covariates or outcome cannot redefine the classes, and several structural
+#' models can be compared on one fixed measurement model. Like every stepwise
+#' estimator it is biased toward zero when the classes are poorly separated
+#' and the sample is small (Bakk and Kuha, 2018, Tables 1 and 3).
 #'
-#'   \code{n_steps = 2} is the two-step estimator of Bakk and Kuha (2018). The
-#'   measurement model is fitted alone and then held fixed at that estimate;
-#'   the structural model is estimated by maximising the full likelihood with
-#'   the measurement parameters as constants, so each case's class
-#'   probabilities are recomputed under the joint model at every iteration.
-#'   There is no classification step and no classification table: the
-#'   covariates or outcome cannot redefine the classes, and several structural
-#'   models can be compared on one fixed measurement model. Like every
-#'   stepwise estimator it is biased toward zero when the classes are poorly
-#'   separated and the sample is small (Bakk and Kuha, 2018, Tables 1 and 3).
-#'   With class predictors its standard errors are the pseudo-maximum-
-#'   likelihood ones of Bakk and Kuha (2018, eq. 5), which add the sampling
-#'   variance of the step-1 estimate to the step-2 information; \code{se}
-#'   selects among them, see \code{\link{covariate_se}}. With a distal outcome
-#'   the standard errors come from the Q-function Hessian and do not yet carry
-#'   the step-1 uncertainty, which the printed output states. The uncorrected
-#'   third step that \code{n_steps = 2} used to run is \code{n_steps = 3,
-#'   correction = "none"}.
-#' @param correction Bias correction for 3-step estimation: \code{"none"},
-#'   \code{"ML"}, or \code{"BCH"}. When left unset for a 3-step structural
-#'   model, a recommended default is chosen (ML for predictors and categorical
-#'   outcomes, BCH for continuous outcomes).
-#' @param assignment How step 1's posteriors are turned into the assigned-class
-#'   variable whose classification error the correction inverts:
-#'   \code{"proportional"} (default; each case carries its posterior probability
-#'   in every class) or \code{"modal"} (each case is assigned to its most likely
-#'   class outright). See \code{\link{add_covariates}}.
+#' With class predictors, the two-step's standard errors are the
+#' pseudo-maximum-likelihood ones of Bakk and Kuha (2018, eq. 5), which add
+#' the sampling variance of the step-1 estimate to the step-2 information;
+#' \code{se} chooses among them (see [covariate_se]). With a distal outcome
+#' they carry step 1's uncertainty too; see \code{n_steps} in [add_outcome()].
+#' An uncorrected three-step is \code{n_steps = 3, correction = "none"}.
+#'
 #' @param weights,strata,cluster Optional survey design: sampling
-#'   \code{weights}, and \code{strata}/\code{cluster} identifiers enabling
+#'   \code{weights}, and \code{strata} and \code{cluster} identifiers for
 #'   design-based (linearization) standard errors.
 #' @param weight_type What the numbers in \code{weights} mean.
-#'   \code{"sampling"} (the default) treats them as survey or probability
-#'   weights, saying how much of the population each case represents; only their
-#'   relative sizes matter, so they are rescaled to sum to the number of cases.
-#'   \code{"frequency"} treats them as counts of identical cases, as in a
-#'   response-pattern table where one row stands for many respondents; the
-#'   sample size behind AIC and BIC is then the sum of the counts. Getting this
-#'   wrong changes BIC but not the parameter estimates.
-#' @param n_init,max_iter,random_state,order_by_size,refine Estimation
-#'   controls: number of random starts (default 20), maximum EM iterations, RNG
-#'   seed, whether to order classes by size, and whether to run L-BFGS
-#'   refinement.
+#'   \code{"sampling"} (default): survey or probability weights, saying how
+#'   much of the population each case represents; only their relative sizes
+#'   matter, so they are rescaled to sum to the number of cases.
+#'   \code{"frequency"}: counts of identical cases, as in a response-pattern
+#'   table, and the sample size behind AIC and BIC is the sum of the counts.
+#'   The wrong choice changes BIC but not the estimates.
+#' @param n_init,max_iter,random_state,order_by_size,refine The search:
+#'   \code{n_init} random starts (default 20; use 50 or more for a one-step
+#'   fit with \code{predictors} or \code{outcome}), at most \code{max_iter} EM
+#'   iterations each (default 1000), \code{random_state} the seed that makes
+#'   the search reproducible, \code{order_by_size} whether to number the
+#'   classes by size, and \code{refine} whether to run a final quasi-Newton
+#'   refinement. See "How many starts" below.
+#' @section When a start stops:
+#' Each random start stops once the log-likelihood improves by less than
+#' \code{1e-6}, or a relative \code{1e-8}, whichever is looser. No argument
+#' changes this. A looser rule ranks the starts on values too coarse to tell a
+#' good solution from a mediocre one, so the multi-start search
+#' (\code{n_init}) stops doing its job. If a fit is slow, lower \code{n_init}
+#' or \code{max_iter}; if it seems to miss the best solution, raise
+#' \code{n_init}.
 #'
-#'   \code{refine} does not apply to every model, and where it does not apply it
-#'   is skipped rather than refused. The pass is written for binary and
-#'   continuous indicators with class-varying variances, in flat and
-#'   repeated-measures models. It is skipped for polytomous and count
-#'   indicators, for mixed-measurement models, for \code{fit_lcga()} and
-#'   \code{fit_gmm()}, for continuous indicators at
-#'   \code{variances_equal = TRUE} (which is the default for continuous
-#'   indicators), for any model carrying covariates or \code{group_effects},
-#'   and for block models holding parameters invariant across blocks. In a
-#'   \code{group_effects} model it still reaches the pooled and per-group
-#'   pre-fits that seed the search, but not the group model itself.
+#' @section How many starts:
+#' A mixture likelihood usually has several local maxima, so a single start
+#' is a coin toss rather than an estimate. The fit reports how many of the
+#' starts reached the solution it kept. If that count is 1, refit with
+#' \code{n_init = 100}: a maximum found once may just be the best of a small
+#' sample, and if it does not replicate at 100 starts the problem is more
+#' likely the specification than the search (Hipp & Bauer, 2006).
 #'
-#'   None of those fits is left part-way up the likelihood. EM is given a
-#'   tighter stopping rule instead and is the whole estimator for them. Where
-#'   the pass does run it is worth very little, because EM has already
-#'   converged before it starts: on two models graded against outside
-#'   implementations it moved the log-likelihood by 0 and by 0.0001. Setting
-#'   \code{refine = FALSE} is therefore a safe way to save time when the
-#'   estimates are what you need. It is not a safe way to compute a
-#'   likelihood-ratio statistic near zero, where EM stopped at its tolerance
-#'   can land on either side of it, so \code{blrt()} keeps the refinement on
-#'   for its bootstrap replicates.
+#' The default of 20 is a floor for small, well-separated models, not a
+#' guarantee. Under a correct specification the maximum is typically found by
+#' 39\% to 77\% of the starts, so 20 is enough to see a stable maximum when
+#' there is one, but local optima multiply with more classes and poorer
+#' separation. A one-step fit with a structural model (\code{predictors} or
+#' \code{outcome} with \code{n_steps = 1}) is harder still: on simulated data
+#' the best maximum was reached by about one start in ten, so 20 starts miss
+#' it about one time in eight. The replication count cannot warn about this,
+#' since it only describes the best maximum the starts found; use
+#' \code{n_init = 50} or more for these fits. \code{max_iter} defaults to
+#' 1000, following the iteration budget in Biernacki et al. (2003); when a fit
+#' stops at the cap, double it. \code{vignette("estimation")} gives the
+#' figures behind both numbers.
 #'
-#'   A mixture likelihood usually has several local maxima, so a single start is
-#'   a coin toss rather than an estimate; the fit reports how many of the starts
-#'   reached the solution it kept. If that count is 1, refit with
-#'   \code{n_init = 100} — a maximum found once may simply be the best of a
-#'   small sample of the surface, and if it does not replicate at 100 starts the
-#'   problem is more likely the specification than the search (Hipp & Bauer,
-#'   2006). Set \code{random_state} to make the search reproducible.
+#' The cost is roughly linear in \code{n_init}: \code{n_init = 20} took about
+#' 8 seconds on a 4-class, 7-item binary model with 2,587 cases, so
+#' \code{n_init = 200} on the same model is about a minute and a half and
+#' \code{n_init = 1000} about seven minutes. \code{n_cores} divides these by
+#' roughly the number of cores given.
 #'
-#'   The default of 20 is a floor for small, well-separated models rather than a
-#'   guarantee: under a correct specification the maximum is typically found by
-#'   39\% to 77\% of the starts, so 20 is enough to see a stable maximum when
-#'   there is one, but local optima multiply with more classes and poorer
-#'   separation. A one-step fit with a structural model (\code{predictors} or
-#'   \code{outcome} with \code{n_steps = 1}) is harder still: on simulated data
-#'   the best maximum was reached by about one start in ten, so 20 starts miss
-#'   it about one time in eight. The replication count cannot warn about this,
-#'   since it only describes the best maximum the starts found. Use
-#'   \code{n_init = 50} or more for these fits. \code{max_iter} defaults to
-#'   1000, following the iteration
-#'   budget in Biernacki et al. (2003); when a fit stops at the cap, double it.
-#'   \code{vignette("estimation")} gives the figures behind both numbers.
+#' More starts are not \emph{always} better on a large model. Where each EM
+#' iteration is expensive the search runs in two stages: a short pass ranks
+#' the starts and only the best fraction is run to convergence. That ranking
+#' is taken before the starts have converged, so it can discard a slow
+#' climber that would have won, and raising \code{n_init} changes which
+#' starts survive rather than simply adding to them. A larger \code{n_init}
+#' can therefore land on a slightly worse solution than a smaller one; on a
+#' big model, compare two or three values rather than assuming the largest is
+#' best.
 #'
-#'   The cost is roughly linear in \code{n_init}, so it is easy to budget for a
-#'   larger search: \code{n_init = 20} took about 8 seconds on a 4-class,
-#'   7-item binary model with 2,587 cases, so \code{n_init = 200} on the same
-#'   model is about a minute and a half and \code{n_init = 1000} about seven
-#'   minutes. Raising \code{n_cores} divides all of these by roughly the number
-#'   of cores given.
+#' \strong{\code{refine}} runs only for binary items and for continuous items
+#' with class-varying variances, in flat and repeated-measures models; it is
+#' skipped, not refused, everywhere else (polytomous and count items, mixed
+#' measurement, [fit_lcga()] and [fit_gmm()], continuous items at the default
+#' \code{variances_equal = TRUE}, models with covariates or
+#' \code{group_effects}, and block models holding parameters equal across
+#' blocks). In a \code{group_effects} model it still reaches the pooled and
+#' per-group pre-fits that seed the search, but not the group model itself.
+#' None of those fits is left part-way up the likelihood: EM gets a tighter
+#' stopping rule instead and is the whole estimator. Where the refinement
+#' does run it changes little, because EM has already converged, so
+#' \code{refine = FALSE} is a safe way to save time when the estimates are
+#' what you need. It is not safe for a likelihood-ratio statistic near zero,
+#' where EM stopped at its tolerance can land on either side of it, so
+#' [blrt()] keeps the refinement on for its bootstrap replicates.
 #'
-#'   More starts are not \emph{monotonically} better on a large model. Where each
-#'   EM iteration is expensive the search runs in two stages: a short pass ranks
-#'   the starts and only the best fraction is run to convergence. That ranking is
-#'   taken before the starts have converged, so it can discard a slow-climbing
-#'   basin that would have won, and raising \code{n_init} changes which starts
-#'   survive rather than simply adding to them. A larger \code{n_init} can
-#'   therefore land on a slightly worse solution than a smaller one. On a big
-#'   model, compare two or three values rather than assuming the largest is best.
-#' @param bayes_constants Optional list adjusting the strength of the weak
-#'   priors the estimator places on each block of parameters. Named
-#'   \code{latent} (class weights and, in the transition models, the initial
-#'   and transition probabilities), \code{categorical} (item-response
-#'   probabilities), \code{poisson} (count rates), and \code{variances}
-#'   (class-specific variances of continuous indicators and of a continuous
-#'   \code{outcome}, and the random-effect variances of a binary growth
-#'   mixture, \code{fit_gmm(family = "binomial")}); all default to \code{1}.
-#'   Each is a number of pseudo-observations spread over the classes, so its
-#'   influence shrinks as the sample grows. A plain maximum-likelihood fit with
-#'   a continuous outcome, and a plain maximum-likelihood binary growth
-#'   mixture, therefore need \code{variances = 0} beside \code{categorical = 0}
-#'   and \code{latent = 0}. The same constants apply when an outcome is added
-#'   later (\code{add_outcome()}, \code{add_covariates()}): its variance, and
-#'   under \code{correction = "ML"} the class sizes step 3 estimates, carry
-#'   them too.
+#' @param bayes_constants Optional list setting the strength of the weak
+#'   priors on each block of parameters: \code{latent}, \code{categorical},
+#'   \code{poisson} and \code{variances}, each a number of pseudo-cases spread
+#'   over the classes, all \code{1} by default. The defaults are the intended
+#'   settings; set a constant to \code{0} for plain maximum likelihood on that
+#'   block, or raise \code{variances} to rescue a collapsed fit. See "Priors"
+#'   and "Collapsed variances and the spike check" below.
+#' @section Priors:
+#' \strong{What each constant covers.} \code{latent}: the class sizes and, in
+#' the transition models, the initial and transition probabilities.
+#' \code{categorical}: the item-response probabilities. \code{poisson}: the
+#' count rates. \code{variances}: the class-specific variances of continuous
+#' items and of a continuous \code{outcome}, and the random-effect variances
+#' of a binary growth mixture (\code{fit_gmm(family = "binomial")}). Each is a
+#' number of pseudo-observations spread over the classes, so its influence
+#' shrinks as the sample grows. A plain maximum-likelihood fit with a
+#' continuous outcome, or a plain maximum-likelihood binary growth mixture,
+#' therefore needs \code{variances = 0} beside \code{categorical = 0} and
+#' \code{latent = 0}. The same constants apply when an outcome is added later
+#' ([add_outcome()], [add_covariates()]): its variance, and under
+#' \code{correction = "ML"} the class sizes step 3 estimates, carry them too.
 #'
-#'   The default of one observation, and the fact that it is spread in agreement
-#'   with each item's own observed marginal rather than uniformly over the
-#'   cells, are both taken from Galindo Garre and Vermunt (2006). Their
-#'   simulation compares Jeffreys, normal and two Dirichlet priors against
-#'   maximum likelihood and the parametric bootstrap, at a prior strength of a
-#'   single added case, and the marginal-preserving Dirichlet has the lowest
-#'   root median squared error and the best coverage in every condition they
-#'   study — most clearly where a true parameter is near the boundary and small
-#'   samples send the maximum likelihood estimate to infinity. The constant
-#'   Dirichlet, which spreads the same one observation uniformly, degrades as
-#'   the table grows: with nine binary items that observation is spread over 512
-#'   cells rather than 32, and its estimates shrink too far toward zero. This is
-#'   why \code{categorical} is not simply an add-one adjustment.
+#' \strong{Why these priors.} The default of one observation, and spreading
+#' it in line with each item's own observed marginal rather than uniformly
+#' over the cells, both come from Galindo Garre and Vermunt (2006). Their
+#' simulation compares Jeffreys, normal and two Dirichlet priors against
+#' maximum likelihood and the parametric bootstrap, at a prior strength of
+#' one added case, and the marginal-preserving Dirichlet has the lowest root
+#' median squared error and the best coverage in every condition they study,
+#' most clearly where a true parameter is near the boundary and small samples
+#' send the maximum likelihood estimate to infinity. The constant Dirichlet,
+#' which spreads the same one observation uniformly, degrades as the table
+#' grows: with nine binary items it is spread over 512 cells rather than 32,
+#' and its estimates shrink too far toward zero. That is why
+#' \code{categorical} is not simply an add-one adjustment.
 #'
-#'   The \code{variances} prior is centred on each item's own observed marginal
-#'   variance rather than on a fixed number, which is what makes it mean the same
-#'   thing on a five-point scale and on an income variable: rescaling an
-#'   indicator rescales the prior with it. That invariance is the reason the
-#'   penalised-likelihood literature recommends a data-scaled penalty over a
-#'   constant one (Chen, Tan, & Zhang, 2008, sec. 4). On a binary growth
-#'   mixture's random effects, which live on the logit scale, it is centred
-#'   instead on a variance that moves the log-odds by one unit at the occasion
-#'   where the random effect weighs most, and it is placed on each variance and
-#'   not on the covariance, so a correlation of one stays allowed. A class that
-#'   answers almost constantly says little about how widely its log-odds vary,
-#'   and without the prior such a class's variance can grow without bound
-#'   while the likelihood creeps up; on simulated data with class-specific
-#'   variances it ran to 35-319 on five of seven sets where the generating
-#'   values were 0.05-4, and with the prior the largest error in any class's
-#'   variance fell from a median of 6.9 to 2.1 over the seven.
+#' The \code{variances} prior is centred on each item's own observed variance
+#' rather than a fixed number, so it means the same thing on a five-point
+#' scale and on income: rescaling an item rescales the prior with it. That
+#' invariance is why the penalised-likelihood literature recommends a
+#' data-scaled penalty over a constant one (Chen, Tan, & Zhang, 2008, sec.
+#' 4). On a binary growth mixture's random effects, which live on the logit
+#' scale, it is centred instead on a variance that moves the log-odds by one
+#' unit at the occasion where the random effect weighs most, and it is placed
+#' on each variance and not on the covariance, so a correlation of one stays
+#' allowed. A class that answers almost constantly says little about how
+#' widely its log-odds vary, and without the prior such a class's variance
+#' can grow without bound while the likelihood creeps up; on simulated data
+#' with class-specific variances it ran to 35-319 on five of seven sets where
+#' the generating values were 0.05-4, and with the prior the largest error in
+#' any class's variance fell from a median of 6.9 to 2.1 over the seven.
 #'
-#'   Two uses. \strong{An unregularized fit:} setting a constant to
-#'   \code{0} removes that prior and gives plain maximum likelihood for that
-#'   block. This is an escape hatch, not a recommended setting — the
-#'   unpenalised mixture likelihood for a mixture of normals is unbounded, so
-#'   a \emph{global} maximum likelihood estimate does not exist (Day, 1969;
-#'   Kiefer & Wolfowitz, 1956) and what an unregularized fit reports is a
-#'   local maximum.
+#' The theory settles the prior's form, not its size: within the conditions
+#' Chen, Tan, & Zhang (2008) impose, which any fixed positive constant meets,
+#' a penalty that diverges as a variance approaches zero and grows more
+#' slowly than the sample yields a consistent estimator whatever its constant.
+#' That result is proved for \emph{univariate} normal mixtures; the
+#' multivariate case, which is what this package fits, they leave open (sec.
+#' 5). The constant is therefore a finite-sample judgement, which is why the
+#' default is deliberately weak and the guidance below is a rule with a check
+#' rather than a magic value.
 #'
-#'   \strong{Rescuing a collapsed fit:} this situation is now rare, because a
-#'   continuous measurement model holds the variances equal across classes by
-#'   default and that bounds the likelihood; it arises when you have explicitly
-#'   passed \code{variances_equal = FALSE}. Even then the search sets aside any
-#'   start that ends with a class sitting on one value of an item -- more than
-#'   90\% of the class on a single score of an item whose variance is the
-#'   class's own -- and reports the best of the others; \code{print()} says how
-#'   many were set aside. This is the same rule in every model the package
-#'   fits, growth and transition models included. A fit warns that a class
-#'   variance has collapsed only when every start ended that way. Then the
-#'   prior is one of three remedies, and not the first to reach for. Constraining the variances to be equal across classes
-#'   (\code{variances_equal = TRUE}) bounds the likelihood so the problem cannot
-#'   arise at all; fitting fewer classes often removes the class that was
-#'   describing a spike. Where neither is acceptable substantively, raise
-#'   \code{variances}. A useful starting point is \strong{one artificial
-#'   observation per class}, i.e. \code{variances = n_classes}, increasing it a
-#'   little at a time if the warning persists. State it that way rather than as a
-#'   bare number: the constant is divided among the classes, so
-#'   \code{variances = n_classes} is what holds the prior at one
-#'   pseudo-observation per class at \emph{every} number of classes — the way the
-#'   penalised-mixture literature applies it, the same amount to every component
-#'   — while a fixed value drifts as classes are added. Then check the result
-#'   rather than just that the warning stopped — the flagged variance should no
-#'   longer be far below the others in the model, and its class mean should have
-#'   come off the floor or ceiling of the response scale. It is worth looking at
-#'   the distribution of the named item as well, for the floor, ceiling or spike
-#'   the class latched onto.
+#' \strong{Turning a prior off.} Setting a constant to \code{0} removes that
+#' prior and gives plain maximum likelihood for its block. This is an escape
+#' hatch, not a recommended setting: the unpenalised likelihood of a mixture
+#' of normals is unbounded, so a \emph{global} maximum likelihood estimate
+#' does not exist (Day, 1969; Kiefer & Wolfowitz, 1956), and an unregularized
+#' fit reports a local maximum.
 #'
-#'   Raising \code{n_init} can help only in that last situation, where no start
-#'   escaped the spike, and is not the remedy to reach for. A collapsed variance
-#'   is not a convergence failure but a property of the likelihood, which really
-#'   is unbounded in that direction, and a model whose every start collapses is
-#'   usually asking for one of the remedies above. A flagged fit's BIC is not
-#'   comparable with a clean fit's.
+#' \strong{What \code{$loglik} means under a prior.} The estimation, the
+#' refinement and the choice among starts all maximise the penalised
+#' objective, so the returned model sits at the posterior mode, not at the
+#' likelihood maximum. \code{$loglik}, and every information criterion built
+#' on it, is the plain log-likelihood evaluated \emph{at that point}, not at
+#' the point that maximises the plain log-likelihood. The gap grows with the
+#' constants: at \code{variances = n_classes} for a collapsed fit it is on
+#' the order of ten log-likelihood units. That is a property of penalised
+#' estimation, not a defect to fix by lowering the constants; keep it in mind
+#' when comparing \code{$loglik} across fits with different
+#' \code{bayes_constants}.
 #'
-#'   \strong{Spike check:} a related line in \code{print()} looks at the
-#'   restarts rather than at the variances. Each converged start is scored
-#'   again with its single best-fitted case removed (the 1-deleted
-#'   log-likelihood of Seo & Lindsay, 2010, sec. 4, on the same penalised
-#'   scale the search ranks on). When another start comes out ahead of the
-#'   reported one on that score, the reported maximum owes its lead to one
-#'   observation, and \code{print()} says so. Nothing is re-selected: the
-#'   values are in \code{$metrics} (\code{kdel_ll}, \code{kdel_best},
-#'   \code{kdel_disagrees}) for information only. A class sitting on one isolated
-#'   outlier usually does \emph{not} trigger it, because the rest of that
-#'   solution still fits the other cases best; a class on a single case is a
-#'   class on one value, which the search sets aside as above.
+#' @section Collapsed variances and the spike check:
+#' A class whose variance collapses onto one value of an item arises only
+#' with class-varying variances (\code{variances_equal = FALSE}), since equal
+#' variances bound the likelihood. Even then the search sets aside any start
+#' that ends with a class sitting on one value of an item (more than 90\% of
+#' the class on a single score of an item whose variance is the class's own)
+#' and reports the best of the others; \code{print()} says how many were set
+#' aside. The rule is the same in every model the package fits, growth and
+#' transition models included. A fit warns that a class variance has
+#' collapsed only when every start ended that way.
 #'
-#'   The theory behind the prior settles its form and not its size: within the
-#'   conditions Chen, Tan, & Zhang (2008) impose — which any fixed positive
-#'   constant meets — a penalty that diverges as a variance approaches zero and
-#'   grows more slowly than the sample yields a consistent estimator whatever its
-#'   constant. That result is proved for \emph{univariate} normal mixtures; the
-#'   multivariate case, which is what this package fits, they leave open (sec. 5).
-#'   The choice of constant is therefore all the more a finite-sample judgement,
-#'   which is why the default is deliberately weak and the guidance above is a
-#'   rule with a check rather than a magic value.
+#' Then the prior is one of three remedies, and not the first to reach for.
+#' Holding the variances equal across classes (\code{variances_equal = TRUE})
+#' bounds the likelihood, so the problem cannot arise; fitting fewer classes
+#' often removes the class that was describing a spike. Where neither is
+#' acceptable substantively, raise \code{variances}. A useful start is
+#' \strong{one artificial observation per class}, \code{variances =
+#' n_classes}, increased a little at a time if the warning persists. State it
+#' that way rather than as a bare number: the constant is divided among the
+#' classes, so \code{variances = n_classes} keeps one pseudo-observation per
+#' class at \emph{every} number of classes (the way the penalised-mixture
+#' literature applies it, the same amount to every component), while a fixed
+#' value drifts as classes are added. Then check the result, not just that
+#' the warning stopped: the flagged variance should no longer be far below the
+#' others, and its class mean should have come off the floor or ceiling of
+#' the response scale. Look at the named item's distribution too, for the
+#' floor, ceiling or spike the class latched onto.
 #'
-#'   Because every M-step, the L-BFGS polish that follows it, and the restart
-#'   search itself all maximise this penalised objective, the model
-#'   \code{fit_mixture()} returns sits at the posterior mode, not the
-#'   likelihood maximum, and \code{$loglik} together with every information
-#'   criterion built on it is the plain log-likelihood evaluated \emph{at that
-#'   point} — not at the point that maximises the plain log-likelihood. The
-#'   gap between the two grows with the strength of these constants: at
-#'   \code{variances = n_classes} for a collapsed fit, it is on the order of
-#'   ten log-likelihood units. This is not a defect to correct by lowering the
-#'   constants — it is a property of penalised estimation worth keeping in
-#'   mind when comparing \code{$loglik} across two fits with different
-#'   \code{bayes_constants}.
+#' Raising \code{n_init} helps only where no start escaped the spike, and is
+#' not the remedy to reach for. A collapsed variance is not a convergence
+#' failure but a property of the likelihood, which really is unbounded in
+#' that direction, and a model whose every start collapses is usually asking
+#' for one of the remedies above. A flagged fit's BIC is not comparable with
+#' a clean fit's.
 #'
-#'   This is not a tuning menu. The defaults are the intended settings.
-#' @param se How standard errors for \code{predictors} are computed in a 2- or
-#'   3-step model. \code{"corrected"} (the default) adds the variance carried
-#'   over from step 1 to the step-3 sandwich, following Bakk et al.
-#'   (2014); \code{"robust"} reports the sandwich alone;
-#'   \code{"hessian"} inverts the step-3 observed
-#'   information only. On a measurement model the step-1 term cannot be
-#'   computed for, \code{"corrected"} reports the uncorrected estimator with
-#'   a warning. Under a survey design (sampling \code{weights},
-#'   \code{strata} or \code{cluster}) \code{"hessian"}, which assumes simple
-#'   random sampling, is replaced by \code{"robust"} with a message. See
-#'   \code{\link{covariate_se}}.
-#' @param n_cores Positive integer. Number of processes to spread the random
-#'   starts over. The default, \code{1}, runs them one after another in the
-#'   current session. Restarts are independent, so raising this divides the
-#'   waiting time by roughly the number of cores given, and it is worth doing
-#'   whenever \code{n_init} is large or a single fit is slow.
+#' \strong{The spike check} in \code{print()} looks at the starts rather than
+#' at the variances. Each converged start is scored again with its single
+#' best-fitted case removed (the 1-deleted log-likelihood of Seo & Lindsay,
+#' 2010, sec. 4, on the same penalised scale the search ranks on). When
+#' another start comes out ahead of the reported one on that score, the
+#' reported maximum owes its lead to one observation, and \code{print()} says
+#' so. Nothing is re-selected: the values are in \code{$metrics}
+#' (\code{kdel_ll}, \code{kdel_best}, \code{kdel_disagrees}) for information
+#' only. A class sitting on one isolated outlier usually does \emph{not}
+#' trigger it, because the rest of that solution still fits the other cases
+#' best; a class on a single case is a class on one value, which the search
+#' sets aside as above.
 #'
-#'   The starting values are drawn in this session, in the order the sequential
-#'   search would have drawn them, and the workers only fit what they are
-#'   handed. Results are therefore identical for every \code{n_cores}: a value
-#'   here changes how long a fit takes and nothing it reports.
+#' @param se How standard errors for \code{predictors} are computed in a two-
+#'   or three-step model: \code{"corrected"} (default) adds the variance
+#'   carried over from step 1 to the step-3 sandwich (Bakk et al., 2014);
+#'   \code{"robust"} reports the sandwich alone; \code{"hessian"} inverts the
+#'   step-3 observed information only. See [covariate_se] for when each
+#'   applies and what replaces it.
+#' @section Standard errors:
+#' Where the step-1 term cannot be computed for a measurement model,
+#' \code{se = "corrected"} reports the uncorrected estimator with a warning.
+#' Under a survey design (sampling \code{weights}, \code{strata} or
+#' \code{cluster}), \code{"hessian"}, which assumes simple random sampling, is
+#' replaced by \code{"robust"} with a message.
 #'
-#'   Each worker is a fresh R session that must load the package and receive a
-#'   copy of the data, which costs a second or two and some memory. For a fit
-#'   that already takes under a few seconds, leave this at \code{1}.
+#' @param n_cores Number of processes to spread the random starts over.
+#'   \code{1} (default) runs them one after another. Raise it when
+#'   \code{n_init} is large or a fit is slow; results are identical for every
+#'   value. \code{options(mixtureEM.n_cores = )} sets it for the session. See
+#'   "Running on several cores" below.
+#' @section Running on several cores:
+#' The starts are independent, so \code{n_cores} divides the waiting time by
+#' roughly the number of cores given. The starting values are drawn in this
+#' session, in the order a one-core search would draw them, and the workers
+#' only fit what they are handed, so a value here changes how long a fit
+#' takes and nothing it reports. Each worker is a fresh R session that loads
+#' the package and receives a copy of the data, which costs a second or two
+#' and some memory; for a fit that takes under a few seconds, leave it at
+#' \code{1}.
 #'
-#'   \code{options(mixtureEM.n_cores = 4)} sets it for a whole session, which
-#'   is usually what a long analysis wants: a value passed to one call is
-#'   forgotten by the next, and the slowest operations in the package --
-#'   \code{blrt()}, \code{compare_mixtures()}, \code{bivariate_residuals()}
-#'   -- are the ones it is easiest to forget. An argument given here overrides
-#'   the option.
+#' \code{options(mixtureEM.n_cores = 4)} sets it for a whole session, which
+#' is usually what a long analysis wants: a value passed to one call is
+#' forgotten by the next, and the slowest functions ([blrt()],
+#' [compare_mixtures()], [bivariate_residuals()]) are the easiest to forget it
+#' on. A value given in the call overrides the option.
+#'
 #' @param missing_predictors What to do with a case missing one of
-#'   \code{predictors} or \code{outcome_covariates}. \code{"listwise"} (the
-#'   default) leaves it out: a one-step model (\code{n_steps = 1}) is fitted
-#'   without that case at all, and a stepwise one keeps it in step 1 and
-#'   leaves it out of the class-membership or outcome regression only, with a
-#'   message either way saying how many cases that was (\code{print()} repeats
-#'   it; see \code{\link{missing_data}}). \code{"mean"} keeps
-#'   every case and completes the missing values under the class-invariant
-#'   Gaussian marginal of the covariates (Sterba, 2014). \code{"fiml"}
-#'   keeps every case and averages its likelihood over the values a missing
-#'   predictor could take, under a model for the predictors estimated with
-#'   the rest (full-information maximum likelihood; class predictors only,
-#'   with any \code{n_steps}). It is unbiased when missingness depends on the
-#'   indicators, the class or the other predictors, and not when it depends
-#'   on the missing value itself, where listwise is. A missing
-#'   \code{outcome} is not a reason to delete a case. Why listwise is the
-#'   default, and how FIML models the predictors, is in
-#'   \code{\link{add_covariates}}, "Missing predictors", and
-#'   \code{\link{add_outcome}}, "Missing covariates".
-#' @param X,Y,n_components,structural Deprecated legacy arguments retained for
-#'   backward compatibility; prefer \code{indicators}, \code{n_classes},
-#'   \code{predictors}, and \code{outcome}.
-#' @param ... Passed through to the measurement-model constructors.
+#'   \code{predictors} or \code{outcome_covariates}: \code{"listwise"}
+#'   (default) leaves it out of the regression, \code{"mean"} completes it,
+#'   and \code{"fiml"} keeps it by full-information maximum likelihood (class
+#'   predictors only). See "Missing predictors" below.
+#' @section Missing predictors:
+#' Under \code{"listwise"}, a one-step model (\code{n_steps = 1}) is fitted
+#' without the case at all, and a stepwise one keeps it in step 1 and leaves
+#' it out of the class-membership or outcome regression only; a message says
+#' how many cases that was, and \code{print()} repeats it (see
+#' [missing_data]). \code{"mean"} keeps every case and completes the missing
+#' values under the class-invariant Gaussian marginal of the covariates
+#' (Sterba, 2014). \code{"fiml"} keeps every case and averages its likelihood
+#' over the values a missing predictor could take, under a model for the
+#' predictors estimated with the rest (class predictors only, with any
+#' \code{n_steps}). It is unbiased when missingness depends on the items, the
+#' class or the other predictors, but not when it depends on the missing
+#' value itself, where listwise is. A missing \code{outcome} is not a reason
+#' to delete a case. Why listwise is the default, and how FIML models the
+#' predictors, is in [add_covariates()], "Missing predictors", and
+#' [add_outcome()], "Missing covariates".
+#'
+#' @param X,Y,n_components,structural Deprecated arguments kept so old
+#'   scripts run; use \code{indicators}, \code{n_classes}, \code{predictors}
+#'   and \code{outcome}.
+#' @param ... Passed on to the measurement models.
 #'
 #' @return A fitted \code{mixture_model} object.
 #'
@@ -4837,6 +4838,8 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #' set.seed(1)
 #' X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 #' fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
+#' fit                       # fit statistics and class sizes
+#' measurement_summary(fit)  # how each class answers the items
 #'
 #' \dontrun{
 #' # Class membership predicted by a covariate (3-step, ML by default)
