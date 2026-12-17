@@ -7,8 +7,7 @@
 \method{coef}{mixture_model}(object, ref_class = 1, covariate_names = NULL, exponentiate = TRUE, ...)
 }
 \arguments{
-\item{object}{A fitted \code{mixture_model} object with a covariate
-structural model.}
+\item{object}{A fitted \code{mixture_model} with class predictors.}
 
 \item{ref_class}{Integer. The reference class for centering. All other
 class odds ratios are expressed relative to this class. Default is
@@ -31,10 +30,11 @@ these are odds ratios and the reference class row is all \code{1}; with
 all \code{0}.
 }
 \description{
-Extracts the logistic regression coefficients from a covariate structural
-model and returns them as a matrix of odds ratios, centered on a reference
-class. Only available when the model was fitted with
-\code{structural = "covariate"}.
+How do the predictors change the odds of being in each class? \code{coef()}
+returns the multinomial-logit coefficients of class membership on the
+predictors as a matrix of odds ratios, one row per class, relative to a
+reference class. Available for a model with class predictors, whether
+fitted with \verb{predictors =} or added with \code{\link[=add_covariates]{add_covariates()}}.
 }
 \details{
 The printed summary reports odds ratios because that is the scale these
@@ -52,11 +52,11 @@ set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 Z <- matrix(rnorm(100), nrow = 100)
 colnames(Z) <- "age"
-fit <- fit_mixture(X, Y = Z, n_components = 2, measurement = "binary",
-                   structural = "covariate",
-                   n_steps = 3, correction = "ML", n_init = 5)
-coef(fit)
-coef(fit, exponentiate = FALSE)
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                   predictors = Z, n_steps = 3, correction = "ML",
+                   n_init = 5)
+coef(fit)                        # odds ratios of class membership
+coef(fit, exponentiate = FALSE)  # the same on the logit scale
 
 }
 \seealso{

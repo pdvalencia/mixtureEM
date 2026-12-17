@@ -50,6 +50,7 @@ s1 <- sample(1:2, n, replace = TRUE)
 s2 <- ifelse(runif(n) < c(0.8, 0.2)[s1], 1, 2)
 X1 <- sapply(1:5, function(j) rbinom(n, 1, c(0.85, 0.15)[s1]))
 X2 <- sapply(1:5, function(j) rbinom(n, 1, c(0.85, 0.15)[s2]))
+colnames(X1) <- colnames(X2) <- paste0("item", 1:5)   # predict() matches by name
 a <- fit_mixture(X1[1:300, ], n_classes = 2, measurement = "binary", n_init = 5)
 b <- fit_mixture(X2[1:300, ], n_classes = 2, measurement = "binary", n_init = 5)
 link <- link_models(list(early = a, late = b))
