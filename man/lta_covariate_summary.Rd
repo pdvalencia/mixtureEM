@@ -15,20 +15,31 @@ lta_covariate_summary(object, digits = 3)
 \code{object}, invisibly.
 }
 \description{
-Prints the multinomial-logit coefficients for the covariates predicting the
-initial latent status and, where fitted, the transitions between statuses.
-Coefficients are contrasts against the last latent status, which is the
-reference category; exponentiating gives an odds ratio.
+Prints how the covariates of a \code{\link[=fit_lta]{fit_lta()}} model shift who starts in
+which status and, where fitted, who moves where. Each coefficient is a
+multinomial logit against a reference status, named at the top of the
+printout, and \code{exp(coefficient)} is the odds ratio: how much a one-unit
+change in the covariate multiplies the odds of that status rather than
+the reference.
+}
+\details{
+Under \code{transition_effects = "common"}, each transition table lists the
+origin-status terms (\code{from:k}), which give each origin row its own
+intercept, then the covariate slopes, which every origin shares. Under
+\code{"by_origin"} a separate table is printed for each origin status. Mixing
+the two is laid out as in \code{\link[=fit_lta]{fit_lta()}}'s "Covariates on the transitions".
 
-For transitions fitted with \code{transition_effects = "common"} the design
-contains the origin-status dummies (labelled \code{from:k}) that supply the
-row-specific intercepts, followed by the covariate slopes, which are shared
-across origin statuses. With \code{"by_origin"} a separate table is printed per
-origin status.
-
-A transition coefficient whose logit has no finite maximum, because the fit
-expects almost no case (under 0.01, summed over cases) to make a transition
-it depends on, prints its standard error, z and p as \code{NA}. Under \code{"common"}
-the shared slopes stay identified; under \code{"by_origin"} the whole row of that
-origin is marked.
+A transition the fit expects almost no case to make (under 0.01 cases in
+total) has no finite logit, and the coefficients that depend on it print
+\code{NA} for their standard error, z and p. Under \code{"common"} the shared slopes
+are still estimated; under \code{"by_origin"} the whole row of that origin is
+marked.
+}
+\examples{
+# Does household poverty change which status a child starts in?
+d <- ecls_reading[1:500, ]
+fit <- fit_lta(d[, -1], n_statuses = 3, times = 4, measurement = "binary",
+               predictors_initial = d["poverty"],
+               n_init = 5, random_state = 1)
+lta_covariate_summary(fit)
 }
