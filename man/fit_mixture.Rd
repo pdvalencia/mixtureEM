@@ -61,112 +61,47 @@ fit_mixture(
 )
 }
 \arguments{
-\item{indicators}{Matrix or data frame of measurement items that define the
-latent classes (rows are observations, columns are items).}
+\item{indicators}{Matrix or data frame of the items that define the
+classes: one row per case, one column per item.}
 
-\item{n_classes}{Number of latent classes/profiles to estimate.}
+\item{n_classes}{Number of classes (or profiles) to estimate.}
 
-\item{measurement}{What kind of variables the indicators are. Either one type
-string for all of them — \code{"binary"}, \code{"categorical"},
-\code{"continuous"}, \code{"gaussian"}, \code{"count"} — or, for a
-mixed-type model, a named list mapping each type to the columns it governs
-by name or index, e.g.
-\code{list(binary = c("q1","q2"), continuous = "score")}.
+\item{measurement}{What kind of variables the items are; required. One of
+\code{"binary"}, \code{"categorical"}, \code{"continuous"} (or
+\code{"gaussian"}) and \code{"count"} for every item, or a named list for
+a mix, e.g. \code{list(binary = c("q1", "q2"), continuous = "score")}.
+See "Choosing and coding the measurement type" and "Missing data" below.}
 
-\strong{Required; there is no default.} The storage mode of a column does
-not determine its measurement model: a 1-5 column is a legitimate
-\code{"categorical"}, \code{"continuous"} or \code{"count"} indicator, and
-the class solution differs across the three. Inferring the type from the
-data would settle a modelling question by inspecting storage mode, and
-would make a script's meaning depend on the data it happens to be run
-against; a constant default is the same guess with the data-dependence
-removed. Omitting the argument is an error that lists the valid types and
-suggests one based on your columns — as a hint for you to confirm, not a
-choice the package makes.
+\item{predictors}{Optional covariates that predict class membership, fitted
+as a multinomial regression of the classes on them: a matrix, data frame,
+vector, or a one-sided formula such as \code{~ grade * factor(year)}
+evaluated in \code{data}. Prefer the formula: it keeps a factor's dummies
+together as one term. See "Predictors and an outcome" below.}
 
-\strong{Missing values need no special handling.} Any indicator containing
-\code{NA} is estimated by full-information maximum likelihood under the
-usual missing-at-random assumption, chosen automatically; cases missing on
-every indicator are dropped, with a warning saying how many, except in a
-one-step fit with an \code{outcome}, where a case that observes the
-outcome is part of the joint likelihood and is kept. There is
-nothing to switch on. (The \code{"*_nan"} spellings are still accepted, and
-force the same estimator, but they are a leftover and you do not need them.)
+\item{data}{Data frame that a formula \code{predictors} is evaluated in.
+Ignored otherwise.}
 
-\strong{Binary items need not be coded 0/1.} A two-level factor or
-character, a logical, or any pair of numbers — 1/2 is the commonest — is
-converted for you, with a message saying which level became the 1, since
-that is what the reported probabilities refer to.
+\item{outcome}{Optional distal outcome that differs by class, estimated in
+the same model as the classes. To keep the classes the items alone
+define, fit without it and call \code{\link[=add_outcome]{add_outcome()}} instead. See "Predictors
+and an outcome" below.}
 
-\code{"categorical"} expects integer codes running 1, 2, 3, ...; add 1 to a
-0-based item. \code{"count"} fits a Poisson model, one rate per item and
-class, and needs non-negative integers.
-
-\strong{Items in one \code{"categorical"} block may have different numbers
-of categories.} Two-, three- and four-category items can share a block,
-and each item is charged for its own categories only: \eqn{K(C_j - 1)}
-parameters for an item with \eqn{C_j} categories. An item's categories
-are its highest observed code or, for a factor, its number of levels,
-whichever is larger, so an unused factor level stays part of the item.
-In a multiple-group or longitudinal model the count is taken over every
-group and occasion together. The set of possible answers belongs to the
-item, and every group and occasion shares it, so a category missing from
-one group is estimated at 0 there rather than removed. A category with no
-response at all, or none in one group or occasion where the item's
-probabilities are free to differ, gives a warning naming it.}
-
-\item{predictors}{Optional covariates that predict latent class membership.
-Supplying this fits a class-membership regression (the "predict class"
-structural model). Together with an \code{outcome}, it needs
-\code{n_steps = 1}: the class regression and the outcome are then
-estimated with the classes in one model, and their standard errors are
-that whole model's (see \code{outcome}). Besides a
-matrix, data frame, or bare vector, \code{predictors} can be a one-sided
-formula (e.g. \code{~ grade * factor(year)}) evaluated against
-\code{data}; a factor's dummies and an interaction's several columns are
-then recognised as one term by \code{\link{analytical_wald_test}}'s
-omnibus test, which a hand-built \code{model.matrix()} cannot offer (see
-\code{group}, below, for why a hand-built matrix is sometimes needed
-anyway).}
-
-\item{data}{Data frame that a formula \code{predictors} is evaluated
-against. Ignored unless \code{predictors} is a formula.}
-
-\item{outcome}{Optional distal outcome caused by the latent classes.
-With \code{predictors} as well, only \code{n_steps = 1} fits both here:
-one model in which the predictors explain class membership and the
-classes explain the outcome, its standard errors the whole model's
-observed information (\code{se = "robust"} or a survey design: the
-sandwich). \code{target_class} works there too, and so does
-\code{missing_predictors = "fiml"} for the class predictors (an
-outcome covariate must be complete). Not yet available that way with
-\code{group} or \code{predictors_items}. For a stepwise estimate, which keeps the
-classes the measurement model alone defines, fit the measurement model
-and call \code{add_outcome(fit, outcome, predictors = )}.}
-
-\item{outcome_covariates}{Optional covariates that adjust the distal
+\item{outcome_covariates}{Optional covariates that adjust the
 \code{outcome}.}
 
-\item{outcome_type}{One of \code{"auto"}, \code{"continuous"}, or
-\code{"categorical"}. With \code{"auto"} (default) the type is inferred
-from \code{outcome}.}
+\item{outcome_type}{\code{"auto"} (default) infers the outcome's type from
+its values; set \code{"continuous"} or \code{"categorical"} to override.}
 
-\item{slopes}{When \code{outcome_covariates} are supplied, whether their
-effect is \code{"pooled"} (default; one slope shared across classes),
-\code{"class_specific"} (a separate slope per class for every covariate),
-or a character vector of covariate names (or a one-sided formula naming
-them, e.g. \code{~ loc1 + loc2}) giving a separate slope per class to just
-those covariates while the rest stay pooled -- letting the class moderate
-some covariates while adjusting for others. The last form is
-continuous-outcome only. For a continuous outcome,
-\code{"class_specific"} is the same model as naming every covariate, and
-is fitted as one.}
+\item{slopes}{How \code{outcome_covariates} act: \code{"pooled"} (default)
+gives each one slope shared by the classes, \code{"class_specific"} a
+slope per class for every covariate. To let the class moderate some
+covariates only, name them (\code{c("loc1", "loc2")} or
+\code{~ loc1 + loc2}; continuous outcomes only).}
 
 \item{outcome_variances}{For a continuous \code{outcome}: \code{"equal"}
-(default; one variance, or residual variance when there are
-\code{outcome_covariates}, shared by the classes) or
-\code{"class_specific"} (one per class). As in \code{\link[=add_outcome]{add_outcome()}}'s
-\code{variances}.}
+(default) shares one variance (residual variance, with
+\code{outcome_covariates}) across the classes; \code{"class_specific"}
+estimates one per class. As \code{variances} in \code{\link[=add_outcome]{add_outcome()}}.}
 
 \item{group}{Optional observed grouping variable for a multiple-group
 model (Collins & Lanza, 2010, sec. 5.7-5.12), e.g. grade or gender.
@@ -1078,26 +1013,85 @@ slopes growing; such a fit approaches its maximum without reaching it.}
 A fitted \code{mixture_model} object.
 }
 \description{
-Fits a finite mixture (latent class / latent profile) model. The latent
-classes are defined by a set of measurement \code{indicators}; optionally, a
-structural model relates the classes to external variables — either as
-\code{predictors} of class membership, or as a distal \code{outcome} caused
-by the classes.
+Finds groups of cases (latent classes, or profiles for continuous items)
+that answer a set of items in distinct ways, and estimates how large each
+group is and how it answers. Optionally it also relates the classes to
+other variables in the same model: \code{predictors} that explain who
+belongs to which class, or a distal \code{outcome} that differs by class.
 }
-\details{
-\strong{The EM convergence rule is fixed and not user-adjustable.} Each
-random start stops once the log-likelihood improves by less than
-\code{1e-6} in absolute terms or a relative \code{1e-8}, whichever is
-looser, and there is no argument that changes this. A looser rule was
-tried and measured to cost real log-likelihood — on a validated 4-class
-binary example, stopping early and then polishing with a numerical
-optimizer recovered only a ninth of what a tighter EM rule found outright
-— and, more importantly, it degrades the multi-start search itself: a
-loose rule ranks candidate starts on log-likelihood values too coarse to
-tell a good basin from a mediocre one, so \code{n_init} stops doing its
-job. If a fit seems slow, raise \code{n_init} or trim \code{max_iter}
-rather than looking for a tolerance argument; there is not one to find.
+\section{Choosing and coding the measurement type}{
+
+\code{measurement} has no default because a column's storage mode does not
+say what it measures: a 1-5 column can be a \code{"categorical"},
+\code{"continuous"} or \code{"count"} indicator, and the classes differ
+across the three. Guessing from the data would make a script's meaning
+depend on the data it is run on. Leaving the argument out is an error that
+lists the types and suggests one from your columns, for you to confirm.
+
+Binary items need not be coded 0/1. A two-level factor or character, a
+logical, or any pair of numbers (1/2 is the commonest) is converted, with a
+message saying which level became the 1: the reported probabilities refer
+to that level.
+
+\code{"categorical"} expects integer codes 1, 2, 3, ...; add 1 to a 0-based
+item. \code{"count"} fits a Poisson model, one rate per item and class, and
+needs non-negative integers.
+
+Items in one \code{"categorical"} block may have different numbers of
+categories; each item is charged for its own, \eqn{K(C_j - 1)} parameters
+for an item with \eqn{C_j} categories. An item's categories are its highest
+observed code or, for a factor, its number of levels, whichever is larger,
+so an unused factor level stays part of the item. In a multiple-group or
+longitudinal model the categories are counted over every group and occasion
+together and shared by all of them, so a category missing from one group is
+estimated at 0 there rather than removed. A category with no response at
+all, or none in a group or occasion where the item's probabilities are free
+to differ, gives a warning naming it.
 }
+
+\section{Missing data}{
+
+Nothing needs switching on. An indicator with \code{NA} is estimated by
+full-information maximum likelihood, which assumes the values are missing
+at random. Cases missing every indicator are dropped, with a warning saying
+how many, except in a one-step fit with an \code{outcome}: a case that
+observes the outcome is part of that model and is kept. The older
+\code{"*_nan"} type spellings are still accepted and give the same fit; you
+do not need them.
+}
+
+\section{Predictors and an outcome}{
+
+A formula \code{predictors} lets \code{\link[=analytical_wald_test]{analytical_wald_test()}} test a factor's
+dummies, or an interaction's columns, as one term; a hand-built
+\code{model.matrix()} cannot (see \code{group} for when a hand-built
+matrix is still needed).
+
+With both \code{predictors} and an \code{outcome}, the fit needs
+\code{n_steps = 1}: one model in which the predictors explain class
+membership and the classes explain the outcome. Its standard errors come
+from that whole model's observed information, or the sandwich under
+\code{se = "robust"} or a survey design. \code{target_class} works there,
+and so does \code{missing_predictors = "fiml"} for the class predictors (an
+outcome covariate must be complete). Not available that way with
+\code{group} or \code{predictors_items}. For a stepwise estimate, fit the
+items alone and call \code{add_outcome(fit, outcome, predictors = )}.
+
+For a continuous outcome, \code{slopes = "class_specific"} is the same
+model as naming every covariate in \code{slopes}.
+}
+
+\section{When a start stops}{
+
+Each random start stops once the log-likelihood improves by less than
+\code{1e-6}, or a relative \code{1e-8}, whichever is looser. No argument
+changes this. A looser rule ranks the starts on values too coarse to tell a
+good solution from a mediocre one, so the multi-start search
+(\code{n_init}) stops doing its job. If a fit is slow, lower \code{n_init}
+or \code{max_iter}; if it seems to miss the best solution, raise
+\code{n_init}.
+}
+
 \section{Multiple-group models}{
 
 Under \code{group_effects = "both"} or \code{"measurement"} each group's item
