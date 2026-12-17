@@ -23,26 +23,21 @@ absolute_fit(
 Monte Carlo error of a p-value near .05 at about .01.}
 
 \item{bootstrap_control}{A list of settings for the draws: \code{n_init}, random
-starts per draw besides the one from the fitted estimates (default \code{0}:
-a draw comes from those estimates, so its fit starts next to its own
-maximum, and in simulations ten extra random starts never improved a
-draw);
-\code{n_cores} (default \code{getOption("mixtureEM.n_cores", 1)}); \code{seed}, an
-integer making the draws reproducible (the session's random number
-state is restored afterwards); and \code{verbose} (default \code{TRUE}). The
-p-values do not depend on \code{n_cores}.}
+starts per draw besides the one from the fitted estimates (default
+\code{0}); \code{n_cores} (default \code{getOption("mixtureEM.n_cores", 1)}); \code{seed},
+an integer making the draws reproducible; and \code{verbose} (default
+\code{TRUE}).}
 
 \item{k}{With a comparison from \code{\link[=compare_mixtures]{compare_mixtures()}} or
 \code{\link[=compare_longitudinal]{compare_longitudinal()}} as \code{object}: the number of classes of the
-model to assess. When the comparison ran the BLRT, its draws for the pair
-\eqn{k} against \eqn{k + 1} already include refits of the
-\eqn{k}-class model to data drawn from it; those are reused as bootstrap
-draws here (data without missing values only), and only the rest of
-\code{reps} is drawn.}
+model to assess. A comparison that ran the BLRT lends its draws; see
+"Bootstrap p-values".}
 }
 \value{
 An object of class \code{absolute_fit} with elements \code{g2}, \code{x2},
-\code{cressie_read}, \code{df}, the corresponding \code{p_value}s, \code{dissimilarity},
+\code{cressie_read}, \code{df}, the corresponding \code{p_value}s, \code{dissimilarity} (the
+index of dissimilarity: the share of cases that would have to change
+response pattern for the expected table to match the observed one),
 \code{n_cells} and \code{n_patterns}; or \code{NULL} (with a message) when the
 statistics do not apply. With missing data, also \code{g2_mcar}, \code{x2_mcar},
 \code{cressie_read_mcar}, \code{df_mcar} and \code{p_value_mcar} for the block computed
@@ -54,9 +49,13 @@ With \code{bootstrap = TRUE}, also \code{boot}: the bootstrap \code{p_value},
 \code{draws} themselves, and \code{n_draws}, \code{n_failed} and \code{n_requested}.
 }
 \description{
-Compares the observed response-pattern frequencies with those the model
-implies, over the contingency table formed by crossing every categorical
-indicator. Three members of the power-divergence family are reported:
+Does the model reproduce the data as a whole? \code{absolute_fit()} compares
+how often each response pattern was observed with how often the model
+expects it, over the contingency table formed by crossing every
+categorical indicator. A small p-value says the model misses something.
+\code{\link[=bivariate_residuals]{bivariate_residuals()}} then says which pairs of items it misses.
+
+Three members of the power-divergence family are reported:
 the likelihood-ratio statistic \eqn{G^2} (also written \eqn{L^2}), the
 Pearson \eqn{X^2}, and the Cressie-Read statistic (\eqn{\lambda = 2/3}),
 each on \eqn{df = W - P - 1} degrees of freedom, where \eqn{W} is the number
@@ -103,8 +102,8 @@ magnitude apart.
 
 A one-step multiple-group fit (\code{group_effects = "measurement"},
 \code{"prevalence"} or \code{"both"}) is a model for
-\eqn{P(y \mid \mathrm{group})}, so the saturated comparison is one \eqn{W}
--cell table \emph{per group}, not one \eqn{W}-cell table for the pooled
+\eqn{P(y \mid \mathrm{group})}{P(y | group)}, so the saturated comparison
+is one \eqn{W}-cell table \emph{per group}, not one \eqn{W}-cell table for the pooled
 data: \eqn{df = Q(W - 1) - P} for \eqn{Q} groups, and the statistics are
 the sum of each group's own. Each group's table is built from its own
 class sizes when those differ by group. This is the test of Clogg and
@@ -135,18 +134,36 @@ draws, nothing smaller can be measured.
 
 Each draw is a model fit, so this takes time: \code{reps = 500} on a small
 model is seconds, on a large latent transition model minutes. Spread it over
-cores with \code{bootstrap_control = list(n_cores = )}. Interrupting keeps the
-draws already made and reports p-values from them.
+cores with \code{bootstrap_control = list(n_cores = )}; the p-values do not
+depend on the number of cores. Interrupting keeps the draws already made
+and reports p-values from them.
+
+Each draw's fit starts from the fitted estimates, since the draw was
+generated from them, so it starts next to its own maximum; in simulations
+ten extra random starts never improved a draw, which is why
+\code{bootstrap_control}'s \code{n_init} defaults to \code{0}. \code{seed} makes the draws
+reproducible, and the session's random number state is restored
+afterwards.
+
+With a comparison from \code{\link[=compare_mixtures]{compare_mixtures()}} or \code{\link[=compare_longitudinal]{compare_longitudinal()}}
+and \code{k}, a comparison that ran the BLRT has already drawn data from the
+\eqn{k}-class model and refitted it, in its test of \eqn{k} against
+\eqn{k + 1} classes. Those refits are reused as bootstrap draws here (data
+without missing values only), and only the rest of \code{reps} is drawn.
 }
 
 \examples{
 set.seed(1)
 X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
-absolute_fit(fit)
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
+absolute_fit(fit)   # G2, X2 and Cressie-Read with their p-values
 
 }
 \references{
+Clogg, C. C., & Goodman, L. A. (1985). Simultaneous latent structure
+analysis in several groups. \emph{Sociological Methodology}, \emph{15},
+81-110.
+
 Langeheine, R., Pannekoek, J., & van de Pol, F. (1996). Bootstrapping
 goodness-of-fit measures in categorical data analysis. \emph{Sociological
 Methods & Research}, \emph{24}(4), 492-516.

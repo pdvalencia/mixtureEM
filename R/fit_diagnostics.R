@@ -234,9 +234,13 @@
 #' Absolute Fit of a Categorical Mixture Model
 #'
 #' @description
-#' Compares the observed response-pattern frequencies with those the model
-#' implies, over the contingency table formed by crossing every categorical
-#' indicator. Three members of the power-divergence family are reported:
+#' Does the model reproduce the data as a whole? `absolute_fit()` compares
+#' how often each response pattern was observed with how often the model
+#' expects it, over the contingency table formed by crossing every
+#' categorical indicator. A small p-value says the model misses something.
+#' [`bivariate_residuals()`] then says which pairs of items it misses.
+#'
+#' Three members of the power-divergence family are reported:
 #' the likelihood-ratio statistic \eqn{G^2} (also written \eqn{L^2}), the
 #' Pearson \eqn{X^2}, and the Cressie-Read statistic (\eqn{\lambda = 2/3}),
 #' each on \eqn{df = W - P - 1} degrees of freedom, where \eqn{W} is the number
@@ -280,8 +284,8 @@
 #' @section Multiple-group fits:
 #' A one-step multiple-group fit (\code{group_effects = "measurement"},
 #' \code{"prevalence"} or \code{"both"}) is a model for
-#' \eqn{P(y \mid \mathrm{group})}, so the saturated comparison is one \eqn{W}
-#' -cell table \emph{per group}, not one \eqn{W}-cell table for the pooled
+#' \eqn{P(y \mid \mathrm{group})}{P(y | group)}, so the saturated comparison
+#' is one \eqn{W}-cell table \emph{per group}, not one \eqn{W}-cell table for the pooled
 #' data: \eqn{df = Q(W - 1) - P} for \eqn{Q} groups, and the statistics are
 #' the sum of each group's own. Each group's table is built from its own
 #' class sizes when those differ by group. This is the test of Clogg and
@@ -310,8 +314,22 @@
 #'
 #' Each draw is a model fit, so this takes time: `reps = 500` on a small
 #' model is seconds, on a large latent transition model minutes. Spread it over
-#' cores with `bootstrap_control = list(n_cores = )`. Interrupting keeps the
-#' draws already made and reports p-values from them.
+#' cores with `bootstrap_control = list(n_cores = )`; the p-values do not
+#' depend on the number of cores. Interrupting keeps the draws already made
+#' and reports p-values from them.
+#'
+#' Each draw's fit starts from the fitted estimates, since the draw was
+#' generated from them, so it starts next to its own maximum; in simulations
+#' ten extra random starts never improved a draw, which is why
+#' `bootstrap_control`'s `n_init` defaults to `0`. `seed` makes the draws
+#' reproducible, and the session's random number state is restored
+#' afterwards.
+#'
+#' With a comparison from [`compare_mixtures()`] or [`compare_longitudinal()`]
+#' and `k`, a comparison that ran the BLRT has already drawn data from the
+#' \eqn{k}-class model and refitted it, in its test of \eqn{k} against
+#' \eqn{k + 1} classes. Those refits are reused as bootstrap draws here (data
+#' without missing values only), and only the rest of `reps` is drawn.
 #'
 #' @param object A model fitted by [`fit_mixture()`], [`fit_rmlca()`] or
 #'   [`fit_lta()`], or a comparison of several (see `k`).
@@ -321,22 +339,17 @@
 #'   Monte Carlo error of a p-value near .05 at about .01.
 #' @param k With a comparison from [`compare_mixtures()`] or
 #'   [`compare_longitudinal()`] as `object`: the number of classes of the
-#'   model to assess. When the comparison ran the BLRT, its draws for the pair
-#'   \eqn{k} against \eqn{k + 1} already include refits of the
-#'   \eqn{k}-class model to data drawn from it; those are reused as bootstrap
-#'   draws here (data without missing values only), and only the rest of
-#'   `reps` is drawn.
+#'   model to assess. A comparison that ran the BLRT lends its draws; see
+#'   "Bootstrap p-values".
 #' @param bootstrap_control A list of settings for the draws: `n_init`, random
-#'   starts per draw besides the one from the fitted estimates (default `0`:
-#'   a draw comes from those estimates, so its fit starts next to its own
-#'   maximum, and in simulations ten extra random starts never improved a
-#'   draw);
-#'   `n_cores` (default `getOption("mixtureEM.n_cores", 1)`); `seed`, an
-#'   integer making the draws reproducible (the session's random number
-#'   state is restored afterwards); and `verbose` (default `TRUE`). The
-#'   p-values do not depend on `n_cores`.
+#'   starts per draw besides the one from the fitted estimates (default
+#'   `0`); `n_cores` (default `getOption("mixtureEM.n_cores", 1)`); `seed`,
+#'   an integer making the draws reproducible; and `verbose` (default
+#'   `TRUE`).
 #' @return An object of class `absolute_fit` with elements `g2`, `x2`,
-#'   `cressie_read`, `df`, the corresponding `p_value`s, `dissimilarity`,
+#'   `cressie_read`, `df`, the corresponding `p_value`s, `dissimilarity` (the
+#'   index of dissimilarity: the share of cases that would have to change
+#'   response pattern for the expected table to match the observed one),
 #'   `n_cells` and `n_patterns`; or `NULL` (with a message) when the
 #'   statistics do not apply. With missing data, also `g2_mcar`, `x2_mcar`,
 #'   `cressie_read_mcar`, `df_mcar` and `p_value_mcar` for the block computed
@@ -352,10 +365,14 @@
 #' @examples
 #' set.seed(1)
 #' X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
-#' fit <- fit_mixture(X, n_components = 2, measurement = "binary")
-#' absolute_fit(fit)
+#' fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
+#' absolute_fit(fit)   # G2, X2 and Cressie-Read with their p-values
 #'
 #' @references
+#' Clogg, C. C., & Goodman, L. A. (1985). Simultaneous latent structure
+#' analysis in several groups. \emph{Sociological Methodology}, \emph{15},
+#' 81-110.
+#'
 #' Langeheine, R., Pannekoek, J., & van de Pol, F. (1996). Bootstrapping
 #' goodness-of-fit measures in categorical data analysis. \emph{Sociological
 #' Methods & Research}, \emph{24}(4), 492-516.
