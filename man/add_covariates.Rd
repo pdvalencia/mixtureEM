@@ -21,103 +21,63 @@ add_covariates(
 )
 }
 \arguments{
-\item{fit}{A fitted unconditional model from \code{\link[=fit_mixture]{fit_mixture()}} (or
-\code{\link[=fit_rmlca]{fit_rmlca()}}, \code{\link[=fit_lcga]{fit_lcga()}}, \code{\link[=fit_gmm]{fit_gmm()}}); or a model with classes above
+\item{fit}{A fitted model without predictors: from \code{\link[=fit_mixture]{fit_mixture()}} (or
+\code{\link[=fit_rmlca]{fit_rmlca()}}, \code{\link[=fit_lcga]{fit_lcga()}}, \code{\link[=fit_gmm]{fit_gmm()}}), or a model with classes above
 a chain of statuses: the profiles of a \code{\link[=fit_higher_order]{fit_higher_order()}} fit, or the
 types of change of a mixture \code{\link[=fit_lta]{fit_lta()}} (\code{n_classes >= 2} or
-\code{mover_stayer = TRUE}), fitted without predictors. The covariates then
-predict the profile (or the type of change), and the whole fitted model
-is what is held fixed.}
+\code{mover_stayer = TRUE}). The predictors then predict the profile (or the
+type of change), and the whole fitted model is held fixed.}
 
 \item{predictors}{Covariates that predict class membership: a data frame,
-matrix, or single vector/factor. Factors are dummy-coded with the first
-level as reference. Must have one row per case of the data the model was
-fit to.}
+matrix, single vector or factor, with one row per case of the data the
+model was fitted to, or a formula with \code{data}. Factors are dummy-coded
+with the first level as reference.}
 
-\item{correction}{Bias correction for the third step: \code{"ML"} (default;
-Vermunt, 2010), \code{"BCH"}, or \code{"none"}. Three-step only; an error with
-\code{n_steps = 2}.}
+\item{correction}{How the third step corrects for classification error:
+\code{"ML"} (default; Vermunt, 2010), \code{"BCH"}, or \code{"none"}. Three-step only.}
 
-\item{n_steps}{\code{3} (default) for the bias-adjusted three-step, or \code{2} for
-the two-step estimator of Bakk and Kuha (2018): \code{fit}'s measurement
-model is held fixed and the class-membership regression is estimated by
-maximising the full likelihood, with every case's class probabilities
-recomputed under the joint model at each iteration. No classification
-step, no correction. \code{fit} is exactly the step-1 estimate the two-step
-starts from. See \code{n_steps} in \code{\link[=fit_mixture]{fit_mixture()}} for what the two-step is
-and is not. Its standard errors carry the step-1 uncertainty (Bakk and
-Kuha, 2018, eq. 5); see \link{covariate_se}.}
+\item{n_steps}{\code{3} (default) classifies the cases and corrects for the
+error; \code{2} (Bakk & Kuha, 2018) instead holds the measurement model fixed
+and estimates the class regression on the full likelihood. See "Two
+steps or three" below.}
 
-\item{se}{Standard-error estimator for the structural coefficients:
-\code{"corrected"} (default), \code{"robust"}, or \code{"hessian"}. What each is under
-the three-step and under the two-step is in \link{covariate_se}. On a fit
-with a survey design, \code{"hessian"} is replaced by \code{"robust"} with a
-message.}
+\item{se}{How the standard errors are computed: \code{"corrected"} (default)
+also counts the uncertainty in the measurement model; \code{"robust"} is the
+sandwich alone; \code{"hessian"} the inverse observed information. See
+"Standard errors" below.}
 
-\item{assignment}{How step 1's posteriors are turned into the assigned-class
-variable whose classification error the correction inverts.
-\code{"proportional"} (default) gives every case a weight in every class equal
-to its posterior probability; \code{"modal"} assigns each case to its most
-likely class outright. The default follows Bakk, Tekle and Vermunt (2013),
-who compared the two rules across 54 simulation conditions and found
-proportional at least as accurate everywhere and clearly better when the
-classes are poorly separated. Use \code{"modal"} when reproducing an analysis
-whose classes were assigned that way. Three-step only.}
+\item{assignment}{How each case is placed in a class before the
+correction: \code{"proportional"} (default) spreads it over the classes by its
+posterior probabilities; \code{"modal"} puts it wholly in its most likely
+class. Proportional was at least as accurate in all 54 conditions Bakk,
+Tekle and Vermunt (2013) simulated, and clearly better when the classes
+are poorly separated; use \code{"modal"} to reproduce an analysis that
+assigned that way. Three-step only.}
 
 \item{max_iter}{Maximum iterations for the structural estimation.}
 
-\item{data}{Optional data frame to take the covariates from, in which case
-\code{predictors} may be a one-sided formula (\code{~ age + sex}, or \code{~ age * sex}
-for an interaction) or a vector of column names instead of the columns
-themselves. A formula's terms -- a factor's dummies, an interaction's
-several columns -- are recognised as one term by the omnibus Wald test in
-\code{\link[=analytical_wald_test]{analytical_wald_test()}}.}
+\item{data}{Optional data frame to take the predictors from: \code{predictors}
+may then be a one-sided formula (\code{~ age + sex}, or \code{~ age * sex} for an
+interaction) or a vector of column names. A formula keeps a factor's
+dummies, or an interaction's columns, together as one term for the
+omnibus test in \code{\link[=analytical_wald_test]{analytical_wald_test()}}.}
 
-\item{missing_predictors}{What to do with a case missing a predictor.
-\code{"listwise"} (the default) leaves it out of the class-membership
-regression (\code{print()} says how many, see \link{missing_data}); \code{"mean"}
-keeps it and completes the missing value under the class-invariant
-Gaussian marginal of the predictors (Sterba, 2014), which for a single
-predictor is its mean; \code{"fiml"} keeps it and averages over the values
-the missing predictor could take (full-information maximum likelihood).
-\code{"fiml"} needs the two-step, or the three-step with \code{correction = "ML"} or \code{"none"}. See "Missing predictors" below.}
+\item{missing_predictors}{What to do with a case missing a predictor:
+\code{"listwise"} (default) leaves it out of the class regression, and
+\code{print()} says how many (see \link{missing_data}); \code{"mean"} completes the
+value; \code{"fiml"} keeps the case by full-information maximum likelihood
+(two-step, or three-step with \code{correction = "ML"} or \code{"none"}). See
+"Missing predictors" below.}
 
-\item{target_class}{One class number of \code{fit}. The \code{predictors} then move
-the odds of membership in that class against all the other classes taken
-together ("class k vs the rest", Collins & Lanza, 2010, sec. 6.12), and
-leave the other classes' sizes relative to each other untouched: the
-multinomial regression with every other class's slopes fixed at zero
-against a reference class that is not the target. The class is the one
-\code{fit} prints as class \code{target_class}, so identify it by its item profile
-first. Three-step only (\code{n_steps = 3}), and not on a multi-group fit. See
-\code{target_class} in \code{\link[=fit_mixture]{fit_mixture()}}.}
+\item{target_class}{One class number of \code{fit}: the predictors then explain
+membership in that class against all the others together, and leave the
+other classes' sizes relative to each other alone. See "One class against
+the rest" below.}
 
-\item{confounders}{The variables that decide who gets the treatment and
-also push people into a class (a one-sided formula with \code{data}, a data
-frame, a matrix or a vector; one row per case, no missing values). With
-them, \code{predictors} is one observed treatment of 2 to 10 groups (a
-numeric 0/1/2 is read as groups), and the question changes from "do the
-treated tend to be in other classes?" to "how would the class shares
-differ had everyone received this treatment rather than the reference
-one?", its average causal effect (Clouth, Pauws, Mols & Vermunt, 2022).
-Each case is weighted by one over its propensity, its probability of the
-treatment it got given the confounders, from a (multinomial) logit of
-the treatment on the confounders; the weights, rescaled to mean 1,
-multiply the ML step 3's contributions only, never the classification
-table, which stays step 1's. Standard errors treat the weights as known
-(the propensity model's own uncertainty is left out, so they run
-slightly narrow). Three-step ML only, on a model from \code{\link[=fit_mixture]{fit_mixture()}}
-without sampling weights or \code{target_class}. On a multiple-group fit
-whose classes differ in size by group (\code{group_effects = "both"} or
-\code{"prevalence"}), the group stays in step 3 and each group gets its own
-classification table. When the treatment is the group itself, nothing
-more is needed. Any other treatment is regressed on the confounders and
-the group, and the classes on the treatment, the group and their
-product, so the treatment's effect may differ by group. The effect
-printed is then each level's class shares averaged over the groups' mix
-in the data (standardisation), and every treatment level must occur in
-every group. When the treatment also changes how people answer some
-items, see "When a predictor also acts on the items" below.}
+\item{confounders}{The variables that decide who gets a treatment and also
+push people into a class. Giving them turns \code{predictors} into one
+observed treatment and the analysis into its average causal effect on
+the class shares. See "A treatment's effect on the classes" below.}
 
 \item{...}{Currently unused.}
 
@@ -137,12 +97,78 @@ confounder's standardized difference between the treatment groups
 before and after weighting, and \verb{$weights} with \verb{$weight_summary}.
 }
 \description{
-Takes the latent class model you have already chosen and relates covariates
-to class membership with the bias-adjusted three-step approach (Vermunt,
-2010). The measurement model is reused exactly as fitted — no re-estimation,
-and no risk of landing on a different solution — so this is both faster and
-conceptually cleaner than re-specifying the model with \code{predictors}.
+Asks which variables predict membership in the classes of a model you have
+already chosen, by a multinomial logistic regression of the classes on the
+predictors. The classes are taken exactly as fitted, so adding predictors
+cannot change them; the estimates are corrected for the fact that class
+membership is never known for certain (Vermunt, 2010).
 }
+\section{Two steps or three}{
+
+Both keep the classes the items define. The three-step classifies the
+cases and corrects for the classification error. The two-step (\code{n_steps = 2}, Bakk & Kuha, 2018) holds \code{fit}'s measurement model fixed and estimates
+the class-membership regression by maximising the full likelihood, every
+case's class probabilities recomputed under the joint model at each
+iteration: no classification step, no correction, and \code{correction} is an
+error. \code{fit} is exactly the step-1 estimate the two-step starts from. See
+\code{n_steps} in \code{\link[=fit_mixture]{fit_mixture()}} for what the two-step is and is not. Its
+standard errors carry the step-1 uncertainty (Bakk & Kuha, 2018, eq. 5).
+}
+
+\section{Standard errors}{
+
+\code{se = "corrected"} (the default) is the Bakk, Oberski and Vermunt (2014)
+estimator, which propagates the uncertainty in the step-1 estimates as
+well as the step-3 sampling variability. \code{se = "robust"} reports only the
+latter; use it when the assigned classes are to be treated as given. What
+each is under the three-step and under the two-step is in \link{covariate_se}.
+On a fit with a survey design, \code{"hessian"} is replaced by \code{"robust"} with
+a message.
+}
+
+\section{One class against the rest}{
+
+With \code{target_class}, the \code{predictors} move the odds of membership in that
+class against all the other classes taken together ("class k vs the rest",
+Collins & Lanza, 2010, sec. 6.12): the multinomial regression with every
+other class's slopes fixed at zero against a reference class that is not
+the target. The class is the one \code{fit} prints as class \code{target_class}, so
+identify it by its item profile first. Three-step only (\code{n_steps = 3}), and
+not on a multiple-group fit. See "One class against the rest" in
+\code{\link[=fit_mixture]{fit_mixture()}}.
+}
+
+\section{A treatment's effect on the classes}{
+
+With \code{confounders} (a one-sided formula with \code{data}, a data frame, a
+matrix or a vector; one row per case, no missing values), \code{predictors} is
+one observed treatment of 2 to 10 groups (a numeric 0/1/2 is read as
+groups), and the question changes from "do the treated tend to be in other
+classes?" to "how would the class shares differ had everyone received this
+treatment rather than the reference one?", its average causal effect
+(Clouth, Pauws, Mols & Vermunt, 2022).
+
+Each case is weighted by one over its propensity, its probability of the
+treatment it got given the confounders, from a (multinomial) logit of the
+treatment on the confounders. The weights, rescaled to mean 1, multiply
+the ML step 3's contributions only, never the classification table, which
+stays step 1's. Standard errors treat the weights as known (the propensity
+model's own uncertainty is left out, so they run slightly narrow).
+Three-step ML only, on a model from \code{\link[=fit_mixture]{fit_mixture()}} without sampling
+weights or \code{target_class}.
+
+On a multiple-group fit whose classes differ in size by group
+(\code{group_effects = "both"} or \code{"prevalence"}), the group stays in step 3 and
+each group gets its own classification table. When the treatment is the
+group itself, nothing more is needed. Any other treatment is regressed on
+the confounders and the group, and the classes on the treatment, the group
+and their product, so the treatment's effect may differ by group. The
+effect printed is then each level's class shares averaged over the groups'
+mix in the data (standardisation), and every treatment level must occur in
+every group. When the treatment also changes how people answer some items,
+see "When a predictor also acts on the items".
+}
+
 \section{When a predictor also acts on the items}{
 
 A covariate can change how people answer an item beyond what their class
@@ -228,14 +254,11 @@ on). The predictors' estimated means and covariance are in
 \code{categorical} element. The step-3 log-likelihood then
 includes the predictors' own density, so it is not comparable with a
 listwise fit's.
+}
 
-\code{se = "corrected"} (the default) is the Bakk, Oberski and Vermunt (2014)
-estimator, which propagates the uncertainty in the step-1 estimates as well as
-the step-3 sampling variability. \code{se = "robust"} reports only the latter; use
-it when the assigned classes are to be treated as given.
+\section{Why add predictors after the classes are chosen}{
 
-\strong{Why a three-step function at all, when the measurement model could just be
-refit with \code{predictors} supplied to \code{fit_mixture()} directly.} Jiang,
+\strong{Why not refit with \code{predictors} in \code{\link[=fit_mixture]{fit_mixture()}} instead.} Jiang,
 Elliott, Sammel and Wang (2016) name the failure mode of that one-step
 alternative: when a covariate participates in forming the classes, the
 joint models "tend to have a high chance of artificially creating

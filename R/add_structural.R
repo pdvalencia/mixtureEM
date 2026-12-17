@@ -265,102 +265,120 @@
 #' Examine Predictors of Class Membership on a Fitted Model
 #'
 #' @description
-#' Takes the latent class model you have already chosen and relates covariates
-#' to class membership with the bias-adjusted three-step approach (Vermunt,
-#' 2010). The measurement model is reused exactly as fitted — no re-estimation,
-#' and no risk of landing on a different solution — so this is both faster and
-#' conceptually cleaner than re-specifying the model with `predictors`.
+#' Asks which variables predict membership in the classes of a model you have
+#' already chosen, by a multinomial logistic regression of the classes on the
+#' predictors. The classes are taken exactly as fitted, so adding predictors
+#' cannot change them; the estimates are corrected for the fact that class
+#' membership is never known for certain (Vermunt, 2010).
 #'
-#' @param fit A fitted unconditional model from [fit_mixture()] (or
-#'   [fit_rmlca()], [fit_lcga()], [fit_gmm()]); or a model with classes above
+#' @param fit A fitted model without predictors: from [fit_mixture()] (or
+#'   [fit_rmlca()], [fit_lcga()], [fit_gmm()]), or a model with classes above
 #'   a chain of statuses: the profiles of a [fit_higher_order()] fit, or the
 #'   types of change of a mixture [fit_lta()] (`n_classes >= 2` or
-#'   `mover_stayer = TRUE`), fitted without predictors. The covariates then
-#'   predict the profile (or the type of change), and the whole fitted model
-#'   is what is held fixed.
+#'   `mover_stayer = TRUE`). The predictors then predict the profile (or the
+#'   type of change), and the whole fitted model is held fixed.
 #' @param predictors Covariates that predict class membership: a data frame,
-#'   matrix, or single vector/factor. Factors are dummy-coded with the first
-#'   level as reference. Must have one row per case of the data the model was
-#'   fit to.
-#' @param correction Bias correction for the third step: `"ML"` (default;
-#'   Vermunt, 2010), `"BCH"`, or `"none"`. Three-step only; an error with
-#'   `n_steps = 2`.
-#' @param n_steps `3` (default) for the bias-adjusted three-step, or `2` for
-#'   the two-step estimator of Bakk and Kuha (2018): `fit`'s measurement
-#'   model is held fixed and the class-membership regression is estimated by
-#'   maximising the full likelihood, with every case's class probabilities
-#'   recomputed under the joint model at each iteration. No classification
-#'   step, no correction. `fit` is exactly the step-1 estimate the two-step
-#'   starts from. See `n_steps` in [fit_mixture()] for what the two-step is
-#'   and is not. Its standard errors carry the step-1 uncertainty (Bakk and
-#'   Kuha, 2018, eq. 5); see [covariate_se].
-#' @param se Standard-error estimator for the structural coefficients:
-#'   `"corrected"` (default), `"robust"`, or `"hessian"`. What each is under
-#'   the three-step and under the two-step is in [covariate_se]. On a fit
-#'   with a survey design, `"hessian"` is replaced by `"robust"` with a
-#'   message.
-#' @param assignment How step 1's posteriors are turned into the assigned-class
-#'   variable whose classification error the correction inverts.
-#'   `"proportional"` (default) gives every case a weight in every class equal
-#'   to its posterior probability; `"modal"` assigns each case to its most
-#'   likely class outright. The default follows Bakk, Tekle and Vermunt (2013),
-#'   who compared the two rules across 54 simulation conditions and found
-#'   proportional at least as accurate everywhere and clearly better when the
-#'   classes are poorly separated. Use `"modal"` when reproducing an analysis
-#'   whose classes were assigned that way. Three-step only.
+#'   matrix, single vector or factor, with one row per case of the data the
+#'   model was fitted to, or a formula with `data`. Factors are dummy-coded
+#'   with the first level as reference.
+#' @param correction How the third step corrects for classification error:
+#'   `"ML"` (default; Vermunt, 2010), `"BCH"`, or `"none"`. Three-step only.
+#' @param n_steps `3` (default) classifies the cases and corrects for the
+#'   error; `2` (Bakk & Kuha, 2018) instead holds the measurement model fixed
+#'   and estimates the class regression on the full likelihood. See "Two
+#'   steps or three" below.
+#' @param se How the standard errors are computed: `"corrected"` (default)
+#'   also counts the uncertainty in the measurement model; `"robust"` is the
+#'   sandwich alone; `"hessian"` the inverse observed information. See
+#'   "Standard errors" below.
+#' @param assignment How each case is placed in a class before the
+#'   correction: `"proportional"` (default) spreads it over the classes by its
+#'   posterior probabilities; `"modal"` puts it wholly in its most likely
+#'   class. Proportional was at least as accurate in all 54 conditions Bakk,
+#'   Tekle and Vermunt (2013) simulated, and clearly better when the classes
+#'   are poorly separated; use `"modal"` to reproduce an analysis that
+#'   assigned that way. Three-step only.
 #' @param max_iter Maximum iterations for the structural estimation.
-#' @param data Optional data frame to take the covariates from, in which case
-#'   `predictors` may be a one-sided formula (`~ age + sex`, or `~ age * sex`
-#'   for an interaction) or a vector of column names instead of the columns
-#'   themselves. A formula's terms -- a factor's dummies, an interaction's
-#'   several columns -- are recognised as one term by the omnibus Wald test in
-#'   [analytical_wald_test()].
-#' @param missing_predictors What to do with a case missing a predictor.
-#'   `"listwise"` (the default) leaves it out of the class-membership
-#'   regression (`print()` says how many, see [missing_data]); `"mean"`
-#'   keeps it and completes the missing value under the class-invariant
-#'   Gaussian marginal of the predictors (Sterba, 2014), which for a single
-#'   predictor is its mean; `"fiml"` keeps it and averages over the values
-#'   the missing predictor could take (full-information maximum likelihood).
-#'   `"fiml"` needs the two-step, or the three-step with `correction =
-#'   "ML"` or `"none"`. See "Missing predictors" below.
-#' @param target_class One class number of `fit`. The `predictors` then move
-#'   the odds of membership in that class against all the other classes taken
-#'   together ("class k vs the rest", Collins & Lanza, 2010, sec. 6.12), and
-#'   leave the other classes' sizes relative to each other untouched: the
-#'   multinomial regression with every other class's slopes fixed at zero
-#'   against a reference class that is not the target. The class is the one
-#'   `fit` prints as class `target_class`, so identify it by its item profile
-#'   first. Three-step only (`n_steps = 3`), and not on a multi-group fit. See
-#'   `target_class` in [fit_mixture()].
-#' @param confounders The variables that decide who gets the treatment and
-#'   also push people into a class (a one-sided formula with `data`, a data
-#'   frame, a matrix or a vector; one row per case, no missing values). With
-#'   them, `predictors` is one observed treatment of 2 to 10 groups (a
-#'   numeric 0/1/2 is read as groups), and the question changes from "do the
-#'   treated tend to be in other classes?" to "how would the class shares
-#'   differ had everyone received this treatment rather than the reference
-#'   one?", its average causal effect (Clouth, Pauws, Mols & Vermunt, 2022).
-#'   Each case is weighted by one over its propensity, its probability of the
-#'   treatment it got given the confounders, from a (multinomial) logit of
-#'   the treatment on the confounders; the weights, rescaled to mean 1,
-#'   multiply the ML step 3's contributions only, never the classification
-#'   table, which stays step 1's. Standard errors treat the weights as known
-#'   (the propensity model's own uncertainty is left out, so they run
-#'   slightly narrow). Three-step ML only, on a model from [fit_mixture()]
-#'   without sampling weights or `target_class`. On a multiple-group fit
-#'   whose classes differ in size by group (`group_effects = "both"` or
-#'   `"prevalence"`), the group stays in step 3 and each group gets its own
-#'   classification table. When the treatment is the group itself, nothing
-#'   more is needed. Any other treatment is regressed on the confounders and
-#'   the group, and the classes on the treatment, the group and their
-#'   product, so the treatment's effect may differ by group. The effect
-#'   printed is then each level's class shares averaged over the groups' mix
-#'   in the data (standardisation), and every treatment level must occur in
-#'   every group. When the treatment also changes how people answer some
-#'   items, see "When a predictor also acts on the items" below.
+#' @param data Optional data frame to take the predictors from: `predictors`
+#'   may then be a one-sided formula (`~ age + sex`, or `~ age * sex` for an
+#'   interaction) or a vector of column names. A formula keeps a factor's
+#'   dummies, or an interaction's columns, together as one term for the
+#'   omnibus test in [analytical_wald_test()].
+#' @param missing_predictors What to do with a case missing a predictor:
+#'   `"listwise"` (default) leaves it out of the class regression, and
+#'   `print()` says how many (see [missing_data]); `"mean"` completes the
+#'   value; `"fiml"` keeps the case by full-information maximum likelihood
+#'   (two-step, or three-step with `correction = "ML"` or `"none"`). See
+#'   "Missing predictors" below.
+#' @param target_class One class number of `fit`: the predictors then explain
+#'   membership in that class against all the others together, and leave the
+#'   other classes' sizes relative to each other alone. See "One class against
+#'   the rest" below.
+#' @param confounders The variables that decide who gets a treatment and also
+#'   push people into a class. Giving them turns `predictors` into one
+#'   observed treatment and the analysis into its average causal effect on
+#'   the class shares. See "A treatment's effect on the classes" below.
 #' @param ... Currently unused.
 #' @param steps Old name of `n_steps`; still accepted.
+#'
+#' @section Two steps or three:
+#' Both keep the classes the items define. The three-step classifies the
+#' cases and corrects for the classification error. The two-step (`n_steps =
+#' 2`, Bakk & Kuha, 2018) holds `fit`'s measurement model fixed and estimates
+#' the class-membership regression by maximising the full likelihood, every
+#' case's class probabilities recomputed under the joint model at each
+#' iteration: no classification step, no correction, and `correction` is an
+#' error. `fit` is exactly the step-1 estimate the two-step starts from. See
+#' `n_steps` in [fit_mixture()] for what the two-step is and is not. Its
+#' standard errors carry the step-1 uncertainty (Bakk & Kuha, 2018, eq. 5).
+#'
+#' @section Standard errors:
+#' `se = "corrected"` (the default) is the Bakk, Oberski and Vermunt (2014)
+#' estimator, which propagates the uncertainty in the step-1 estimates as
+#' well as the step-3 sampling variability. `se = "robust"` reports only the
+#' latter; use it when the assigned classes are to be treated as given. What
+#' each is under the three-step and under the two-step is in [covariate_se].
+#' On a fit with a survey design, `"hessian"` is replaced by `"robust"` with
+#' a message.
+#'
+#' @section One class against the rest:
+#' With `target_class`, the `predictors` move the odds of membership in that
+#' class against all the other classes taken together ("class k vs the rest",
+#' Collins & Lanza, 2010, sec. 6.12): the multinomial regression with every
+#' other class's slopes fixed at zero against a reference class that is not
+#' the target. The class is the one `fit` prints as class `target_class`, so
+#' identify it by its item profile first. Three-step only (`n_steps = 3`), and
+#' not on a multiple-group fit. See "One class against the rest" in
+#' [fit_mixture()].
+#'
+#' @section A treatment's effect on the classes:
+#' With `confounders` (a one-sided formula with `data`, a data frame, a
+#' matrix or a vector; one row per case, no missing values), `predictors` is
+#' one observed treatment of 2 to 10 groups (a numeric 0/1/2 is read as
+#' groups), and the question changes from "do the treated tend to be in other
+#' classes?" to "how would the class shares differ had everyone received this
+#' treatment rather than the reference one?", its average causal effect
+#' (Clouth, Pauws, Mols & Vermunt, 2022).
+#'
+#' Each case is weighted by one over its propensity, its probability of the
+#' treatment it got given the confounders, from a (multinomial) logit of the
+#' treatment on the confounders. The weights, rescaled to mean 1, multiply
+#' the ML step 3's contributions only, never the classification table, which
+#' stays step 1's. Standard errors treat the weights as known (the propensity
+#' model's own uncertainty is left out, so they run slightly narrow).
+#' Three-step ML only, on a model from [fit_mixture()] without sampling
+#' weights or `target_class`.
+#'
+#' On a multiple-group fit whose classes differ in size by group
+#' (`group_effects = "both"` or `"prevalence"`), the group stays in step 3 and
+#' each group gets its own classification table. When the treatment is the
+#' group itself, nothing more is needed. Any other treatment is regressed on
+#' the confounders and the group, and the classes on the treatment, the group
+#' and their product, so the treatment's effect may differ by group. The
+#' effect printed is then each level's class shares averaged over the groups'
+#' mix in the data (standardisation), and every treatment level must occur in
+#' every group. When the treatment also changes how people answer some items,
+#' see "When a predictor also acts on the items".
 #'
 #' @section When a predictor also acts on the items:
 #' A covariate can change how people answer an item beyond what their class
@@ -446,13 +464,8 @@
 #' includes the predictors' own density, so it is not comparable with a
 #' listwise fit's.
 #'
-#' `se = "corrected"` (the default) is the Bakk, Oberski and Vermunt (2014)
-#' estimator, which propagates the uncertainty in the step-1 estimates as well as
-#' the step-3 sampling variability. `se = "robust"` reports only the latter; use
-#' it when the assigned classes are to be treated as given.
-#'
-#' **Why a three-step function at all, when the measurement model could just be
-#' refit with `predictors` supplied to `fit_mixture()` directly.** Jiang,
+#' @section Why add predictors after the classes are chosen:
+#' **Why not refit with `predictors` in [fit_mixture()] instead.** Jiang,
 #' Elliott, Sammel and Wang (2016) name the failure mode of that one-step
 #' alternative: when a covariate participates in forming the classes, the
 #' joint models "tend to have a high chance of artificially creating
