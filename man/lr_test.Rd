@@ -11,23 +11,39 @@ lr_test(restricted, full, scaled = c("auto", "yes", "no"))
 
 \item{full}{The less constrained model.}
 
-\item{scaled}{Whether to apply the Satorra-Bentler/Asparouhov scaling
-correction. \code{"auto"} (the default) applies it exactly where it is required
-for validity — under sampling weights or a complex survey design — and is
-the historical behaviour. \code{"yes"} applies it to an unweighted pair as well,
-giving the robust (MLR-scaled) difference test; \code{"no"} suppresses it even
-under weights. A negative scaled statistic means the correction has failed
-for that pair, and \code{statistic_raw} should be reported instead.}
+\item{scaled}{Whether to apply the scaling correction for weights or
+survey designs: \code{"auto"} (the default) applies it exactly where it is
+required, under sampling weights or a complex survey design; \code{"yes"}
+applies it to an unweighted pair as well; \code{"no"} suppresses it even
+under weights. See "Survey weights and the scaled test".}
 }
 \value{
-A list of class \code{"lr_test"}.
+A list of class \code{"lr_test"}, printed as a short report:
+\code{statistic} (the likelihood-ratio statistic, scaled when \code{scaled} is
+\code{TRUE}), \code{df}, \code{p_value}, \code{ll_restricted} and \code{ll_full},
+\code{params_restricted} and \code{params_full}, \code{scaled} (whether the correction
+was applied), \code{statistic_raw} (the unscaled statistic) and
+\code{scaling_factor} (the correction's divisor, \code{NA} when not applied).
 }
 \description{
-Compares two nested models by the likelihood-ratio difference test,
-\eqn{-2(\ell_0 - \ell_1)} on \eqn{P_1 - P_0} degrees of freedom. It accepts
-any pair of fits from \code{\link[=fit_mixture]{fit_mixture()}}, \code{\link[=fit_rmlca]{fit_rmlca()}} or \code{\link[=fit_lta]{fit_lta()}},
-and answers questions of the form "does freeing these parameters buy a
-significantly better fit?"
+Does freeing some parameters buy a significantly better fit? \code{lr_test()}
+compares a restricted model with a fuller one that contains it, by the
+likelihood-ratio difference test,
+\eqn{-2(\ell_0 - \ell_1)}{-2 (LL_restricted - LL_full)} on
+\eqn{P_1 - P_0}{P_full - P_restricted} degrees of freedom. It accepts any
+pair of fits from \code{\link[=fit_mixture]{fit_mixture()}}, \code{\link[=fit_rmlca]{fit_rmlca()}} or \code{\link[=fit_lta]{fit_lta()}} (and
+from \code{\link[=fit_joint_classes]{fit_joint_classes()}} and \code{\link[=link_models]{link_models()}}).
+
+It is not a test of the number of classes: two models with different
+numbers of classes are not nested in the way this test needs. Use
+\code{\link[=blrt]{blrt()}} for that.
+}
+\details{
+The models must be nested and fitted to the same data. That is not checked
+beyond the parameter counts and sample size, so it remains the analyst's
+responsibility.
+}
+\section{Questions it answers}{
 
 \itemize{
 \item \strong{Measurement invariance across groups} (Collins & Lanza, 2010, sec.
@@ -60,41 +76,67 @@ link the same models with \code{\link[=link_models]{link_models()}} twice, with
 tested only when they were built from the same models with the same
 weights and design; a link is never tested beside another kind of fit.
 }
+}
 
-The models must be nested and fitted to the same data. That is not checked
-beyond the parameter counts and sample size, so it remains the analyst's
-responsibility.
+\section{Stepwise fits}{
 
 A three-step fit (\code{fit_lta(n_steps = 3)}) reports the log-likelihood of its
 third step, which models the assigned statuses rather than the items, so it
-is refused beside a one- or two-step fit. Two three-step fits are tested only
-when their third steps saw the same data: the same assigned statuses and the
-same classification-error matrices.
+is refused beside a one- or two-step fit. Two three-step fits are tested
+only when their third steps saw the same data: the same assigned statuses
+and the same classification-error matrices.
 
 A two-step fit (\code{n_steps = 2}, or \code{\link[=add_covariates]{add_covariates()}} with \code{n_steps = 2})
 holds the measurement model at its step-1 estimate, and its log-likelihood
 is the joint one at that fixed block. Two such fits are tested when they
 share the measurement model: two structural models built on the same step-1
 fit, or a class-predictor model beside that step-1 fit itself, which is the
-model with every predictor's coefficient at zero. A pair that does not share
-the measurement model is refused.
+model with every predictor's coefficient at zero. A pair that does not
+share the measurement model is refused.
+}
 
-Because \code{full} strictly nests \code{restricted}, its log-likelihood can never
-be genuinely lower — if it comes out that way here, the \code{full} model's
-random-restart search landed on a worse local optimum than the
-\code{restricted} model's did, not a real result. A warning is issued in that
-case; refitting \code{full} with a larger \code{n_init} is the usual fix. The other
-cause is a \code{restricted} fit on a degenerate solution (a class variance
-near zero) that outscores the full model without describing the data
-better: compare the fitted variances of the two models.
+\section{When the fuller model fits worse}{
 
-A fit whose class variance has collapsed (it carries the degeneracy
-warning of \code{\link[=fit_mixture]{fit_mixture()}}, or a growth model's boundary flag) is also
-warned about: its log-likelihood is a spike in the likelihood rather than
-fit to the data, so the test means nothing in either direction. Refit it
-with one of the remedies that warning names, and apply the same remedy to
-both models, since a test between fits estimated under different
-constraints is not a test of anything.
+Because \code{full} strictly nests \code{restricted}, its log-likelihood can never be
+genuinely lower. If it comes out that way here, the \code{full} model's
+random-start search landed on a worse local optimum than the \code{restricted}
+model's did, not a real result. A warning is issued in that case; refitting
+\code{full} with a larger \code{n_init} is the usual fix. The other cause is a
+\code{restricted} fit on a degenerate solution (a class variance near zero) that
+outscores the full model without describing the data better: compare the
+fitted variances of the two models.
+
+A fit whose class variance has collapsed (it carries the degeneracy warning
+of \code{\link[=fit_mixture]{fit_mixture()}}, or a growth model's boundary flag) is also warned
+about: its log-likelihood is a spike in the likelihood rather than fit to
+the data, so the test means nothing in either direction. Refit it with one
+of the remedies that warning names, and apply the same remedy to both
+models, since a test between fits estimated under different constraints is
+not a test of anything.
+}
+
+\section{Survey weights and the scaled test}{
+
+Under sampling weights or a complex survey design the log-likelihoods are
+pseudo-log-likelihoods, and their difference is not chi-squared on its
+own. The test then divides it by the Satorra-Bentler/Asparouhov scaling
+factor for the difference of the two models, which \code{scaled = "auto"} does
+whenever either fit needs it. \code{scaled = "yes"} applies the same correction
+to an unweighted pair, which gives the robust difference test that goes
+with sandwich standard errors. A negative scaled statistic means the
+correction has failed for that pair; report \code{statistic_raw} instead.
+}
+
+\examples{
+# Do the chances of moving between reading statuses change over time?
+# Fit the transitions free at each pair of occasions, and held equal.
+items <- ecls_reading[1:300, -1]   # column 1 is `poverty`, not an item
+free <- fit_lta(items, n_statuses = 2, times = 4, measurement = "binary",
+                n_init = 3, random_state = 1)
+same <- fit_lta(items, n_statuses = 2, times = 4, measurement = "binary",
+                transition_invariance = "full", n_init = 3,
+                random_state = 1)
+lr_test(same, free)   # a small p-value says the transitions change
 }
 \references{
 Collins, L. M., & Lanza, S. T. (2010). \emph{Latent Class and Latent
