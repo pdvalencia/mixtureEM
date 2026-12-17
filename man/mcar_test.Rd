@@ -11,22 +11,26 @@ mcar_test(object)
 indicators and at least one missing value.}
 }
 \value{
-A list with \code{stat}, \code{df} and \code{p_value}; or \code{NULL} (with a message)
-when the data are complete, since there is then nothing to test.
+An object of class \code{mcar_test}, printed as a short report: a list
+with \code{stat}, \code{df} and \code{p_value}. \code{NULL} (with a message) when the data
+are complete, since there is then nothing to test.
 }
 \description{
-Tests the missingness mechanism itself, separately from whether the fitted
-model fits. \code{\link[=absolute_fit]{absolute_fit()}} already reports a model comparison under the
-weaker missing-at-random (MAR) assumption; \code{mcar_test(fit)} asks the
-stronger question a reviewer sometimes wants answered on its own -- whether
-the pattern of missing values could plausibly be unrelated to the data,
-rather than depending on it.
+Could the missing answers be missing purely by chance? \code{mcar_test()} tests
+whether the pattern of missing values could plausibly be unrelated to the
+data (missing completely at random, MCAR), rather than depending on it.
+This is a question about the missingness itself, separate from whether the
+fitted model fits, and one a reviewer sometimes wants answered on its own.
+\code{\link[=absolute_fit]{absolute_fit()}} already assesses the model under the weaker
+missing-at-random (MAR) assumption.
 
 The test compares the observed response frequencies, partitioned by which
 items each case answered, against a saturated model fit to that same
 partition. It does not depend on the mixture model fitting well: the
-saturated model is as flexible as the data allow, so what remains is a
-statement about the missingness pattern, not about the number of classes.
+statistic is the difference between \code{\link[=absolute_fit]{absolute_fit()}}'s statistic under
+MCAR and its statistic under MAR, so the model's own log-likelihood cancels
+out of it, and what remains is a statement about the missingness pattern,
+not about the number of classes.
 }
 \section{Reading the result}{
 
@@ -36,16 +40,14 @@ is a common and often unsurprising finding (people who skip a question
 about drug use are not a random subset of respondents), and it does \strong{not}
 by itself mean the weaker, more common missing-at-random assumption fails
 too; nothing here tests that. It also says nothing about whether the
-mixture model itself fits -- that question belongs to
-\code{\link[=absolute_fit]{absolute_fit()}}, which enters only through the size of the table this
-test uses, not through its own log-likelihood.
+mixture model itself fits; that question belongs to \code{\link[=absolute_fit]{absolute_fit()}}.
 }
 
 \examples{
 set.seed(1)
 X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
 X[sample(length(X), 30)] <- NA
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 mcar_test(fit)
 }
 \seealso{

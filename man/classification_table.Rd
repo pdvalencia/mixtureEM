@@ -16,9 +16,13 @@ the classification \code{error}, \code{n} and expected/modal class sizes attache
 attributes. For a latent transition model, a list of such tables.
 }
 \description{
-Cross-classifies the probabilistic class memberships against the modal
-assignment, which is what quantifies the cost of treating a fitted class as
-though it were an observed group. Entry \eqn{(k, m)} is
+How many cases would be put in the wrong class if each were assigned to
+its most likely class? \code{classification_table()} answers with the
+classification error, and with the table behind it.
+
+The table cross-classifies the probabilistic class memberships against the
+modal assignment, which is what quantifies the cost of treating a fitted
+class as though it were an observed group. Entry \eqn{(k, m)} is
 \eqn{\sum_{i:\,\mathrm{modal}(i) = m} w_i P(k \mid y_i)}{sum over cases i modally assigned to m of w_i P(k | y_i)}, so the rows sum to
 the model-expected class sizes and the columns to the modal counts. The two
 sets of totals disagree by exactly the amount modal assignment distorts the
@@ -33,7 +37,7 @@ the error those corrections exist to undo — see \code{\link[=fit_mixture]{fit_
 \examples{
 set.seed(1)
 X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 classification_table(fit)
 }
 \seealso{

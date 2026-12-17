@@ -32,6 +32,6 @@ single extreme pair cannot flatten the rest.
 \examples{
 set.seed(1)
 X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 plot(bivariate_residuals(fit))
 }

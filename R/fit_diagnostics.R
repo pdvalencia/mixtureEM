@@ -1003,23 +1003,27 @@ print.absolute_fit <- function(x, ...) {
 #' Test Whether Data Are Missing Completely at Random
 #'
 #' @description
-#' Tests the missingness mechanism itself, separately from whether the fitted
-#' model fits. [`absolute_fit()`] already reports a model comparison under the
-#' weaker missing-at-random (MAR) assumption; `mcar_test(fit)` asks the
-#' stronger question a reviewer sometimes wants answered on its own -- whether
-#' the pattern of missing values could plausibly be unrelated to the data,
-#' rather than depending on it.
+#' Could the missing answers be missing purely by chance? `mcar_test()` tests
+#' whether the pattern of missing values could plausibly be unrelated to the
+#' data (missing completely at random, MCAR), rather than depending on it.
+#' This is a question about the missingness itself, separate from whether the
+#' fitted model fits, and one a reviewer sometimes wants answered on its own.
+#' [`absolute_fit()`] already assesses the model under the weaker
+#' missing-at-random (MAR) assumption.
 #'
 #' The test compares the observed response frequencies, partitioned by which
 #' items each case answered, against a saturated model fit to that same
 #' partition. It does not depend on the mixture model fitting well: the
-#' saturated model is as flexible as the data allow, so what remains is a
-#' statement about the missingness pattern, not about the number of classes.
+#' statistic is the difference between [`absolute_fit()`]'s statistic under
+#' MCAR and its statistic under MAR, so the model's own log-likelihood cancels
+#' out of it, and what remains is a statement about the missingness pattern,
+#' not about the number of classes.
 #'
 #' @param object A model fitted by [`fit_mixture()`], with categorical
 #'   indicators and at least one missing value.
-#' @return A list with `stat`, `df` and `p_value`; or `NULL` (with a message)
-#'   when the data are complete, since there is then nothing to test.
+#' @return An object of class `mcar_test`, printed as a short report: a list
+#'   with `stat`, `df` and `p_value`. `NULL` (with a message) when the data
+#'   are complete, since there is then nothing to test.
 #' @section Reading the result:
 #' A small `p_value` says the missingness is **not** missing completely at
 #' random -- whether a value is missing depends on the data in some way. That
@@ -1027,16 +1031,14 @@ print.absolute_fit <- function(x, ...) {
 #' about drug use are not a random subset of respondents), and it does **not**
 #' by itself mean the weaker, more common missing-at-random assumption fails
 #' too; nothing here tests that. It also says nothing about whether the
-#' mixture model itself fits -- that question belongs to
-#' [`absolute_fit()`], which enters only through the size of the table this
-#' test uses, not through its own log-likelihood.
+#' mixture model itself fits; that question belongs to [`absolute_fit()`].
 #' @seealso [`absolute_fit()`], whose missing-data branch this function
 #'   reuses.
 #' @examples
 #' set.seed(1)
 #' X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
 #' X[sample(length(X), 30)] <- NA
-#' fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+#' fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 #' mcar_test(fit)
 #' @export
 mcar_test <- function(object) {
@@ -1705,7 +1707,7 @@ print.bivariate_residuals <- function(x, digits = 4, ...) {
 #' @examples
 #' set.seed(1)
 #' X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
-#' fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+#' fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 #' plot(bivariate_residuals(fit))
 #' @export
 plot.bivariate_residuals <- function(x, max_shade = 4, main = NULL, ...) {
@@ -1761,9 +1763,13 @@ plot.bivariate_residuals <- function(x, max_shade = 4, main = NULL, ...) {
 #' Classification Table and Classification Error
 #'
 #' @description
-#' Cross-classifies the probabilistic class memberships against the modal
-#' assignment, which is what quantifies the cost of treating a fitted class as
-#' though it were an observed group. Entry \eqn{(k, m)} is
+#' How many cases would be put in the wrong class if each were assigned to
+#' its most likely class? `classification_table()` answers with the
+#' classification error, and with the table behind it.
+#'
+#' The table cross-classifies the probabilistic class memberships against the
+#' modal assignment, which is what quantifies the cost of treating a fitted
+#' class as though it were an observed group. Entry \eqn{(k, m)} is
 #' \eqn{\sum_{i:\,\mathrm{modal}(i) = m} w_i P(k \mid y_i)}{sum over cases i modally assigned to m of w_i P(k | y_i)}, so the rows sum to
 #' the model-expected class sizes and the columns to the modal counts. The two
 #' sets of totals disagree by exactly the amount modal assignment distorts the
@@ -1786,7 +1792,7 @@ plot.bivariate_residuals <- function(x, max_shade = 4, main = NULL, ...) {
 #' @examples
 #' set.seed(1)
 #' X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
-#' fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+#' fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 #' classification_table(fit)
 #' @export
 classification_table <- function(object) {
