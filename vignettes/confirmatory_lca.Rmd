@@ -41,12 +41,12 @@ A fixed parameter is not estimated, and a tie counts as one parameter, so
 every restriction adds degrees of freedom. That is why a restricted model
 can have *more* classes than the free model and still be simpler.
 
-This vignette writes five classic hypotheses on two published tables, and
-every number it prints matches the source's own table. How to fit and
-choose an ordinary latent class model is in `vignette("class_enumeration")`;
-here the number of classes is always set by the hypothesis. Every fit
-switches the priors off (`bayes_constants`), which gives the plain maximum
-likelihood estimates the published tables report.
+This vignette writes five classic hypotheses, each on a published table,
+and each fit gives the number its source reports. Here the hypothesis sets
+the number of classes; choosing it from the data is
+`vignette("class_enumeration")`. Every fit switches the priors off
+(`bayes_constants`), which gives plain maximum likelihood estimates, the
+kind the published tables report.
 
 ## The data: four dilemmas of loyalty
 
@@ -111,7 +111,7 @@ class_sizes(m3)
 absolute_fit(m3)
 ```
 
-The fixed cells stay exactly at 0 and 1. The footer counts them. About 17%
+The fixed cells stay exactly at 0 and 1, and the footer counts them. About 17%
 of the students always follow the rule, 5% always side with the friend, and
 the remaining 78% are mixed. With only six parameters (four free
 probabilities and two class sizes) the model fits *better* than the
@@ -193,46 +193,40 @@ degrees of freedom as the model in which the four items are simply
 unrelated, with a fit as good as the free two-class model (Goodman, 2002,
 Table 5b, M5, and Table 8 for the probabilities).
 
-The trick works because the mirror sits *inside one class*. A mirror
-*across* classes does not reduce to a tie. McCutcheon's (2002) "equal error
-rates" is one: the chance that a rule-follower sides with the friend in
-`D` equals the chance that a friend-sider follows the rule in `D`. In a
-two-class model that is the same as treating the two classes as the two
-ends of one dimension. Fit the model with `located = TRUE` and fix `D`'s
-intercept at 0. That route, and the question of whether classes are types
-or points on a continuum, are covered in `vignette("types_or_continuum")`.
+Flipping works because the mirror sits *inside one class*. A mirror
+*across* classes is written directly instead: a row with `mirror = TRUE`
+sets its cell to 1 minus the value of its label. McCutcheon's (2002)
+"equal error rates" is one. The chance that a rule-follower sides with the
+friend in `D` equals the chance that a friend-sider follows the rule in
+`D`: the two classes make the same mistake on `D`, in opposite
+directions. Model H3 says that, plus the parallel `B` and `C` from above.
 
 ```{r h3}
-h3_cons <- data.frame(parameter = c("intercept", "intercept", "slope", "slope",
-                                    "intercept"),
-                      item  = c("B", "C", "B", "C", "D"),
-                      label = c("i", "i", "s", "s", NA),
-                      value = c(NA, NA, NA, NA, 0))
-h3 <- fit_mixture(ego, n_classes = 2, measurement = "binary", located = TRUE,
+h3_cons <- data.frame(
+  parameter = "probability",
+  item   = c("B", "C", "B", "C", "D", "D"),
+  class  = c(1, 1, 2, 2, 1, 2),
+  label  = c("bc1", "bc1", "bc2", "bc2", "d", "d"),
+  mirror = c(FALSE, FALSE, FALSE, FALSE, FALSE, TRUE)
+)
+h3 <- fit_mixture(ego, n_classes = 2, measurement = "binary",
                   constraints = h3_cons, bayes_constants = plain, n_init = 20,
                   random_state = 1, n_cores = 1, verbose = FALSE)
 absolute_fit(h3)
 ```
 
-`B` and `C` parallel plus equal error rates for `D` give \(L^2\) = 3.65 on
-9 df (McCutcheon, 2002, Table 5, H3).
-
-A mirror across classes can also be written directly. A row with
-`mirror = TRUE` sets its cell to 1 minus the value of its label, so the
-label `d` on class 1 and its mirror on class 2 say "the two classes make
-the same mistake on `D`, in opposite directions". This route keeps the
-ordinary probabilities, so it combines with anything else the table says.
-McCutcheon's next model, H4, adds that the second class never sides with
-the friend in `A`, a fixed 0:
+\(L^2\) = 3.65 on 9 df (McCutcheon, 2002, Table 5, H3). In a two-class
+model, equal error rates on `D` are the same as placing the two classes
+at the two ends of one dimension and fixing `D`'s intercept there at 0
+(`located = TRUE`; `vignette("types_or_continuum")` covers located
+classes). McCutcheon's next model, H4, adds one row: the second class
+never sides with the friend in `A`.
 
 ```{r h4}
-h4_cons <- data.frame(
-  parameter = "probability",
-  item   = c("A", "B", "C", "B", "C", "D", "D"),
-  class  = c(2, 1, 1, 2, 2, 1, 2),
-  value  = c(0, NA, NA, NA, NA, NA, NA),
-  label  = c(NA, "bc1", "bc1", "bc2", "bc2", "d", "d"),
-  mirror = c(FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE)
+h4_cons <- rbind(
+  transform(h3_cons, value = NA),
+  data.frame(parameter = "probability", item = "A", class = 2,
+             label = NA, mirror = FALSE, value = 0)
 )
 h4 <- fit_mixture(ego, n_classes = 2, measurement = "binary",
                   constraints = h4_cons, bayes_constants = plain, n_init = 20,
@@ -242,9 +236,9 @@ absolute_fit(h4)
 ```
 
 Five parameters and \(L^2\) = 3.66 on 10 df, with class 1's 0.852 on `D`
-mirrored by class 2's 0.148 (McCutcheon, 2002, Tables 5 and 6, H4). The
-`constrained` column marks the mirrored cell as `1 - d`. A mirror exists
-only for binary items, where "the other answer" is a single category.
+mirrored by class 2's 0.148 (McCutcheon, 2002, Tables 5 and 6, H4). A
+mirror exists only for binary items, where "the other answer" is a single
+category.
 
 ## Recipe 4: a class that answers at random
 
@@ -311,8 +305,9 @@ difference in \(L^2\) does not follow a chi-square distribution. Here the
 gap is so large that no correction would matter, but use BIC or a
 bootstrap when it is close. Second, the model still fits badly
 (\(L^2\) = 228 on 27 df), because it assumes nobody's satisfaction changes
-from year to year. Models for change are in `vignette("lta")`. There, a
-random-responding status cannot yet be fixed at 0.5.
+from year to year. Models for change are in `vignette("lta")`, and
+`fit_lta()` can fix a random-responding status at 0.5 in the same way
+(`?fit_lta`, "Cell-by-cell constraints").
 
 ## Recipe 5: the same scale in several groups
 
@@ -351,21 +346,24 @@ absolute_fit(m1)
 ```
 
 Eight parameters for three tables of 16 cells: \(L^2\) = 39.10 on 37 df.
-Here the "omission" cells are the probabilities of a 1 where the pattern
-says 1, so their shared value is 1 minus the omission rate; an omission
-rate equal to the intrusion rate would use `mirror = TRUE` instead of a
-second label (with pattern 1101 dropped, that is their M2\*\*). To give
-each version its own error rates, repeat the rows once per version with
-`group` set and the labels made version-specific. To say that a pattern
-cannot occur in one version, add a row like
-`data.frame(parameter = "prevalence", class = 6, group = "ego", value = 0)`
-and fit with `group_effects = "both"`.
+One detail of the table: a cell labelled "omission" is the probability of
+a 1 where the pattern says 1, so the number those cells share is 1 minus
+the omission rate. Three variations are one change each.
+
+* Omissions as likely as intrusions: give the omission rows the label
+  `"intrusion"` and `mirror = TRUE` (with pattern 1101 dropped, this is
+  their M2\*\*).
+* Each version with its own error rates: repeat the rows once per version,
+  with `group` set and the labels made version-specific.
+* A pattern that cannot occur in one version: add a row such as
+  `data.frame(parameter = "prevalence", class = 6, group = "ego", value = 0)`
+  and fit with `group_effects = "both"`.
 
 ## What a constraint table can say
 
 * `value` fixes a probability (for continuous items, a mean or a
-  variance). A fixed parameter has no standard error, carries no prior and
-  is not counted in the number of parameters.
+  variance). A fixed parameter has no standard error and is not counted in
+  the number of parameters.
 * `label` ties parameters, across classes, across items, or both. A tie is
   one parameter with one standard error.
 * Classes keep the numbers the table gives them, so class 1 above is always
