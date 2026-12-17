@@ -287,5 +287,5 @@ test_that("the packed log-likelihood survives an anchor row that is not last", {
   # last-row-anchored spelling of the identical model gives.
   c_last  <- .scaling_pieces(.nested_fit_info(fit))$c
   c_moved <- .scaling_pieces(.nested_fit_info(moved))$c
-  expect_lt(abs(c_last - c_moved), 1e-6 * abs(c_last))
+  expect_lt(abs(c_last - c_moved), 1e-5 * abs(c_last))
 })

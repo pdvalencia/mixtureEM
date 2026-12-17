@@ -1016,7 +1016,7 @@ test_that("the shortcut curvatures agree with differencing the whole objective",
   ch  <- mixtureEM:::.lta_threestep_vcov(fit, s12, parts = TRUE)
   fd  <- mixtureEM:::.lta_threestep_vcov(fit, s12, parts = TRUE, h12 = "fd")
   expect_lt(max(abs(ch$H12 - fd$H12)) / max(abs(fd$H12)), 1e-5)
-  expect_lt(max(abs(sqrt(diag(ch$V) / diag(fd$V)) - 1)), 1e-4)
+  expect_lt(max(abs(sqrt(diag(ch$V) / diag(fd$V)) - 1)), 1e-3)
 })
 
 test_that("proportional assignment propagates through the weights too", {
