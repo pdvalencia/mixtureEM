@@ -19,31 +19,21 @@ measurement_summary(object, ...)
 \method{measurement_summary}{default}(object, scale = c("probability", "logit", "effect"), ...)
 }
 \arguments{
-\item{object}{A fitted \code{mixture_model} object returned by
-\code{\link{fit_mixture}}.}
+\item{object}{A fitted model from \code{\link[=fit_mixture]{fit_mixture()}} (or \code{\link[=fit_gmm]{fit_gmm()}},
+\code{\link[=fit_lcga]{fit_lcga()}}, \code{\link[=fit_joint_classes]{fit_joint_classes()}}).}
 
 \item{...}{Passed to methods.}
 
-\item{scale}{For categorical indicators, what scale the item parameters are
-reported on. \code{"probability"} (the default) is unchanged from before
-this argument existed. \code{"logit"} reports \code{qlogis()} of the same
-table. \code{"effect"} reports the effect-coded parameterisation of the
-same table -- an item intercept plus one deviation per class, the
-deviations summing to zero -- for readers who think in log-linear terms;
-binary indicators only, since a polytomous item's effect coding is a
-modelling choice (ordinal with fixed scores, giving one class effect per
-class, versus nominal, giving one per category) that the package does
-not make for you, and a polytomous item under \code{"effect"} is refused
-with an error rather than guessed at. The \code{overall} column is
-dropped on the \code{"logit"} and \code{"effect"} scales, since the
-observed marginal has no meaningful transform there. Ignored for
-continuous means and count rates, which have no probability to rescale.}
+\item{scale}{For categorical items, the scale of the reported parameters:
+\code{"probability"} (default), \code{"logit"} or \code{"effect"}
+(binary items only). Ignored for means and rates. See "Other scales for
+categorical items" below.}
 }
 \value{
 Invisibly, a data frame in long format with one row per item,
 response category (polytomous items only, \code{NA} otherwise), and
-class: columns \code{block} (sub-model name for mixed measurement
-models, \code{NA} otherwise), \code{parameter} (\code{"probability"},
+class: columns \code{block} (the type's table in a mixed model,
+\code{NA} otherwise), \code{parameter} (\code{"probability"},
 \code{"mean"}, or \code{"rate"}; for a growth model
 \code{"growth_mean"}, \code{"growth_variance"},
 \code{"growth_covariance"}, \code{"growth_regression"},
@@ -62,22 +52,36 @@ its raw indicators or whose item parameters cannot be matched to them by
 name.
 }
 \description{
-Prints a formatted table of the fitted measurement model parameters:
-item-response probabilities for categorical models, or means for Gaussian
-models. Results are broken down by latent class. Handles both flat and
-nested (mixed) measurement models.
+Shows how each class answers the items: the item-response probabilities
+for categorical items, the means for continuous ones, the rates for counts,
+class by class, beside each item's sample value. Mixed-type models get one
+table per type.
 
-For a growth model — \code{\link{fit_gmm}} or \code{\link{fit_lcga}} — the
-measurement parameters are the growth-factor means, their variances and
-covariances, the residual variances and the fitted trajectory, and those are
-what the table holds. A parameter held equal across classes is repeated once
-per class rather than reported once, so the table can be joined to anything
-else indexed by class; the constraint is stated in the printed heading.
+For a growth model (\code{\link[=fit_gmm]{fit_gmm()}} or \code{\link[=fit_lcga]{fit_lcga()}}) the table holds the
+growth-factor means, their variances and covariances, the residual
+variances and the fitted trajectory. A parameter held equal across classes
+is repeated once per class rather than reported once, so the table can be
+joined to anything else indexed by class; the printed heading states the
+constraint.
 }
+\section{Other scales for categorical items}{
+
+\code{scale = "logit"} reports \code{qlogis()} of the probability table.
+\code{scale = "effect"} reports its effect-coded form, an item intercept
+plus one deviation per class with the deviations summing to zero, for
+readers who think in log-linear terms. \code{"effect"} is for binary items
+only: a polytomous item's effect coding is a modelling choice (ordinal with
+fixed scores, one class effect per class, or nominal, one per category)
+that the package does not make for you, so a polytomous item is refused
+with an error rather than guessed at. The \code{overall} column is dropped
+on both scales, since the observed proportion has no meaningful transform
+there.
+}
+
 \examples{
 set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 measurement_summary(fit)
 params <- measurement_summary(fit)   # reuse the table programmatically
 

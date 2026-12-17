@@ -60,7 +60,7 @@
 #' error is not interpretable: the likelihood is flat in that direction, so
 #' any number would measure how far the optimiser stopped from the edge
 #' rather than how precisely the data pin the probability down. A probability
-#' whose logit has run past \eqn{\pm 15} is therefore held where it stopped,
+#' whose logit has run past \eqn{\pm 15}{+/- 15} is therefore held where it stopped,
 #' as a fixed value, and its standard error is `NA`; the other parameters'
 #' standard errors are those of the model with it fixed.
 #'
