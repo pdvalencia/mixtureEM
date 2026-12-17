@@ -66,10 +66,10 @@ Two arguments appear on every fit below. `fit_lta()`'s defaults put a
 light prior on the status and transition probabilities (`smoothing = 1`)
 and on the item probabilities (`bayes_constants`), which keeps estimates
 off the boundary and is the right default for exploratory work. Here
-they are switched off so the fits are plain maximum likelihood, which is
-what the published analyses of these data report and what the numbers
-below can be checked against. On a sample this size the difference is
-about one log-likelihood unit and no change in interpretation.
+they are switched off, so the fits are plain maximum likelihood, the kind
+of estimate the published analyses of these data report. On a sample this
+size the difference is about one log-likelihood unit and changes no
+conclusion.
 
 ```{r ml}
 ml <- list(smoothing = 0, bayes_constants = list(categorical = 0))
@@ -115,16 +115,15 @@ fit_ri <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
 fit_ri
 ```
 
-Two things before the numbers. The note about item response
-probabilities at the boundary is consistent with the zero the ordinary
-model has — nobody in the low-alphabet stage reads words in context —
-now stated on the logit scale the random-intercept model works on, where
-a probability of zero is a logit of minus infinity. Read those cells'
-probabilities, not their logits; `measurement_summary()` repeats the note
-below. And `Best solution: found by 3 of 3 starts that
-ran to convergence (of 20 requested)` is how the random-intercept search
-reports: the twenty starts are ranked cheaply and only the best few are
-run to convergence, so replication is counted among those.
+Two notes before the numbers. The note about item probabilities at the
+boundary says what the ordinary model already showed: nobody in the
+low-alphabet stage reads words in context. The random-intercept model
+works on the logit scale, where a probability of zero is a logit of minus
+infinity, so read those cells' probabilities, not their logits. And
+`Best solution: found by 3 of 3 starts that ran to convergence (of 20
+requested)` means that the twenty starts were ranked after a short run
+and only the best few were run to the end; replication is counted among
+those.
 
 The fit line to read is the log-likelihood: −20,329 against −21,793, for
 five more parameters (the loadings). A BIC drop of almost three thousand
@@ -258,9 +257,9 @@ predicting the trait means poor children have lower reading readiness
 throughout; poverty predicting transitions means they advance more slowly
 *given* their readiness.
 
-Random-start searches are slow once the factor is regressed on
-covariates, and unnecessary: the unconditional fit is already the right
-neighbourhood. `refine_from` continues from it in a single run.
+There is no need for a new random-start search, which is slow once the
+factor is regressed on covariates: `refine_from` continues from the
+unconditional fit in a single run.
 
 ```{r pov-ri, cache = TRUE}
 pov <- ecls_reading["poverty"]
@@ -358,10 +357,9 @@ boxplot(scores$mean_score ~ ecls_reading$poverty, horizontal = TRUE,
   that belongs distorts the statuses and the transitions, while adding one
   that does not belong costs a few parameters that BIC will identify as
   wasted.
-* **Starts.** Random-intercept models have a well-known second optimum
-  in which the factor takes over the statuses. `fit_lta()`'s restart
-  search is built for it, but still read the `Best solution` line, and
-  raise `n_init` when it is not replicated.
+* **Starts.** Random-intercept models often have a second solution in
+  which the factor takes over the statuses. Read the `Best solution`
+  line, and raise `n_init` when the best solution is not replicated.
 * **Quadrature.** Check `n_quadrature` the way it is checked above,
   over a range of node counts, and expect the node count to matter more
   once the factor is regressed on covariates.
@@ -369,19 +367,15 @@ boxplot(scores$mean_score ~ ecls_reading$poverty, horizontal = TRUE,
   `lr_test()`. Nested covariate models *within* the random-intercept
   family can be tested with `lr_test()` as usual.
 * **Not available.** Continuous indicators, random slopes, correlated
-  residuals across occasions and second-order (lag-2) transitions are not
-  part of this release; the last of these is reported as significant in
-  both of the article's own examples, and is a real simplification.
+  residuals across occasions and second-order (lag-2) transitions. Muthén
+  and Asparouhov report the last as significant in both of their
+  examples, so leaving it out is a real simplification.
 
 ## References
 
 Muthén, B., & Asparouhov, T. (2022). Latent transition analysis with
 random intercepts (RI-LTA). *Psychological Methods*, *27*(1), 1–16.
 <https://doi.org/10.1037/met0000370>
-
-Kaplan, D. (2008). An overview of Markov chain methods for the study of
-stage-sequential developmental processes. *Developmental Psychology*,
-*44*(2), 457–467. <https://doi.org/10.1037/0012-1649.44.2.457>
 
 Tseng, M.-C. (2024). Latent profile transition analysis with random
 intercepts (RI-LPTA). *Structural Equation Modeling*, *31*(4), 626-634.
