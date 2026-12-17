@@ -1990,7 +1990,7 @@
   likelihood to 1e-6; 50,000 cases take about 10 s. With no predictor
   missing the fit is the listwise one exactly.
 
-## Growth mixtures with class-specific variances fit 20-70x faster
+## Growth mixtures with class-specific variances fit 20 to 70 times faster
 
 * `fit_gmm(psi = "variances")` (growth-factor variances by class, their
   covariance shared) now hands each start to the closed-form Newton finish
