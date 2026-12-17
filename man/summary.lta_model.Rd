@@ -17,5 +17,16 @@
 \code{object}, invisibly.
 }
 \description{
-Summarise a Fitted Latent Transition Model
+Prints the structural part of a \code{\link[=fit_lta]{fit_lta()}} model: the class sizes when
+there are several classes, the status prevalences at the first occasion,
+the transition tables, any transition estimated at zero, and the entropy
+at each occasion, with standard errors where they were computed. For what
+the statuses mean use \code{\link[=measurement_summary]{measurement_summary()}}; for covariate effects,
+\code{\link[=lta_covariate_summary]{lta_covariate_summary()}}.
+}
+\examples{
+items <- ecls_reading[1:300, -1]   # five reading skills at four occasions
+fit <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+               n_init = 3, random_state = 1)
+summary(fit)
 }

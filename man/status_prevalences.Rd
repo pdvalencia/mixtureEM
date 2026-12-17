@@ -9,24 +9,29 @@ status_prevalences(object, type = c("model", "posterior"), class = NULL)
 \arguments{
 \item{object}{An object returned by \code{\link[=fit_lta]{fit_lta()}}.}
 
-\item{type}{\code{"model"} (default) or \code{"posterior"}.}
+\item{type}{\code{"model"} (the default) gives the shares the fitted model
+implies: the first-occasion prevalences carried forward through the
+transition tables. \code{"posterior"} averages each case's posterior status
+probabilities instead.}
 
 \item{class}{Optional latent class, for a model fitted with \code{n_classes} > 1
-or \code{mover_stayer = TRUE}.}
+or \code{mover_stayer = TRUE}. Without it the result is the whole sample.}
 }
 \value{
-An occasions-by-statuses matrix.
+An occasions-by-statuses matrix whose rows sum to one.
 }
 \description{
-The proportion in each latent status at each occasion. The model-implied
-prevalences propagate \eqn{\delta} through the transition matrices; the
-empirical ones average the posterior status probabilities.
-
-With more than one latent class the whole-sample prevalences are returned by
-default - the mixture's own marginal, which is what should be compared with
-the observed proportions - and \code{class} picks out a single class's chain.
+How common each latent status is at each occasion: the share of the
+sample in each status, one row per occasion.
+}
+\examples{
+items <- ecls_reading[1:300, -1]   # five reading skills at four occasions
+fit <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+               n_init = 3, random_state = 1)
+status_prevalences(fit)
+status_prevalences(fit, type = "posterior")
 }
 \seealso{
-\code{\link[=transition_patterns]{transition_patterns()}} for the joint distribution across every
-occasion at once, rather than one occasion's marginal at a time.
+\code{\link[=transition_patterns]{transition_patterns()}} for the whole sequence of statuses at
+once, rather than one occasion at a time.
 }

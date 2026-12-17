@@ -9,27 +9,38 @@
 #' Transition Probability Matrices
 #'
 #' @description
-#' Returns the estimated transition probabilities \eqn{\tau_{s_t | s_{t-1}}}: the
-#' probability of occupying each latent status at one occasion given the status
-#' held at the previous one. Rows are the origin status and sum to one; the
-#' diagonal is the probability of staying put.
+#' Who moves where between occasions. Each row is a status at one occasion,
+#' and it gives the probability that the people in it are in each status at
+#' the next occasion. Rows sum to one; the diagonal is the probability of
+#' staying put.
 #'
-#' There is one matrix per pair of adjacent occasions unless the model was fitted
-#' with `tau_homogeneous = TRUE`, in which case a single matrix is shared.
+#' There is one table per pair of adjacent occasions, or a single table when
+#' the transitions are held equal over time (`transition_invariance` in
+#' [`fit_lta()`]). With several latent classes (`n_classes` > 1 or
+#' `mover_stayer = TRUE`) each class has its own tables, and `class` picks
+#' one out.
 #'
-#' In a mixture latent Markov model each latent class has its own transitions,
-#' so the result gains an outer level indexed by class; `class` picks one out.
+#' When covariates predict the transitions, every case has its own table.
+#' The one returned is their average, each case weighted by its chance of
+#' being in the row's status, so a row describes the people in that status.
 #'
 #' @param object An object returned by [`fit_lta()`].
 #' @param occasion Optional index of a single transition (1 for the move from
 #'   occasion 1 to occasion 2, and so on). Omit to get them all.
 #' @param class Optional latent class, for a model fitted with `n_classes` > 1
 #'   or `mover_stayer = TRUE`. Omit to get every class.
-#' @return A matrix, or a named list of matrices when `occasion` is omitted and
-#'   the transitions are time-heterogeneous, nested inside a list over classes
-#'   when the model has more than one.
-#' @seealso [`transition_patterns()`] for the joint distribution across every
-#'   occasion at once, rather than one pair at a time.
+#' @return A matrix (rows the earlier status, columns the later one), or a
+#'   named list of them when `occasion` is omitted and each pair of occasions
+#'   has its own table. With several classes and no `class`, a list of those
+#'   by class.
+#' @seealso [`transition_patterns()`] for the whole sequence of statuses at
+#'   once, rather than one pair of occasions at a time.
+#' @examples
+#' items <- ecls_reading[1:300, -1]   # five reading skills at four occasions
+#' fit <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+#'                n_init = 3, random_state = 1)
+#' transition_matrix(fit)               # one table per pair of occasions
+#' transition_matrix(fit, occasion = 1)  # just the move from T1 to T2
 #' @export
 transition_matrix <- function(object, occasion = NULL, class = NULL) {
   if (!inherits(object, "lta_model"))
@@ -168,21 +179,25 @@ class_assignments.lta_model <- function(object,
 #' Latent Status Prevalences by Occasion
 #'
 #' @description
-#' The proportion in each latent status at each occasion. The model-implied
-#' prevalences propagate \eqn{\delta} through the transition matrices; the
-#' empirical ones average the posterior status probabilities.
-#'
-#' With more than one latent class the whole-sample prevalences are returned by
-#' default - the mixture's own marginal, which is what should be compared with
-#' the observed proportions - and `class` picks out a single class's chain.
+#' How common each latent status is at each occasion: the share of the
+#' sample in each status, one row per occasion.
 #'
 #' @param object An object returned by [`fit_lta()`].
-#' @param type `"model"` (default) or `"posterior"`.
+#' @param type `"model"` (the default) gives the shares the fitted model
+#'   implies: the first-occasion prevalences carried forward through the
+#'   transition tables. `"posterior"` averages each case's posterior status
+#'   probabilities instead.
 #' @param class Optional latent class, for a model fitted with `n_classes` > 1
-#'   or `mover_stayer = TRUE`.
-#' @return An occasions-by-statuses matrix.
-#' @seealso [`transition_patterns()`] for the joint distribution across every
-#'   occasion at once, rather than one occasion's marginal at a time.
+#'   or `mover_stayer = TRUE`. Without it the result is the whole sample.
+#' @return An occasions-by-statuses matrix whose rows sum to one.
+#' @seealso [`transition_patterns()`] for the whole sequence of statuses at
+#'   once, rather than one occasion at a time.
+#' @examples
+#' items <- ecls_reading[1:300, -1]   # five reading skills at four occasions
+#' fit <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+#'                n_init = 3, random_state = 1)
+#' status_prevalences(fit)
+#' status_prevalences(fit, type = "posterior")
 #' @export
 status_prevalences <- function(object, type = c("model", "posterior"),
                                class = NULL) {
@@ -1391,10 +1406,23 @@ print.lta_model <- function(x, ...) {
 
 #' Summarise a Fitted Latent Transition Model
 #'
+#' @description
+#' Prints the structural part of a [`fit_lta()`] model: the class sizes when
+#' there are several classes, the status prevalences at the first occasion,
+#' the transition tables, any transition estimated at zero, and the entropy
+#' at each occasion, with standard errors where they were computed. For what
+#' the statuses mean use [`measurement_summary()`]; for covariate effects,
+#' [`lta_covariate_summary()`].
+#'
 #' @param object An object returned by [`fit_lta()`].
 #' @param digits Number of digits to print.
 #' @param ... Ignored.
 #' @return `object`, invisibly.
+#' @examples
+#' items <- ecls_reading[1:300, -1]   # five reading skills at four occasions
+#' fit <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+#'                n_init = 3, random_state = 1)
+#' summary(fit)
 #' @export
 summary.lta_model <- function(object, digits = 3, ...) {
   K  <- object$n_statuses

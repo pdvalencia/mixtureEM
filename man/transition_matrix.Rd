@@ -16,23 +16,35 @@ occasion 1 to occasion 2, and so on). Omit to get them all.}
 or \code{mover_stayer = TRUE}. Omit to get every class.}
 }
 \value{
-A matrix, or a named list of matrices when \code{occasion} is omitted and
-the transitions are time-heterogeneous, nested inside a list over classes
-when the model has more than one.
+A matrix (rows the earlier status, columns the later one), or a
+named list of them when \code{occasion} is omitted and each pair of occasions
+has its own table. With several classes and no \code{class}, a list of those
+by class.
 }
 \description{
-Returns the estimated transition probabilities \eqn{\tau_{s_t | s_{t-1}}}: the
-probability of occupying each latent status at one occasion given the status
-held at the previous one. Rows are the origin status and sum to one; the
-diagonal is the probability of staying put.
+Who moves where between occasions. Each row is a status at one occasion,
+and it gives the probability that the people in it are in each status at
+the next occasion. Rows sum to one; the diagonal is the probability of
+staying put.
 
-There is one matrix per pair of adjacent occasions unless the model was fitted
-with \code{tau_homogeneous = TRUE}, in which case a single matrix is shared.
+There is one table per pair of adjacent occasions, or a single table when
+the transitions are held equal over time (\code{transition_invariance} in
+\code{\link[=fit_lta]{fit_lta()}}). With several latent classes (\code{n_classes} > 1 or
+\code{mover_stayer = TRUE}) each class has its own tables, and \code{class} picks
+one out.
 
-In a mixture latent Markov model each latent class has its own transitions,
-so the result gains an outer level indexed by class; \code{class} picks one out.
+When covariates predict the transitions, every case has its own table.
+The one returned is their average, each case weighted by its chance of
+being in the row's status, so a row describes the people in that status.
+}
+\examples{
+items <- ecls_reading[1:300, -1]   # five reading skills at four occasions
+fit <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+               n_init = 3, random_state = 1)
+transition_matrix(fit)               # one table per pair of occasions
+transition_matrix(fit, occasion = 1)  # just the move from T1 to T2
 }
 \seealso{
-\code{\link[=transition_patterns]{transition_patterns()}} for the joint distribution across every
-occasion at once, rather than one pair at a time.
+\code{\link[=transition_patterns]{transition_patterns()}} for the whole sequence of statuses at
+once, rather than one pair of occasions at a time.
 }
