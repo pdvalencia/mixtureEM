@@ -688,7 +688,7 @@ plot.mixture_model <- function(x, type = c("profile", "bar", "line"),
 #' @param x A `mixture_comparison` object, as returned by
 #'   [`compare_mixtures()`] or [`compare_longitudinal()`].
 #' @param indices Character vector, any subset of `"BIC"`, `"AIC"` and
-#'   `"SABIC"`. Default `"BIC"` alone. All three are \eqn{-2\ell} plus a penalty
+#'   `"SABIC"`. Default `"BIC"` alone. All three are \eqn{-2\ell}{-2 LL} plus a penalty
 #'   and so share one axis; the log-likelihood and the entropy are deliberately
 #'   not allowed on it, being on a different scale entirely.
 #' @param entropy Logical. When `TRUE`, relative entropy is drawn in a second

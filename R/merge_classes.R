@@ -87,7 +87,7 @@
 #'
 #' At each step the two clusters \eqn{k, k'} chosen are those maximising
 #' \deqn{\sum_i w_i \{(t_{ik} + t_{ik'}) \log(t_{ik} + t_{ik'}) -
-#'   t_{ik} \log t_{ik} - t_{ik'} \log t_{ik'}\},}
+#'   t_{ik} \log t_{ik} - t_{ik'} \log t_{ik'}\},}{sum_i w_i [(t_ik + t_ik') log(t_ik + t_ik') - t_ik log t_ik - t_ik' log t_ik'],}
 #' the drop in classification entropy from reading them as one; their
 #' posterior columns are then added. The posteriors are those of the
 #' measurement model: for a fit whose structural model was attached in a
@@ -109,7 +109,7 @@
 #' classification entropy of one fitted model read at different levels of
 #' merging; the likelihood is the same at every row, and the column only
 #' records how much ambiguity in the class assignments each merge resolves. At
-#' the fitted K it equals \eqn{(\mathrm{ICL} - \mathrm{BIC}) / 2}.
+#' the fitted K it equals \eqn{(\mathrm{ICL} - \mathrm{BIC}) / 2}{(ICL - BIC) / 2}.
 #'
 #' @param object A fitted \code{mixture_model} with at least two classes.
 #' @param ... Currently unused.

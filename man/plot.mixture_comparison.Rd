@@ -11,7 +11,7 @@
 \code{\link[=compare_mixtures]{compare_mixtures()}} or \code{\link[=compare_longitudinal]{compare_longitudinal()}}.}
 
 \item{indices}{Character vector, any subset of \code{"BIC"}, \code{"AIC"} and
-\code{"SABIC"}. Default \code{"BIC"} alone. All three are \eqn{-2\ell} plus a penalty
+\code{"SABIC"}. Default \code{"BIC"} alone. All three are \eqn{-2\ell}{-2 LL} plus a penalty
 and so share one axis; the log-likelihood and the entropy are deliberately
 not allowed on it, being on a different scale entirely.}
 

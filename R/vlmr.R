@@ -513,10 +513,10 @@
 #' @description
 #' Compares a mixture with one class fewer (`restricted`) against one with an
 #' extra class (`full`), fitted to the same data, by the likelihood-ratio
-#' statistic \eqn{2(\ell_1 - \ell_0)} referred to the weighted sum of
+#' statistic \eqn{2(\ell_1 - \ell_0)}{2 (LL_full - LL_restricted)} referred to the weighted sum of
 #' chi-squares of Vuong (1989), as Lo, Mendell and Rubin (2001) proposed for
 #' mixtures, and by their finite-sample adjusted statistic
-#' \eqn{LR / (1 + 1 / (d \ln n))}, with \eqn{d} the difference in free
+#' \eqn{LR / (1 + 1 / (d \ln n))}{LR / (1 + 1 / (d log n))}, with \eqn{d} the difference in free
 #' parameters and \eqn{n} the number of cases, referred to the same
 #' distribution. It takes any pair of fits [`compare_mixtures()`] tests,
 #' growth mixtures from [`fit_gmm()`] included, so a growth model's number of
@@ -541,7 +541,7 @@
 #'   from the sandwich covariance; `"standard"` from the ordinary one, Vuong's
 #'   own form (see [`compare_mixtures()`]).
 #'
-#' @return A list of class `"vlmr_test"`: `statistic` (\eqn{2 \Delta\ell}),
+#' @return A list of class `"vlmr_test"`: `statistic` (\eqn{2 \Delta\ell}{2 * (LL_full - LL_restricted)}),
 #'   `df`, `mean` and `sd` of the reference distribution, `p_value`,
 #'   `adjusted` (the adjusted statistic) and `p_adjusted`, plus `version`,
 #'   `ll_restricted`, `ll_full`, `n` and `classes` (the two numbers of

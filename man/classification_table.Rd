@@ -19,12 +19,12 @@ attributes. For a latent transition model, a list of such tables.
 Cross-classifies the probabilistic class memberships against the modal
 assignment, which is what quantifies the cost of treating a fitted class as
 though it were an observed group. Entry \eqn{(k, m)} is
-\eqn{\sum_{i:\,\mathrm{modal}(i) = m} w_i P(k \mid y_i)}, so the rows sum to
+\eqn{\sum_{i:\,\mathrm{modal}(i) = m} w_i P(k \mid y_i)}{sum over cases i modally assigned to m of w_i P(k | y_i)}, so the rows sum to
 the model-expected class sizes and the columns to the modal counts. The two
 sets of totals disagree by exactly the amount modal assignment distorts the
 class proportions.
 
-The classification error is \eqn{1 - \mathrm{trace}/N}: the proportion of
+The classification error is \eqn{1 - \mathrm{trace}/N}{1 - trace / N}: the proportion of
 cases the modal rule is expected to place in the wrong class. It is the
 quantity that motivates the bias-adjusted 3-step estimators, since it is
 the error those corrections exist to undo — see \code{\link[=fit_mixture]{fit_mixture()}}'s

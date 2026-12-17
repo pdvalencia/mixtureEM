@@ -56,8 +56,8 @@ The statistics, for complete data:
 sample moment and \eqn{s^2} its sample variance on \eqn{n - 1} degrees
 of freedom;
 \item bivariate and multivariate: Mardia's (1970) skewness
-\eqn{b_{1,p} = n^{-2} \sum_{i,j} (d_i^\top S^{-1} d_j)^3} and kurtosis
-\eqn{b_{2,p} = n^{-1} \sum_i (d_i^\top S^{-1} d_i)^2} of each pair of
+\eqn{b_{1,p} = n^{-2} \sum_{i,j} (d_i^\top S^{-1} d_j)^3}{b_1p = n^-2 sum_ij (d_i' S^-1 d_j)^3} and kurtosis
+\eqn{b_{2,p} = n^{-1} \sum_i (d_i^\top S^{-1} d_i)^2}{b_2p = n^-1 sum_i (d_i' S^-1 d_i)^2} of each pair of
 outcomes and of all of them, \eqn{d_i} the centred case and \eqn{S} the
 covariance matrix on \eqn{n} degrees of freedom. Under multivariate
 normality \eqn{b_{2,p}} is about \eqn{p(p + 2)}.

@@ -17,7 +17,7 @@ from the sandwich covariance; \code{"standard"} from the ordinary one, Vuong's
 own form (see \code{\link[=compare_mixtures]{compare_mixtures()}}).}
 }
 \value{
-A list of class \code{"vlmr_test"}: \code{statistic} (\eqn{2 \Delta\ell}),
+A list of class \code{"vlmr_test"}: \code{statistic} (\eqn{2 \Delta\ell}{2 * (LL_full - LL_restricted)}),
 \code{df}, \code{mean} and \code{sd} of the reference distribution, \code{p_value},
 \code{adjusted} (the adjusted statistic) and \code{p_adjusted}, plus \code{version},
 \code{ll_restricted}, \code{ll_full}, \code{n} and \code{classes} (the two numbers of
@@ -26,10 +26,10 @@ statuses, for an LTA).
 \description{
 Compares a mixture with one class fewer (\code{restricted}) against one with an
 extra class (\code{full}), fitted to the same data, by the likelihood-ratio
-statistic \eqn{2(\ell_1 - \ell_0)} referred to the weighted sum of
+statistic \eqn{2(\ell_1 - \ell_0)}{2 (LL_full - LL_restricted)} referred to the weighted sum of
 chi-squares of Vuong (1989), as Lo, Mendell and Rubin (2001) proposed for
 mixtures, and by their finite-sample adjusted statistic
-\eqn{LR / (1 + 1 / (d \ln n))}, with \eqn{d} the difference in free
+\eqn{LR / (1 + 1 / (d \ln n))}{LR / (1 + 1 / (d log n))}, with \eqn{d} the difference in free
 parameters and \eqn{n} the number of cases, referred to the same
 distribution. It takes any pair of fits \code{\link[=compare_mixtures]{compare_mixtures()}} tests,
 growth mixtures from \code{\link[=fit_gmm]{fit_gmm()}} included, so a growth model's number of
