@@ -5,83 +5,83 @@
 #' Growth Mixture Parameter Estimates with Standard Errors
 #'
 #' @description
-#' Returns every parameter of a [`fit_gmm()`] fit -- the growth-factor means
-#' (intercepts, when there are `growth_predictors`), the growth-factor
-#' regressions, the growth-factor variances and covariances, the residual
-#' variances, the fitted trajectory and the class-size logits -- with a
-#' standard error, a z statistic and a two-sided p-value. For a [`fit_lcga()`]
-#' fit it returns the growth coefficients of each class (on the link scale:
-#' logits for `"binomial"`, log rates for `"poisson"`), the residual variance
-#' (`"gaussian"` only), the fitted trajectory on the response scale and the
-#' class-size logits.
+#' The estimates of a growth model, one row per parameter and class, each
+#' with a standard error, a z statistic and a two-sided p-value. For a
+#' [`fit_gmm()`] fit: the growth-factor means (intercepts, with
+#' `growth_predictors`), the growth-factor regressions, variances and
+#' covariances, the residual variances, the fitted trajectory and the
+#' class-size logits. For a [`fit_lcga()`] fit: each class's growth
+#' coefficients on the link scale (logits for `"binomial"`, log rates for
+#' the count families), the residual variance (`"gaussian"` only), the
+#' fitted trajectory on the response scale and the class-size logits.
 #'
-#' @details
-#' The standard errors are computed from the log-likelihood of the fitted model
-#' itself, by differentiating it with respect to the parameters the fit
-#' estimated, and are then carried to the reported scale by the delta method.
-#' Three estimators are offered:
+#' Parameters held equal across classes are repeated in each class they are
+#' shared by, with the same standard error, as in [`measurement_summary()`].
 #'
-#' * `"robust"` (the default) is the sandwich \eqn{H^{-1} B H^{-1}}, where
-#'   \eqn{H} is the observed information (minus the matrix of second
-#'   derivatives of the log-likelihood) and \eqn{B} the sum over cases of the
-#'   outer product of each case's score (White, 1982). It stays a valid
-#'   variance when the within-class normal model is only approximately right,
-#'   which for a growth mixture is the usual situation: the classes are partly a
-#'   device for describing a non-normal distribution of trajectories (Bauer &
-#'   Curran, 2003).
-#' * `"hessian"` is \eqn{H^{-1}}, the inverse observed information, the
-#'   textbook maximum-likelihood variance when the model is correct.
-#' * `"opg"` is \eqn{B^{-1}}, the inverse outer product of the case scores,
-#'   which estimates the same quantity as `"hessian"` under a correct model
-#'   from first derivatives alone.
+#' @section Which standard errors:
+#' The standard errors come from the fitted model's own log-likelihood and
+#' are carried to the reported scale by the delta method. Three estimators
+#' are offered:
+#'
+#' * `"robust"` (the default) is the sandwich
+#'   \eqn{H^{-1} B H^{-1}}{H^-1 B H^-1}, where \eqn{H}{H} is the observed
+#'   information and \eqn{B}{B} the sum over cases of the outer product of
+#'   each case's score (White, 1982). It stays valid when the within-class
+#'   normal model is only approximately right, which for a growth mixture is
+#'   the usual situation: the classes are partly a device for describing a
+#'   non-normal spread of trajectories (Bauer & Curran, 2003).
+#' * `"hessian"` is \eqn{H^{-1}}{H^-1}, the textbook maximum-likelihood
+#'   variance when the model is correct.
+#' * `"opg"` is \eqn{B^{-1}}{B^-1}, which estimates the same quantity as
+#'   `"hessian"` from first derivatives alone.
 #'
 #' When the model is right the three agree in large samples; a marked gap
-#' between `"robust"` and the other two is a sign of misspecification.
-#' With sample `weights` every case's contribution is weighted, and with a
-#' `cluster` variable the scores are summed within clusters before \eqn{B} is
-#' formed. `"hessian"` assumes simple random sampling, so under a survey
-#' design (sampling weights that are not all equal, strata or clusters) it is
-#' replaced by the design-based `"robust"`, with a message.
+#' between `"robust"` and the other two is a sign of misspecification. With
+#' `weights` every case's contribution is weighted, and with `cluster` the
+#' scores are summed within clusters before \eqn{B}{B} is formed.
+#' `"hessian"` assumes simple random sampling, so under a survey design
+#' (unequal sampling weights, strata or clusters) it is replaced by the
+#' design-based `"robust"`, with a message.
 #'
-#' Constrained parameters are repeated across the classes they are shared by,
-#' with the same standard error, as in [`measurement_summary()`].
-#'
+#' @section Priors and estimates at a boundary:
 #' The estimates maximise the log-likelihood plus the prior that keeps them
-#' off the edge of the parameter space (`bayes_constants` in [`fit_gmm()`] and
-#' [`fit_lcga()`]), so the information is that sum's, as in
-#' [`measurement_estimates()`]: the prior's curvature is added to \eqn{H},
-#' and to \eqn{B} on each parameter's natural scale, so that `"robust"`
-#' reduces to `"hessian"` when the model holds. Where the likelihood alone is
-#' nearly flat -- a binomial trajectory class whose probabilities sit close
-#' to 0 or 1 -- this is what keeps the standard errors finite. With
-#' `bayes_constants = 0` these are the textbook likelihood estimators.
+#' off the edge of the parameter space (`bayes_constants` in [`fit_gmm()`]
+#' and [`fit_lcga()`]), so the standard errors include the prior's
+#' curvature, as in [`measurement_estimates()`], and `"robust"` reduces to
+#' `"hessian"` when the model holds. Where the likelihood alone is nearly
+#' flat, as in a binary trajectory class whose probabilities sit close to 0
+#' or 1, this is what keeps the standard errors finite. With
+#' `bayes_constants = 0` they are the textbook likelihood estimators.
 #'
-#' A growth-factor covariance matrix outside the positive semi-definite cone
-#' still gets standard errors (see `psi` in [`fit_gmm()`]); the point is a
-#' maximum of the likelihood like any other. A probability estimated at 0 or 1
-#' (on the logit scale, a value run out to the estimation limit) is held fixed
+#' A growth-factor covariance with a negative variance (see `psi` in
+#' [`fit_gmm()`]) still gets standard errors; the point is a maximum of the
+#' likelihood like any other. A probability estimated at 0 or 1 is held
 #' where it stopped: its standard error is `NA`, it enters a Wald test as a
-#' constant, and the other standard errors are computed without it. Where the
-#' information matrix is otherwise singular -- a parameter the data do not
-#' identify -- the standard errors are `NA` and a warning says so.
+#' constant, and the other standard errors are computed without it. Where a
+#' parameter is not identified by the data, the standard errors are `NA`
+#' and a warning says so.
 #'
-#' The class-size logits are \eqn{\log(\pi_k / \pi_K)}. When the class sizes
-#' are modelled by `predictors` in one step (`n_steps = 1`), the class
-#' regression takes their place: for each class \eqn{k < K} and each term
-#' (the intercept and every predictor), the coefficient of
-#' \eqn{\log(\pi_k(x) / \pi_K(x))}, so the last class is the reference. Any
-#' other reference is a difference of these rows, and its standard error
-#' follows from the attached covariance matrix. A categorical `outcome` fitted
-#' in one step is reported as each class's log-odds of every category against
-#' the lowest one, with the categories numbered from 1 in increasing order
-#' (item `"outcome=2"` is the second-lowest value); for a binary outcome that
-#' is the class's logit of the higher value. Under `n_steps = 3` the standard errors here are those of the
-#' step-1 model, which is where the growth parameters are estimated, and the
+#' @section Class sizes, predictors and outcomes:
+#' The class-size logits are
+#' \eqn{\log(\pi_k / \pi_K)}{log(pi_k / pi_K)}, so the last class is the
+#' reference. When `predictors` are fitted in one step (`n_steps = 1`), the
+#' class regression takes their place: for each class \eqn{k < K}{k < K} and
+#' each term, the coefficient of
+#' \eqn{\log(\pi_k(x) / \pi_K(x))}{log(pi_k(x) / pi_K(x))}. Any other
+#' reference is a difference of these rows, and its standard error follows
+#' from the attached covariance matrix.
+#'
+#' A categorical `outcome` fitted in one step is reported as each class's
+#' log-odds of every category against the lowest one, with the categories
+#' numbered from 1 in increasing order (item `"outcome=2"` is the
+#' second-lowest value); for a binary outcome that is the class's logit of
+#' the higher value. Under `n_steps = 3` the standard errors here are those
+#' of the step-1 model, where the growth parameters are estimated, and the
 #' structural model is reported by the function that fitted it.
 #'
 #' @param fit A model returned by [`fit_gmm()`] or [`fit_lcga()`].
-#' @param se Which standard-error estimator: `"robust"` (default), `"hessian"`
-#'   or `"opg"`. See Details.
+#' @param se Which standard errors: `"robust"` (the default), `"hessian"` or
+#'   `"opg"`. See "Which standard errors".
 #'
 #' @return A data frame with one row per parameter and class: `parameter`
 #'   (`"growth_mean"`, `"growth_regression"`, `"growth_variance"`,
@@ -118,7 +118,8 @@
 #' y <- outer(icept, rep(1, 4)) + outer(slope, 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
 #' fit <- fit_gmm(y, times = 4, n_classes = 2, family = "gaussian",
 #'                n_init = 10, random_state = 1)
-#' growth_estimates(fit)
+#' est <- growth_estimates(fit)
+#' est[est$parameter == "growth_mean", ]   # each class's intercept and slope
 #' }
 #' @export
 growth_estimates <- function(fit, se = c("robust", "hessian", "opg")) {
