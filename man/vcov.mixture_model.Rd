@@ -14,8 +14,9 @@
 \method{vcov}{lta_model}(object, ...)
 }
 \arguments{
-\item{object}{A fitted \code{mixture_model} object with a covariate
-structural model (fitted with \code{structural = "covariate"}).}
+\item{object}{A fitted model with class predictors, from
+\code{\link[=fit_mixture]{fit_mixture()}}\verb{(predictors = )} or \code{\link[=add_covariates]{add_covariates()}}, a latent
+transition model with covariates, or a \code{\link[=fit_joint_classes]{fit_joint_classes()}} model.}
 
 \item{...}{Currently unused. Present for S3 method compatibility.}
 }
@@ -27,18 +28,16 @@ number of predictors including the intercept. Rows and columns are named
 \code{method} attribute and the reference class in \code{ref_class}.
 }
 \description{
-Returns the variance-covariance matrix of the multinomial-logit coefficients
-for covariate effects on latent class membership, so that
-\code{sqrt(diag(vcov(fit)))} gives their standard errors. This is the
-log-scale companion to \code{\link[=confint.mixture_model]{confint}}, which
-reports intervals on the odds-ratio scale — it exists so that the standard
-errors can be got at directly, for reporting or for pooling estimates,
-rather than reconstructed from an interval width.
+The covariance matrix of the class-prediction coefficients (the
+multinomial-logit coefficients of the predictors), so that
+\code{sqrt(diag(vcov(fit)))} gives their standard errors, for reporting or for
+pooling estimates. It is the log-scale companion of
+\code{\link[=confint.mixture_model]{confint()}}, which reports intervals on the
+odds-ratio scale.
 
-Which estimator it comes from depends on how the model was fitted: the
-survey-robust or step-3 corrected covariance when one was computed, and the
-Q-function Hessian otherwise. The estimator is named in the \code{method}
-attribute, exactly as \code{confint()} reports it.
+The matrix is the one of the \code{se} setting the model was fitted with (see
+\link{covariate_se}), and the \code{method} attribute names it, exactly as
+\code{confint()} reports it.
 }
 \section{Which contrast these are variances of}{
 
@@ -68,9 +67,8 @@ set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 Z <- matrix(rnorm(100), nrow = 100)
 colnames(Z) <- "age"
-fit <- fit_mixture(X, Y = Z, n_components = 2, measurement = "binary",
-                   structural = "covariate",
-                   n_steps = 3, correction = "ML", n_init = 5)
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                   predictors = Z, n_init = 5)
 sqrt(diag(vcov(fit)))
 
 }

@@ -21,8 +21,9 @@
 \method{confint}{lta_model}(object, parm = NULL, level = 0.95, ...)
 }
 \arguments{
-\item{object}{A fitted \code{mixture_model} object with a covariate
-structural model (fitted with \code{structural = "covariate"}).}
+\item{object}{A fitted model with class predictors, from
+\code{\link[=fit_mixture]{fit_mixture()}}\verb{(predictors = )} or \code{\link[=add_covariates]{add_covariates()}}, or a model
+described under Value.}
 
 \item{parm}{A specification of which parameters are to be given confidence
 intervals. Currently ignored (intervals are returned for all covariate parameters).}
@@ -55,29 +56,29 @@ and \code{OR_upper}. There \code{parm} selects rows by label or position, and th
 covariance is the one the model was fitted with (\verb{$se$method}).
 }
 \description{
-Computes confidence intervals for the odds ratios of covariate effects on
-latent class membership, using whichever analytical variance the model was
-fitted with — see the \code{se} argument of \code{\link{fit_mixture}} and
-\code{\link{covariate_se}}. The estimator used is named in the printed
-output and carried in the \code{method} attribute of the result.
-Bootstrapped standard errors from \code{\link{bootstrap_covariates}} can be
-supplied instead, which is worth doing in small samples, when classes
-overlap heavily, or as a check on the analytical intervals.
+How much does each predictor change the odds of being in one class rather
+than the reference class, and how sure is that? This gives the odds ratios
+of the class-prediction coefficients with confidence intervals, from the
+variance the model was fitted with (the \code{se} argument; see
+\link{covariate_se}). The estimator is named in the printed output and in the
+\code{method} attribute of the result. Bootstrapped standard errors from
+\code{\link[=bootstrap_covariates]{bootstrap_covariates()}} can be supplied instead, which is worth doing in
+small samples, when classes overlap heavily, or as a check on the
+analytical intervals.
 }
 \examples{
 set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 Z <- matrix(rnorm(100), nrow = 100)
 colnames(Z) <- "age"
-fit <- fit_mixture(X, Y = Z, n_components = 2, measurement = "binary",
-                   structural = "covariate",
-                   n_steps = 3, correction = "ML", n_init = 5)
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                   predictors = Z, n_init = 5)
 
-# Analytical CIs (from Hessian)
+# Intervals from the variance the model was fitted with
 confint(fit)
 
 \dontrun{
-# Bootstrapped CIs
+# Bootstrapped intervals
 boot <- bootstrap_covariates(fit, X, Z, n_reps = 200)
 confint(fit, boot_results = boot)
 }
