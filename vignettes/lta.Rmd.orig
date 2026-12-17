@@ -66,10 +66,9 @@ fit <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
 fit
 ```
 
-Latent transition models have many local maxima, and the `Best solution`
-line — every one of the 50 starts reached this one — is the evidence that
-this is not one of them. When that count is low, raise `n_init`; see
-`vignette("estimation")`.
+Latent transition models often have several peaks, and the `Best solution`
+line says how many starts reached this one. When that count is low, raise
+`n_init`; see `vignette("estimation")`.
 
 ### What the statuses are
 
@@ -190,11 +189,11 @@ everyone moves.
 
 Covariates can predict the status children start in
 (`predictors_initial`) and the transitions they make
-(`predictors_transition`). One slope per covariate is shared across origin
-statuses within each interval (`transition_effects = "common"`), which is
-the well-behaved specification; the alternative, a separate regression per
-origin, is saturated and fails to converge usefully when transitions are
-sparse.
+(`predictors_transition`). By default one slope per covariate is shared
+across origin statuses within each interval (`transition_effects =
+"common"`). `transition_effects = "by_origin"` fits a separate regression
+for each origin status instead, which needs enough children moving out of
+every status.
 
 ```{r poverty, cache = TRUE}
 fit_pov <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
@@ -213,24 +212,28 @@ above. `status_prevalences()` says which is which —
 round(status_prevalences(fit_pov), 3)
 ```
 
-— here status 3 is the low-alphabet stage (the one 69% start in), status 2
-early word reading and status 1 comprehension. The coefficients are
+— here status 1 is the low-alphabet stage (the one 69% start in), status 3
+early word reading and status 2 comprehension. The coefficients are
 multinomial logits against the last status, so with this labelling every
-contrast is *relative to the low-alphabet stage*:
+contrast is *relative to early word reading*:
 
 ```{r poverty-coefs}
 lta_covariate_summary(fit_pov)
 ```
 
-Read against the low-alphabet stage, poverty lowers the odds of starting
-kindergarten beyond it
-(OR 0.23 for early word reading, 0.13 for comprehension), and lowers the
-odds of reaching comprehension in every interval. The effect is sharpest
-over the summer, where a child in poverty has 0.40 times the odds of
-reaching early word reading and 0.12 times the odds of reaching
-comprehension, relative to staying in low alphabet. The `from:` terms are
-the origin-status intercepts and are not of interest in themselves; the
-ones with large standard errors belong to cells almost nobody occupies.
+The natural comparison is against the low-alphabet stage. To get it,
+subtract the status 1 coefficient from the others in the same block: at
+the first occasion, comprehension against low alphabet is
+-0.581 - 1.459 = -2.040, an odds ratio of exp(-2.040) = 0.13. Read that
+way, poverty lowers the odds of starting kindergarten beyond the
+low-alphabet stage (OR 0.23 for early word reading, 0.13 for
+comprehension), and lowers the odds of reaching comprehension in every
+interval. The effect is sharpest over the summer, where a child in poverty
+has 0.40 times the odds of reaching early word reading and 0.12 times the
+odds of reaching comprehension, relative to staying in low alphabet. The
+`from:` terms are the origin-status intercepts and are not of interest in
+themselves; the ones with large standard errors belong to cells almost
+nobody occupies.
 
 ### The same question in three steps
 
