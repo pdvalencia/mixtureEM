@@ -34,17 +34,18 @@ covariate means of the step-3 sample; \code{"average"} averages every case's
 effect over that sample. The two agree when the mediator and the outcome
 are continuous.}
 
-\item{structure}{With several mediators: how the indirect effect is split.
-\code{"parallel"} (default) gives one indirect effect per mediator;
-\code{"serial"} reads the mediators as a chain in the order they were given
-to \code{\link[=add_outcome]{add_outcome()}} and gives one indirect effect per path along it. The
-fitted model is the same either way; see "Several mediators".}
+\item{structure}{With several mediators, how the indirect effect is
+split: \code{"parallel"} (default), one part per mediator, or \code{"serial"}, one
+part per path along the chain in the order the mediators were given to
+\code{\link[=add_outcome]{add_outcome()}}. The fitted model is the same either way; see "Several
+mediators".}
 
 \item{exposure}{For the class as the mediator: the name of the predictor
 of class membership whose effect the classes carry (it must also be a
-covariate of the outcome for a direct effect). See "The class as the
-mediator". \code{reference} and \code{structure} do not apply. Required on a
-\code{\link[=link_models]{link_models()}} fit, where it names a covariate in \code{predictors_initial}.}
+covariate of the outcome for a direct effect). Required on a
+\code{\link[=link_models]{link_models()}} fit, where it names a covariate in
+\code{predictors_initial}. \code{reference} and \code{structure} do not apply. See "The
+class as the mediator".}
 
 \item{values}{With \code{exposure}: its reference and target values, two
 numbers. Default: a binary exposure's two values, otherwise its mean and
@@ -56,149 +57,192 @@ A data frame with one row per outcome, comparison and effect:
 \code{upper}. For a ratio, \code{z} and \code{p} test a ratio of 1 on the log scale.
 }
 \description{
-For a model fitted with \code{\link[=add_outcome]{add_outcome()}}\verb{(mediators = )}, splits the
-difference that belonging to one class rather than another makes to each
-distal outcome into the part carried by the mediator (the indirect effect)
-and the rest (the direct effect), with delta-method standard errors.
+How much of the difference between two classes in an outcome runs through
+a mediator? For a model fitted with \code{\link[=add_outcome]{add_outcome()}}\verb{(mediators = )}, this
+splits the difference that belonging to one class rather than another
+makes to each distal outcome into the part carried by the mediator (the
+indirect effect) and the rest (the direct effect), with delta-method
+standard errors.
 
 With \code{exposure}, for a model fitted with \code{\link[=add_outcome]{add_outcome()}}\verb{(predictors = x, covariates = x)}, the class is the mediator instead: the effect of \code{x}
 on each outcome is split into the part that runs through changing which
 class people are in and the part that does not.
 }
-\details{
-Write \eqn{\mu_j = a_j + g'\bar z} for the mean mediator in class \eqn{j}
-at the covariate means \eqn{\bar z} of the step-3 sample, \eqn{c_j} for the
-outcome's intercept in class \eqn{j} and \eqn{b_j} for its slope on the
-mediator (one value for every class unless \code{mediator_slopes = "class_specific"}). Comparing class \eqn{k} with the reference class
-\eqn{r}, the counterfactual effects (Robins & Greenland, 1992; Pearl,
-2001; VanderWeele, 2015) are, for a linear outcome and mediator,
+\section{The five effects}{
+
+Write \eqn{\mu_j = a_j + g'\bar z}{mu_j = a_j + g' zbar} for the mean
+mediator in class \eqn{j} at the covariate means \eqn{\bar z}{zbar} of
+the step-3 sample, \eqn{c_j} for the outcome's intercept in class
+\eqn{j} and \eqn{b_j} for its slope on the mediator (one value for every
+class unless \code{mediator_slopes = "class_specific"}). Comparing class
+\eqn{k} with the reference class \eqn{r}, the counterfactual effects
+(Robins & Greenland, 1992; Pearl, 2001; VanderWeele, 2015) are, for a
+linear outcome and mediator,
 \describe{
-\item{TE}{total effect, \eqn{c_k - c_r + b_k\mu_k - b_r\mu_r};}
-\item{PNDE}{pure natural direct effect, \eqn{c_k - c_r + (b_k - b_r)\mu_r}:
+\item{TE}{total effect,
+\eqn{c_k - c_r + b_k\mu_k - b_r\mu_r}{c_k - c_r + b_k mu_k - b_r mu_r};}
+\item{PNDE}{pure natural direct effect,
+\eqn{c_k - c_r + (b_k - b_r)\mu_r}{c_k - c_r + (b_k - b_r) mu_r}:
 the change if the class changed but the mediator stayed at the level
 typical of the reference class;}
-\item{TNIE}{total natural indirect effect, \eqn{b_k(\mu_k - \mu_r)}: the
-change from moving the mediator alone, in class \eqn{k};}
-\item{TNDE}{total natural direct effect, \eqn{c_k - c_r + (b_k - b_r)\mu_k};}
-\item{PNIE}{pure natural indirect effect, \eqn{b_r(\mu_k - \mu_r)}.}
+\item{TNIE}{total natural indirect effect,
+\eqn{b_k(\mu_k - \mu_r)}{b_k (mu_k - mu_r)}: the change from moving
+the mediator alone, in class \eqn{k};}
+\item{TNDE}{total natural direct effect,
+\eqn{c_k - c_r + (b_k - b_r)\mu_k}{c_k - c_r + (b_k - b_r) mu_k};}
+\item{PNIE}{pure natural indirect effect,
+\eqn{b_r(\mu_k - \mu_r)}{b_r (mu_k - mu_r)}.}
 }
 TE = PNDE + TNIE = TNDE + PNIE. With one slope shared by the classes the
 two direct effects are equal (\eqn{c_k - c_r}) and so are the two indirect
-ones (\eqn{b(a_k - a_r)}), the familiar product of coefficients; with
-class-specific slopes the class also changes how the mediator acts, and
-the decomposition depends on which class's slope is used (Muthén &
-Asparouhov, 2015). Because the model is linear, the effects at the
-covariate means equal the effects averaged over the sample.
+ones (\eqn{b(a_k - a_r)}{b (a_k - a_r)}), the familiar product of
+coefficients. With class-specific slopes the class also changes how the
+mediator acts, and the decomposition depends on which class's slope is
+used (Muthén & Asparouhov, 2015). Because the model is linear, the effects
+at the covariate means equal the effects averaged over the sample.
+}
 
-\strong{Binary mediator or outcome.} Every effect is a contrast of two
-counterfactual means, \eqn{Q(k, r) = E[Y(k, M(r))]}: the mean outcome
+\section{A binary mediator or outcome}{
+
+Every effect is a contrast of two counterfactual means,
+\eqn{Q(k, r) = E[Y(k, M(r))]}{Q(k, r) = E[Y(k, M(r))]}: the mean outcome
 under class \eqn{k}'s outcome model with the mediator distributed as in
 class \eqn{r} (Pearl, 2001; Muthén, 2011; VanderWeele, 2015):
-\deqn{Q(k, r) = \sum_{m = 0, 1} P(M = m \mid r, z)\, E[Y \mid k, m, z]}
+\deqn{Q(k, r) = \sum_{m = 0, 1} P(M = m \mid r, z)\, E[Y \mid k, m,
+z]}{Q(k, r) = sum over m = 0, 1 of P(M = m | r, z) E[Y | k, m, z]}
 for a binary mediator, and the same integral over the normal mediator of
 class \eqn{r} for a continuous one (40-point Gauss-Hermite quadrature when
-the outcome is binary; exact otherwise), where \eqn{E[Y \mid k, m, z]} is
-a probability for a binary outcome. Then TE = \eqn{Q(k,k) - Q(r,r)}, PNDE
-= \eqn{Q(k,r) - Q(r,r)}, TNIE = \eqn{Q(k,k) - Q(k,r)}, TNDE =
-\eqn{Q(k,k) - Q(r,k)} and PNIE = \eqn{Q(r,k) - Q(r,r)}; with a linear
-mediator and outcome these are exactly the formulas above. A binary
-outcome's effects are risk differences by default; \code{scale = "ratio"} gives
-risk ratios and \code{"odds_ratio"} odds ratios, which multiply (TE = PNDE
-\eqn{\times} TNIE) rather than add (Hammerton et al., 2024). Their
-intervals are formed on the log scale.
+the outcome is binary; exact otherwise). For a binary outcome
+\eqn{E[Y \mid k, m, z]}{E[Y | k, m, z]} is a probability. Then
+TE = Q(k,k) - Q(r,r), PNDE = Q(k,r) - Q(r,r), TNIE = Q(k,k) - Q(k,r),
+TNDE = Q(k,k) - Q(r,k) and PNIE = Q(r,k) - Q(r,r); with a linear mediator
+and outcome these are exactly the formulas above.
 
-\strong{Covariates.} When anything is binary the model is not linear in the
-covariates, so the effect at the covariate means (\code{covariates_at = "means"}, the default) and the average of every case's effect
-(\code{covariates_at = "average"}, over the step-3 sample, with its weights)
-differ. The first is the effect for a case with average covariates; the
-second is the effect in the population the sample represents.
+A binary outcome's effects are risk differences by default;
+\code{scale = "ratio"} gives risk ratios and \code{"odds_ratio"} odds ratios, which
+multiply (TE = PNDE x TNIE) rather than add (Hammerton et al., 2024).
+Their intervals are formed on the log scale.
+}
 
-\strong{Several mediators.} With continuous mediators \eqn{M_1, \ldots, M_P}
-the five effects above use all the mediators at once (TNIE is the change
-from moving every mediator to class \eqn{k}'s level, in class \eqn{k}),
-and the rows \code{IND(...)} split TNIE into parts that add up to it, each with
-its own standard error. With \code{structure = "parallel"} there is one part per
-mediator, \eqn{b_{kp}(\mu_{pk} - \mu_{pr})}: the outcome's slope on that
-mediator times how far the class moves it. With \code{structure = "serial"}
-the mediators form a chain in the order given, each regressed on the
-earlier ones (\eqn{M_2 = a^*_{2k} + h_{21} M_1 + \ldots}); a path such
-as class \eqn{\to M_1 \to M_2 \to Y} contributes
-\eqn{(a^*_{1k} - a^*_{1r})\, h_{21}\, b_{k2}}, the product of the
-coefficients along it (Hayes, 2018), and the chain's slopes \eqn{h} are
-printed with their standard errors. Both splits come from the same fitted
-model (see \code{\link[=add_outcome]{add_outcome()}}): they answer different questions about it.
-Each part uses class \eqn{k}'s slopes, so the parts add up to TNIE.
-A binary outcome's five effects are contrasts of \eqn{Q(k, r)} as above,
-where its linear predictor \eqn{b_k'M} is normal under class \eqn{r}'s
-mediators, so \eqn{Q(k, r)} is one 40-point Gauss-Hermite integral. Its
-TNIE is not split by mediator: through a logistic link the parts do not
-add up to it on any scale. The serial slopes are still printed.
+\section{Covariates, at their means or averaged}{
 
-With a binary mediator \eqn{B} among them, \eqn{\mu_{Bk}} is its
+When anything is binary the model is not linear in the covariates, so the
+effect at the covariate means (\code{covariates_at = "means"}, the default) and
+the average of every case's effect (\code{covariates_at = "average"}, over the
+step-3 sample, with its weights) differ. The first is the effect for a
+case with average covariates; the second is the effect in the population
+the sample represents.
+}
+
+\section{Several mediators}{
+
+With continuous mediators \eqn{M_1, \ldots, M_P}{M_1, ..., M_P} the five
+effects use all the mediators at once (TNIE is the change from moving
+every mediator to class \eqn{k}'s level, in class \eqn{k}), and the rows
+\code{IND(...)} split TNIE into parts that add up to it, each with its own
+standard error. Both splits below come from the same fitted model: they
+answer different questions about it. Each part uses class \eqn{k}'s
+slopes, so the parts add up to TNIE.
+\describe{
+\item{\code{structure = "parallel"}}{One part per mediator,
+\eqn{b_{kp}(\mu_{pk} - \mu_{pr})}{b_kp (mu_pk - mu_pr)}: the
+outcome's slope on that mediator times how far the class moves it.}
+\item{\code{structure = "serial"}}{The mediators form a chain in the order
+given, each regressed on the earlier ones
+(\eqn{M_2 = a^*_{2k} + h_{21} M_1 + \ldots}{M_2 = a*_2k + h_21 M_1 + ...}).
+A path such as class -> \eqn{M_1} -> \eqn{M_2} -> Y contributes
+\eqn{(a^*_{1k} - a^*_{1r})\, h_{21}\, b_{k2}}{(a*_1k - a*_1r) h_21 b_k2},
+the product of the coefficients along it (Hayes, 2018), and the
+chain's slopes \eqn{h} are printed with their standard errors.}
+}
+A binary outcome's five effects are contrasts of Q(k, r) as above, where
+its linear predictor \eqn{b_k'M} is normal under class \eqn{r}'s
+mediators, so Q(k, r) is one 40-point Gauss-Hermite integral. Its TNIE is
+not split by mediator: through a logistic link the parts do not add up to
+it on any scale. The serial slopes are still printed.
+
+With a binary mediator \eqn{B} among them, \eqn{\mu_{Bk}}{mu_Bk} is its
 probability of 1 in class \eqn{k} (at the covariate means, or averaged
-over the sample), and \eqn{Q(k, r)} averages over \eqn{B}'s values under
-class \eqn{r}, the continuous mediators normal given \eqn{B}. A continuous
+over the sample), and Q(k, r) averages over \eqn{B}'s values under class
+\eqn{r}, the continuous mediators normal given \eqn{B}. A continuous
 outcome stays linear in the mediators, so \code{"parallel"} splits TNIE by
-mediator as above, \eqn{\mathrm{IND}(B) = b_{kB}(\mu_{Bk} - \mu_{Br})}
+mediator as above,
+\eqn{\mathrm{IND}(B) = b_{kB}(\mu_{Bk} - \mu_{Br})}{IND(B) = b_kB (mu_Bk - mu_Br)}
 included. \code{"serial"} takes one binary mediator at the head of the chain
-(list it first in \code{\link[=add_outcome]{add_outcome()}}): the path class \eqn{\to B \to M \to Y}
-is \eqn{(\mu_{Bk} - \mu_{Br})\, h\, b_{kM}}, with \eqn{h} the slope of
-\eqn{M} on \eqn{B} within a class. With two or more binary mediators only
-\code{"parallel"} applies: the second one's probability moves with the first by
-an amount that differs between classes, so the paths would not add up.
+(list it first in \code{\link[=add_outcome]{add_outcome()}}): the path class -> \eqn{B} -> \eqn{M}
+-> Y is \eqn{(\mu_{Bk} - \mu_{Br})\, h\, b_{kM}}{(mu_Bk - mu_Br) h b_kM},
+with \eqn{h} the slope of \eqn{M} on \eqn{B} within a class. With two or
+more binary mediators only \code{"parallel"} applies: the second one's
+probability moves with the first by an amount that differs between
+classes, so the paths would not add up.
+}
 
-\strong{The class as the mediator.} With \code{exposure = "x"} the exposure is a
-variable \code{x} that predicts class membership (\code{predictors}) and also enters
-the outcome model (\code{covariates}, usually with \code{slopes = "class_specific"}),
-and the class carries part of its effect: \code{x} moves people between
-classes, and the classes differ in their outcomes. Write
-\eqn{Q(a, b) = \sum_k P(k \mid x_b)\, E[Y \mid k, x_a]} for the mean
-outcome when the outcome model is set at exposure value \eqn{x_a} and
-the class sizes at \eqn{x_b}. Comparing \eqn{x_1} with \eqn{x_0}, TE =
-\eqn{Q(1,1) - Q(0,0)}, PNDE = \eqn{Q(1,0) - Q(0,0)} (the classes kept as
-they are at \eqn{x_0}), TNIE = \eqn{Q(1,1) - Q(1,0)} (only the classes
-move), TNDE = \eqn{Q(1,1) - Q(0,1)} and PNIE = \eqn{Q(0,1) - Q(0,0)}
-(Muthén & Asparouhov, 2015; VanderWeele, 2015). For a categorical
-outcome \eqn{E[Y \mid k, x]} is the probability of a category: the
-second one for a binary outcome, each one otherwise. Other predictors and
-covariates are held at their step-3 means (\code{covariates_at = "means"})
-or averaged over (\code{"average"}). The exposure's two values are \code{values};
-by default the two values of a binary exposure, and otherwise its mean
-and one standard deviation above it. The causal reading needs the
-classes to be measured after the exposure; with a randomised exposure
-and classes measured before it, the class-specific slopes are the effects
-of interest instead (see "The class as a mediator" in \code{\link[=add_outcome]{add_outcome()}}).
+\section{The class as the mediator}{
 
-\strong{A latent mediator and a latent outcome.} For a fit from
-\code{\link[=link_models]{link_models()}} of two models with a covariate \code{x} in both
+With \code{exposure = "x"} the exposure is a variable \code{x} that predicts class
+membership (\code{predictors}) and also enters the outcome model
+(\code{covariates}, usually with \code{slopes = "class_specific"}), and the class
+carries part of its effect: \code{x} moves people between classes, and the
+classes differ in their outcomes. Write
+\eqn{Q(a, b) = \sum_k P(k \mid x_b)\, E[Y \mid k, x_a]}{Q(a, b) = sum_k
+P(k | x_b) E[Y | k, x_a]} for the mean outcome when the outcome model is
+set at exposure value \eqn{x_a} and the class sizes at \eqn{x_b}.
+Comparing \eqn{x_1} with \eqn{x_0}, TE = Q(1,1) - Q(0,0),
+PNDE = Q(1,0) - Q(0,0) (the classes kept as they are at \eqn{x_0}),
+TNIE = Q(1,1) - Q(1,0) (only the classes move), TNDE = Q(1,1) - Q(0,1)
+and PNIE = Q(0,1) - Q(0,0) (Muthén & Asparouhov, 2015; VanderWeele,
+2015). For a
+categorical outcome \eqn{E[Y \mid k, x]}{E[Y | k, x]} is the probability
+of a category: the second one for a binary outcome, each one otherwise.
+Other predictors and covariates are held at their step-3 means
+(\code{covariates_at = "means"}) or averaged over (\code{"average"}).
+
+The causal reading needs the classes to be measured after the exposure.
+With a randomised exposure and classes measured before it, the
+class-specific slopes are the effects of interest instead (see "The class
+as a mediator" in \code{\link[=add_outcome]{add_outcome()}}).
+}
+
+\section{A latent mediator and a latent outcome}{
+
+For a fit from \code{\link[=link_models]{link_models()}} of two models with a covariate \code{x} in both
 \code{predictors_initial} and \code{predictors_transition}, the first model's
-classes are the mediator and the second model's classes the outcome:
-\code{x} changes which class of the first model people are in, which changes
-their chances of each class of the second, and \code{x} can also act on the
-second directly. Write \eqn{Q_j(a, b) = \sum_m P(C_1 = m \mid x_b)\,
-P(C_2 = j \mid C_1 = m, x_a)} for the probability of class \eqn{j} of the
-second model when its own regression is set at \eqn{x_a} and the first
-model's classes at \eqn{x_b}. The five effects are the contrasts above,
-one set per class \eqn{j}, on the probability scale (\code{scale = "ratio"} or
-\code{"odds_ratio"} for the others); TNIE is the change in that probability
-from moving people between the first model's classes alone. Because the
-probabilities of the second model's classes sum to one, each effect sums
-to zero over them. Without \code{x} in \code{predictors_transition} the model has no
-direct path and the direct effects are zero. Other covariates are held at
-their step-3 means or averaged over the cases, with the link's weights.
-The link has to be \code{association = "free"}; three or more linked models
-are not covered.
+classes are the mediator and the second model's classes the outcome: \code{x}
+changes which class of the first model people are in, which changes their
+chances of each class of the second, and \code{x} can also act on the second
+directly. Write
+\eqn{Q_j(a, b) = \sum_m P(C_1 = m \mid x_b)\, P(C_2 = j \mid C_1 = m,
+x_a)}{Q_j(a, b) = sum_m P(C1 = m | x_b) P(C2 = j | C1 = m, x_a)} for the
+probability of class \eqn{j} of the second model when its own regression
+is set at \eqn{x_a} and the first model's classes at \eqn{x_b}. The five
+effects are the contrasts above, one set per class \eqn{j}, on the
+probability scale (\code{scale = "ratio"} or \code{"odds_ratio"} for the others);
+TNIE is the change in that probability from moving people between the
+first model's classes alone. Because the probabilities of the second
+model's classes sum to one, each effect sums to zero over them.
+
+Without \code{x} in \code{predictors_transition} the model has no direct path and
+the direct effects are zero. Other covariates are held at their step-3
+means or averaged over the cases, with the link's weights. The link has
+to be \code{association = "free"}; three or more linked models are not
+covered.
+}
+
+\section{Standard errors and assumptions}{
 
 The standard errors are the delta method on the step-3 covariance of
 every path at once (the class sizes, the mediator's and the outcomes'
 equations), so they carry the covariance between the class-to-mediator
-and mediator-to-outcome paths, and, under \code{se = "corrected"}, step 1's
-uncertainty. They rest on the usual assumptions of mediation analysis:
-no unmeasured confounding of the class-outcome, class-mediator and
+and mediator-to-outcome paths and, under \code{se = "corrected"}, step 1's
+uncertainty (see \link{covariate_se}).
+
+The effects rest on the usual assumptions of mediation analysis: no
+unmeasured confounding of the class-outcome, class-mediator and
 mediator-outcome relations given the covariates. With a latent class as
 the exposure the class is not randomised, so the covariates should
 include what drives both the mediator and the outcome.
 }
+
 \examples{
 set.seed(2)
 n  <- 400
