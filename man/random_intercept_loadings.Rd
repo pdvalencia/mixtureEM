@@ -15,15 +15,12 @@ A data frame with one row per indicator: \code{item}, \code{loading}, \code{se}
 (\code{NA} when the fit was run with \code{se = FALSE}) and \code{z}.
 }
 \description{
-The loading of each indicator on the between-subject factor a
-\code{random_intercept = "continuous"} \code{\link[=fit_lta]{fit_lta()}} model estimates, with the
-standard error when the fit computed one. A loading is on the logit scale
-of the indicator, shared across occasions by construction, and its size
-says how much of that indicator's response is stable between-person
-difference rather than latent status: the larger it is, the less the
-indicator says about which status a person is in at a given occasion.
-The factor's sign is arbitrary and is fixed by making the largest loading
-positive.
+How strongly each indicator reflects the random intercept of a
+\code{random_intercept = "continuous"} \code{\link[=fit_lta]{fit_lta()}} model. The larger the
+loading, the more of that item's answers is a stable difference between
+people rather than the status they are in at the time. Loadings are on
+the item's logit scale and the same at every occasion. The factor's sign
+is arbitrary; it is fixed by making the largest loading positive.
 }
 \seealso{
 \code{\link[=random_intercept_scores]{random_intercept_scores()}} for the per-case factor scores.

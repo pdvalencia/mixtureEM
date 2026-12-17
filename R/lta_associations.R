@@ -989,11 +989,11 @@
 
 #' Methods for latent transition models with residual associations
 #'
-#' A model fitted by [`fit_lta()`] with `residual_associations` has class
-#' `"lta_assoc"`. Its status paths are summed over exactly, so it carries its
-#' own methods: `print()` and `summary()`, `logLik()` (and through it `AIC()`
-#' and `BIC()`), `vcov()`, `coef()` and `predict()`, which returns each
-#' case's status posterior probabilities by occasion (`type = "posterior"`)
+#' A model fitted by [`fit_lta()`] or [`fit_rmlca()`] with
+#' `residual_associations` has class `"lta_assoc"` and its own methods:
+#' `print()` and `summary()`, `logLik()` (and through it `AIC()` and
+#' `BIC()`), `vcov()`, `coef()` and `predict()`. `predict()` returns each
+#' case's posterior status probabilities by occasion (`type = "posterior"`)
 #' or the most probable status at each occasion (`type = "status"`).
 #'
 #' [`fit_joint_classes()`] with `residual_associations` returns a
@@ -1002,10 +1002,10 @@
 #' `summary()` adds P(y | x) and each variable's item probabilities, and
 #' `predict()` returns the `x` and `y` posteriors.
 #'
-#' @param object,x A model fitted by [`fit_lta()`] with
+#' @param object,x A model fitted by [`fit_lta()`] or [`fit_rmlca()`] with
 #'   `residual_associations`.
 #' @param type For `predict()`: `"posterior"` or `"status"`.
-#' @param newdata Not available yet for these models; must be `NULL`.
+#' @param newdata Must be `NULL`: predictions are for the fitted cases.
 #' @param digits Number of digits to print.
 #' @param ... Ignored.
 #' @name lta_assoc-methods

@@ -15,5 +15,8 @@
 \code{x}, invisibly.
 }
 \description{
-Print a Fitted Repeated-Measures Latent Class Model
+Prints how the items are laid out over the occasions and whether they are
+held equal across them, then the usual latent class printout: fit
+criteria, entropy and class sizes. For the item probabilities or means at
+each occasion use \code{\link[=measurement_summary]{measurement_summary()}} or \code{\link[=plot.rmlca]{plot()}}.
 }

@@ -11,16 +11,21 @@ random_intercept_scores(fit)
 \code{"none"}.}
 }
 \value{
-A data frame with one row per case in the fitted data.
+A data frame with one row per case in the fitted data:
+\itemize{
+\item \code{map_class}, the node (intercept class or quadrature point) the case
+most probably sits at, and \code{node1_posterior}, \code{node2_posterior}, ...,
+the case's probability for every node.
+\item With \code{random_intercept = "continuous"}, where the nodes are points on
+one scale, also \code{mean_score} (the posterior mean, the usual factor
+score) and \code{map_score} (the value of the most probable node).
+\item With \code{predictors_random_intercept}, also \code{predicted_mean}, the factor
+mean the covariates predict for the case (\verb{x_i'beta}), beside its
+posterior \code{mean_score}.
+}
 }
 \description{
-The between-subject factor a random-intercept \code{fit_lta()} model estimates,
-one row per case. \code{map_class} is the node at the posterior mode, and every
-node's own posterior probability is returned as \code{node1_posterior},
-\code{node2_posterior}, and so on. For \code{random_intercept = "continuous"}, where
-the nodes are quadrature points on a single scale rather than unordered
-classes, \code{mean_score} (the posterior mean) and \code{map_score} (the quadrature
-node at the posterior mode) are added as well. When the fit used
-\code{predictors_random_intercept}, \code{predicted_mean} (the regression-implied
-factor mean, \verb{x_i'beta}) is added too, alongside the posterior \code{mean_score}.
+Each case's position on the random intercept of a \code{\link[=fit_lta]{fit_lta()}} model:
+the stable, person-level tendency to endorse the items, which the model
+keeps apart from the statuses.
 }

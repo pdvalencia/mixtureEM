@@ -33,10 +33,10 @@
 
 \item{...}{Ignored.}
 
-\item{object, x}{A model fitted by \code{\link[=fit_lta]{fit_lta()}} with
+\item{object, x}{A model fitted by \code{\link[=fit_lta]{fit_lta()}} or \code{\link[=fit_rmlca]{fit_rmlca()}} with
 \code{residual_associations}.}
 
-\item{newdata}{Not available yet for these models; must be \code{NULL}.}
+\item{newdata}{Must be \code{NULL}: predictions are for the fitted cases.}
 
 \item{type}{For \code{predict()}: \code{"posterior"} or \code{"status"}.}
 }
@@ -48,11 +48,11 @@
 one per occasion, or a case-by-occasion matrix of statuses.
 }
 \description{
-A model fitted by \code{\link[=fit_lta]{fit_lta()}} with \code{residual_associations} has class
-\code{"lta_assoc"}. Its status paths are summed over exactly, so it carries its
-own methods: \code{print()} and \code{summary()}, \code{logLik()} (and through it \code{AIC()}
-and \code{BIC()}), \code{vcov()}, \code{coef()} and \code{predict()}, which returns each
-case's status posterior probabilities by occasion (\code{type = "posterior"})
+A model fitted by \code{\link[=fit_lta]{fit_lta()}} or \code{\link[=fit_rmlca]{fit_rmlca()}} with
+\code{residual_associations} has class \code{"lta_assoc"} and its own methods:
+\code{print()} and \code{summary()}, \code{logLik()} (and through it \code{AIC()} and
+\code{BIC()}), \code{vcov()}, \code{coef()} and \code{predict()}. \code{predict()} returns each
+case's posterior status probabilities by occasion (\code{type = "posterior"})
 or the most probable status at each occasion (\code{type = "status"}).
 }
 \details{

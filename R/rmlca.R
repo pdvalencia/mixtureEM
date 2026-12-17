@@ -600,6 +600,12 @@ fit_rmlca <- function(indicators,
 
 #' Print a Fitted Repeated-Measures Latent Class Model
 #'
+#' @description
+#' Prints how the items are laid out over the occasions and whether they are
+#' held equal across them, then the usual latent class printout: fit
+#' criteria, entropy and class sizes. For the item probabilities or means at
+#' each occasion use [`measurement_summary()`] or [`plot()`][plot.rmlca].
+#'
 #' @param x An object returned by [`fit_rmlca()`].
 #' @param ... Passed to the next method.
 #' @return `x`, invisibly.

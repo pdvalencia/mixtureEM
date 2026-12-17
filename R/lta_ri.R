@@ -627,19 +627,22 @@
 
 #' Random-intercept factor scores
 #'
-#' The between-subject factor a random-intercept `fit_lta()` model estimates,
-#' one row per case. `map_class` is the node at the posterior mode, and every
-#' node's own posterior probability is returned as `node1_posterior`,
-#' `node2_posterior`, and so on. For `random_intercept = "continuous"`, where
-#' the nodes are quadrature points on a single scale rather than unordered
-#' classes, `mean_score` (the posterior mean) and `map_score` (the quadrature
-#' node at the posterior mode) are added as well. When the fit used
-#' `predictors_random_intercept`, `predicted_mean` (the regression-implied
-#' factor mean, `x_i'beta`) is added too, alongside the posterior `mean_score`.
+#' Each case's position on the random intercept of a [`fit_lta()`] model:
+#' the stable, person-level tendency to endorse the items, which the model
+#' keeps apart from the statuses.
 #'
 #' @param fit A model fitted by [`fit_lta()`] with `random_intercept` not
 #'   `"none"`.
-#' @return A data frame with one row per case in the fitted data.
+#' @return A data frame with one row per case in the fitted data:
+#'   - `map_class`, the node (intercept class or quadrature point) the case
+#'     most probably sits at, and `node1_posterior`, `node2_posterior`, ...,
+#'     the case's probability for every node.
+#'   - With `random_intercept = "continuous"`, where the nodes are points on
+#'     one scale, also `mean_score` (the posterior mean, the usual factor
+#'     score) and `map_score` (the value of the most probable node).
+#'   - With `predictors_random_intercept`, also `predicted_mean`, the factor
+#'     mean the covariates predict for the case (`x_i'beta`), beside its
+#'     posterior `mean_score`.
 #' @export
 random_intercept_scores <- function(fit) {
   # A `predictors_items` fit carries a degenerate one-node factor purely to
@@ -664,15 +667,12 @@ random_intercept_scores <- function(fit) {
 
 #' Random-intercept loadings
 #'
-#' The loading of each indicator on the between-subject factor a
-#' `random_intercept = "continuous"` [`fit_lta()`] model estimates, with the
-#' standard error when the fit computed one. A loading is on the logit scale
-#' of the indicator, shared across occasions by construction, and its size
-#' says how much of that indicator's response is stable between-person
-#' difference rather than latent status: the larger it is, the less the
-#' indicator says about which status a person is in at a given occasion.
-#' The factor's sign is arbitrary and is fixed by making the largest loading
-#' positive.
+#' How strongly each indicator reflects the random intercept of a
+#' `random_intercept = "continuous"` [`fit_lta()`] model. The larger the
+#' loading, the more of that item's answers is a stable difference between
+#' people rather than the status they are in at the time. Loadings are on
+#' the item's logit scale and the same at every occasion. The factor's sign
+#' is arbitrary; it is fixed by making the largest loading positive.
 #'
 #' @param fit A model fitted by [`fit_lta()`] with
 #'   `random_intercept = "continuous"`.
