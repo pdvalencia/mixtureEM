@@ -215,9 +215,11 @@ print.holdout_fit <- function(x, digits = 3, ...) {
 #'   [`fit_gmm()`] or [`fit_lcga()`], carrying its data.
 #' @param folds The number of folds for a random split, or a vector with one
 #'   fold label per case of the estimation sample.
-#' @param n_init Random starts for each refit.
+#' @param n_init Random starts for each refit. Default `20`.
 #' @param random_state Seed for the random split and the refits' starts.
-#' @param n_cores Cores for each refit's starts.
+#'   Default `1`.
+#' @param n_cores Number of processes to spread each refit's starts over.
+#'   Default `1`.
 #'
 #' @return An object of class `cross_validation`: `folds`, a data frame with
 #'   one row per fold (`fold`, `n_train`, `n_test`, `loglik`, and `g2` where

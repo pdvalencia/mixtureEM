@@ -13,11 +13,13 @@ cross_validate(object, folds = 5, n_init = 20, random_state = 1, n_cores = 1)
 \item{folds}{The number of folds for a random split, or a vector with one
 fold label per case of the estimation sample.}
 
-\item{n_init}{Random starts for each refit.}
+\item{n_init}{Random starts for each refit. Default \code{20}.}
 
-\item{random_state}{Seed for the random split and the refits' starts.}
+\item{random_state}{Seed for the random split and the refits' starts.
+Default \code{1}.}
 
-\item{n_cores}{Cores for each refit's starts.}
+\item{n_cores}{Number of processes to spread each refit's starts over.
+Default \code{1}.}
 }
 \value{
 An object of class \code{cross_validation}: \code{folds}, a data frame with

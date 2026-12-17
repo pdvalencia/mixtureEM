@@ -5,6 +5,7 @@
 #' Test Whether Latent Status Shares Change Between Occasions
 #'
 #' @description
+#' Did the share of the sample in each status change between occasions?
 #' After a latent transition model, the share of the sample in each status at
 #' each occasion is a smooth function of the initial-status and transition
 #' parameters. `prevalence_change()` gives the change in each status's share
@@ -39,7 +40,7 @@
 #' @param class Optional latent class, for a model fitted with
 #'   `n_classes` > 1 or `mover_stayer = TRUE`: that class's chain instead of
 #'   the whole sample's.
-#' @param level Confidence level of the intervals.
+#' @param level Confidence level of the intervals. Default `0.95`.
 #'
 #' @return A data frame of class `"prevalence_change"`, one row per status
 #'   and later occasion: `occasion`, `status`, `share_from`, `share_to`,

@@ -17,7 +17,7 @@ the last occasion; \code{to = "all"} compares every other occasion with
 \code{n_classes} > 1 or \code{mover_stayer = TRUE}: that class's chain instead of
 the whole sample's.}
 
-\item{level}{Confidence level of the intervals.}
+\item{level}{Confidence level of the intervals. Default \code{0.95}.}
 }
 \value{
 A data frame of class \code{"prevalence_change"}, one row per status
@@ -26,6 +26,7 @@ and later occasion: \code{occasion}, \code{status}, \code{share_from}, \code{sha
 \code{"test"} attribute, a list with \code{statistic}, \code{df} and \code{p_value}.
 }
 \description{
+Did the share of the sample in each status change between occasions?
 After a latent transition model, the share of the sample in each status at
 each occasion is a smooth function of the initial-status and transition
 parameters. \code{prevalence_change()} gives the change in each status's share
