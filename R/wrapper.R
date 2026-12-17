@@ -844,48 +844,60 @@ measurement_summary.default <- function(object,
   invisible(NULL)
 }
 
-#' Print Classification Diagnostics
+#' Classification Diagnostics
 #'
 #' @description
-#' Prints the two tables that describe how cleanly the model assigns cases.
+#' How cleanly does the model sort cases into classes? Each case has a
+#' probability of belonging to every class; `classification_diagnostics()`
+#' summarises how close those probabilities are to a clear yes or no. It
+#' prints two tables, a per-class summary, and further blocks when they
+#' apply.
 #'
+#' This is about the quality of the assignments, not the fit of the model
+#' itself: for that, see [`absolute_fit()`] and [`bivariate_residuals()`].
+#'
+#' @details
 #' The **Average Posterior Probability (AvePP)** matrix has one row per set of
-#' observations modally assigned to a class and one column per class, holding
-#' the mean posterior probability. High values on the diagonal, low values off
-#' it, indicate well-separated classes.
+#' observations modally assigned to a class (assigned to the class they most
+#' probably belong to) and one column per class, holding the mean posterior
+#' probability. High values on the diagonal, low values off it, indicate
+#' well-separated classes. The diagonal reads as a percentage of the cases
+#' assigned to that class: a value of 0.91 "suggests that 91% of subjects in
+#' the assigned class fit that category, while 9% of the subjects in that
+#' class do not accurately fit that category" (Fanti & Henrich, 2010, as
+#' reported by Lee et al., 2023, p. 653).
 #'
-#' The **classification table** cross-classifies the probabilistic memberships
-#' against the modal assignment, and yields the classification error: the
-#' proportion of cases the modal rule is expected to place in the wrong class.
-#' See [`classification_table()`] for the details, and [`absolute_fit()`] and
-#' [`bivariate_residuals()`] for the fit of the model itself rather than the
-#' quality of its assignments.
+#' The **classification table** cross-classifies the probabilistic
+#' memberships against the modal assignment, and yields the classification
+#' error: the proportion of cases the modal rule is expected to place in the
+#' wrong class. See [`classification_table()`] for the details.
 #'
-#' The diagonal of the AvePP matrix reads as a percentage of the cases assigned
-#' to that class: a value of 0.91 "suggests that 91% of subjects in the assigned
-#' class fit that category, while 9% of the subjects in that class do not
-#' accurately fit that category" (Fanti & Henrich, 2010, as reported by Lee et
-#' al., 2023, p. 653).
+#' The **per-class table** is Masyn's (2013): each class's proportion, the
+#' share of cases modally assigned to it, its AvePP and its odds of correct
+#' classification (`OCC`), how much better modal assignment does than
+#' guessing from the class proportion alone. Masyn suggests `OCC` values
+#' above 5 indicate good separation.
 #'
-#' This function does not compute entropy, which is the other number solutions
-#' are judged by. That is `fit$metrics$entropy`, printed as `Rel. Entropy` and
-#' carried as the `Entropy` column of [`compare_mixtures()`] and
-#' [`compare_longitudinal()`], where it is documented.
+#' This function does not compute entropy, which is the other number
+#' solutions are judged by. That is `fit$metrics$entropy`, printed as
+#' `Rel. Entropy` and carried as the `Entropy` column of [`compare_mixtures()`]
+#' and [`compare_longitudinal()`], where it is documented.
 #'
-#' Both tables use the case weights when the model was fitted with any.
-#'
-#' Three further blocks print when they apply. None carries a threshold, a
+#' All tables use the case weights when the model was fitted with any. The
+#' further blocks below print when they apply. None carries a threshold, a
 #' warning or a verdict; each is a measurement to report and judge.
 #'
-#' **Class separation** (all-continuous models only): the Mahalanobis distance
-#' between each pair of class means, against the pooled within-class variance
-#' of each indicator. It is a property of the parameters on the indicators' own
-#' scale, not of how cleanly cases were assigned, which is what entropy
-#' measures; with one indicator it is Cohen's d. The smallest distance is the
-#' one that limits class enumeration: Tein, Coxe and Cham (2013) found
-#' "little power to detect the correct number of classes for small (d = .2) or
-#' even medium (d = .5) inter-class distances, under any conditions or with any
-#' selection methods", and that sample size mattered far less than separation.
+#' @section Class separation:
+#' For all-continuous models: the Mahalanobis distance between each pair of
+#' class means, against the pooled within-class variance of each indicator.
+#' It is a property of the parameters on the indicators' own scale, not of how
+#' cleanly cases were assigned, which is what entropy measures; with one
+#' indicator it is Cohen's d. The smallest distance is the one that limits
+#' class enumeration: Tein, Coxe and Cham (2013) found "little power to detect
+#' the correct number of classes for small (d = .2) or even medium (d = .5)
+#' inter-class distances, under any conditions or with any selection
+#' methods", and that sample size mattered far less than separation.
+#'
 #' Read it in one direction only. When the true classes are poorly separated
 #' the fitted classes are not the true ones, and their distance overstates the
 #' truth: in a simulation of three classes at true neighbouring distance 1
@@ -894,49 +906,55 @@ measurement_summary.default <- function(object,
 #' moderate one does not by itself show they are not. For categorical
 #' indicators no distance is reported, since Cohen's d does not exist there.
 #'
-#' **Modal minus probability-weighted class means** (continuous and binary
-#' indicators; a binary mean is the proportion endorsing): each class's
-#' indicator means computed over the cases modally assigned to it, minus the
-#' same means weighted by the posterior probabilities of the measurement model.
-#' It shows how much exporting a modal class variable and analysing it as if it
-#' were known changes what the classes look like (Chen et al., 2026). The
-#' package's own answer to classification error is to correct for it, with
-#' [`add_covariates()`] and [`add_outcome()`]; this block is for the analysis
-#' that will use the exported variable anyway.
+#' @section What modal assignment changes:
+#' For continuous and binary indicators (a binary mean is the proportion
+#' endorsing): each class's indicator means computed over the cases modally
+#' assigned to it, minus the same means weighted by the posterior
+#' probabilities of the measurement model. It shows how much exporting a
+#' modal class variable and analysing it as if it were known changes what the
+#' classes look like (Chen et al., 2026). The package's own answer to
+#' classification error is to correct for it, with [`add_covariates()`] and
+#' [`add_outcome()`]; this block is for the analysis that will use the
+#' exported variable anyway.
 #'
-#' **Cases moved by the third step** (a structural model attached with
-#' `correction = "ML"`): the modal class under the measurement model's
-#' posterior against the modal class under the step-3 posterior, as a count,
-#' a proportion and a cross-tabulation. The three-step method assumes the
-#' structural model leaves the classes as step 1 defined them (Vermunt, 2010;
-#' Asparouhov & Muthén, 2014); many moved cases mean the structural model is redefining the
-#' classes, and the one-step and two-step fits are the comparison to run.
+#' @section Cases moved by the third step:
+#' For a structural model attached with `correction = "ML"`: the modal class
+#' under the measurement model's posterior against the modal class under the
+#' step-3 posterior, as a count, a proportion and a cross-tabulation. The
+#' three-step method assumes the structural model leaves the classes as step 1
+#' defined them (Vermunt, 2010; Asparouhov & Muthén, 2014); many moved cases
+#' mean the structural model is redefining the classes, and the one-step and
+#' two-step fits are the comparison to run.
 #'
-#' **Latent transition models** ([`fit_lta()`]) get the same tables occasion
-#' by occasion, since a status is assigned at every occasion. The status
-#' separation is computed from each occasion's status means and variances,
-#' pooled with that occasion's prevalences (for a three-step fit, those of its
-#' step 1); it is not reported with random intercepts or item covariates. The
-#' cases moved by step 3 are counted at each occasion for
+#' @section Latent transition models:
+#' A [`fit_lta()`] model gets the same tables occasion by occasion, since a
+#' status is assigned at every occasion. The status separation is computed
+#' from each occasion's status means and variances, pooled with that
+#' occasion's prevalences (for a three-step fit, those of its step 1); it is
+#' not reported with random intercepts or item covariates. The cases moved by
+#' step 3 are counted at each occasion for
 #' `fit_lta(n_steps = 3, correction = "ML", assignment = "modal")`, where step
 #' 3 has one row per case. Each occasion's element of the returned list then
 #' carries `separation` and `class_shift` too.
 #'
-#' @param object A fitted \code{mixture_model} object returned by
-#'   \code{\link{fit_mixture}}.
-#' @param n_boot Non-negative integer. Number of case-resampling bootstrap
-#'   draws behind a percentile interval for each class proportion; `0` (the
-#'   default) skips it. Each draw continues the fitted solution on the
-#'   resampled cases (one EM run from the fitted parameters, no restarts), so
-#'   its classes keep the fitted labels. Available for an unconditional,
-#'   unweighted, single-group, one-step fit. The interval can be too narrow
-#'   when some item probabilities sit at 0 or 1: in a simulation from such a
-#'   four-class solution it covered the true proportion only 69% to 89% of
-#'   the time for the classes involved.
+#' @section An interval for each class proportion:
+#' `n_boot` adds a percentile interval for each class proportion from
+#' case-resampling bootstrap draws. Each draw continues the fitted solution on
+#' the resampled cases (one EM run from the fitted parameters, no new random
+#' starts), so its classes keep the fitted labels. Available for an
+#' unconditional, unweighted, single-group, one-step fit. The interval can be
+#' too narrow when some item probabilities sit at 0 or 1: in a simulation from
+#' such a four-class solution it covered the true proportion only 69% to 89%
+#' of the time for the classes involved.
+#'
+#' @param object A fitted model from [fit_mixture()] or [fit_lta()].
+#' @param n_boot Number of bootstrap draws for an interval around each class
+#'   proportion; `0` (the default) skips it. See "An interval for each class
+#'   proportion".
 #' @param level Confidence level of that interval. Default `0.95`.
 #' @param random_state Integer seed for the resampling. Default `123`.
-#' @param n_cores Positive integer. Processes to spread the draws over.
-#'   Default \code{1}, or \code{options(mixtureEM.n_cores = )} where set.
+#' @param n_cores Number of processes to spread the draws over. Default `1`,
+#'   or `options(mixtureEM.n_cores = )` where set.
 #' @param ... Passed to methods.
 #'
 #' @return Invisibly, a list with `ave_pp` (the K x K matrix), `table` (the
@@ -945,20 +963,22 @@ measurement_summary.default <- function(object,
 #'   proportion), `Lower` and `Upper` (its bootstrap interval, when `n_boot >
 #'   0`), `mcaP` (the share of cases modally assigned to the class), `AvePP`
 #'   (the diagonal of the AvePP matrix) and `OCC`, the odds of correct
-#'   classification, \eqn{[\mathrm{AvePP}_k/(1-\mathrm{AvePP}_k)] /
-#'   [\pi_k/(1-\pi_k)]}: how much better modal assignment does than guessing
-#'   from the class proportion alone. Masyn suggests values above 5 indicate
-#'   good separation. Also `separation`, the K x K distance matrix with its
-#'   smallest off-diagonal value as attribute `"min"`; `profile_shift`, the
-#'   K x indicators matrix of modal minus probability-weighted means; and
+#'   classification,
+#'   \eqn{[\mathrm{AvePP}_k/(1-\mathrm{AvePP}_k)] / [\pi_k/(1-\pi_k)]}{[AvePP_k / (1 - AvePP_k)] / [pi_k / (1 - pi_k)]}.
+#'   Also `separation`, the K x K distance matrix with its smallest
+#'   off-diagonal value as attribute `"min"`; `profile_shift`, the K x
+#'   indicators matrix of modal minus probability-weighted means; and
 #'   `class_shift`, a list of `table`, `n_moved` and `prop_moved`. Each is
-#'   `NULL` where it does not apply. All are also printed to the console.
+#'   `NULL` where it does not apply. All are also printed to the console. For
+#'   a latent transition model, one list per occasion, named by occasion,
+#'   holding `ave_pp` and `table` (its classification error as attribute
+#'   `"error"`), plus `separation` and `class_shift` where they apply.
 #'
 #' @examples
 #' set.seed(1)
 #' X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 #' fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
-#' classification_diagnostics(fit)
+#' classification_diagnostics(fit)   # AvePP, classification table, per class
 #'
 #' @references
 #' Asparouhov, T., & Muthén, B. (2014). Auxiliary variables in mixture

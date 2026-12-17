@@ -3,7 +3,7 @@
 \name{classification_diagnostics}
 \alias{classification_diagnostics}
 \alias{classification_diagnostics.default}
-\title{Print Classification Diagnostics}
+\title{Classification Diagnostics}
 \usage{
 classification_diagnostics(object, ...)
 
@@ -17,27 +17,20 @@ classification_diagnostics(object, ...)
 )
 }
 \arguments{
-\item{object}{A fitted \code{mixture_model} object returned by
-\code{\link{fit_mixture}}.}
+\item{object}{A fitted model from \code{\link[=fit_mixture]{fit_mixture()}} or \code{\link[=fit_lta]{fit_lta()}}.}
 
 \item{...}{Passed to methods.}
 
-\item{n_boot}{Non-negative integer. Number of case-resampling bootstrap
-draws behind a percentile interval for each class proportion; \code{0} (the
-default) skips it. Each draw continues the fitted solution on the
-resampled cases (one EM run from the fitted parameters, no restarts), so
-its classes keep the fitted labels. Available for an unconditional,
-unweighted, single-group, one-step fit. The interval can be too narrow
-when some item probabilities sit at 0 or 1: in a simulation from such a
-four-class solution it covered the true proportion only 69\% to 89\% of
-the time for the classes involved.}
+\item{n_boot}{Number of bootstrap draws for an interval around each class
+proportion; \code{0} (the default) skips it. See "An interval for each class
+proportion".}
 
 \item{level}{Confidence level of that interval. Default \code{0.95}.}
 
 \item{random_state}{Integer seed for the resampling. Default \code{123}.}
 
-\item{n_cores}{Positive integer. Processes to spread the draws over.
-Default \code{1}, or \code{options(mixtureEM.n_cores = )} where set.}
+\item{n_cores}{Number of processes to spread the draws over. Default \code{1},
+or \code{options(mixtureEM.n_cores = )} where set.}
 }
 \value{
 Invisibly, a list with \code{ave_pp} (the K x K matrix), \code{table} (the
@@ -45,55 +38,70 @@ classification table), \code{error} (the classification error) and \code{classes
 Masyn's (2013) per-class table: \code{Proportion} (the model's class
 proportion), \code{Lower} and \code{Upper} (its bootstrap interval, when \code{n_boot > 0}), \code{mcaP} (the share of cases modally assigned to the class), \code{AvePP}
 (the diagonal of the AvePP matrix) and \code{OCC}, the odds of correct
-classification, \eqn{[\mathrm{AvePP}_k/(1-\mathrm{AvePP}_k)] /
-  [\pi_k/(1-\pi_k)]}: how much better modal assignment does than guessing
-from the class proportion alone. Masyn suggests values above 5 indicate
-good separation. Also \code{separation}, the K x K distance matrix with its
-smallest off-diagonal value as attribute \code{"min"}; \code{profile_shift}, the
-K x indicators matrix of modal minus probability-weighted means; and
+classification,
+\eqn{[\mathrm{AvePP}_k/(1-\mathrm{AvePP}_k)] / [\pi_k/(1-\pi_k)]}{[AvePP_k / (1 - AvePP_k)] / [pi_k / (1 - pi_k)]}.
+Also \code{separation}, the K x K distance matrix with its smallest
+off-diagonal value as attribute \code{"min"}; \code{profile_shift}, the K x
+indicators matrix of modal minus probability-weighted means; and
 \code{class_shift}, a list of \code{table}, \code{n_moved} and \code{prop_moved}. Each is
-\code{NULL} where it does not apply. All are also printed to the console.
+\code{NULL} where it does not apply. All are also printed to the console. For
+a latent transition model, one list per occasion, named by occasion,
+holding \code{ave_pp} and \code{table} (its classification error as attribute
+\code{"error"}), plus \code{separation} and \code{class_shift} where they apply.
 }
 \description{
-Prints the two tables that describe how cleanly the model assigns cases.
+How cleanly does the model sort cases into classes? Each case has a
+probability of belonging to every class; \code{classification_diagnostics()}
+summarises how close those probabilities are to a clear yes or no. It
+prints two tables, a per-class summary, and further blocks when they
+apply.
 
+This is about the quality of the assignments, not the fit of the model
+itself: for that, see \code{\link[=absolute_fit]{absolute_fit()}} and \code{\link[=bivariate_residuals]{bivariate_residuals()}}.
+}
+\details{
 The \strong{Average Posterior Probability (AvePP)} matrix has one row per set of
-observations modally assigned to a class and one column per class, holding
-the mean posterior probability. High values on the diagonal, low values off
-it, indicate well-separated classes.
+observations modally assigned to a class (assigned to the class they most
+probably belong to) and one column per class, holding the mean posterior
+probability. High values on the diagonal, low values off it, indicate
+well-separated classes. The diagonal reads as a percentage of the cases
+assigned to that class: a value of 0.91 "suggests that 91\% of subjects in
+the assigned class fit that category, while 9\% of the subjects in that
+class do not accurately fit that category" (Fanti & Henrich, 2010, as
+reported by Lee et al., 2023, p. 653).
 
-The \strong{classification table} cross-classifies the probabilistic memberships
-against the modal assignment, and yields the classification error: the
-proportion of cases the modal rule is expected to place in the wrong class.
-See \code{\link[=classification_table]{classification_table()}} for the details, and \code{\link[=absolute_fit]{absolute_fit()}} and
-\code{\link[=bivariate_residuals]{bivariate_residuals()}} for the fit of the model itself rather than the
-quality of its assignments.
+The \strong{classification table} cross-classifies the probabilistic
+memberships against the modal assignment, and yields the classification
+error: the proportion of cases the modal rule is expected to place in the
+wrong class. See \code{\link[=classification_table]{classification_table()}} for the details.
 
-The diagonal of the AvePP matrix reads as a percentage of the cases assigned
-to that class: a value of 0.91 "suggests that 91\% of subjects in the assigned
-class fit that category, while 9\% of the subjects in that class do not
-accurately fit that category" (Fanti & Henrich, 2010, as reported by Lee et
-al., 2023, p. 653).
+The \strong{per-class table} is Masyn's (2013): each class's proportion, the
+share of cases modally assigned to it, its AvePP and its odds of correct
+classification (\code{OCC}), how much better modal assignment does than
+guessing from the class proportion alone. Masyn suggests \code{OCC} values
+above 5 indicate good separation.
 
-This function does not compute entropy, which is the other number solutions
-are judged by. That is \code{fit$metrics$entropy}, printed as \verb{Rel. Entropy} and
-carried as the \code{Entropy} column of \code{\link[=compare_mixtures]{compare_mixtures()}} and
-\code{\link[=compare_longitudinal]{compare_longitudinal()}}, where it is documented.
+This function does not compute entropy, which is the other number
+solutions are judged by. That is \code{fit$metrics$entropy}, printed as
+\verb{Rel. Entropy} and carried as the \code{Entropy} column of \code{\link[=compare_mixtures]{compare_mixtures()}}
+and \code{\link[=compare_longitudinal]{compare_longitudinal()}}, where it is documented.
 
-Both tables use the case weights when the model was fitted with any.
-
-Three further blocks print when they apply. None carries a threshold, a
+All tables use the case weights when the model was fitted with any. The
+further blocks below print when they apply. None carries a threshold, a
 warning or a verdict; each is a measurement to report and judge.
+}
+\section{Class separation}{
 
-\strong{Class separation} (all-continuous models only): the Mahalanobis distance
-between each pair of class means, against the pooled within-class variance
-of each indicator. It is a property of the parameters on the indicators' own
-scale, not of how cleanly cases were assigned, which is what entropy
-measures; with one indicator it is Cohen's d. The smallest distance is the
-one that limits class enumeration: Tein, Coxe and Cham (2013) found
-"little power to detect the correct number of classes for small (d = .2) or
-even medium (d = .5) inter-class distances, under any conditions or with any
-selection methods", and that sample size mattered far less than separation.
+For all-continuous models: the Mahalanobis distance between each pair of
+class means, against the pooled within-class variance of each indicator.
+It is a property of the parameters on the indicators' own scale, not of how
+cleanly cases were assigned, which is what entropy measures; with one
+indicator it is Cohen's d. The smallest distance is the one that limits
+class enumeration: Tein, Coxe and Cham (2013) found "little power to detect
+the correct number of classes for small (d = .2) or even medium (d = .5)
+inter-class distances, under any conditions or with any selection
+methods", and that sample size mattered far less than separation.
+
 Read it in one direction only. When the true classes are poorly separated
 the fitted classes are not the true ones, and their distance overstates the
 truth: in a simulation of three classes at true neighbouring distance 1
@@ -101,40 +109,62 @@ truth: in a simulation of three classes at true neighbouring distance 1
 distance 3 it averaged 2.9. A small value says the classes are close; a
 moderate one does not by itself show they are not. For categorical
 indicators no distance is reported, since Cohen's d does not exist there.
+}
 
-\strong{Modal minus probability-weighted class means} (continuous and binary
-indicators; a binary mean is the proportion endorsing): each class's
-indicator means computed over the cases modally assigned to it, minus the
-same means weighted by the posterior probabilities of the measurement model.
-It shows how much exporting a modal class variable and analysing it as if it
-were known changes what the classes look like (Chen et al., 2026). The
-package's own answer to classification error is to correct for it, with
-\code{\link[=add_covariates]{add_covariates()}} and \code{\link[=add_outcome]{add_outcome()}}; this block is for the analysis
-that will use the exported variable anyway.
+\section{What modal assignment changes}{
 
-\strong{Cases moved by the third step} (a structural model attached with
-\code{correction = "ML"}): the modal class under the measurement model's
-posterior against the modal class under the step-3 posterior, as a count,
-a proportion and a cross-tabulation. The three-step method assumes the
-structural model leaves the classes as step 1 defined them (Vermunt, 2010;
-Asparouhov & Muthén, 2014); many moved cases mean the structural model is redefining the
-classes, and the one-step and two-step fits are the comparison to run.
+For continuous and binary indicators (a binary mean is the proportion
+endorsing): each class's indicator means computed over the cases modally
+assigned to it, minus the same means weighted by the posterior
+probabilities of the measurement model. It shows how much exporting a
+modal class variable and analysing it as if it were known changes what the
+classes look like (Chen et al., 2026). The package's own answer to
+classification error is to correct for it, with \code{\link[=add_covariates]{add_covariates()}} and
+\code{\link[=add_outcome]{add_outcome()}}; this block is for the analysis that will use the
+exported variable anyway.
+}
 
-\strong{Latent transition models} (\code{\link[=fit_lta]{fit_lta()}}) get the same tables occasion
-by occasion, since a status is assigned at every occasion. The status
-separation is computed from each occasion's status means and variances,
-pooled with that occasion's prevalences (for a three-step fit, those of its
-step 1); it is not reported with random intercepts or item covariates. The
-cases moved by step 3 are counted at each occasion for
+\section{Cases moved by the third step}{
+
+For a structural model attached with \code{correction = "ML"}: the modal class
+under the measurement model's posterior against the modal class under the
+step-3 posterior, as a count, a proportion and a cross-tabulation. The
+three-step method assumes the structural model leaves the classes as step 1
+defined them (Vermunt, 2010; Asparouhov & Muthén, 2014); many moved cases
+mean the structural model is redefining the classes, and the one-step and
+two-step fits are the comparison to run.
+}
+
+\section{Latent transition models}{
+
+A \code{\link[=fit_lta]{fit_lta()}} model gets the same tables occasion by occasion, since a
+status is assigned at every occasion. The status separation is computed
+from each occasion's status means and variances, pooled with that
+occasion's prevalences (for a three-step fit, those of its step 1); it is
+not reported with random intercepts or item covariates. The cases moved by
+step 3 are counted at each occasion for
 \code{fit_lta(n_steps = 3, correction = "ML", assignment = "modal")}, where step
 3 has one row per case. Each occasion's element of the returned list then
 carries \code{separation} and \code{class_shift} too.
 }
+
+\section{An interval for each class proportion}{
+
+\code{n_boot} adds a percentile interval for each class proportion from
+case-resampling bootstrap draws. Each draw continues the fitted solution on
+the resampled cases (one EM run from the fitted parameters, no new random
+starts), so its classes keep the fitted labels. Available for an
+unconditional, unweighted, single-group, one-step fit. The interval can be
+too narrow when some item probabilities sit at 0 or 1: in a simulation from
+such a four-class solution it covered the true proportion only 69\% to 89\%
+of the time for the classes involved.
+}
+
 \examples{
 set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
-classification_diagnostics(fit)
+classification_diagnostics(fit)   # AvePP, classification table, per class
 
 }
 \references{
