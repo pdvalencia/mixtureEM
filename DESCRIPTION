@@ -46,6 +46,8 @@ Suggests:
     flexmix,
     poLCA,
     splines,
-    withr
+    withr,
+    MASS,
+    nnet
 VignetteBuilder: knitr
 Config/testthat/edition: 3
