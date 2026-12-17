@@ -140,7 +140,7 @@ data.frame(profiles = 1:5,
 #> 1        1 -84332.58         52 169161.0
 #> 2        2 -82509.21         59 165581.0
 #> 3        3 -82404.56         66 165438.5
-#> 4        4 -82382.19         73 165460.5
+#> 4        4 -82382.18         73 165460.4
 #> 5        5 -82372.75         80 165508.3
 ```
 
@@ -171,14 +171,14 @@ fit
 #> 
 #> Profile sizes
 #> Profile 1 Profile 2 Profile 3 
-#>     0.437     0.432     0.130 
+#>     0.437     0.432     0.131 
 #> 
 #> What each profile is made of: P(type | profile)
 #> violence
 #>           Type 1 Type 2 Type 3
 #> Profile 1  0.565  0.356  0.079
 #> Profile 2  0.889  0.095  0.016
-#> Profile 3  0.241  0.351  0.408
+#> Profile 3  0.242  0.351  0.407
 #> mood
 #>           Type 1 Type 2
 #> Profile 1  0.794  0.206
@@ -186,8 +186,8 @@ fit
 #> Profile 3  0.624  0.376
 #> substance
 #>           Type 1 Type 2 Type 3
-#> Profile 1  0.487  0.463   0.05
-#> Profile 2  0.952  0.048   0.00
+#> Profile 1  0.487  0.462   0.05
+#> Profile 2  0.952  0.047   0.00
 #> Profile 3  0.002  0.168   0.83
 #> sex
 #>           Type 1 Type 2
@@ -258,12 +258,12 @@ probabilities with its standard error:
 ``` r
 head(profile_table(fit))
 #>   dimension type profile probability         se profile_size profile_size_se
-#> 1  violence    1       1  0.56534750 0.02777383    0.4371358      0.03045639
-#> 2  violence    1       2  0.88908286 0.01598048    0.4324056      0.03981506
-#> 3  violence    1       3  0.24146563 0.02689265    0.1304586      0.01795097
-#> 4  violence    2       1  0.35603503 0.02042131    0.4371358      0.03045639
-#> 5  violence    2       2  0.09496226 0.01526326    0.4324056      0.03981506
-#> 6  violence    2       3  0.35103067 0.02467049    0.1304586      0.01795097
+#> 1  violence    1       1   0.5654948 0.02775682    0.4372005      0.03047934
+#> 2  violence    1       2   0.8891428 0.01598509    0.4322003      0.03981272
+#> 3  violence    1       3   0.2416146 0.02686830    0.1305992      0.01793427
+#> 4  violence    2       1   0.3559574 0.02042329    0.4372005      0.03047934
+#> 5  violence    2       2   0.0948990 0.01526632    0.4322003      0.03981272
+#> 6  violence    2       3   0.3510518 0.02465526    0.1305992      0.01793427
 ```
 
 
@@ -299,7 +299,7 @@ sizes <- rbind(one_step   = sort(fit$profile_sizes, decreasing = TRUE),
 colnames(sizes) <- c("largest", "middle", "smallest")
 round(sizes, 3)
 #>            largest middle smallest
-#> one_step     0.437  0.432    0.130
+#> one_step     0.437  0.432    0.131
 #> two_step     0.492  0.408    0.100
 #> three_step   0.453  0.420    0.126
 ```
@@ -327,7 +327,7 @@ summary(cov_fit)
 #> =========================================================
 #>              STRUCTURAL MODEL SUMMARY                    
 #> =========================================================
-#>   Best solution  : found by 2 of 5 starts that ran to convergence (of 50 requested)
+#>   Best solution  : found by 5 of 5 starts that ran to convergence (of 50 requested)
 #> Step 1 n           : 13840 (13840 incomplete, FIML)
 #> Step 3 n           : 13818 of 13840 (22 listwise)
 #> (What these counts mean: ?missing_data)
@@ -339,24 +339,24 @@ summary(cov_fit)
 #>                               OR         [95% CI]         P-Value
 #> 
 #> Profile 2 ON
-#>   Intercept                1.727  [    1.185,     2.517]     0.004
-#>   sex.Male                 0.919  [    0.756,     1.117]     0.397
+#>   Intercept                1.726  [    1.185,     2.515]     0.004
+#>   sex.Male                 0.919  [    0.756,     1.118]     0.399
 #>   grade.10                 0.759  [    0.626,     0.921]     0.005
 #>   grade.11                 0.507  [    0.409,     0.627]    < .001
 #>   grade.12                 0.331  [    0.257,     0.426]    < .001
 #> 
 #> Profile 3 ON
-#>   Intercept                0.223  [    0.153,     0.327]    < .001
-#>   sex.Male                 2.387  [    1.798,     3.169]    < .001
-#>   grade.10                 0.928  [    0.699,     1.231]     0.603
+#>   Intercept                0.224  [    0.153,     0.327]    < .001
+#>   sex.Male                 2.387  [    1.799,     3.168]    < .001
+#>   grade.10                 0.928  [    0.699,     1.231]     0.604
 #>   grade.11                 0.758  [    0.552,     1.040]     0.086
-#>   grade.12                 0.681  [    0.474,     0.978]     0.038
+#>   grade.12                 0.681  [    0.474,     0.979]     0.038
 #> 
 #> OMNIBUS TEST PER COVARIATE (effect across all classes)
 #> ---------------------------------------------------------
 #>                          Wald Chi2   df  P-Value
-#>   sex                       73.109    2    < .001
-#>   grade                     90.614    6    < .001
+#>   sex                       73.137    2    < .001
+#>   grade                     90.586    6    < .001
 #>   Note: a non-significant test beside large coefficients can be the
 #>         Hauck-Donner effect; confirm with wald_omnibus_test().
 #> =========================================================

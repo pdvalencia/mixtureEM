@@ -207,13 +207,10 @@ colnames(sizes) <- c("largest", "middle", "smallest")
 round(sizes, 3)
 ```
 
-The three estimators give profiles of similar sizes, not identical ones. On simulated data whose true profiles are known, the one-step
-estimator recovered what each profile is made of more closely than the
-two-step one in most replications, and was not worse on average in any
-condition, which is why it is the default. The stepwise estimators earn their place when the types
-must not move: when the number of profiles is being compared, or when the
-types were already published and the profiles are a new question about
-them.
+The three estimators give profiles of similar sizes, not identical ones.
+The stepwise estimators earn their place when the types must not move:
+when the number of profiles is being compared, or when the types were
+already published and the profiles are a new question about them.
 
 ## What predicts the profiles?
 
