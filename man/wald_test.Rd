@@ -21,7 +21,7 @@ or a single value recycled. Default \code{0}.}
 \item{se}{For growth models and item parameters, which covariance
 estimator to use: \code{"robust"} (default), \code{"hessian"} or \code{"opg"}, as in
 \code{\link[=growth_estimates]{growth_estimates()}} and \code{\link[=measurement_estimates]{measurement_estimates()}}. Ignored for
-covariate models, whose covariance is the one the model was fitted with
+models with class predictors, whose covariance is the one the model was fitted with
 (see \code{\link[=vcov.mixture_model]{vcov()}}).}
 }
 \value{
@@ -35,13 +35,13 @@ fitted model -- for example, that a growth-factor mean is the same in three
 classes -- without refitting the model under the constraints. The
 constraints name parameters by label; the labels are those of
 \code{\link[=growth_estimates]{growth_estimates()}} for a growth model and those of
-\code{\link[=vcov.mixture_model]{vcov()}} for a covariate model (see Details).
+\code{\link[=vcov.mixture_model]{vcov()}} for a model with class predictors (see Details).
 }
 \details{
 Writing the constraints as \eqn{R\theta = r}, the statistic is
-\deqn{W = (R\hat\theta - r)^\top (R \hat V R^\top)^{-1} (R\hat\theta - r),}
+\deqn{W = (R\hat\theta - r)^\top (R \hat V R^\top)^{-1} (R\hat\theta - r),}{W = (R theta_hat - r)' (R V_hat R')^-1 (R theta_hat - r),}
 referred to a chi-squared distribution with as many degrees of freedom as
-there are constraints (Wald, 1943). \eqn{\hat V} is the estimated covariance
+there are constraints (Wald, 1943). \eqn{\hat V}{V_hat} is the estimated covariance
 matrix of the parameters.
 
 \strong{Labels.} For a \code{\link[=fit_gmm]{fit_gmm()}} or \code{\link[=fit_lcga]{fit_lcga()}} fit, every row of
@@ -50,7 +50,7 @@ matrix of the parameters.
 \code{"growth_variance[linear, 2]"}, \code{"residual_variance[t1, 1]"}, and so on.
 A parameter constrained equal across classes appears once per class with
 the same value, and equating two of its copies is not a constraint at all.
-For a mixture model with a covariate structural model the labels are the
+For a mixture model with class predictors the labels are the
 names of \code{vcov(fit)}, \code{"Class k:predictor"}, which are the multinomial-logit
 coefficients relative to the class reported in its \code{ref_class} attribute.
 For a latent transition model with covariates they are the names of
@@ -94,7 +94,7 @@ redundant.
 equal (or equal to these values)?" for any parameters of the model.
 \code{\link[=analytical_wald_test]{analytical_wald_test()}} answers the narrower and common question "does
 this covariate affect class membership at all?", and needs only the
-covariate's name; on a covariate model it is the same statistic as
+covariate's name; on a model with class predictors it is the same statistic as
 \code{wald_test()} with every one of that covariate's coefficients set to zero.
 \code{\link[=wald_omnibus_test]{wald_omnibus_test()}} answers the same question from bootstrapped
 standard errors, for samples too small to trust the analytical ones.

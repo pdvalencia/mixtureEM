@@ -31,10 +31,10 @@ interval. The parameters are named by the labels \code{\link[=wald_test]{wald_te
 Each derived parameter is given as one named argument in \code{...}, either
 \itemize{
 \item a named numeric vector of weights, \code{c(a = 1, b = 1, c = -1)},
-meaning \eqn{a + b - c}; its variance is \eqn{c^\top V c}, exact; or
+meaning \eqn{a + b - c}; its variance is \eqn{c^\top V c}{c' V c}, exact; or
 \item a function of the named vector of estimates, returning one number,
 such as \code{function(p) plogis(p[["a"]] + p[["b"]])}. Its standard error
-is the delta method's, \eqn{\sqrt{g^\top V g}} with \eqn{g} the
+is the delta method's, \eqn{\sqrt{g^\top V g}}{sqrt(g' V g)} with \eqn{g} the
 gradient of the function at the estimates, taken by central
 differences.
 }

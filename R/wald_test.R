@@ -10,13 +10,13 @@
 #' classes -- without refitting the model under the constraints. The
 #' constraints name parameters by label; the labels are those of
 #' [`growth_estimates()`] for a growth model and those of
-#' [`vcov()`][vcov.mixture_model] for a covariate model (see Details).
+#' [`vcov()`][vcov.mixture_model] for a model with class predictors (see Details).
 #'
 #' @details
 #' Writing the constraints as \eqn{R\theta = r}, the statistic is
-#' \deqn{W = (R\hat\theta - r)^\top (R \hat V R^\top)^{-1} (R\hat\theta - r),}
+#' \deqn{W = (R\hat\theta - r)^\top (R \hat V R^\top)^{-1} (R\hat\theta - r),}{W = (R theta_hat - r)' (R V_hat R')^-1 (R theta_hat - r),}
 #' referred to a chi-squared distribution with as many degrees of freedom as
-#' there are constraints (Wald, 1943). \eqn{\hat V} is the estimated covariance
+#' there are constraints (Wald, 1943). \eqn{\hat V}{V_hat} is the estimated covariance
 #' matrix of the parameters.
 #'
 #' **Labels.** For a [`fit_gmm()`] or [`fit_lcga()`] fit, every row of
@@ -25,7 +25,7 @@
 #' `"growth_variance[linear, 2]"`, `"residual_variance[t1, 1]"`, and so on.
 #' A parameter constrained equal across classes appears once per class with
 #' the same value, and equating two of its copies is not a constraint at all.
-#' For a mixture model with a covariate structural model the labels are the
+#' For a mixture model with class predictors the labels are the
 #' names of `vcov(fit)`, `"Class k:predictor"`, which are the multinomial-logit
 #' coefficients relative to the class reported in its `ref_class` attribute.
 #' For a latent transition model with covariates they are the names of
@@ -67,7 +67,7 @@
 #' equal (or equal to these values)?" for any parameters of the model.
 #' [`analytical_wald_test()`] answers the narrower and common question "does
 #' this covariate affect class membership at all?", and needs only the
-#' covariate's name; on a covariate model it is the same statistic as
+#' covariate's name; on a model with class predictors it is the same statistic as
 #' `wald_test()` with every one of that covariate's coefficients set to zero.
 #' [`wald_omnibus_test()`] answers the same question from bootstrapped
 #' standard errors, for samples too small to trust the analytical ones.
@@ -88,7 +88,7 @@
 #' @param se For growth models and item parameters, which covariance
 #'   estimator to use: `"robust"` (default), `"hessian"` or `"opg"`, as in
 #'   [`growth_estimates()`] and [`measurement_estimates()`]. Ignored for
-#'   covariate models, whose covariance is the one the model was fitted with
+#'   models with class predictors, whose covariance is the one the model was fitted with
 #'   (see [`vcov()`][vcov.mixture_model]).
 #'
 #' @return A one-row data frame of class `mixture_wald` with columns
