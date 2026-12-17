@@ -113,16 +113,12 @@
 #' Each contrast is reported as `class` minus `reference`, so a positive
 #' estimate means the class scores above the class it is compared with. With
 #' `ref = NULL` every pair of classes is reported once; naming a class in `ref`
-#' holds it fixed as the comparison.
+#' compares every other class with it.
 #'
-#' The standard errors account for the covariance between the class parameters,
-#' which is not optional here. Two class means from one fit are estimated from
-#' the same posteriors, and under the BCH correction from the same inverted
-#' classification-error matrix, so they are correlated; the standard error of
-#' their difference is not the root of the sum of their squared standard errors,
-#' and the naive version is conservative exactly when the correlation is
-#' positive. The full sandwich covariance the fit already carries is used
-#' wherever it is available.
+#' Two class means from one fit are estimated from the same data, so they are
+#' correlated, and the standard error of their difference has to include that
+#' correlation. It does here: the contrasts use the full covariance the fit
+#' carries, and the `method` attribute of the result names it.
 #'
 #' @param fit A fitted model with a distal outcome attached, as returned by
 #'   [add_outcome()], or a three-step [fit_lta()] fit with `distal`, where the
@@ -131,93 +127,91 @@
 #'   of classes. `NULL` (the default) reports all pairs.
 #' @param adjust Multiplicity adjustment across the reported contrasts, passed
 #'   to [stats::p.adjust()]: `"none"` (the default), `"BH"`, `"holm"` or
-#'   `"bonferroni"`. With `"none"` the p-values are the per-contrast ones, which
-#'   is what to report when the contrasts were named in advance; an adjustment
-#'   belongs on the all-pairs table read as a family. See "Choosing an
-#'   adjustment" below.
+#'   `"bonferroni"`. Keep `"none"` for contrasts named in advance; adjust when
+#'   the all-pairs table is read as a family. See "Choosing an adjustment".
 #' @param level Confidence level for the intervals. Default `0.95`.
-#' @param outcome For a fit holding several distal outcomes (see `predictors`
-#'   in [add_outcome()]), the outcome to contrast, by name or position.
-#'   `NULL` (the default) is the first; the `outcome` attribute of the result
-#'   names the one used.
+#' @param outcome For a fit holding several distal outcomes, the outcome to
+#'   contrast, by name or position. `NULL` (the default) is the first; the
+#'   `outcome` attribute of the result names the one used.
 #' @param term For an outcome regressed on covariates with class-specific
 #'   slopes (`slopes` in [add_outcome()] naming the covariate), the covariate
 #'   whose slopes to contrast, by its column name. `NULL` (the default)
-#'   contrasts the class intercepts instead. See "Slope contrasts" below.
+#'   contrasts the class intercepts instead. See "Slope contrasts".
 #' @param effect_size If `TRUE`, add standardized effect sizes for a
-#'   continuous outcome: Cohen's d for every contrast and the LTB-\eqn{\omega}
-#'   across all classes. Default `FALSE`. See "Effect sizes" below.
+#'   continuous outcome: Cohen's d for every contrast and the
+#'   LTB-\eqn{\omega}{omega} across all classes. Default `FALSE`. See "Effect
+#'   sizes".
 #' @param ... Currently unused.
-#'
-#' @section Effect sizes:
-#' A contrast's p-value says whether two classes can be told apart, not how
-#' far apart they are; with enough cases a trivial gap is significant, and a
-#' large one can miss significance in a small class. `effect_size = TRUE`
-#' reports the size of the differences on a scale that does not depend on the
-#' outcome's units.
-#'
-#' For each pair, Cohen's d is the difference between the two class means
-#' divided by the square root of the average of the two class variances,
-#' \eqn{d_{jk} = (\mu_j - \mu_k) / \sqrt{(\sigma^2_j + \sigma^2_k)/2}}
-#' (Carter, 2026); with a variance shared by the classes it is the gap
-#' measured in within-class standard deviations. The point estimate is the
-#' standardized mean difference of Hedges and Olkin (2014).
-#'
-#' Across all classes, the LTB-\eqn{\omega} of Lanza, Tan and Bray (2013) is
-#' the spread of the class means around their overall mean, each weighted by
-#' its class size: \eqn{\omega = \sqrt{\sum_k \pi_k (\mu_k - \bar\mu)^2}},
-#' \eqn{\bar\mu = \sum_k \pi_k \mu_k}. It is in the outcome's units. The
-#' printed value is standardized by the outcome's total standard deviation,
-#' \eqn{\omega_{std} = \omega / \sqrt{\sum_k \pi_k \sigma^2_k + \omega^2}}, so
-#' that \eqn{\omega_{std}^2} is the share of the outcome's variance that lies
-#' between the classes. Both are in the `omega` attribute of the result
-#' (`$standardized` and `$raw`, each with `estimate`, `se`, `lower` and
-#' `upper`); the raw one is the \eqn{\omega} of Carter's reporting workflow.
-#' The effect size answers a different question from the omnibus test in
-#' [summary()] and does not replace it.
-#'
-#' Standard errors and intervals are by the delta method from the joint
-#' covariance of the class sizes, means and variances, so the uncertainty in
-#' the sizes and the variances is carried along with that of the means. That
-#' covariance is stored by a one-step [fit_gmm()] or [fit_lcga()] outcome
-#' (the robust sandwich of [growth_estimates()]), by
-#' `add_outcome(correction = "ML")` and by `add_outcome(correction = "BCH")`
-#' for an outcome without covariates. Under both corrections it treats step
-#' 1's estimates as known, whatever `se` the outcome was fitted with; under
-#' BCH it is the sandwich of the BCH-weighted sizes, means and variances,
-#' and it is not formed under sampling weights. With class predictors in
-#' the same step 3 (`add_outcome(predictors = )`), each case has its own
-#' class probabilities, so \eqn{\pi_k} is their average over the cases
-#' analysed, and the covariance is the joint model's, of the `se` it was
-#' fitted with. For other outcome models
-#' `effect_size = TRUE` is an error. No thresholds such as
-#' "small" or "large" are attached: what size of difference matters depends on
-#' the outcome and the field.
 #'
 #' @section Choosing an adjustment:
 #' The adjustments answer different questions. `"holm"` and `"bonferroni"`
 #' control the family-wise error rate, the chance of even one false positive
-#' among the contrasts; that is the right guarantee for a narrowly
-#' confirmatory comparison, where a single wrong claim is costly. `"BH"`
-#' (Benjamini and Hochberg, 1995) controls the false discovery rate, the
-#' expected share of false positives among the contrasts declared
-#' significant; that is the right guarantee when the aim is to describe the
-#' pattern of differences between the classes, which is the usual aim of a
-#' distal-outcome analysis.
+#' among the contrasts: the right guarantee for a narrowly confirmatory
+#' comparison, where a single wrong claim is costly. `"BH"` (Benjamini and
+#' Hochberg, 1995) controls the false discovery rate, the expected share of
+#' false positives among the contrasts declared significant: the right
+#' guarantee when the aim is to describe the pattern of differences between
+#' the classes, which is the usual aim of a distal-outcome analysis.
 #'
 #' The pairwise contrasts are positively dependent by construction: each class
 #' mean enters several of them (in a three-class model, class 1's mean is in
 #' both the 1-vs-2 and the 1-vs-3 contrast). Family-wise procedures do not
 #' use that dependence and are conservative here, so they suppress more of a
 #' real pattern than the number of contrasts alone suggests. Benjamini and
-#' Yekutieli (2001) prove that the BH procedure keeps its false discovery rate
-#' under positive regression dependence, which covers positively correlated
-#' one-sided tests; the p-values here are two-sided, for which that proof does
-#' not apply as it stands.
+#' Yekutieli (2001) prove that BH keeps its false discovery rate under
+#' positive regression dependence, which covers positively correlated
+#' one-sided tests; the p-values here are two-sided, for which that proof
+#' does not apply as it stands.
+#'
+#' @section Effect sizes:
+#' A contrast's p-value says whether two classes can be told apart, not how
+#' far apart they are: with enough cases a trivial gap is significant, and a
+#' large one can miss significance in a small class. `effect_size = TRUE`
+#' reports the size of the differences on a scale that does not depend on the
+#' outcome's units. No thresholds such as "small" or "large" are attached:
+#' what size of difference matters depends on the outcome and the field.
+#'
+#' For each pair, Cohen's d is the difference between the two class means
+#' divided by the square root of the average of the two class variances,
+#' \eqn{d_{jk} = (\mu_j - \mu_k) / \sqrt{(\sigma^2_j +
+#' \sigma^2_k)/2}}{d_jk = (mu_j - mu_k) / sqrt((s2_j + s2_k) / 2)}
+#' (Carter, 2026). With a variance shared by the classes it is the gap
+#' measured in within-class standard deviations, the standardized mean
+#' difference of Hedges and Olkin (2014).
+#'
+#' Across all classes, the LTB-\eqn{\omega}{omega} of Lanza, Tan and Bray
+#' (2013) is the spread of the class means around their overall mean, each
+#' weighted by its class size:
+#' \eqn{\omega = \sqrt{\sum_k \pi_k (\mu_k - \bar\mu)^2}}{omega =
+#' sqrt(sum_k pi_k (mu_k - mubar)^2)}, with
+#' \eqn{\bar\mu = \sum_k \pi_k \mu_k}{mubar = sum_k pi_k mu_k}. It is in the
+#' outcome's units. The printed value divides it by the outcome's total
+#' standard deviation,
+#' \eqn{\omega_{std} = \omega / \sqrt{\sum_k \pi_k \sigma^2_k +
+#' \omega^2}}{omega_std = omega / sqrt(sum_k pi_k s2_k + omega^2)}, so that
+#' its square is the share of the outcome's variance that lies between the
+#' classes. Both are in the `omega` attribute of the result (`$standardized`
+#' and `$raw`, each with `estimate`, `se`, `lower` and `upper`); the raw one
+#' is the \eqn{\omega}{omega} of Carter's reporting workflow. The effect size
+#' answers a different question from the omnibus test in [summary()] and does
+#' not replace it.
+#'
+#' Effect sizes are available for a continuous outcome without covariates
+#' attached by [add_outcome()], and for the outcome of a one-step [fit_gmm()]
+#' or [fit_lcga()]; for other outcome models `effect_size = TRUE` is an
+#' error. Their standard errors and intervals come by the delta method from
+#' the joint covariance of the class sizes, means and variances, so the
+#' uncertainty in the sizes and variances is carried along with that of the
+#' means. That covariance is the one of the `se` the outcome was fitted with,
+#' with one exception: under `correction = "BCH"` it treats step 1 as known,
+#' and it is not formed under sampling weights. With class predictors in the
+#' same step 3 (`add_outcome(predictors = )`) each case has its own class
+#' probabilities, so \eqn{\pi_k}{pi_k} is their average over the cases
+#' analysed.
 #'
 #' @section Slope contrasts:
-#' When the class moderates a covariate's effect on the outcome -- each class
-#' has its own regression line -- the question after "do the slopes differ at
+#' When the class moderates a covariate's effect on the outcome (each class
+#' has its own regression line), the question after "do the slopes differ at
 #' all" (the Wald test printed by [summary()]) is "which classes differ in
 #' slope". A slope contrast answers it: the estimate is how much more the
 #' outcome rises per unit of the covariate in `class` than in `reference`.
@@ -229,12 +223,12 @@
 #' `add_outcome(fit, y, covariates = df["x"], slopes = "x")`, and pass
 #' `term = "x"`. That fit estimates every class's line in one regression, so
 #' its covariance includes the covariance between the slopes of different
-#' classes, which the contrast standard error needs. On a continuous outcome
+#' classes, which the contrast needs. On a continuous outcome
 #' `slopes = "class_specific"` is the same fit, with every covariate
 #' moderated, and can be contrasted the same way.
 #'
 #' With `term` left `NULL` on such a fit the contrasts are between the class
-#' intercepts, i.e. the class means at covariate values of zero; centring the
+#' intercepts, the class means at covariate values of zero; centring the
 #' covariate first moves that comparison to its mean.
 #'
 #' @references
@@ -271,10 +265,8 @@
 #'   `d_upper`, and the `omega` attribute. The `method` attribute names the
 #'   covariance the standard errors came from.
 #'
-#' @seealso [add_outcome()] for fitting the outcome model and [summary()] for
-#'   the omnibus test; [wald_omnibus_test()] and [bootstrap_covariates()] for
-#'   the bootstrap route, which is what to use for an outcome whose parameters
-#'   are estimated one class at a time.
+#' @seealso [add_outcome()] for fitting the outcome model, [summary()] for
+#'   the omnibus test, [covariate_se] for what the `se` choices mean.
 #'
 #' @examples
 #' set.seed(1)
