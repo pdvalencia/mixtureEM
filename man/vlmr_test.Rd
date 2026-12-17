@@ -24,8 +24,12 @@ A list of class \code{"vlmr_test"}: \code{statistic} (\eqn{2 \Delta\ell}{2 * (LL
 statuses, for an LTA).
 }
 \description{
-Compares a mixture with one class fewer (\code{restricted}) against one with an
-extra class (\code{full}), fitted to the same data, by the likelihood-ratio
+Does one more class fit better? \code{vlmr_test()} compares two fits already in
+hand. \code{\link[=compare_mixtures]{compare_mixtures()}} and \code{\link[=compare_longitudinal]{compare_longitudinal()}} run the same
+test on every row of a class sweep with \verb{vlmr =}.
+
+It compares a mixture with one class fewer (\code{restricted}) against one with
+an extra class (\code{full}), fitted to the same data, by the likelihood-ratio
 statistic \eqn{2(\ell_1 - \ell_0)}{2 (LL_full - LL_restricted)} referred to the weighted sum of
 chi-squares of Vuong (1989), as Lo, Mendell and Rubin (2001) proposed for
 mixtures, and by their finite-sample adjusted statistic

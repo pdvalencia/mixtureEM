@@ -511,8 +511,12 @@
 #' Vuong-Lo-Mendell-Rubin Test of K Against K + 1 Classes
 #'
 #' @description
-#' Compares a mixture with one class fewer (`restricted`) against one with an
-#' extra class (`full`), fitted to the same data, by the likelihood-ratio
+#' Does one more class fit better? `vlmr_test()` compares two fits already in
+#' hand. [`compare_mixtures()`] and [`compare_longitudinal()`] run the same
+#' test on every row of a class sweep with `vlmr =`.
+#'
+#' It compares a mixture with one class fewer (`restricted`) against one with
+#' an extra class (`full`), fitted to the same data, by the likelihood-ratio
 #' statistic \eqn{2(\ell_1 - \ell_0)}{2 (LL_full - LL_restricted)} referred to the weighted sum of
 #' chi-squares of Vuong (1989), as Lo, Mendell and Rubin (2001) proposed for
 #' mixtures, and by their finite-sample adjusted statistic
