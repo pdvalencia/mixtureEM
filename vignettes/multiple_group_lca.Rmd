@@ -108,10 +108,8 @@ m_free
 #> Type summary(model) for structural parameters or measurement_summary(model) for item parameters.
 ```
 
-A four-group, five-class fit on this many cases is materially more expensive per
-start than the package's other vignettes; the solution above was reached by
-6 of the 20 starts that ran to
-convergence.
+The solution above was reached by 6 of the
+20 starts that ran to convergence.
 
 `group_effects = "both"` frees the item-response probabilities by grade as well
 as the class sizes, and comparing the two by likelihood ratio tests exactly the
@@ -123,6 +121,10 @@ set.seed(1)
 m_both <- fit_mixture(items, n_classes = 5, measurement = "binary",
                       group = grade, group_effects = "both",
                       n_init = 20, max_iter = 2000, n_steps = 1)
+#> Warning: The reported solution was found by 1 of 5 starts that ran to
+#> convergence, out of 20 requested. EM climbs the peak it starts nearest, so a
+#> maximum seen once may be the best of a small sample of the likelihood surface
+#> rather than the best there is: refit with n_init = 100 before reporting.
 lr_test(m_free, m_both)
 #> 
 #> Likelihood-ratio test for nested models
@@ -136,50 +138,27 @@ lr_test(m_free, m_both)
 `lr_test()` takes the restricted model first and the full model second —
 reversing the order is an error.
 
-`m_both`'s search is worth reading before its likelihood is: only
-2 of its 21 converged starts reached the
-solution reported above, against 6 for `m_free`. 256
-parameters spread across five classes and four grades is a much harder surface
-to search than the models later in this vignette, and a peak that few starts
-reach is one that twenty starts can miss altogether. Refit with
-`n_init = 100` or more before reporting this specific comparison as a finding
-rather than an illustration.
+Read the warning printed with `m_both` before its likelihood: only
+1 of its 5 converged starts reached the
+solution above, against 6 for `m_free`. With 256 parameters, a peak that few
+starts reach is one that twenty starts can miss. Refit with `n_init = 100` or
+more before reporting this comparison as a finding.
 
-With N in the thousands, a likelihood-ratio test like this one also has power to
-detect even a trivially small departure from invariance, so a rejection on its
-own does not settle the question. Kankaraš, Moors and Vermunt (2011) make the
-point directly: "when sample sizes are large, likelihood-ratio tests tend to be
-too conservative, indicating misfit even for minimal differences between two
-models", and "since they also control for sample size, BIC and CAIC are preferred
-fit statistics in situations when sample size is large." Here the test rejects
-invariance decisively, which on its own would be unsurprising at this sample
-size. The two information criteria disagree about which model is preferable: AIC
-favours the fully group-varying model (it is smaller for `m_both`), while BIC
-favours the invariant `m_free`. That split is not, on its own, evidence that the
-departure from invariance is small. Finch (2015) simulates designs comparable to
-this one in class count and group count and finds that information criteria have
-very low power to detect measurement noninvariance in multiple-group latent class
-models — a criterion preferring the invariant model is therefore weak evidence
-for invariance, not evidence that the true departure is minor. The reason to
-carry `m_free` forward is the one already given above: at this N the
-likelihood-ratio test has power against departures too small to matter for
-interpretation, not that BIC's preference confirms them small.
+With N in the thousands, a likelihood-ratio test can detect a departure from
+invariance too small to matter, so a rejection on its own does not settle the
+question. Kankaraš, Moors and Vermunt (2011) recommend BIC when the sample is
+large. Here the test rejects invariance decisively; AIC prefers `m_both` and
+BIC prefers `m_free`. BIC's preference is weak evidence, though. Finch (2015)
+found that information criteria have very little power to detect
+noninvariance in designs like this one, and that unequal group sizes, as here,
+lower that power further and make a later prevalence comparison more likely to
+find a difference that is not there.
 
-The four grades are also not equal in size, and Finch's simulations show that
-unequal groups both reduce power to detect real noninvariance and inflate the
-false-positive rate for a prevalence comparison made afterward — a caution worth
-carrying into Step 2 below. Collins and Lanza's own sequencing rule, which
-Finch's design follows, is not to test prevalence once measurement invariance
-has been rejected; this vignette tests it anyway, on the view that the rejection
-here reflects the sample size rather than a difference large enough to make the
-prevalence comparison uninterpretable. Step 2's result should be read with that
-qualification attached, not as a comparison the literature treats as routine
-once Step 1 has failed.
-
-`m_free` is therefore the model the rest of this vignette carries forward. A
-researcher would want to look at *which* items differ by grade — and would want
-the better-replicated fit — before treating the invariant model as settled rather
-than as good enough to interpret.
+Collins and Lanza's rule is not to test prevalence once invariance has been
+rejected. This vignette carries `m_free` forward anyway, on the view that the
+rejection reflects the sample size, so read Step 2 with that caution. In a real
+analysis, look at *which* items differ by grade, with a better-replicated fit,
+before settling on the invariant model.
 
 ## The five classes
 
@@ -269,20 +248,6 @@ it. The restriction is rejected: class prevalence does differ by grade. This
 reproduces the "all five latent classes" comparison from Collins and Lanza's
 prevalence-differences table.
 
-Because `group = grade` is supplied, `m_free` and `m_none` also report a
-log-likelihood on the known-class scale, `metrics$ll_knownclass` — the
-convention that models the grouping variable as a latent class observed
-without error and so adds its multinomial term — as opposed to `metrics$ll`,
-which conditions on the group.
-
-
-``` r
-m_free$metrics$ll_knownclass
-#> [1] -67215.74
-m_none$metrics$ll_knownclass
-#> [1] -67528.13
-```
-
 ## Step 3: which class's prevalence differs by grade?
 
 The omnibus test says prevalence differs by grade somewhere among the five
@@ -294,34 +259,19 @@ restriction — pass it the index of the class to freeze and it holds that colum
 of the per-grade class probabilities to one shared value while the rest adjust
 freely.
 
-Two things about the restriction are worth knowing before reading the table.
+Two things about this test before reading the table.
 
-**It is tested by likelihood ratio, not by a Wald test on the class-membership
-regression's group coefficients, and that is deliberate.** A Wald test on a group
-dummy asks whether one class's log-odds relative to the reference class departs
-from the reference group's — a comparison relative to the group average, not "is
-this class's share literally the same in every grade" — and the two questions can
-disagree. Clogg and Goodman single this restriction out as one needing "special
-treatment": for a restriction of exactly this form, they note, "the group sizes
-must be taken into account in order to obtain the correct restrictions and the
-appropriate likelihood equations." `lr_test()` against the unrestricted fit is
-the exact test of the question actually being asked.
+**It is a likelihood-ratio test.** A Wald test on the grade coefficients of
+the class-size regression asks a different question: whether one class's odds
+*against the reference class* change with grade, not whether the class's share
+is the same in every grade. `lr_test()` against the unrestricted fit asks the
+second question directly.
 
-**Each restricted fit has to be anchored to the unrestricted solution, so the
-random restarts are switched off.** A mixture model's classes are named only by
-their own parameters, and "class *k* has the same prevalence in every grade" is a
-restriction on a *named* class: permute the labels and the frozen slot lands on a
-different substantive class at exactly the same likelihood. The restricted
-model's *global* maximum is therefore one and the same number whichever class is
-named — whichever class is cheapest to freeze — and a search reports that number
-every time, for every k. What the question asks for is the maximum near the
-unrestricted solution, where class *k* still means what it means in `m_free`.
-`start_from = m_free` supplies exactly that: it seeds each fit at `m_free`'s own
-item-response probabilities and per-grade class sizes and runs no other start.
-This is the one place in the package where a starting value replaces the search
-rather than joining it, and for a reason: the restriction only means something
-once the classes have been anchored by the unrestricted solution, so a random
-search that could land in a differently labelled basin would defeat it.
+**Each restricted fit starts from `m_free` and runs no random starts**
+(`start_from = m_free`). "Class *k*" means the class numbered *k* in `m_free`.
+A fresh search could freeze a different class under that number, and it would
+report the same likelihood whichever *k* you asked for. Starting from `m_free`
+keeps class *k* the class it was.
 
 
 ``` r
@@ -466,7 +416,7 @@ measurement_summary(abortion_same)
 #>              MEASUREMENT MODEL PARAMETERS                
 #> =========================================================
 #> 
-#> Categorical Probabilities: G1
+#> Categorical Probabilities: group 1978
 #> Indicator            | Class 1 | Class 2 | Class 3
 #> -------------------------------------------------- 
 #> abortion (Cat 1)     |   0.044 |   0.038 |   0.588
@@ -479,7 +429,7 @@ measurement_summary(abortion_same)
 #> premarital (Cat 3)   |   0.174 |   0.324 |   0.084
 #> premarital (Cat 4)   |   0.804 |   0.026 |   0.176
 #> 
-#> Categorical Probabilities: G2
+#> Categorical Probabilities: group 1983
 #> Indicator            | Class 1 | Class 2 | Class 3
 #> -------------------------------------------------- 
 #> abortion (Cat 1)     |   0.044 |   0.038 |   0.588
@@ -500,9 +450,9 @@ attr(class_sizes(abortion_same), "by_group")
 #>   group class proportion n_expected n_modal
 #> 1  1978     1  0.4257904   584.6102     591
 #> 2  1983     1  0.4649199   645.7738     794
-#> 3  1978     2  0.3397970   466.5413     462
+#> 3  1978     2  0.3397971   466.5414     462
 #> 4  1983     2  0.2992262   415.6252     298
-#> 5  1978     3  0.2344126   321.8485     320
+#> 5  1978     3  0.2344126   321.8484     320
 #> 6  1983     3  0.2358539   327.6011     297
 ```
 
