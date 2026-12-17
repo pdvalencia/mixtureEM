@@ -4088,376 +4088,369 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'   produced it already ran, so \code{n_init} is not accepted. Not combinable
 #'   with \code{start_from}, which replaces a search that has not happened;
 #'   \code{refine_from} continues one that has.
-#' @param variances_equal Logical, for continuous indicators only: hold each
-#'   item's variance equal across the classes, so the classes differ in location
-#'   only. This is the homoscedastic latent profile model, the conventional
-#'   LPA parameterisation, and it combines with
-#'   \code{group_invariant_params} to give a variance that is free across groups
-#'   but shared by the classes within each. Passed through to the measurement
-#'   model, so it is also available on an ordinary single-group fit.
+#' @param variances_equal Logical, continuous items only. \code{TRUE}, the
+#'   default, gives each item one variance shared by the classes, so the
+#'   classes differ in their means only (the conventional latent profile
+#'   model); \code{FALSE} lets each class have its own. Fit both and compare.
+#'   See "Equal or class-varying variances" below.
+#' @section Equal or class-varying variances:
+#' Holding the variances equal is the default because the unrestricted
+#' normal-mixture likelihood is \emph{unbounded}: put a class mean on any
+#' single data point, shrink that class's variance to zero, and the
+#' likelihood grows without limit. No maximum likelihood estimate then
+#' exists, and what EM reports is a local optimum with no guaranteed
+#' properties. Equal variances bound the likelihood, and that estimator is
+#' consistent (Day, 1969; Hathaway, 1985). Free variances also invite classes
+#' that describe non-normality in one population rather than distinct
+#' subgroups (Bauer & Curran, 2003).
 #'
-#'   \strong{This is the default when \code{measurement} is continuous}, and
-#'   \code{variances_equal = FALSE} recovers the class-varying parameterisation
-#'   the package used previously. The reason is that the unrestricted
-#'   normal-mixture likelihood is \emph{unbounded}: send a class mean to any
-#'   single data point and that class's variance to zero and the likelihood
-#'   diverges, so no maximum likelihood estimate exists and what the EM reports
-#'   is a local optimum whose properties are not guaranteed. Holding the
-#'   variances equal across classes bounds the likelihood, and the constrained
-#'   estimator is consistent (Day, 1969; Hathaway, 1985). Freeing them also
-#'   invites classes that describe non-normality in a single population rather
-#'   than distinct subgroups (Bauer & Curran, 2003).
+#' The restriction is substantive and testable: fit both and compare rather
+#' than accept either blindly. It is not offered as the \emph{safe} choice
+#' but as the well-posed one. When equal variances are wrong, the model fails
+#' visibly: a class with a genuinely different spread splits in two, and the
+#' comparison with the free model says so. When the free model is wrong it
+#' fails silently, as a boundary solution that gets written up as a finding.
 #'
-#'   The restriction is substantive and testable, and you are expected to fit
-#'   both and compare rather than accept either blindly. It is not offered as
-#'   the \emph{safe} choice but as the well-posed one: when the homoscedastic
-#'   model is wrong, it fails visibly — a genuinely heteroscedastic class splits
-#'   into two, and the comparison against the free model says so. When the free
-#'   model is wrong it fails silently, as a boundary solution that gets written
-#'   up as a finding.
+#' In a mixed \code{measurement} (a named list) the setting applies to the
+#' continuous block, with the same default. With \code{group},
+#' \code{group_invariant_params} combines with it to give a variance that is
+#' free across groups but shared by the classes within each.
 #'
-#'   In a mixed \code{measurement} (a named list) it applies to the continuous
-#'   block and is the default there too: one variance per continuous item,
-#'   shared by the classes, beside the categorical items.
-#'   \code{variances_equal = FALSE} frees them by class.
-#' @param residual_covariances Within-class residual covariances to estimate
-#'   between continuous indicators, the latent profile model's "correlated
-#'   residuals": \code{"all"} for every pair, one pair as two indicator names
-#'   (\code{c("y1", "y2")}) or one string (\code{"y1 with y2"}), or a list of
-#'   pairs. \code{NULL} (the default) keeps every class's items independent.
-#'   Each class's covariance matrix is then the diagonal of variances plus the
-#'   named cells, positive definite, with missing values handled by
-#'   full-information maximum likelihood.
-#'
-#'   With \code{variances_equal} and \code{covariances_equal} this gives the
-#'   four within-class structures over which Masyn (2013) recommends
-#'   enumerating the classes: Type 1, variances equal and no covariances (the
-#'   default); Type 2, \code{variances_equal = FALSE}; Type 3,
-#'   \code{residual_covariances = "all"}; Type 4, the same with
-#'   \code{variances_equal = FALSE}. Freeing a pair is the remedy for the
-#'   within-class dependence \code{\link{bivariate_residuals}} flags for
-#'   continuous items;
-#'   the other remedy, another class, tends to overstate the number of classes.
-#'
-#'   The variance prior that bounds the diagonal model's likelihood
-#'   (\code{bayes_constants$variances}) is carried to the matrix: alpha / K
-#'   pseudo-cases per class at the items' observed variances and zero
-#'   covariance. It is what keeps a class with free variances and covariances
-#'   from collapsing onto a flat direction of the data; \code{bayes_constants =
-#'   list(variances = 0, latent = 0)} gives plain maximum likelihood. With
-#'   the prior off, a start whose class closes in on a tilted plane of the
-#'   data (spread along some direction under a tenth of the sample's) is
-#'   treated as collapsed and set aside, as a class sitting on one value is.
-#'   \code{\link{bivariate_residuals}} then tests the pairs still held at
-#'   zero. \code{\link{measurement_estimates}} reports the covariances (parameter
-#'   \code{"covariance"}, item \code{"y1 with y2"}) with standard errors, and
-#'   \code{\link{measurement_summary}} adds the implied within-class
-#'   correlations. Class predictors and a distal outcome work as for any
-#'   profile model, in one step or three (and through
-#'   \code{\link{add_covariates}} and \code{\link{add_outcome}}). Fixed values
-#'   and equalities on the means, variances and covariances go in
-#'   \code{constraints}.
-#'
-#'   With \code{group} (and \code{group_effects = "both"} or
-#'   \code{"measurement"}) each group has its own class means and covariance
-#'   matrices, the switches above applying inside every group (the configural
-#'   model). \code{group_invariant_params = "means"} holds the class means
-#'   equal across groups, \code{"covariances"} each class's whole covariance
-#'   matrix, both together leave only the class sizes free by group, and
-#'   \code{group_invariant_items} holds named items equal (an item's mean and
-#'   variance, and every freed pair both of whose items are named). Each
-#'   group's matrix carries 1 / G of the covariance prior, centred on every
-#'   group's data, so the configural model is the groups' own fits side by
-#'   side and a model held equal across groups carries the single-group
-#'   prior. \code{measurement_estimates} names the group in its \code{block}
-#'   column and \code{measurement_summary} prints each group's tables.
-#'
-#'   In a mixed \code{measurement} (a named list), the covariances are freed
-#'   inside its one continuous block; \code{variances_equal} then applies to
-#'   that block (by default its variances are shared by the classes, as in
-#'   any model with continuous items). Not available yet with \code{group} together with a mixed
-#'   \code{measurement}, \code{group_prevalence_equal}, \code{constraints}
-#'   together with \code{group} or a mixed \code{measurement},
-#'   \code{predictors_items}, \code{start_from} or \code{refine_from}, nor
-#'   in \code{compare_mixtures} or \code{blrt} with a mixed
-#'   \code{measurement}.
-#' @param covariances_equal Logical: hold the residual covariances equal across
-#'   classes. Defaults to \code{variances_equal}, so the variances and
-#'   covariances are shared or class-varying together (Types 3 and 4); set it
-#'   apart for the mixed structures, such as class-varying variances with one
-#'   covariance shared by the classes, or one association that differs in
-#'   sign between classes.
+#' @param residual_covariances Within-class covariances between continuous
+#'   items ("correlated residuals"): \code{"all"} for every pair, one pair as
+#'   \code{c("y1", "y2")} or \code{"y1 with y2"}, or a list of pairs.
+#'   \code{NULL} (default) keeps each class's items independent. Free a pair
+#'   when [bivariate_residuals()] flags it. See "Within-class covariances and
+#'   associations" below.
+#' @param covariances_equal Logical: hold the residual covariances equal
+#'   across classes. Defaults to \code{variances_equal}, so variances and
+#'   covariances are shared or class-varying together; set it apart for a
+#'   mixed structure, such as class-varying variances with one shared
+#'   covariance, or a covariance that differs in sign between classes.
 #' @param residual_associations Pairs of categorical items that stay
-#'   associated within a class, for a latent class model whose items are not
-#'   independent once the class is known (local dependence). The same forms
-#'   as \code{residual_covariances}: one pair \code{c("u1", "u2")}, a string
-#'   \code{"u1 with u2"}, a list of either, or \code{"all"}. Needs
-#'   \code{measurement = "binary"}, \code{"categorical"} or \code{"ordinal"},
-#'   or a mixed \code{measurement} list whose pairs all lie inside one of its
-#'   categorical blocks.
-#'   A binary pair adds one parameter, the within-class log odds ratio; an
-#'   ordinal pair adds one too, the log odds ratio per step up both items'
-#'   category codes (the uniform association, Goodman 1979; Asparouhov &
-#'   Muthen 2015); a nominal (\code{"categorical"}) pair adds the full
-#'   \eqn{(l_1 - 1)(l_2 - 1)} table of log odds ratios against the first
-#'   categories (Hagenaars 1988). Items joined through shared pairs form one
-#'   joint table, which may hold at most 4,096 cells. Missing items are
-#'   handled by full-information maximum likelihood, and the categorical
-#'   prior spreads its pseudo-cases over the joint table. Choose the pairs
-#'   with \code{\link{bivariate_residuals}()}, which names the largest pair
-#'   and the line that frees it; the package never frees one for you.
-#'
-#'   With \code{group} and \code{group_effects = "both"} or
-#'   \code{"measurement"}, each group has its own copy of the items and their
-#'   associations; \code{group_invariant_params} holds \code{"probabilities"}
-#'   (every item's terms) and/or \code{"associations"} equal across groups,
-#'   and \code{group_invariant_items} holds whole items (with every pair both
-#'   of whose items are held). \code{constraints} takes rows on the
-#'   associations (see that argument). Survey weights, strata and clusters
-#'   work as for any other model. Not yet available together with
-#'   \code{predictors_items}, \code{factors} or \code{residual_covariances},
-#'   nor with \code{group} or \code{constraints} on a mixed
-#'   \code{measurement}.
-#'   \code{print()} shows the associations; \code{measurement_estimates()}
-#'   gives them with standard errors.
+#'   associated within a class (local dependence), in the same forms as
+#'   \code{residual_covariances}. Needs binary, categorical or ordinal items.
+#'   Choose the pairs with [bivariate_residuals()]; the package never frees
+#'   one for you. See "Within-class covariances and associations" below.
 #' @param associations_equal Logical: hold each association equal across
-#'   classes (the default, and the more stable model) or let it differ by
+#'   classes (the default, and the more stable model), or let it differ by
 #'   class, for an association that is strong in one class and absent or
 #'   reversed in another.
+#' @section Within-class covariances and associations:
+#' \strong{Continuous items.} With \code{residual_covariances}, each class's
+#' covariance matrix is its variances plus the named cells, kept positive
+#' definite; missing values are handled by full-information maximum
+#' likelihood. With \code{variances_equal} and \code{covariances_equal} this
+#' gives the four within-class structures over which Masyn (2013) recommends
+#' enumerating the classes: Type 1, variances equal and no covariances (the
+#' default); Type 2, \code{variances_equal = FALSE}; Type 3,
+#' \code{residual_covariances = "all"}; Type 4, the same with
+#' \code{variances_equal = FALSE}. Freeing a pair is the remedy for the
+#' within-class dependence [bivariate_residuals()] flags; the other remedy,
+#' another class, tends to overstate the number of classes.
+#'
+#' The variance prior (\code{bayes_constants$variances}) extends to the whole
+#' matrix: alpha / K pseudo-cases per class at the items' observed variances
+#' and zero covariance. It keeps a class with free variances and covariances
+#' from collapsing onto a flat direction of the data;
+#' \code{bayes_constants = list(variances = 0, latent = 0)} gives plain
+#' maximum likelihood. With the prior off, a start whose class closes in on a
+#' tilted plane of the data (spread along some direction under a tenth of the
+#' sample's) is treated as collapsed and set aside, as a class sitting on one
+#' value is.
+#'
+#' [bivariate_residuals()] then tests the pairs still held at zero.
+#' [measurement_estimates()] reports the covariances (parameter
+#' \code{"covariance"}, item \code{"y1 with y2"}) with standard errors, and
+#' [measurement_summary()] adds the implied within-class correlations. Class
+#' predictors and a distal outcome work as for any profile model, in one step
+#' or three (and through [add_covariates()] and [add_outcome()]). Fixed values
+#' and equalities go in \code{constraints}.
+#'
+#' With \code{group} (and \code{group_effects = "both"} or
+#' \code{"measurement"}) each group has its own class means and covariance
+#' matrices, the settings above applying inside every group.
+#' \code{group_invariant_params = "means"} holds the class means equal across
+#' groups, \code{"covariances"} each class's whole covariance matrix; both
+#' together leave only the class sizes free by group. \code{group_invariant_items}
+#' holds named items equal (an item's mean and variance, and every freed pair
+#' both of whose items are named). Each group's matrix carries 1 / G of the
+#' covariance prior, centred on every group's data, so the configural model
+#' is the groups' own fits side by side and a model held equal across groups
+#' carries the single-group prior. \code{measurement_estimates} names the
+#' group in its \code{block} column and \code{measurement_summary} prints each
+#' group's tables.
+#'
+#' In a mixed \code{measurement}, the covariances are freed inside its one
+#' continuous block, where \code{variances_equal} applies as usual. Not
+#' available with \code{group} together with a mixed \code{measurement},
+#' \code{group_prevalence_equal}, \code{constraints} together with
+#' \code{group} or a mixed \code{measurement}, \code{predictors_items},
+#' \code{start_from} or \code{refine_from}, nor in \code{compare_mixtures} or
+#' \code{blrt} with a mixed \code{measurement}.
+#'
+#' \strong{Categorical items.} \code{residual_associations} needs
+#' \code{measurement = "binary"}, \code{"categorical"} or \code{"ordinal"}, or
+#' a mixed \code{measurement} list whose pairs all lie inside one of its
+#' categorical blocks. A binary pair adds one parameter, the within-class log
+#' odds ratio. An ordinal pair adds one too, the log odds ratio per step up
+#' both items' category codes (the uniform association; Goodman 1979;
+#' Asparouhov & Muthen 2015). A nominal (\code{"categorical"}) pair adds the
+#' full \eqn{(l_1 - 1)(l_2 - 1)} table of log odds ratios against the first
+#' categories (Hagenaars 1988). Items joined through shared pairs form one
+#' joint table, which may hold at most 4,096 cells. Missing items are handled
+#' by full-information maximum likelihood, and the categorical prior spreads
+#' its pseudo-cases over the joint table. [bivariate_residuals()] names the
+#' largest pair and the line that frees it.
+#'
+#' With \code{group} and \code{group_effects = "both"} or
+#' \code{"measurement"}, each group has its own copy of the items and their
+#' associations; \code{group_invariant_params} holds \code{"probabilities"}
+#' (every item's terms) and/or \code{"associations"} equal across groups, and
+#' \code{group_invariant_items} holds whole items (with every pair both of
+#' whose items are held). \code{constraints} takes rows on the associations
+#' (see "Fixing and equating parameters"). Survey weights, strata and clusters
+#' work as for any other model. \code{print()} shows the associations;
+#' \code{measurement_estimates()} gives them with standard errors. Not
+#' available together with \code{predictors_items}, \code{factors} or
+#' \code{residual_covariances}, nor with \code{group} or \code{constraints} on
+#' a mixed \code{measurement}.
+#'
 #' @param factors A factor mixture model (mixture confirmatory factor
-#'   analysis): a named list with one element per factor, each naming the
-#'   continuous indicators that load on it, e.g. \code{list(F1 = c("y1",
-#'   "y2", "y3"), F2 = c("y4", "y5", "y6"))}. Within each class the
-#'   indicators then follow a confirmatory factor model, so the classes need
-#'   not account for the items' covariation on their own: an item's response
-#'   is its intercept plus its loading times the case's factor score plus a
-#'   residual, and the factors of a model with several are correlated. Each
-#'   indicator loads on one factor at most (an indicator left out of every
-#'   factor keeps only its intercept and residual variance), and the first
-#'   indicator of each factor loads 1, which sets the factor's scale. Loadings
-#'   are held equal across classes unless \code{loadings_equal = FALSE}.
-#'   \code{NULL} (the default) fits the latent
-#'   profile model. Needs \code{measurement = "continuous"}; missing values
-#'   are handled by full-information maximum likelihood.
-#'
-#'   The model is the latent profile model's natural rival when the question
-#'   is whether the classes are real groups or slices of a continuum (Lubke &
-#'   Muthen, 2005), and fitting it beside the profile model shows whether a
-#'   class count was inflated by forcing the items to be independent within a
-#'   class. Its likelihood has many local maxima: compare the reported
-#'   solution's replication, and raise \code{n_init} when it is low.
-#'
-#'   The covariance prior of \code{residual_covariances} applies to each
-#'   class's implied covariance matrix; \code{bayes_constants = list(variances
-#'   = 0, latent = 0)} gives plain maximum likelihood.
-#'   \code{\link{measurement_estimates}} reports the loadings, intercepts,
-#'   factor means, factor variances and covariances and residual variances
-#'   with standard errors, and \code{\link{measurement_summary}} prints them,
-#'   always stating what was held equal and fixed. \code{\link{compare_mixtures}}
-#'   enumerates factor mixtures and sets them beside the profile models, and
-#'   \code{\link{blrt}} bootstraps them. Class predictors
-#'   (\code{predictors}), a distal \code{outcome} (in one, two or three
-#'   steps, or added later with \code{\link{add_covariates}} and
-#'   \code{\link{add_outcome}}) and survey designs (\code{weights},
-#'   \code{strata}, \code{cluster}) work as for any other model.
-#'
-#'   Loadings, intercepts and residual variances can be fixed or held equal
-#'   with rows of \code{constraints} (\code{parameter = "loading"}), for
-#'   instance the same item's loading and intercept tied across the factors
-#'   of several waves.
-#'
-#'   With \code{group} (and \code{n_steps = 1}) each group gets its own copy
-#'   of the factor model and class sizes depend on the group: nothing shared
-#'   across groups is the configural model; \code{group_invariant_params =
-#'   "loadings"} the metric one; \code{c("loadings", "intercepts")} the
-#'   scalar one, in which the groups' factor means are compared in every
-#'   class (the first group's reference class at zero). Partial invariance is
-#'   written as rows of \code{constraints} with a \code{group} column. Each
-#'   group's own fit serves as a starting point, as for the other
-#'   multiple-group models.
-#'
-#'   Not yet available together with \code{residual_covariances},
-#'   \code{group_invariant_items}, \code{predictors_items},
-#'   \code{start_from} or \code{refine_from}, nor with \code{group} in
-#'   \code{\link{compare_mixtures}} and \code{\link{blrt}}.
-#' @param intercepts_equal Logical, for a factor mixture: hold the item
-#'   intercepts equal across classes (the default), so that the classes differ
-#'   in where they sit on the factors, their factor means, with Class 1 the
-#'   reference at zero. \code{FALSE} gives every class its own intercepts and
-#'   fixes every factor mean at zero, so that the classes differ in their item
-#'   profiles and the factors carry the covariation within a class.
+#'   analysis): a named list with one element per factor naming the
+#'   continuous items that load on it, e.g. \code{list(F1 = c("y1", "y2",
+#'   "y3"), F2 = c("y4", "y5", "y6"))}. \code{NULL} (default) fits the latent
+#'   profile model. Use it to ask whether the classes are real groups or
+#'   slices of a continuum. See "Factor mixtures" below.
+#' @param intercepts_equal Logical, for a factor mixture: \code{TRUE}
+#'   (default) holds the item intercepts equal across classes, so the classes
+#'   differ in their factor means (Class 1 the reference at zero);
+#'   \code{FALSE} gives each class its own intercepts and fixes every factor
+#'   mean at zero, so the classes differ in their item profiles.
 #' @param factor_variances_equal Logical, for a factor mixture: hold the
 #'   factor variances (and, with several factors, their covariances) equal
 #'   across classes (the default), or let each class have its own.
-#' @param loadings_equal Logical, for a factor mixture: hold the loadings
-#'   equal across classes (the default), so the factors mean the same thing
-#'   in every class (measurement invariance across the classes), or let each
-#'   class have its own loadings, the first indicator of each factor still
-#'   loading 1 in every class. With class-varying loadings and equal
-#'   intercepts, which class holds its factor means at zero is part of the
-#'   model rather than a labelling (each class's means differ from the
-#'   reference's along its own loadings), so the reference stays the class
-#'   the search found it in and \code{print()} names it.
-#' @param located Logical. `TRUE` fits a located (ordered) latent class
+#' @param loadings_equal Logical, for a factor mixture: \code{TRUE} (default)
+#'   holds the loadings equal across classes, so the factors mean the same in
+#'   every class; \code{FALSE} lets each class have its own, the first item of
+#'   each factor still loading 1. See "Factor mixtures" below.
+#' @section Factor mixtures:
+#' Within each class the items follow a confirmatory factor model, so the
+#' classes need not account for the items' covariation on their own: an
+#' item's response is its intercept plus its loading times the case's factor
+#' score plus a residual, and the factors of a model with several are
+#' correlated. Each item loads on one factor at most (an item left out of
+#' every factor keeps only its intercept and residual variance), and the
+#' first item of each factor loads 1, which sets the factor's scale. Needs
+#' \code{measurement = "continuous"}; missing values are handled by
+#' full-information maximum likelihood.
+#'
+#' The model is the latent profile model's natural rival when the question is
+#' whether the classes are real groups or slices of a continuum (Lubke &
+#' Muthen, 2005); fitting it beside the profile model shows whether a class
+#' count was inflated by forcing the items to be independent within a class.
+#' Its likelihood has many local maxima: check how often the reported
+#' solution was replicated, and raise \code{n_init} when that is low.
+#'
+#' With class-varying loadings (\code{loadings_equal = FALSE}) and equal
+#' intercepts, which class holds its factor means at zero is part of the
+#' model rather than a labelling (each class's means differ from the
+#' reference's along its own loadings), so the reference stays the class the
+#' search found it in and \code{print()} names it.
+#'
+#' The covariance prior of \code{residual_covariances} applies to each class's
+#' implied covariance matrix; \code{bayes_constants = list(variances = 0,
+#' latent = 0)} gives plain maximum likelihood. [measurement_estimates()]
+#' reports the loadings, intercepts, factor means, factor variances and
+#' covariances and residual variances with standard errors, and
+#' [measurement_summary()] prints them, always stating what was held equal and
+#' fixed. [compare_mixtures()] enumerates factor mixtures beside the profile
+#' models, and [blrt()] bootstraps them. Class predictors, a distal
+#' \code{outcome} (in one, two or three steps, or added later with
+#' [add_covariates()] and [add_outcome()]) and survey designs work as for any
+#' other model. Loadings, intercepts and residual variances can be fixed or
+#' held equal with rows of \code{constraints}, for instance the same item's
+#' loading and intercept tied across the factors of several waves.
+#'
+#' With \code{group} (and \code{n_steps = 1}) each group gets its own copy of
+#' the factor model, and class sizes depend on the group. Nothing shared
+#' across groups is the configural model; \code{group_invariant_params =
+#' "loadings"} the metric one; \code{c("loadings", "intercepts")} the scalar
+#' one, in which the groups' factor means are compared in every class (the
+#' first group's reference class at zero). Partial invariance is written as
+#' rows of \code{constraints} with a \code{group} column. Each group's own
+#' fit serves as a starting point, as for the other multiple-group models.
+#'
+#' Not available together with \code{residual_covariances},
+#' \code{group_invariant_items}, \code{predictors_items}, \code{start_from} or
+#' \code{refine_from}, nor with \code{group} in [compare_mixtures()] and
+#' [blrt()].
+#'
+#' @param located Logical. \code{TRUE} fits a located (ordered) latent class
 #'   model: the classes sit at fixed scores on one latent dimension, and each
-#'   indicator has one intercept and one slope on that score instead of a
-#'   free profile per class (McCutcheon 2002; Formann 1992; Heinen 1996). A
-#'   binary item's log-odds of a 1 is `a + b * score`; an ordinal item's
-#'   log-odds of each category against the one below is `a_c + b * score`
-#'   (one slope per item); a categorical item's log-odds of each category
-#'   against the first is `a_c + b_c * score`; a continuous item's class mean
-#'   is `a + b * score`, with one residual variance per item. Classes are
-#'   numbered by their score, lowest first. With the same number of classes
-#'   the unrestricted model contains the located one, so the two are compared
-#'   by a likelihood-ratio test: \code{\link{types_or_continuum}} does it.
-#'   With two classes and one slope per item the two are the same model.
-#'   The model's `constraints` table names `parameter = "intercept"` or
-#'   `"slope"` and `item` (and `category` for a polytomous item's
-#'   intercepts), with a `value` to fix or a `label` to hold equal: rows
-#'   sharing a slope label give a one-parameter (Rasch-type) model, and in a
-#'   two-class model with scores -1 and 1 a binary item's intercept fixed at
-#'   0 makes its two error rates equal.
-#' @param class_scores With `located = TRUE`, the class scores: `NULL` (the
-#'   default) spaces them equally on \[-1, 1\] (-1, 0, 1 for three classes),
-#'   or give one number per class. Fit statistics do not depend on the
-#'   choice of equally spaced scores; intercepts and slopes do.
-#'   `"estimated"` (three or more classes) estimates where the classes sit:
-#'   the lowest and highest stay at -1 and 1, which only fixes where the
-#'   dimension starts and how long it is, and the others are free between
-#'   them (a semi-parametric latent trait model; Lindsay, Clogg & Grego
-#'   1991; Heinen 1996). Each estimated score adds one parameter. A class
-#'   that answers every item the same way can drift towards an end, its
-#'   slopes growing; such a fit approaches its maximum without reaching it.
-#' @param constraints Optional data frame of fixed values and equalities on the
-#'   item parameters, one row per constrained parameter, named the way
-#'   \code{\link{measurement_estimates}} reports it: \code{parameter}
-#'   (\code{"probability"} for a binary item, the probability of a 1),
-#'   \code{item} (an indicator name) and \code{class} (a class number), plus
-#'   either \code{value}, the number the parameter is fixed at, or
-#'   \code{label}, shared by every row held equal to it. This is how a
-#'   confirmatory latent class model is written: Goodman's (1975) all-nothing
-#'   model fixes one class at 0 on every item and another at 1; a class with a
-#'   known profile is fixed at it; parallel items share one probability within
-#'   a class; an item that does not separate two classes is held equal across
-#'   them.
+#'   item has an intercept and a slope on that score instead of a free
+#'   profile per class (McCutcheon 2002; Formann 1992; Heinen 1996). Use
+#'   [types_or_continuum()] to test it against the unrestricted model. See
+#'   "Located classes" below.
+#' @param class_scores With \code{located = TRUE}, the class scores:
+#'   \code{NULL} (default) spaces them equally on \[-1, 1\], a number per
+#'   class fixes them, and \code{"estimated"} (three or more classes)
+#'   estimates the inner ones. See "Located classes" below.
+#' @section Located classes:
+#' A binary item's log-odds of a 1 is \code{a + b * score}; an ordinal item's
+#' log-odds of each category against the one below is \code{a_c + b * score}
+#' (one slope per item); a categorical item's log-odds of each category
+#' against the first is \code{a_c + b_c * score}; a continuous item's class
+#' mean is \code{a + b * score}, with one residual variance per item. Classes
+#' are numbered by their score, lowest first. With the same number of classes
+#' the unrestricted model contains the located one, so the two are compared
+#' by a likelihood-ratio test, which [types_or_continuum()] runs. With two
+#' classes and one slope per item the two are the same model.
 #'
-#'   A fixed parameter is not estimated, so it has no standard error, carries
-#'   no prior, and is not counted in the number of parameters (and hence in
-#'   BIC or the degrees of freedom); a tie is one parameter and its members
-#'   share one standard error. \code{\link{measurement_estimates}} marks the
-#'   rows in its \code{constrained} column. Because the table names classes,
-#'   a constrained fit keeps the class numbering the table gives them and
-#'   \code{order_by_size} has no effect. \code{\link{blrt}} refuses a
-#'   constrained fit, since nothing says which class keeps the constraints
-#'   with one class fewer.
+#' Equally spaced scores (the default -1, 0, 1 for three classes) leave the
+#' fit statistics unchanged whatever the spacing; the intercepts and slopes
+#' depend on it. With \code{class_scores = "estimated"} the lowest and highest
+#' classes stay at -1 and 1, which only fixes where the dimension starts and
+#' how long it is, and the others are free between them (a semi-parametric
+#' latent trait model; Lindsay, Clogg & Grego 1991; Heinen 1996). Each
+#' estimated score adds one parameter. A class that answers every item the
+#' same way can drift towards an end, its slopes growing; such a fit
+#' approaches its maximum without reaching it.
 #'
-#'   For a continuous item the parameters are \code{"mean"} and
-#'   \code{"variance"}; a tied mean is the precision-weighted pooled mean, and
-#'   a constraint on a variance needs \code{variances_equal = FALSE}, since
-#'   the default already holds every variance equal across the classes.
+#' The model's \code{constraints} table names \code{parameter = "intercept"}
+#' or \code{"slope"} and \code{item} (and \code{category} for a polytomous
+#' item's intercepts), with a \code{value} to fix or a \code{label} to hold
+#' equal. Rows sharing a slope label give a one-parameter (Rasch-type) model,
+#' and in a two-class model with scores -1 and 1 a binary item's intercept
+#' fixed at 0 makes its two error rates equal.
 #'
-#'   With \code{residual_covariances} a freed pair is a parameter too:
-#'   \code{parameter = "covariance"} with the pair in \code{item} as
-#'   \code{"y1 with y2"} (either order). As for the variances, a covariance
-#'   is constrained class by class only with \code{covariances_equal =
-#'   FALSE}. Tied means are then pooled with each class's full covariance
-#'   matrix as its weight. A fixed variance or covariance leaves its class's
-#'   covariance prior in place, since the prior is a term on the class's
-#'   whole matrix, not on one cell.
+#' @param constraints Optional data frame of fixed values and equalities on
+#'   the item parameters, one row per parameter, named as
+#'   [measurement_estimates()] reports it: \code{parameter}, \code{item},
+#'   \code{class}, and either \code{value} (fix it there) or \code{label}
+#'   (rows sharing a label are held equal). This is how a confirmatory latent
+#'   class model is written. See "Fixing and equating parameters" below.
+#' @section Fixing and equating parameters:
+#' \strong{The table.} Each row of \code{constraints} names one parameter:
+#' \code{parameter} (for a binary item \code{"probability"}, the probability of
+#' a 1), \code{item} (an item name) and \code{class} (a class number), plus
+#' either a \code{value} it is fixed at or a \code{label} shared by every row
+#' held equal to it. Goodman's (1975) all-nothing model fixes one class at 0
+#' on every item and another at 1; a class with a known profile is fixed at
+#' it; parallel items share one probability within a class; an item that does
+#' not separate two classes is held equal across them.
 #'
-#'   For a polytomous (nominal) item a fixed value names its
-#'   \code{category}, and the item's other categories in that class share
-#'   what is left; a \code{label} with \code{category = NA} holds the item's
-#'   whole vector of category probabilities equal across classes.
+#' \strong{What a constraint changes.} A fixed parameter is not estimated, so
+#' it has no standard error, carries no prior, and is not counted in the
+#' number of parameters (nor in BIC or the degrees of freedom); a tie is one
+#' parameter and its members share one standard error.
+#' [measurement_estimates()] marks the rows in its \code{constrained} column.
+#' Because the table names classes, a constrained fit keeps the class
+#' numbering the table gives them, and \code{order_by_size} has no effect.
+#' [blrt()] refuses a constrained fit, since nothing says which class keeps
+#' the constraints with one class fewer.
 #'
-#'   When a categorical item's codes are ordered, its categories can instead
-#'   be constrained through their cumulative logits, \code{parameter =
-#'   "threshold"}: the threshold with \code{category = m} is
-#'   \eqn{\log[P(y \le m) / P(y > m)]} in that class, from 1 to the number
-#'   of categories less one. With every threshold free this is the same
-#'   model; a row fixes one threshold at a \code{value}, and a \code{label}
-#'   holds thresholds equal across classes, cuts or items, which no row on
-#'   the probabilities can say. Fixed thresholds of one item and class must
-#'   increase with the cut, and an item is constrained by probability rows
-#'   or by threshold rows, not both. Its probabilities are still what
-#'   \code{\link{measurement_estimates}} reports, marked \code{"threshold"}.
+#' \strong{Continuous items.} The parameters are \code{"mean"} and
+#' \code{"variance"}. A tied mean is the precision-weighted pooled mean; a
+#' constraint on a variance needs \code{variances_equal = FALSE}, since the
+#' default already holds every variance equal across the classes. With
+#' \code{residual_covariances} a freed pair is a parameter too:
+#' \code{parameter = "covariance"}, the pair in \code{item} as
+#' \code{"y1 with y2"} (either order). As for the variances, a covariance is
+#' constrained class by class only with \code{covariances_equal = FALSE}. Tied
+#' means are then pooled with each class's full covariance matrix as its
+#' weight. A fixed variance or covariance leaves its class's covariance prior
+#' in place, since the prior is a term on the class's whole matrix, not on one
+#' cell.
 #'
-#'   For a count item (\code{"count"} or \code{"negbin"}) the parameter is
-#'   \code{"rate"}, a class's mean count. A tied rate pools its classes'
-#'   counts; a negative binomial item keeps its one overdispersion, shared
-#'   by the classes. A zero-inflated item (\code{"zip"}) takes \code{"rate"},
-#'   the mean count of its at-risk part, and \code{"inflation"}, the
-#'   probability that a case in the class is a structural zero, at least 0
-#'   and below 1.
+#' \strong{Nominal items.} A fixed value names its \code{category}, and the
+#' item's other categories in that class share what is left; a \code{label}
+#' with \code{category = NA} holds the item's whole vector of category
+#' probabilities equal across classes.
 #'
-#'   A binary item's row may also carry \code{mirror = TRUE} with a
-#'   \code{label}: that cell is then 1 minus the label's value, which is how
-#'   an error rate is held equal in both directions (a false 1 where the
-#'   class's pattern says 0 as likely as a false 0 where it says 1). A
-#'   mirrored label needs at least one plain row.
+#' \strong{Ordered categories.} A categorical item with ordered codes can
+#' instead be constrained through its cumulative logits, \code{parameter =
+#' "threshold"}: the threshold with \code{category = m} is
+#' \eqn{\log[P(y \le m) / P(y > m)]}{log[P(y <= m) / P(y > m)]} in that class, from 1 to the number of
+#' categories less one. With every threshold free this is the same model; a
+#' row fixes one threshold at a \code{value}, and a \code{label} holds
+#' thresholds equal across classes, cuts or items, which no row on the
+#' probabilities can say. Fixed thresholds of one item and class must
+#' increase with the cut, and an item is constrained by probability rows or by
+#' threshold rows, not both. [measurement_estimates()] still reports its
+#' probabilities, marked \code{"threshold"}.
 #'
-#'   In a mixed measurement model (a named list for \code{measurement})
-#'   each row is applied to the block that holds its item, exactly as it
-#'   would be in a model of that type alone; a \code{label} can join items of
-#'   one type only, since the parameters of different types are on different
-#'   scales.
+#' \strong{Count items} (\code{"count"} or \code{"negbin"}). The parameter is
+#' \code{"rate"}, a class's mean count. A tied rate pools its classes' counts;
+#' a negative binomial item keeps its one overdispersion, shared by the
+#' classes. A zero-inflated item (\code{"zip"}) takes \code{"rate"}, the mean
+#' count of its at-risk part, and \code{"inflation"}, the probability that a
+#' case in the class is a structural zero, at least 0 and below 1.
 #'
-#'   With \code{group} on a binary, nominal, continuous or count model, a
-#'   \code{group} column
-#'   names the group a row is about (a level of the grouping variable or its
-#'   number); \code{NA}, or no \code{group} column, means every group. A
-#'   \code{label} on such a row, or shared by rows of different groups, holds
-#'   the parameter equal across those groups, so partial invariance and the
-#'   multiple-group scaling models of Dayton and Macready (2002) are a few
-#'   rows. Items in \code{group_invariant_items} are held equal across groups
-#'   in every class; a row naming one group on such an item is refused. A row
-#'   \code{parameter = "prevalence"} with a \code{class}, a \code{group}
-#'   and a \code{value} fixes that class's size in that group (needs
-#'   \code{group_effects = "both"} or \code{"prevalence"}); its other classes
-#'   share what is left. A size fixed at 0 is how a class that cannot occur
-#'   in one group is written. A row naming one group binds the class with
-#'   that number in that group, so which of a group's classes carries which
-#'   number is part of the model: the search tries the classes of each group
-#'   in other orders, and when the best solution numbers a group's classes
-#'   differently from the first group's, \code{print()} says so and pairs
-#'   them by their item profiles.
+#' \strong{Mirrored error rates.} A binary item's row may carry
+#' \code{mirror = TRUE} with a \code{label}: that cell is then 1 minus the
+#' label's value, which is how an error rate is held equal in both directions
+#' (a false 1 where the class's pattern says 0 as likely as a false 0 where it
+#' says 1). A mirrored label needs at least one plain row.
 #'
-#'   On a factor mixture (\code{factors}) the parameters are
-#'   \code{"loading"} (an indicator's loading on its factor; the first
-#'   indicator of each factor loads 1 and cannot be named), \code{"mean"}
-#'   (the item's intercept) and \code{"variance"} (its residual variance). A
-#'   row whose \code{class} is \code{NA} stands for every class, and so does
-#'   any row on a kind of parameter the classes already share (the loadings
-#'   unless \code{loadings_equal = FALSE}, the intercepts unless
-#'   \code{intercepts_equal = FALSE}, the residual variances under
-#'   \code{variances_equal}); a \code{label} may tie different items, which
-#'   is how a loading or intercept is held equal across waves. With
-#'   \code{group}, a \code{group} column names the group (a level of the
-#'   grouping variable or its number; \code{NA} for every group), so a label
-#'   shared across groups is a cross-group equality and partial invariance is
-#'   a few rows.
+#' \strong{Mixed measurement.} Each row applies to the block that holds its
+#' item, exactly as in a model of that type alone; a \code{label} can join
+#' items of one type only, since different types' parameters are on different
+#' scales.
 #'
-#'   With \code{residual_associations} a freed pair is a parameter too:
-#'   \code{parameter = "association"} with the pair in \code{item} as
-#'   \code{"u1 with u2"} (either order; one cell of a nominal pair as
-#'   \code{"u1 with u2 [2:3]"}, the whole pair without the brackets). Its
-#'   \code{class} matters only with \code{associations_equal = FALSE};
-#'   otherwise the row fixes or ties the one association the classes share,
-#'   and a label shared by two pairs holds them equal. A \code{label} on an
-#'   item's \code{"probability"} holds the item's terms equal across the
-#'   classes (or items) sharing it: for an item in no pair that is its whole
-#'   distribution, for a linked item its distribution given its partners,
-#'   since a linked item's marginal probabilities mix in its partners and the
-#'   association. A \code{value} fixes only a binary item in no pair. This
-#'   is how Hagenaars's (1988) local dependence models with two latent
-#'   variables are written, as one variable whose classes are their
-#'   combinations, with each item's terms tied across the other variable.
+#' \strong{Groups.} With \code{group} on a binary, nominal, continuous or count
+#' model, a \code{group} column names the group a row is about (a level of the
+#' grouping variable or its number); \code{NA}, or no \code{group} column,
+#' means every group. A \code{label} on such a row, or shared by rows of
+#' different groups, holds the parameter equal across those groups, so
+#' partial invariance and the multiple-group scaling models of Dayton and
+#' Macready (2002) are a few rows. Items in \code{group_invariant_items} are
+#' held equal across groups in every class; a row naming one group on such an
+#' item is refused. A row \code{parameter = "prevalence"} with a
+#' \code{class}, a \code{group} and a \code{value} fixes that class's size in
+#' that group (needs \code{group_effects = "both"} or \code{"prevalence"});
+#' its other classes share what is left. A size fixed at 0 is how a class
+#' that cannot occur in one group is written. A row naming one group binds
+#' the class with that number in that group, so which of a group's classes
+#' carries which number is part of the model: the search tries the classes of
+#' each group in other orders, and when the best solution numbers a group's
+#' classes differently from the first group's, \code{print()} says so and
+#' pairs them by their item profiles.
 #'
-#'   Available for binary, continuous and nominal items, factor mixtures and
-#'   models with residual associations (also ordinal there), on single-group
-#'   models, and on multiple-group models with binary or nominal items or a
-#'   factor mixture, without \code{predictors_items}; ordinal and count items
-#'   follow.
+#' \strong{Factor mixtures.} The parameters are \code{"loading"} (an item's
+#' loading on its factor; the first item of each factor loads 1 and cannot be
+#' named), \code{"mean"} (the item's intercept) and \code{"variance"} (its
+#' residual variance). A row whose \code{class} is \code{NA} stands for every
+#' class, and so does any row on a kind of parameter the classes already
+#' share (the loadings unless \code{loadings_equal = FALSE}, the intercepts
+#' unless \code{intercepts_equal = FALSE}, the residual variances under
+#' \code{variances_equal}); a \code{label} may tie different items, which is
+#' how a loading or intercept is held equal across waves. With \code{group}, a
+#' \code{group} column names the group (a level of the grouping variable or
+#' its number; \code{NA} for every group), so a label shared across groups is
+#' a cross-group equality and partial invariance is a few rows.
+#'
+#' \strong{Residual associations.} A freed pair is a parameter too:
+#' \code{parameter = "association"} with the pair in \code{item} as
+#' \code{"u1 with u2"} (either order; one cell of a nominal pair as
+#' \code{"u1 with u2 [2:3]"}, the whole pair without the brackets). Its
+#' \code{class} matters only with \code{associations_equal = FALSE};
+#' otherwise the row fixes or ties the one association the classes share, and
+#' a label shared by two pairs holds them equal. A \code{label} on an item's
+#' \code{"probability"} holds the item's terms equal across the classes (or
+#' items) sharing it: for an item in no pair that is its whole distribution,
+#' for a linked item its distribution given its partners, since a linked
+#' item's marginal probabilities mix in its partners and the association. A
+#' \code{value} fixes only a binary item in no pair. This is how Hagenaars's
+#' (1988) local dependence models with two latent variables are written, as
+#' one variable whose classes are their combinations, with each item's terms
+#' tied across the other variable.
+#'
+#' \strong{Where it is available.} Binary, nominal, ordinal, continuous and
+#' count items, factor mixtures and models with residual associations; with
+#' \code{group}, binary, nominal, continuous and count items and factor
+#' mixtures. Not together with \code{predictors_items}, \code{start_from} or
+#' \code{refine_from}.
 #' @param n_steps Estimation strategy: 1 (simultaneous), 2 (two-step), or 3
 #'   (bias-adjusted three-step; recommended when a structural model is
 #'   present). Defaults to 3 when \code{predictors} or \code{outcome} is
