@@ -94,7 +94,7 @@ See "Measurement invariance across occasions".}
 \item{invariant_statuses}{Statuses held equal across occasions when
 \code{measurement_invariance = "partial"}, the others estimated at each
 occasion: partial invariance by status rather than by item (Johnson,
-2021). Not yet available with a mixed measurement block.}
+2021). Not available with a mixed measurement block.}
 
 \item{invariant_params}{For continuous items with \code{invariant_statuses}:
 which of a tied status's parameters are held equal, \code{"means"} alone
@@ -435,7 +435,7 @@ applied). Two classic confirmatory models are written this way
 (Langeheine & van de Pol, 2002): a random-response status answering every
 item at 0.5, and the partially latent mover-stayer model, whose stayers
 are statuses fixed at 1 and 0 that \code{forbidden_transitions} keeps where
-they start. Fixed values are not yet available on polytomous, ordinal or
+they start. Fixed values are not available on polytomous, ordinal or
 continuous items, or with \code{n_classes > 1}, \code{mover_stayer},
 \code{random_intercept}, \code{predictors_items}, \code{group} or \code{n_steps > 1}.
 }
@@ -749,7 +749,7 @@ outcome's own mean and variance; set both to 0 for plain maximum
 likelihood. The estimates have a \code{class} column (and \code{status} for
 \code{"both"}); with \code{mover_stayer = TRUE} the contrasts are stayers versus
 movers. The standard errors are the observed information of the fitted
-objective. Not yet available with covariates, groups, a random intercept,
+objective. Not available with covariates, groups, a random intercept,
 \code{strata}/\code{cluster}, \code{refine_from}, \code{se = "robust"}, or
 \code{distal_variances} in one step.
 
@@ -819,7 +819,7 @@ covariances are held equal across occasions; under \code{"none"} every
 occasion has its own. Covariates on the initial statuses and the
 transitions are available with it; ties by item or by status, a random
 intercept, several classes, item covariates, groups, weights, survey
-designs and the two- and three-step routes are not yet. The variance
+designs and the two- and three-step routes are not. The variance
 prior (\code{bayes_constants$variances}) applies to each status's covariance
 matrix, centred on each occasion's marginal variances.
 }

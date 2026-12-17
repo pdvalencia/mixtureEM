@@ -47,7 +47,7 @@
 #' @param invariant_statuses Statuses held equal across occasions when
 #'   `measurement_invariance = "partial"`, the others estimated at each
 #'   occasion: partial invariance by status rather than by item (Johnson,
-#'   2021). Not yet available with a mixed measurement block.
+#'   2021). Not available with a mixed measurement block.
 #' @param constraints Equalities and fixed values cell by cell, for a model
 #'   the shortcuts above cannot write: a data frame with one row per
 #'   (occasion, item, status). See "Cell-by-cell constraints".
@@ -313,7 +313,7 @@
 #' (Langeheine & van de Pol, 2002): a random-response status answering every
 #' item at 0.5, and the partially latent mover-stayer model, whose stayers
 #' are statuses fixed at 1 and 0 that `forbidden_transitions` keeps where
-#' they start. Fixed values are not yet available on polytomous, ordinal or
+#' they start. Fixed values are not available on polytomous, ordinal or
 #' continuous items, or with `n_classes > 1`, `mover_stayer`,
 #' `random_intercept`, `predictors_items`, `group` or `n_steps > 1`.
 #'
@@ -606,7 +606,7 @@
 #' likelihood. The estimates have a `class` column (and `status` for
 #' `"both"`); with `mover_stayer = TRUE` the contrasts are stayers versus
 #' movers. The standard errors are the observed information of the fitted
-#' objective. Not yet available with covariates, groups, a random intercept,
+#' objective. Not available with covariates, groups, a random intercept,
 #' `strata`/`cluster`, `refine_from`, `se = "robust"`, or
 #' `distal_variances` in one step.
 #'
@@ -673,7 +673,7 @@
 #' occasion has its own. Covariates on the initial statuses and the
 #' transitions are available with it; ties by item or by status, a random
 #' intercept, several classes, item covariates, groups, weights, survey
-#' designs and the two- and three-step routes are not yet. The variance
+#' designs and the two- and three-step routes are not. The variance
 #' prior (`bayes_constants$variances`) applies to each status's covariance
 #' matrix, centred on each occasion's marginal variances.
 #'
