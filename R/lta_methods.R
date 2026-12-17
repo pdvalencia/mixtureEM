@@ -463,16 +463,17 @@ transition_patterns <- function(object, type = c("model", "posterior", "modal"),
 #' table formed by crossing every item at every occasion and \eqn{P} the number
 #' of free parameters (Collins & Lanza, 2010, sec. 4.3.2 and 7.6).
 #'
-#' The statistic is defined only for fully categorical indicators observed
-#' without missingness. Even then it should be read with care: the table has
+#' The statistic is defined only for fully categorical indicators. With
+#' missing values it is the missing-at-random version that [`absolute_fit()`]
+#' describes. Either way it should be read with care: the table has
 #' \eqn{W} cells and is usually extremely sparse, so the chi-square reference
 #' distribution is unreliable and the value is best used to compare models rather
 #' than to test one in isolation.
 #'
 #' This is the longitudinal-facing name for [`absolute_fit()`], which computes
 #' the same \eqn{G^2} for any categorical mixture model and reports the Pearson
-#' \eqn{X^2} and Cressie-Read statistics alongside it. The two are
-#' interchangeable; this one returns a plain list for backward compatibility.
+#' \eqn{X^2} and Cressie-Read statistics alongside it. The two give the same
+#' \eqn{G^2}; this one returns only that statistic, as a plain list.
 #'
 #' @param object A model fitted by [`fit_lta()`] or [`fit_rmlca()`].
 #' @return A list with `g2`, `df`, `p_value`, `n_cells` and `n_patterns`, or
@@ -1317,9 +1318,8 @@ lr_test <- function(restricted, full, scaled = c("auto", "yes", "no")) {
 #' Likelihood-Ratio Test for Two Nested Models (deprecated name)
 #'
 #' @description
-#' Deprecated. The test was never specific to longitudinal models — it accepts
-#' any pair of nested fits, and most uses of it in this package are
-#' cross-sectional multiple-group invariance tests. Use [`lr_test()`].
+#' Deprecated: an older name for [`lr_test()`], which accepts any pair of
+#' nested fits, longitudinal or not. Use [`lr_test()`].
 #'
 #' @param restricted The more constrained model (fewer parameters).
 #' @param full The less constrained model.

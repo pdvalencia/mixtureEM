@@ -15,9 +15,8 @@ longitudinal_lrt(restricted, full)
 A list of class \code{"lr_test"}.
 }
 \description{
-Deprecated. The test was never specific to longitudinal models — it accepts
-any pair of nested fits, and most uses of it in this package are
-cross-sectional multiple-group invariance tests. Use \code{\link[=lr_test]{lr_test()}}.
+Deprecated: an older name for \code{\link[=lr_test]{lr_test()}}, which accepts any pair of
+nested fits, longitudinal or not. Use \code{\link[=lr_test]{lr_test()}}.
 }
 \seealso{
 \code{\link[=lr_test]{lr_test()}}

@@ -21,16 +21,17 @@ implies, together with its degrees of freedom
 table formed by crossing every item at every occasion and \eqn{P} the number
 of free parameters (Collins & Lanza, 2010, sec. 4.3.2 and 7.6).
 
-The statistic is defined only for fully categorical indicators observed
-without missingness. Even then it should be read with care: the table has
+The statistic is defined only for fully categorical indicators. With
+missing values it is the missing-at-random version that \code{\link[=absolute_fit]{absolute_fit()}}
+describes. Either way it should be read with care: the table has
 \eqn{W} cells and is usually extremely sparse, so the chi-square reference
 distribution is unreliable and the value is best used to compare models rather
 than to test one in isolation.
 
 This is the longitudinal-facing name for \code{\link[=absolute_fit]{absolute_fit()}}, which computes
 the same \eqn{G^2} for any categorical mixture model and reports the Pearson
-\eqn{X^2} and Cressie-Read statistics alongside it. The two are
-interchangeable; this one returns a plain list for backward compatibility.
+\eqn{X^2} and Cressie-Read statistics alongside it. The two give the same
+\eqn{G^2}; this one returns only that statistic, as a plain list.
 }
 \seealso{
 \code{\link[=absolute_fit]{absolute_fit()}}, \code{\link[=bivariate_residuals]{bivariate_residuals()}}.
