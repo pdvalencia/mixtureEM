@@ -765,7 +765,7 @@ add_covariates <- function(fit, predictors,
 #' @section Predictors and outcome together:
 #' With `predictors`, the class-membership regression and the outcome are
 #' estimated together in one step-3 model: each case's contribution is
-#' \eqn{\sum_k P(k \mid z) f(y \mid k, x)} times the classification-error
+#' \eqn{\sum_k P(k \mid z) f(y \mid k, x)}{sum_k P(k | z) f(y | k, x)} times the classification-error
 #' term, so the class probabilities the outcome is related to are the
 #' covariate-specific ones rather than the overall class sizes (Vermunt,
 #' 2010). Estimated separately, the outcomes and the predictors would each
@@ -1007,7 +1007,7 @@ add_covariates <- function(fit, predictors,
 #'
 #' With `mediators`, each class has its own mean mediator, and each outcome
 #' its own intercept per class and a slope on the mediator:
-#' \deqn{M = a_k + g'z + e_M, \quad Y_j = c_{jk} + b_j M + d_j'z + e_j,}
+#' \deqn{M = a_k + g'z + e_M, \quad Y_j = c_{jk} + b_j M + d_j'z + e_j,}{M = a_k + g'z + e_M,   Y_j = c_jk + b_j M + d_j'z + e_j,}
 #' with the covariates `z` (`covariates`, which adjust the mediator and every
 #' outcome, with slopes pooled across classes). The residual variances, and
 #' the outcomes' residual covariances, are shared by the classes. Several
@@ -1021,8 +1021,8 @@ add_covariates <- function(fit, predictors,
 #' indirect effects, come from one covariance of the whole model.
 #'
 #' A binary mediator or outcome takes a logistic regression in place of the
-#' linear one: \eqn{\mathrm{logit}\,P(M = 1) = a_k + g'z} and
-#' \eqn{\mathrm{logit}\,P(Y_j = 1) = c_{jk} + b_j M + d_j'z}. The binary
+#' linear one: \eqn{\mathrm{logit}\,P(M = 1) = a_k + g'z}{logit P(M = 1) = a_k + g'z} and
+#' \eqn{\mathrm{logit}\,P(Y_j = 1) = c_{jk} + b_j M + d_j'z}{logit P(Y_j = 1) = c_jk + b_j M + d_j'z}. The binary
 #' outcomes are independent of each other and of the continuous ones given
 #' the class, the mediator and the covariates; the continuous outcomes keep
 #' their correlated residuals. A case missing the mediator is still kept: a
@@ -1035,7 +1035,7 @@ add_covariates <- function(fit, predictors,
 #' (one covariance matrix shared by the classes), and each outcome has a
 #' slope on every mediator:
 #' \deqn{M_p = a_{pk} + g_p'z + e_p, \quad
-#'   Y_j = c_{jk} + \sum_p b_{jp} M_p + d_j'z + e_j.}
+#'   Y_j = c_{jk} + \sum_p b_{jp} M_p + d_j'z + e_j.}{M_p = a_pk + g_p'z + e_p,   Y_j = c_jk + sum_p b_jp M_p + d_j'z + e_j.}
 #' Letting the mediators' residuals correlate ("parallel" mediators) and
 #' letting each mediator depend on the earlier ones ("serial" mediators,
 #' \eqn{M_2 = a^*_{2k} + h_{21} M_1 + \ldots}) are two ways of writing the
@@ -1057,7 +1057,7 @@ add_covariates <- function(fit, predictors,
 #' class, the covariates and the binary mediators listed before it, and
 #' each continuous mediator is regressed on the binary ones as well:
 #' \deqn{\mathrm{logit}\,P(B = 1) = a_{Bk} + g_B'z, \quad
-#'   M_p = a_{pk} + g_p'z + h_p B + e_p,}
+#'   M_p = a_{pk} + g_p'z + h_p B + e_p,}{logit P(B = 1) = a_Bk + g_B'z,   M_p = a_pk + g_p'z + h_p B + e_p,}
 #' with the slopes \eqn{h} shared by the classes. A binary and a continuous
 #' mediator are therefore free to be associated within a class (no slope is
 #' fixed at zero), which plays the part the correlated residuals play
