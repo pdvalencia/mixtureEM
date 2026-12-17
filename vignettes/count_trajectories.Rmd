@@ -234,7 +234,8 @@ fit3
 #> =========================================================
 #> Classes Estimated  : 3
 #> Estimation Method  : 1-step
-#> Converged          : TRUE (in 37 iterations)
+#> Converged          : TRUE (in 36 iterations)
+#> Observations       : 1000 (225 incomplete, FIML)
 #> Missing Data       : 243 / 5000 cells (4.9%) in 5 items — FIML (MAR assumption)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -8964.13
@@ -356,6 +357,7 @@ fit_zip
 #> Classes Estimated  : 3
 #> Estimation Method  : 1-step
 #> Converged          : TRUE (in 50 iterations)
+#> Observations       : 1000 (225 incomplete, FIML)
 #> Missing Data       : 243 / 5000 cells (4.9%) in 5 items — FIML (MAR assumption)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -9418.84
