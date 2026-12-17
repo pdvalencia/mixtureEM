@@ -5,12 +5,13 @@
 #' Latent Transition Analysis
 #'
 #' @description
-#' Fits a latent transition model: each person occupies a latent *status* at each
-#' occasion, measured by the same indicators every time, and may move between
-#' statuses from one occasion to the next. Where [`fit_rmlca()`] assigns a person
-#' one class for the whole study, `fit_lta()` estimates both the prevalence of
-#' each status and the *incidence of change* between them (Collins & Lanza, 2010,
-#' ch. 7).
+#' How common is each status, and how do people move between statuses over
+#' time? Fits a latent transition model: each person occupies a latent
+#' *status* at each occasion, measured by the same indicators every time, and
+#' may move between statuses from one occasion to the next. Where
+#' [`fit_rmlca()`] assigns a person one class for the whole study,
+#' `fit_lta()` estimates both the prevalence of each status and the
+#' *incidence of change* between them (Collins & Lanza, 2010, ch. 7).
 #'
 #' Three things are estimated:
 #' \describe{
@@ -26,233 +27,66 @@
 #' Cases with individual items or whole occasions missing are kept in the
 #' analysis rather than dropped.
 #'
-#' **Why measurement invariance defaults to `"full"`.** If a status is not
-#' defined identically at every occasion, an apparent "transition" mixes real
-#' change in the person with a change in what the status means, and the two
-#' cannot be told apart. Holding the item parameters equal across occasions
-#' removes that ambiguity, and is the usual practice (Collins & Lanza,
-#' sec. 7.11). It is a testable restriction: fit the model both ways and compare
-#' them with [`lr_test()`].
-#'
 #' @param indicators The repeated indicators, in any format accepted by
 #'   [`fit_rmlca()`]: a wide matrix, a three-dimensional array, or a long data
 #'   frame with `id` and `time`.
-#' @param n_statuses Integer. Number of latent statuses: one number for every
-#'   occasion, or one per occasion when the occasions differ, as when the
-#'   enumeration at each wave picks a different number of profiles
-#'   (`c(5, 4, 5)`). Each transition table then has a row per status at the
-#'   earlier occasion and a column per status at the later one, and status
-#'   numbers are kept as fitted rather than sorted by size. With different
-#'   numbers the item parameters are estimated separately at each occasion
-#'   by default (`measurement_invariance = "none"`); statuses the occasions
-#'   share can be held equal with `invariant_statuses` (or `constraints`)
-#'   under `measurement_invariance = "partial"`, so long as every status named
-#'   exists at every occasion it is tied over. A status that exists at one
-#'   occasion only has nothing to be equal to, so `"full"` is refused, as are
-#'   `transition_invariance` other than `"none"`, more than one latent class,
-#'   a random intercept, `predictors_items`, `group`, `target_status`,
-#'   `n_steps` other than 1 and, with `predictors_transition`, any
-#'   `transition_effects` but `"common"`. The search adds one start from a
-#'   separate analysis of each occasion, its classes numbered so that the
-#'   most alike across occasions share a number, beside the random starts.
+#' @param n_statuses Number of latent statuses: one number for every
+#'   occasion, or one per occasion when the occasions differ (`c(5, 4, 5)`).
+#'   See "A different number of statuses at each occasion".
 #' @param times Integer. Number of occasions. Required for wide input.
 #' @param measurement Measurement model for one occasion's items: `"binary"`,
 #'   `"categorical"`, `"ordinal"`, `"continuous"`, or a named list for a mixed
 #'   block, mapping each type to one occasion's items by position or by name
-#'   (`list(binary = 1:3, continuous = 4:5)`), the types listed in the order
-#'   their items come within each occasion. `"ordinal"` fits one cumulative-logit block per item, with its own
-#'   number of ordered categories inferred per item (so a 3/3/2-category block
-#'   needs no mixed specification); without a random intercept it is
-#'   numerically identical to `"categorical"`. A continuous item's variances are
-#'   free by status, so a status can sit on one tied value of it (a scale floor
-#'   or ceiling) and run its variance to the boundary; a start that ends with
-#'   more than 90% of a status on one value of such an item is ranked behind
-#'   every start that does not, the rule every model in the package applies
-#'   (see `bayes_constants` in [`fit_mixture()`]).
+#'   (`list(binary = 1:3, continuous = 4:5)`). See "Measurement types".
 #' @param measurement_invariance Whether the item parameters are held equal
-#'   across occasions: `"full"` (the default), `"none"`, or `"partial"` for only
-#'   the items named in `invariant_items`. See the note above on why `"full"` is
-#'   the sensible starting point.
+#'   across occasions: `"full"` (the default), `"none"`, or `"partial"` for
+#'   the items in `invariant_items` or the statuses in `invariant_statuses`.
+#'   See "Measurement invariance across occasions".
 #' @param invariant_items Items held equal across occasions when
 #'   `measurement_invariance = "partial"`, given by name or position.
 #' @param invariant_statuses Statuses held equal across occasions when
-#'   `measurement_invariance = "partial"`, the others being estimated at each
-#'   occasion: partial invariance by status rather than by item. A status that
-#'   means the same thing at every wave can then sit beside one that changes
-#'   (Johnson, 2021). The statuses named are tied on the items in
-#'   `invariant_items`, or on every item when that is `NULL`. Statuses are
-#'   interchangeable before the fit, so `invariant_statuses = 1:3` asks for
-#'   three tied statuses and the search finds which; the fit keeps those
-#'   numbers for them, and `order_by_size` sorts the tied and the free
-#'   statuses each among themselves. Naming every status is
-#'   `measurement_invariance = "partial"` on the same items. Only for a tied
-#'   status does staying in it describe stability of the same profile, which
-#'   is why the transition table says which statuses those are. Not yet
-#'   available with a mixed measurement block.
-#' @param constraints Equalities across occasions cell by cell, for a tie
-#'   the shortcut above cannot write (a status held equal at some occasions
-#'   only). A data frame with one row per (occasion, item, status) and the
-#'   columns `block` (the occasion, by number or label), `item`, `class` (the
-#'   status), `label` and, for continuous items, `parameter` (`"mean"` or
-#'   `"variance"`; omitted, both). Rows sharing a label are held equal; a
-#'   label ties one item's parameter for one status, across two or more
-#'   occasions. Use with `measurement_invariance = "partial"` and none of
-#'   `invariant_items`, `invariant_statuses` or `invariant_params`.
-#'
-#'   Rows with a `value` instead of a `label` fix a status's probability of a
-#'   1 on a binary item: `block` names the occasion, or is `NA` (or absent)
-#'   for every occasion. They work under any `measurement_invariance` and
-#'   beside label rows. A cell held equal across occasions is one parameter
-#'   there, so it is fixed at all of those occasions with one value or at
-#'   none. A fixed cell costs no parameter, has no standard error and no
-#'   prior term, and the statuses keep the numbers the table gives them
-#'   (`order_by_size` is not applied). Two classic confirmatory models are
-#'   written this way (Langeheine & van de Pol, 2002): a random-response
-#'   status answering every item at 0.5, and the partially latent
-#'   mover-stayer model, whose stayers are statuses fixed at 1 and 0 that
-#'   `forbidden_transitions` keeps where they start. Not yet available on
-#'   polytomous, ordinal or continuous items, or with `n_classes > 1`,
-#'   `mover_stayer`, `random_intercept`, `predictors_items`, `group` or
-#'   `n_steps > 1`.
+#'   `measurement_invariance = "partial"`, the others estimated at each
+#'   occasion: partial invariance by status rather than by item (Johnson,
+#'   2021). Not yet available with a mixed measurement block.
+#' @param constraints Equalities and fixed values cell by cell, for a model
+#'   the shortcuts above cannot write: a data frame with one row per
+#'   (occasion, item, status). See "Cell-by-cell constraints".
 #' @param invariant_params For continuous items with `invariant_statuses`:
 #'   which of a tied status's parameters are held equal, `"means"` alone
 #'   (the variances estimated at each occasion) or `c("means", "covariances")`
 #'   (the default, both).
 #' @param transition_invariance Whether the transition probabilities are held
-#'   equal across occasions. `"none"` (the default) estimates a separate matrix
-#'   for each pair of adjacent occasions; `"full"` shares one matrix throughout.
-#'   Whether change happens at a constant rate is usually a substantive question
-#'   rather than an assumption, and the two models are nested, so
-#'   [`lr_test()`] tests it (Collins & Lanza, sec. 7.14).
-#'
-#'   `"slopes"` sits between the two and applies only when something predicts
-#'   the transitions. It shares the covariate slopes across occasions while
-#'   giving each occasion its own intercepts, so the effect of a covariate on
-#'   moving between statuses is held constant over time but the underlying rate
-#'   of movement is not. It costs `(n_statuses - 1) * (occasions - 2)`
-#'   parameters more than `"full"` and is nested inside `"none"`, so
-#'   [`lr_test()`] tests both restrictions. It requires
-#'   `predictors_transition` (or a `group` acting on the transitions) and
-#'   `transition_effects = "common"`, and with only two occasions it is
-#'   identical to `"full"`.
-#' @param forbidden_transitions Transitions that are impossible by design, as in
-#'   a stage-sequential process where people cannot move backwards. Give a
-#'   \eqn{K \times K} logical or 0/1 matrix, with `TRUE`/`1` marking a forbidden
-#'   move, or a list of one matrix per pair of adjacent occasions. Forbidden
-#'   cells are fixed at zero and do not count as estimated parameters
-#'   (Collins & Lanza, sec. 7.10). With `predictors_transition`, only whole
-#'   destinations can be forbidden (every move into a status, from every
-#'   origin): the transition regression then has no category for them. With
-#'   a different number of statuses at each occasion, give a list with one
-#'   matrix per pair, each with a row per status at the earlier occasion and
-#'   a column per status at the later one.
-#' @param n_classes Number of latent classes *above* the chain. The default of
-#'   1 is the ordinary latent transition model. With more, each class gets its
-#'   own initial distribution and its own transition matrices while sharing the
-#'   measurement model - a mixture latent Markov model, which asks whether the
-#'   population contains several distinct processes rather than one.
-#'
-#'   Be warned that the unrestricted mixture is demanding of the data. With one
-#'   indicator per occasion it is routinely not identified: on a well-known
-#'   five-wave life-satisfaction panel, even hundreds of random starts return
-#'   a likelihood *worse* than the restricted mover-stayer model nested
-#'   inside it. Several indicators per occasion, or a restriction such as
-#'   `mover_stayer`, is usually what makes the model findable. Classes that
-#'   converge on the same chain are warned about.
-#' @param mover_stayer Restrict the **last** latent class to the identity
-#'   transition matrix: a "stayer" class with zero probability of change, the
-#'   remaining classes being "movers" (Vermunt, 2004). Implies `n_classes = 2`
-#'   unless more are asked for,
-#'   in which case only the last class is a stayer. The restricted rows cost no
-#'   parameters, so the model is nested in the unrestricted mixture and
-#'   [`lr_test()`] tests it.
+#'   equal across occasions. `"none"` (the default) estimates a separate table
+#'   for each pair of adjacent occasions; `"full"` shares one table
+#'   throughout; `"slopes"`, only with `predictors_transition`, shares the
+#'   covariate slopes but not the intercepts. See "Is change constant over
+#'   time?".
+#' @param forbidden_transitions Transitions that are impossible by design, as
+#'   in a stage-sequential process where people cannot move backwards: a
+#'   \eqn{K \times K}{K x K} logical or 0/1 matrix with `TRUE`/`1` marking a
+#'   forbidden move, or a list of one matrix per pair of adjacent occasions.
+#'   Forbidden cells are fixed at zero and cost no parameter (Collins &
+#'   Lanza, sec. 7.10). With `predictors_transition`, only whole destinations
+#'   (every move into a status) can be forbidden.
+#' @param n_classes Number of latent classes *above* the chain. The default
+#'   of 1 is the ordinary latent transition model; more gives a mixture latent
+#'   Markov model. See "Mixture and mover-stayer models".
+#' @param mover_stayer If `TRUE`, the **last** latent class is a "stayer"
+#'   class that never changes status (Vermunt, 2004). Implies `n_classes = 2`
+#'   unless more are asked for.
 #' @param tie_initial_status For a mover-stayer fit, hold the occasion-1
 #'   status distribution equal across the latent classes instead of
-#'   estimating one per class. Drops the initial-status parameter count from
-#'   `(K - 1) * C` to `K - 1`. Default `FALSE`. With a single latent class
-#'   there is nothing to tie, so it has no effect and a warning says so.
+#'   estimating one per class. Default `FALSE`.
 #' @param random_intercept Add a random intercept to the measurement model
-#'   (Muthen & Asparouhov, 2022): a person-level "how likely to endorse items
-#'   in general" trait that regular LTA has no way to represent, and that can
-#'   otherwise be mistaken for status separation and for stability over time.
-#'   `"none"` (the default) fits ordinary LTA. `"continuous"` integrates over a
-#'   normally-distributed factor by Gauss-Hermite quadrature (`n_quadrature`
-#'   nodes); `"binary"` instead estimates a small number of discrete intercept
-#'   classes (`n_ri` of them, 2 by default, the model's own case). Both require
-#'   `measurement_invariance = "full"` and binary indicators. A random
-#'   intercept combines with `mover_stayer`, with covariates on the initial
-#'   status or the transitions (`predictors_initial`/`predictors_transition`),
-#'   and with `group` (implemented as covariates on the same two, so this is
-#'   one capability, not two); it still does not support `n_classes` > 1.
-#'
-#'   `"continuous"`'s restart search (`options(mixtureEM.lta_ri_search =
-#'   "wide")`, the default) draws wide random starts -- perturbed item logits
-#'   and loadings of either sign -- ranks them with a one-step generalised-EM
-#'   M-step, and rescores every ranked candidate on the full quadrature grid
-#'   before promoting survivors to the full search. On several published
-#'   benchmark data sets it reaches the same or a better optimum, several
-#'   times faster, than the search this package used before,
-#'   and it escapes the inflated-loading local maximum that search could
-#'   settle in. `options(mixtureEM.lta_ri_search =
-#'   "narrow")` restores the earlier search exactly, for reproducing a fit
-#'   made under it.
-#'
-#'   **Do not test a random intercept against regular LTA with [`lr_test()`]**:
-#'   the continuous variant puts the null (loading = 0) on the boundary of the
-#'   parameter space, and the binary variant adds a latent class variable, so
-#'   the usual chi-squared reference distribution does not apply either way.
-#'   Compare the two by BIC instead.
-#'
-#'   Whether a random intercept is worth adding is a sample-size question more
-#'   than a modelling one. Tseng (2024), for the continuous-indicator analogue
-#'   (RI-LPTA), puts the requirement at upwards of 2,000 cases for 80% power
-#'   and 90% coverage at a between-profile separation of d = 0.75, with more
-#'   items, occasions or separation lowering that bar; the asymmetry that
-#'   makes trying it worthwhile anyway is that
-#'   omitting a random intercept when one belongs costs a lot (inflated
-#'   apparent separation and stability), while including one when it does not
-#'   belong costs almost nothing (a handful of parameters, and BIC will say
-#'   so, as it does on this package's own benchmark replication of the
-#'   article's example).
-#'
-#'   Not built in this release: continuous indicators, a random *slope*,
-#'   correlated residuals across time, or lag-2 dependence - the last of which
-#'   the article itself reports
-#'   as significant in both of its worked examples, so it is a real
-#'   simplification and not a hypothetical one. Standard errors and the
-#'   post-EM L-BFGS refinement are available for both binary and ordinal
-#'   indicators. A random
-#'   intercept crossed with several latent classes or `mover_stayer` is
-#'   supported for both measurement families.
-#'
-#'   `predictors_random_intercept` regresses the factor on covariates. The
-#'   item probabilities the fit reports are integrated over the factor at a
-#'   zero random-intercept mean - the residual grid - not at each case's own
-#'   predicted mean; the per-case means are in
-#'   `random_intercept_scores()$predicted_mean`.
+#'   (Muthen & Asparouhov, 2022), a person-level tendency to endorse items
+#'   that ordinary LTA would mistake for status separation and stability.
+#'   `"none"` (the default), `"continuous"` (a normal factor) or `"binary"`
+#'   (`n_ri` discrete intercept classes). See "Random intercept".
 #' @param n_quadrature Number of Gauss-Hermite nodes for
-#'   `random_intercept = "continuous"`. The default of 15 is a starting point
-#'   to check, not a settled answer, the same way `n_init`'s default is a
-#'   floor: raise it (15-30 nodes is the usual working range, more when the
-#'   loadings are large) and confirm the log-likelihood moves by less than
-#'   0.01. Make that check over a wide range
-#'   of node counts rather than one step up. When a fit's thresholds are
-#'   extreme, the item response is almost a step function of the factor, and
-#'   the log-likelihood is then not even monotone in the number of nodes: two
-#'   nearby small settings can differ by several log-likelihood units while
-#'   both sit far from the converged value. One ordinal five-status fit used
-#'   in this package's own validation reads -16047.3 at 15 nodes and -16040.5
-#'   at 20, but settles at -16041.18 only from roughly 80 nodes upward.
-#'   `n_quadrature = 1` is a valid,
-#'   deliberate special case - a single node at 0 with mass 1 - under which
-#'   the model reduces exactly to regular LTA; it is not a model worth fitting
-#'   on its own, but is how the package's own test suite proves the node
-#'   machinery is wired correctly. The node count matters more once
-#'   `predictors_random_intercept` is used: the person-specific reweighting is
-#'   exact only up to whatever quadrature error the fixed grid already has.
+#'   `random_intercept = "continuous"`. Default 15, a starting point to check
+#'   rather than a settled answer; see "Random intercept".
 #' @param n_ri Number of discrete intercept classes for
-#'   `random_intercept = "binary"`. The default of 2 is Muthen & Asparouhov's
-#'   own case.
+#'   `random_intercept = "binary"`. Default 2, Muthen & Asparouhov's own case.
 #' @param layout,id,time,items,item_names,time_labels Data-shape arguments,
 #'   passed through as in [`fit_rmlca()`].
 #' @param weights Optional case weights.
@@ -657,6 +491,178 @@
 #'   is the entropy of that occasion's estimated status proportions (from
 #'   [`status_prevalences()`]).
 #'
+#' @section Measurement types:
+#' In a mixed block the types are listed in the order their items come
+#' within each occasion. `"ordinal"` fits one cumulative-logit block per
+#' item, each with its own number of ordered categories (so a 3/3/2-category
+#' block needs no mixed specification); without a random intercept it gives
+#' the same fit as `"categorical"`.
+#'
+#' A continuous item's variances are free by status, so a status can sit on
+#' one tied value of it (a scale floor or ceiling) and run its variance to
+#' the boundary. A start that ends with more than 90% of a status on one
+#' value of such an item is ranked behind every start that does not, the
+#' rule every model in the package applies (see `bayes_constants` in
+#' [`fit_mixture()`]).
+#'
+#' @section Measurement invariance across occasions:
+#' If a status is not defined identically at every occasion, an apparent
+#' "transition" mixes real change in the person with a change in what the
+#' status means, and the two cannot be told apart. Holding the item
+#' parameters equal across occasions removes that ambiguity, and is the usual
+#' practice (Collins & Lanza, sec. 7.11); that is why
+#' `measurement_invariance = "full"` is the default. It is a testable
+#' restriction: fit the model both ways and compare them with [`lr_test()`].
+#'
+#' Partial invariance comes in two forms. `invariant_items` holds some items
+#' equal for every status. `invariant_statuses` holds some statuses equal on
+#' every item (or on the items in `invariant_items`, when both are given), so
+#' a status that means the same thing at every wave can sit beside one that
+#' changes. Statuses are interchangeable before the fit, so
+#' `invariant_statuses = 1:3` asks for three tied statuses and the search
+#' finds which; the fit keeps those numbers for them, and `order_by_size`
+#' sorts the tied and the free statuses each among themselves. Naming every
+#' status is the same as `invariant_items` on the same items. Only for a tied
+#' status does staying in it describe stability of the same profile, which
+#' is why the transition table says which statuses those are.
+#'
+#' @section Cell-by-cell constraints:
+#' `constraints` is a data frame with one row per (occasion, item, status)
+#' and the columns `block` (the occasion, by number or label), `item`,
+#' `class` (the status), and either `label` or `value`; for continuous items
+#' also `parameter` (`"mean"` or `"variance"`; omitted, both).
+#'
+#' **Equalities.** Rows sharing a `label` are held equal; a label ties one
+#' item's parameter for one status across two or more occasions, for a tie
+#' the shortcuts cannot write (a status held equal at some occasions only).
+#' Use them with `measurement_invariance = "partial"` and none of
+#' `invariant_items`, `invariant_statuses` or `invariant_params`.
+#'
+#' **Fixed values.** Rows with a `value` fix a status's probability of a 1 on
+#' a binary item; `block` names the occasion, or is `NA` (or absent) for
+#' every occasion. They work under any `measurement_invariance` and beside
+#' label rows. A cell held equal across occasions is one parameter there, so
+#' it is fixed at all of those occasions with one value or at none. A fixed
+#' cell costs no parameter, has no standard error and no prior term, and the
+#' statuses keep the numbers the table gives them (`order_by_size` is not
+#' applied). Two classic confirmatory models are written this way
+#' (Langeheine & van de Pol, 2002): a random-response status answering every
+#' item at 0.5, and the partially latent mover-stayer model, whose stayers
+#' are statuses fixed at 1 and 0 that `forbidden_transitions` keeps where
+#' they start. Fixed values are not yet available on polytomous, ordinal or
+#' continuous items, or with `n_classes > 1`, `mover_stayer`,
+#' `random_intercept`, `predictors_items`, `group` or `n_steps > 1`.
+#'
+#' @section A different number of statuses at each occasion:
+#' Give `n_statuses` one number per occasion, as when the enumeration at each
+#' wave picks a different number of profiles. Each transition table then has
+#' a row per status at the earlier occasion and a column per status at the
+#' later one, and status numbers are kept as fitted rather than sorted by
+#' size. The item parameters are estimated separately at each occasion by
+#' default (`measurement_invariance = "none"`); statuses the occasions share
+#' can be held equal with `invariant_statuses` (or `constraints`) under
+#' `measurement_invariance = "partial"`, so long as every status named exists
+#' at every occasion it is tied over. Give `forbidden_transitions` as a list
+#' with one matrix per pair, each a row per earlier status by a column per
+#' later one.
+#'
+#' A status that exists at one occasion only has nothing to be equal to, so
+#' `"full"` invariance is refused, as are `transition_invariance` other than
+#' `"none"`, more than one latent class, a random intercept,
+#' `predictors_items`, `group`, `target_status`, `n_steps` other than 1 and,
+#' with `predictors_transition`, any `transition_effects` but `"common"`. The
+#' search adds one start from a separate analysis of each occasion, its
+#' classes numbered so that the most alike across occasions share a number,
+#' beside the random starts.
+#'
+#' @section Is change constant over time?:
+#' Whether people change at the same rate between every pair of occasions is
+#' usually a substantive question rather than an assumption. `"none"` and
+#' `"full"` are nested, so [`lr_test()`] tests it (Collins & Lanza,
+#' sec. 7.14).
+#'
+#' `transition_invariance = "slopes"` sits between the two and applies only
+#' when something predicts the transitions. It shares the covariate slopes
+#' across occasions while giving each occasion its own intercepts, so the
+#' effect of a covariate on moving between statuses is constant over time
+#' but the underlying rate of movement is not. It costs
+#' `(n_statuses - 1) * (occasions - 2)` parameters more than `"full"` and is
+#' nested inside `"none"`, so [`lr_test()`] tests both restrictions. It
+#' needs `predictors_transition` (or a `group` acting on the transitions) and
+#' `transition_effects = "common"`; with two occasions it is identical to
+#' `"full"`.
+#'
+#' @section Mixture and mover-stayer models:
+#' With `n_classes` above 1, each latent class gets its own initial
+#' distribution and its own transition tables while sharing the measurement
+#' model: a mixture latent Markov model, which asks whether the population
+#' contains several distinct processes rather than one.
+#'
+#' The unrestricted mixture is demanding of the data. With one indicator per
+#' occasion it is routinely not identified: on a well-known five-wave
+#' life-satisfaction panel, even hundreds of random starts return a
+#' likelihood *worse* than the restricted mover-stayer model nested inside
+#' it. Several indicators per occasion, or a restriction such as
+#' `mover_stayer`, is usually what makes the model findable. Classes that
+#' converge on the same chain are warned about.
+#'
+#' `mover_stayer = TRUE` restricts the last class to the identity transition
+#' table: a "stayer" class with zero probability of change, the other
+#' classes being "movers". With more than two classes only the last is a
+#' stayer. The restricted rows cost no parameters, so the model is nested in
+#' the unrestricted mixture and [`lr_test()`] tests it.
+#' `tie_initial_status = TRUE` then drops the initial-status parameter count
+#' from `(K - 1) * C` to `K - 1`; with a single latent class there is nothing
+#' to tie, so it has no effect and a warning says so.
+#'
+#' @section Random intercept:
+#' A random intercept is a person-level "how likely to endorse items in
+#' general" trait. Without it, that trait can be mistaken for status
+#' separation and for stability over time. `"continuous"` integrates over a
+#' normally distributed factor by Gauss-Hermite quadrature (`n_quadrature`
+#' nodes); `"binary"` instead estimates a small number of discrete intercept
+#' classes (`n_ri`). Both need `measurement_invariance = "full"` and binary
+#' or ordinal indicators. A random intercept combines with several latent
+#' classes, `mover_stayer`, covariates on the initial status or the
+#' transitions, and `group`. `predictors_random_intercept` regresses the
+#' continuous factor on covariates; the item probabilities the fit reports
+#' are then integrated over the factor at a zero random-intercept mean, not
+#' at each case's own predicted mean, which is in
+#' `random_intercept_scores()$predicted_mean`. Not available: continuous
+#' indicators, a random *slope*, correlated residuals across time, or lag-2
+#' dependence, the last of which Muthen and Asparouhov (2022) report as
+#' significant in both of their worked examples.
+#'
+#' **Do not test a random intercept against regular LTA with
+#' [`lr_test()`]**: the continuous variant puts the null (loading = 0) on the
+#' boundary of the parameter space, and the binary variant adds a latent
+#' class variable, so the usual chi-squared reference distribution does not
+#' apply either way. Compare the two by BIC instead.
+#'
+#' Whether a random intercept is worth adding is a sample-size question more
+#' than a modelling one. Tseng (2024), for the continuous-indicator analogue
+#' (RI-LPTA), puts the requirement at upwards of 2,000 cases for 80% power
+#' and 90% coverage at a between-profile separation of d = 0.75, with more
+#' items, occasions or separation lowering that bar. Trying it is worthwhile
+#' anyway because the costs are lopsided: omitting a random intercept when
+#' one belongs inflates the apparent separation and stability, while
+#' including one when it does not belong costs a handful of parameters, and
+#' BIC will say so.
+#'
+#' **Checking the number of nodes.** For `"continuous"`, raise
+#' `n_quadrature` (15-30 nodes is the usual working range, more when the
+#' loadings are large) and confirm the log-likelihood moves by less than
+#' 0.01. Check over a wide range of node counts rather than one step up:
+#' when a fit's thresholds are extreme, the item response is almost a step
+#' function of the factor, and the log-likelihood is then not even monotone
+#' in the number of nodes. One ordinal five-status fit reads -16047.3 at 15
+#' nodes and -16040.5 at 20, but settles at -16041.18 only from roughly 80
+#' nodes upward. The node count matters more with
+#' `predictors_random_intercept`, whose person-specific reweighting is exact
+#' only up to the quadrature error the grid already has. `n_quadrature = 1`
+#' (a single node at 0) reduces the model exactly to regular LTA; it is a
+#' check, not a model worth fitting.
+#'
 #' @section The two-step estimator (`n_steps = 2`):
 #'
 #'   A latent transition model is two models stacked: a measurement model
@@ -805,6 +811,15 @@
 #' Hagenaars & A. L. McCutcheon (Eds.), \emph{Applied Latent Class Analysis}
 #' (pp. 304-341). Cambridge University Press - the random-response and
 #' partially latent mover-stayer models written with fixed values.
+#'
+#' Johnson, S. K. (2021). Latent profile transition analyses and growth
+#' mixture models: A very non-technical guide for researchers in child and
+#' adolescent development. \emph{New Directions for Child and Adolescent
+#' Development}, \emph{2021}, 111-139. \doi{10.1002/cad.20398}
+#'
+#' Vermunt, J. K. (2004). Mover-stayer models. In M. S. Lewis-Beck, A.
+#' Bryman, & T. F. Liao (Eds.), \emph{The SAGE Encyclopedia of Social Science
+#' Research Methods} (Vol. 3, p. 666). SAGE. \doi{10.4135/9781412950589.n583}
 #'
 #' Collins, L. M., & Lanza, S. T. (2010). \emph{Latent Class and Latent
 #' Transition Analysis: With Applications in the Social, Behavioral, and Health
