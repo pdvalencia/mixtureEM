@@ -125,7 +125,10 @@ data.frame(classes = 1:4,
 
 How to choose the number of classes, and why the BIC is only one of the
 signals, is the subject of `vignette("class_enumeration")`. Here the BIC is
-lowest at three classes, the number the data were made with.
+lowest at three classes, the number the data were made with. The warning
+comes from the four-class fit: one of its classes has hardly any births on
+its rows, so one of its hazard coefficients has no finite value, one more
+sign that four classes is one too many.
 
 ```{r three}
 fit <- fits[[3]]
