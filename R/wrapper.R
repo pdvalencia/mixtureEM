@@ -929,7 +929,7 @@ measurement_summary.default <- function(object,
 #'   its classes keep the fitted labels. Available for an unconditional,
 #'   unweighted, single-group, one-step fit. The interval can be too narrow
 #'   when some item probabilities sit at 0 or 1: in a simulation from such a
-#'   four-class solution it covered the true proportion only 69\% to 89\% of
+#'   four-class solution it covered the true proportion only 69% to 89% of
 #'   the time for the classes involved.
 #' @param level Confidence level of that interval. Default `0.95`.
 #' @param random_state Integer seed for the resampling. Default `123`.
@@ -1250,12 +1250,12 @@ classification_diagnostics.default <- function(object, n_boot = 0,
 #' @details
 #' The smallest class is one of the things readers judge a solution by, and
 #' there are two published conventions for it. Lee et al. (2023, p. 654): "If
-#' the smallest class contains less than 5\% of the sample and/or the sample
+#' the smallest class contains less than 5% of the sample and/or the sample
 #' size for the smallest class is less than 25, it is recommended that the model
 #' only be retained as the optimal model if the researcher can accurately defend
 #' what is gained from this small class given the possibility of low power and a
 #' lack of statistical precision." Jung and Wickrama (2008, p. 312) give a
-#' weaker floor among their checks: no less than 1\% of the total in any class.
+#' weaker floor among their checks: no less than 1% of the total in any class.
 #'
 #' Both are reporting conventions, and mixtureEM enforces neither. This function
 #' applies no threshold, raises no warning and filters nothing; a small class is
@@ -1724,7 +1724,7 @@ class_assignments.default <- function(object,
 #' @description
 #' Prints a detailed summary of the structural model parameters. Depending on
 #' which structural model was fitted, this includes covariate regression
-#' coefficients (as odds ratios with 95\% confidence intervals and p-values),
+#' coefficients (as odds ratios with 95% confidence intervals and p-values),
 #' distal outcome means, or class-specific regression effects. If no structural
 #' model is present, a notice is printed directing the user to
 #' \code{\link{measurement_summary}}.
@@ -4490,7 +4490,7 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #'
 #' The default of 20 is a floor for small, well-separated models, not a
 #' guarantee. Under a correct specification the maximum is typically found by
-#' 39\% to 77\% of the starts, so 20 is enough to see a stable maximum when
+#' 39% to 77% of the starts, so 20 is enough to see a stable maximum when
 #' there is one, but local optima multiply with more classes and poorer
 #' separation. A one-step fit with a structural model (\code{predictors} or
 #' \code{outcome} with \code{n_steps = 1}) is harder still: on simulated data
@@ -4619,7 +4619,7 @@ fit_mixture_internal <- function(X, Y = NULL, n_components = 2,
 #' A class whose variance collapses onto one value of an item arises only
 #' with class-varying variances (\code{variances_equal = FALSE}), since equal
 #' variances bound the likelihood. Even then the search sets aside any start
-#' that ends with a class sitting on one value of an item (more than 90\% of
+#' that ends with a class sitting on one value of an item (more than 90% of
 #' the class on a single score of an item whose variance is the class's own)
 #' and reports the best of the others; \code{print()} says how many were set
 #' aside. The rule is the same in every model the package fits, growth and

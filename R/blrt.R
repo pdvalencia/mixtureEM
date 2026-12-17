@@ -536,9 +536,9 @@ generate_synthetic_data <- function(mm, classes, N) {
 #' replicates are generated from the null and, when the null is true, the
 #' alternative's extra class is noise that makes its factor unstable. In a
 #' simulation of a two-class model under informative weights, with and without
-#' clustering, the rescaled null came within about 10\% of the true null
+#' clustering, the rescaled null came within about 10% of the true null
 #' distribution of the weighted statistic at its 95th percentile, where the
-#' unscaled one was about 35\% short; the corrected test is therefore still
+#' unscaled one was about 35% short; the corrected test is therefore still
 #' slightly liberal. Frequency weights (\code{weight_type = "frequency"}) are
 #' not rescaled. A model for which the design effect cannot be computed (a
 #' structural model with no unconstrained packing, among others) is refused.

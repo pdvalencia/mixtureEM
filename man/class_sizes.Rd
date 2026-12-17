@@ -41,12 +41,12 @@ used when the model was fitted with any.
 \details{
 The smallest class is one of the things readers judge a solution by, and
 there are two published conventions for it. Lee et al. (2023, p. 654): "If
-the smallest class contains less than 5\\% of the sample and/or the sample
+the smallest class contains less than 5\% of the sample and/or the sample
 size for the smallest class is less than 25, it is recommended that the model
 only be retained as the optimal model if the researcher can accurately defend
 what is gained from this small class given the possibility of low power and a
 lack of statistical precision." Jung and Wickrama (2008, p. 312) give a
-weaker floor among their checks: no less than 1\\% of the total in any class.
+weaker floor among their checks: no less than 1\% of the total in any class.
 
 Both are reporting conventions, and mixtureEM enforces neither. This function
 applies no threshold, raises no warning and filters nothing; a small class is

@@ -916,7 +916,7 @@ likely the specification than the search (Hipp & Bauer, 2006).
 
 The default of 20 is a floor for small, well-separated models, not a
 guarantee. Under a correct specification the maximum is typically found by
-39\\% to 77\\% of the starts, so 20 is enough to see a stable maximum when
+39\% to 77\% of the starts, so 20 is enough to see a stable maximum when
 there is one, but local optima multiply with more classes and poorer
 separation. A one-step fit with a structural model (\code{predictors} or
 \code{outcome} with \code{n_steps = 1}) is harder still: on simulated data
@@ -1042,7 +1042,7 @@ when comparing \code{$loglik} across fits with different
 A class whose variance collapses onto one value of an item arises only
 with class-varying variances (\code{variances_equal = FALSE}), since equal
 variances bound the likelihood. Even then the search sets aside any start
-that ends with a class sitting on one value of an item (more than 90\\% of
+that ends with a class sitting on one value of an item (more than 90\% of
 the class on a single score of an item whose variance is the class's own)
 and reports the best of the others; \code{print()} says how many were set
 aside. The rule is the same in every model the package fits, growth and

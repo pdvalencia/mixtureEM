@@ -37,7 +37,7 @@ two lines are not comparable with each other.
 \description{
 Prints a detailed summary of the structural model parameters. Depending on
 which structural model was fitted, this includes covariate regression
-coefficients (as odds ratios with 95\\% confidence intervals and p-values),
+coefficients (as odds ratios with 95\% confidence intervals and p-values),
 distal outcome means, or class-specific regression effects. If no structural
 model is present, a notice is printed directing the user to
 \code{\link{measurement_summary}}.

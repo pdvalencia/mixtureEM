@@ -29,7 +29,7 @@ resampled cases (one EM run from the fitted parameters, no restarts), so
 its classes keep the fitted labels. Available for an unconditional,
 unweighted, single-group, one-step fit. The interval can be too narrow
 when some item probabilities sit at 0 or 1: in a simulation from such a
-four-class solution it covered the true proportion only 69\\% to 89\\% of
+four-class solution it covered the true proportion only 69\% to 89\% of
 the time for the classes involved.}
 
 \item{level}{Confidence level of that interval. Default \code{0.95}.}
