@@ -15,29 +15,25 @@ bootstrap_covariates(
 )
 }
 \arguments{
-\item{model_state}{A fitted \code{mixture_model} object with a covariate
-structural model (fitted with \code{structural = "covariate"}).}
+\item{model_state}{A fitted model with class predictors, from
+\code{\link[=fit_mixture]{fit_mixture()}}\verb{(predictors = )}.}
 
-\item{X}{Numeric matrix. The original measurement data used to fit
-\code{model_state}.}
+\item{X}{The indicator matrix the model was fitted to.}
 
-\item{Y}{Numeric matrix. The original covariate data used to fit
-\code{model_state}.}
+\item{Y}{The predictor matrix the model was fitted to.}
 
-\item{n_reps}{Positive integer. Number of bootstrap replications.
-Default is \code{100}.}
+\item{n_reps}{Number of bootstrap replications. Default \code{100}; a few
+hundred or more for intervals you will report.}
 
-\item{n_cores}{Positive integer. Number of processes to spread the
-bootstrap replicates over. Default \code{1} (sequential), or the value
-of \code{options(mixtureEM.n_cores = )} where that has been set; an
-argument given here overrides the option.}
+\item{n_cores}{Number of processes to spread the replicates over. Default
+\code{1} (sequential), or \code{options(mixtureEM.n_cores = )} where that is set;
+a value given here overrides the option.}
 
-\item{random_state}{Integer seed for reproducibility. Default is \code{123}.}
+\item{random_state}{Seed for reproducibility. Default \code{123}.}
 
-\item{ref_class}{Integer. Reference class for centering bootstrap betas.
-Should match the \code{ref_class} used in subsequent calls to
-\code{\link{confint.mixture_model}} and \code{\link{wald_omnibus_test}}.
-Default is \code{1}.}
+\item{ref_class}{The class the coefficients are measured against. Use the
+same \code{ref_class} in later calls to \code{\link[=confint.mixture_model]{confint.mixture_model()}} and
+\code{\link[=wald_omnibus_test]{wald_omnibus_test()}}. Default \code{1}.}
 }
 \value{
 A named list with four elements:
@@ -53,13 +49,13 @@ centered on \code{ref_class}.
 }
 }
 \description{
-Estimates standard errors and p-values for the covariate structural model
-parameters using nonparametric bootstrap resampling. In each replicate,
-a new model is fitted on a bootstrap sample and class labels are aligned
-to those of the original model via globally optimal assignment (solving the
-linear sum assignment problem by enumeration for K <= 8), correcting for
-label switching. Results can be passed directly to
-\code{\link{confint.mixture_model}} and \code{\link{wald_omnibus_test}}.
+Standard errors and p-values for the effects of class predictors, from the
+nonparametric bootstrap rather than a formula. Each replicate draws cases
+with replacement, refits the model, and matches its classes to the
+original model's, so that "class 2" means the same class in every
+replicate. Use it in small samples, when classes overlap heavily, or as a
+check on the analytical standard errors of \link{covariate_se}. The result
+goes to \code{\link[=confint.mixture_model]{confint.mixture_model()}} and \code{\link[=wald_omnibus_test]{wald_omnibus_test()}}.
 }
 \examples{
 \dontrun{
@@ -67,10 +63,9 @@ set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 Z <- matrix(rnorm(100), nrow = 100)
 colnames(Z) <- "age"
-fit <- fit_mixture(X, Y = Z, n_components = 2, measurement = "binary",
-                   structural = "covariate",
-                   n_steps = 3, correction = "ML", n_init = 5)
-boot <- bootstrap_covariates(fit, X, Z, n_reps = 200)
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                   predictors = Z, n_init = 5)
+boot <- bootstrap_covariates(fit, X, Z, n_reps = 50)
 boot$p_values
 confint(fit, boot_results = boot)
 }
