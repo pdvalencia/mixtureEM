@@ -28,7 +28,7 @@ For full parameter tables, use
 \examples{
 set.seed(1)
 X <- matrix(rbinom(300, 1, 0.5), nrow = 100)
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 print(fit)
 # or equivalently:
 fit

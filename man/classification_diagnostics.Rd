@@ -133,7 +133,7 @@ carries \code{separation} and \code{class_shift} too.
 \examples{
 set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 classification_diagnostics(fit)
 
 }

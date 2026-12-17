@@ -957,7 +957,7 @@ measurement_summary.default <- function(object,
 #' @examples
 #' set.seed(1)
 #' X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
-#' fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+#' fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 #' classification_diagnostics(fit)
 #'
 #' @references
@@ -1758,7 +1758,7 @@ class_assignments.default <- function(object,
 #' @examples
 #' set.seed(1)
 #' X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
-#' fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+#' fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 #' summary(fit)
 #'
 #' @export
@@ -5892,7 +5892,7 @@ fit_mixture <- function(indicators = NULL,
 #' @examples
 #' set.seed(1)
 #' X <- matrix(rbinom(300, 1, 0.5), nrow = 100)
-#' fit <- fit_mixture(X, n_components = 2, measurement = "binary")
+#' fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 #' print(fit)
 #' # or equivalently:
 #' fit
