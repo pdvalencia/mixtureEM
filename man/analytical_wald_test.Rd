@@ -7,18 +7,16 @@
 analytical_wald_test(model, term_name, ref_class = 1)
 }
 \arguments{
-\item{model}{A fitted \code{mixture_model} object with a covariate
-structural model (fitted with \code{structural = "covariate"}).}
+\item{model}{A fitted model with class predictors, from
+\code{\link[=fit_mixture]{fit_mixture()}}\verb{(predictors = )} or \code{\link[=add_covariates]{add_covariates()}}.}
 
-\item{term_name}{Character string. The name of the covariate to test, as
-supplied to the model. For a factor this is the variable, not one of its
-dummy columns: naming a three-level \code{Marital} tests both of its
-contrasts jointly, which is the point of the omnibus test. Naming a single
-column (\code{"Marital.Single"}) tests that column alone. Models fitted
-before the term grouping was recorded fall back to substring matching
-against the column names, with a warning when that is ambiguous.}
+\item{term_name}{The name of the covariate to test, as supplied to the
+model. For a factor this is the variable, not one of its dummy columns:
+naming a three-level \code{Marital} tests both of its contrasts jointly,
+which is the point of the test. Naming a single column
+(\code{"Marital.Single"}) tests that column alone.}
 
-\item{ref_class}{Integer. The reference latent class. Default is \code{1}.}
+\item{ref_class}{The reference class. Default \code{1}.}
 }
 \value{
 A single-row data frame with columns \code{Covariate}, \code{Wald_Chi2},
@@ -26,38 +24,34 @@ A single-row data frame with columns \code{Covariate}, \code{Wald_Chi2},
 the statistic.
 }
 \description{
-Performs an omnibus Wald chi-squared test for the effect of a single
-covariate on latent class membership. The null hypothesis is that the
-covariate has no effect on class membership across all non-reference classes
-simultaneously; the degrees of freedom are
-(classes - 1) x (covariate columns), the conventional df for this test.
+Does this covariate predict class membership at all? This test answers
+with one Wald chi-squared statistic for all of the covariate's
+coefficients at once: the null hypothesis is that it has no effect on
+membership in any class relative to the reference class. The degrees of
+freedom are (classes - 1) x (the covariate's columns).
 
-The test uses whichever analytical variance the model was fitted with (see
-\code{\link{covariate_se}}) and names it in the returned \code{Method}
-column. For small samples or poorly conditioned Hessians, consider
-\code{\link{wald_omnibus_test}} instead, which uses bootstrapped standard
-errors from \code{\link{bootstrap_covariates}}. To test any other
-hypothesis about the coefficients -- that two classes share a coefficient,
-or that a coefficient takes a stated value -- use \code{\link{wald_test}},
-which takes the constraints directly; with every one of this covariate's
-coefficients set to zero it gives this same statistic.
+The test uses the variance the model was fitted with (see
+\link{covariate_se}) and names it in the \code{Method} column. For small samples or
+heavily overlapping classes, \code{\link[=wald_omnibus_test]{wald_omnibus_test()}} runs the same test on
+bootstrapped standard errors from \code{\link[=bootstrap_covariates]{bootstrap_covariates()}}. To test any
+other hypothesis about the coefficients, such as two classes sharing a
+coefficient or a coefficient taking a stated value, use \code{\link[=wald_test]{wald_test()}};
+with every one of this covariate's coefficients set to zero it gives this
+same statistic.
 
-A caveat that applies to any Wald test of a strong effect: under the
-Hauck-Donner phenomenon a coefficient large enough to nearly separate a
-class drives the Wald statistic back towards zero. A non-significant omnibus
-test standing beside large coefficients is therefore a warning, not a green
-light; a likelihood-ratio or bootstrap test settles it.
+A caveat for any Wald test of a strong effect: under the Hauck-Donner
+phenomenon a coefficient large enough to nearly separate a class drives
+the Wald statistic back towards zero. A non-significant test standing
+beside large coefficients is therefore a warning, not a green light; a
+likelihood-ratio or bootstrap test settles it.
 }
 \examples{
-\dontrun{
 set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 Z <- matrix(rnorm(100), nrow = 100)
 colnames(Z) <- "age"
-fit <- fit_mixture(X, Y = Z, n_components = 3, measurement = "binary",
-                   structural = "covariate",
-                   n_steps = 3, correction = "ML", n_init = 5)
+fit <- fit_mixture(X, n_classes = 3, measurement = "binary",
+                   predictors = Z, n_init = 5)
 analytical_wald_test(fit, term_name = "age")
-}
 
 }
