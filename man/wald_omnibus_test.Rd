@@ -7,37 +7,36 @@
 wald_omnibus_test(boot_results, term_name, assume_independence = TRUE)
 }
 \arguments{
-\item{boot_results}{A list returned by \code{\link{bootstrap_covariates}}.}
+\item{boot_results}{A list returned by \code{\link[=bootstrap_covariates]{bootstrap_covariates()}}.}
 
-\item{term_name}{Character string. The name of the covariate to test.
-Matched as a substring against the column names of
-\code{boot_results$orig_betas} (i.e., partial matches work).}
+\item{term_name}{The name of the covariate to test. It is matched as a
+regular expression against the coefficient names
+(\code{colnames(boot_results$orig_betas)}), so every column whose name
+contains it is tested: \code{"age"} also picks up \code{"age_sq"}. Anchor it
+(\code{"^age$"}) to test one column.}
 
-\item{assume_independence}{Logical. If \code{TRUE} (default), the Wald
-statistic is computed using only the diagonal of the bootstrap covariance
-matrix, treating parameters as independent. If \code{FALSE}, the full
-covariance matrix is used via the Moore-Penrose pseudoinverse, which
-captures correlations between parameters but requires more replications
-for stable estimates.}
+\item{assume_independence}{If \code{TRUE} (the default), the statistic uses
+only the bootstrap variances, treating the coefficients as uncorrelated.
+If \code{FALSE}, it uses the full bootstrap covariance matrix, which accounts
+for their correlation but needs more replications to be stable.}
 }
 \value{
 A single-row data frame with columns \code{Covariate}, \code{Wald_Chi2},
 \code{df}, and \code{p_value}.
 }
 \description{
-Performs a multiparameter Wald chi-squared test for the effect of a single
-covariate on latent class membership, using bootstrapped standard errors
-from \code{\link{bootstrap_covariates}}. Tests the joint null hypothesis
-that the covariate has no effect across all non-reference classes
-simultaneously.
+Does this covariate predict class membership at all, judged by the
+bootstrap? The same joint test as \code{\link[=analytical_wald_test]{analytical_wald_test()}}, with the
+variance taken from the replicates of \code{\link[=bootstrap_covariates]{bootstrap_covariates()}} instead of
+a formula: the null hypothesis is that the covariate has no effect on
+membership in any class relative to the reference class.
 
-Compared to \code{\link{analytical_wald_test}}, this test rests on no
-asymptotic variance approximation at all, and carries the step-1
-variability the analytical estimators approximate to first order (see
-\code{\link{covariate_se}}), so it is worth the wait in small samples or
-when classes overlap substantially. Hypotheses other than "this covariate
-has no effect" -- equal coefficients across classes, equal growth means,
-any linear constraint -- are tested by \code{\link{wald_test}}.
+The bootstrap rests on no large-sample variance approximation and carries
+the step-1 variability that the analytical estimators approximate (see
+\link{covariate_se}), so it is worth the wait in small samples or when classes
+overlap substantially. Hypotheses other than "this covariate has no
+effect", such as equal coefficients across classes or any linear
+constraint, are tested by \code{\link[=wald_test]{wald_test()}}.
 }
 \examples{
 \dontrun{
@@ -45,13 +44,12 @@ set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 Z <- matrix(rnorm(100), nrow = 100)
 colnames(Z) <- "age"
-fit <- fit_mixture(X, Y = Z, n_components = 3, measurement = "binary",
-                   structural = "covariate",
-                   n_steps = 3, correction = "ML", n_init = 5)
-boot <- bootstrap_covariates(fit, X, Z, n_reps = 200)
+fit <- fit_mixture(X, n_classes = 3, measurement = "binary",
+                   predictors = Z, n_init = 5)
+boot <- bootstrap_covariates(fit, X, Z, n_reps = 50)
 wald_omnibus_test(boot, term_name = "age")
 
-# Using the full covariance matrix (requires more bootstrap reps)
+# The full covariance matrix (needs more replications in practice)
 wald_omnibus_test(boot, term_name = "age", assume_independence = FALSE)
 }
 
