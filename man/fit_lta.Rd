@@ -313,38 +313,41 @@ misspelled argument stops the fit rather than being ignored.}
 \item{standard_errors}{Old name of \code{se}; still accepted.}
 }
 \value{
-An object of class \code{"lta_model"} with components including \code{delta},
-\code{tau} (a list of transition matrices), \code{prevalences} (status prevalence by
-occasion), \code{gamma} (posterior status probabilities by occasion), \code{mm},
-\code{metrics} and \code{n_params}.
+An object of class \code{"lta_model"}. Read it through
+\code{\link[=status_prevalences]{status_prevalences()}} (how common each status is at each occasion),
+\code{\link[=transition_matrix]{transition_matrix()}} (who moves where) and \code{\link[=measurement_summary]{measurement_summary()}}
+(what each status means). The main components are \code{prevalences}
+(status prevalences by occasion), \code{delta} (the prevalences at the first
+occasion), \code{tau} (the transition probabilities, a list of matrices),
+\code{gamma} (each case's posterior status probabilities by occasion), \code{mm}
+(the measurement model), \code{metrics} (log-likelihood, information criteria,
+entropy) and \code{n_params}.
 
-Two diagnostics come with it. \code{boundary} lists the transition cells the data
-have driven to zero, and \code{smoothing_influence} gives, for each origin row,
-the cases expected in it and the share of the estimate the \code{smoothing}
-prior is carrying. \code{smoothing_influence} is \code{NULL} when \code{smoothing} is 0 or
-when covariates predict the transitions, since a transition is then a
-regression with no origin row of counts to report a pull on.
+Two diagnostics come with it. \code{boundary} lists the transition cells the
+data have pushed to zero. \code{smoothing_influence} gives, for each origin
+row, the number of cases expected in it and how much of its estimate
+comes from the \code{smoothing} prior rather than from the data. It is \code{NULL}
+when \code{smoothing} is 0 or when covariates predict the transitions (each
+transition is then a regression, with no row of counts for the prior to
+pull on).
 
-With \code{n_classes} > 1 those parameters gain a class index: \code{delta} becomes a
+With \code{n_classes} > 1 the parameters gain a class index: \code{delta} becomes a
 classes-by-statuses matrix, \code{tau} a list of per-class lists, and
 \code{class_weights}, \code{class_posterior} and \code{gamma_by_class} are added.
-\code{prevalences} stays the whole-sample marginal, with the per-class ones in
+\code{prevalences} stays the whole-sample figure, with the per-class ones in
 its \code{"by_class"} attribute; \code{\link[=status_prevalences]{status_prevalences()}} and
-\code{\link[=transition_matrix]{transition_matrix()}} take a \code{class} argument to reach them, and the
-standard errors cover the class weights too.
+\code{\link[=transition_matrix]{transition_matrix()}} take a \code{class} argument to reach them.
 
-\code{metrics$entropy} (the headline number, printed by \code{print()}) is the
-relative entropy of the joint latent-status path across all occasions at
-once: one classification per case over the \code{K^T} possible paths,
-normalised by \code{n * T * log(K)}. The per-occasion alternative -- the
-relative entropy of each occasion's status posterior on its own,
-normalised by \code{log(K)} -- is \code{metrics$entropy_by_occasion} (printed by
-\code{summary()}). A per-occasion entropy can also be normalised by the
-entropy of that occasion's estimated status proportions instead of by
-\code{log(K)}; the two are related by \code{1 - (1 - r2) * log(K) / H(pi_hat)},
-where \code{r2} is the package's value, \code{K} is \code{n_statuses}, and \code{H(pi_hat)}
-is the entropy of that occasion's estimated status proportions (from
-\code{\link[=status_prevalences]{status_prevalences()}}).
+Two entropies say how cleanly the cases are classified, from 1 (every
+case certain) to 0 (every status equally likely for every case).
+\code{metrics$entropy}, shown by \code{print()}, rates the whole status path at
+once: one classification per case over the \code{K^T} possible paths, scaled
+by \code{n * T * log(K)}. \code{metrics$entropy_by_occasion}, shown by \code{summary()},
+rates each occasion on its own, scaled by \code{log(K)}. Some reports scale
+an occasion's entropy by the entropy \code{H(pi_hat)} of that occasion's
+status proportions instead; convert with
+\code{1 - (1 - r2) * log(K) / H(pi_hat)}, where \code{r2} is the value here and \code{K}
+is \code{n_statuses}.
 }
 \description{
 How common is each status, and how do people move between statuses over
@@ -825,154 +828,146 @@ matrix, centred on each occasion's marginal variances.
 
 
 A latent transition model is two models stacked: a measurement model
-saying what the statuses are, and a structural model saying who starts in
-which one and who moves. Fitting both at once (\code{n_steps = 1}) lets the
-covariates take part in defining the statuses, so adding or dropping a
-covariate can change what the statuses mean. The two-step estimator
-removes that: step 1 fits the measurement model on the indicators alone,
-step 2 holds it fixed and maximises the same full likelihood over the
-structural coefficients only. Each E-step still runs on the joint model,
-so this is one-step estimation with one block pinned -- there is no class
-assignment and no classification table anywhere in it.
+that says what the statuses are, and a structural model that says who
+starts in which status and who moves. Fitting both at once
+(\code{n_steps = 1}) lets the covariates help define the statuses, so adding
+or dropping a covariate can change what the statuses mean. The two-step
+estimator prevents that. Step 1 fits the measurement model on the
+indicators alone. Step 2 holds it fixed and estimates only the
+structural coefficients, on the same full likelihood. No case is ever
+assigned to a status.
 
-What that buys: the statuses are fixed before any covariate is looked at,
-so several structural models can be compared on one measurement model and
-none of them can redefine it. What it costs: like every stepwise
-estimator, the coefficients are biased towards zero when the statuses are
-poorly separated or the sample is small (Bakk & Kuha, 2018, Tables 1 and
-3). With well-separated statuses the two estimators agree closely.
+Use it to compare several structural models on one fixed set of
+statuses. The price, shared by every stepwise estimator, is that the
+coefficients are biased towards zero when the statuses are poorly
+separated or the sample is small (Bakk & Kuha, 2018, Tables 1 and 3).
+With well-separated statuses the one- and two-step estimates agree
+closely.
 
-Step 1 is this same call with the structural predictors dropped, so it
-takes the same \code{n_init}, \code{random_state}, invariance constraints and
-priors; it is returned on the fitted object as \verb{$step1}, and the item
-parameters of the returned fit are identical to its. Step 2 runs no
-restarts of its own -- with the measurement block fixed there is nothing
-left for a restart to search.
+Step 1 is this same call without the structural predictors, so it takes
+the same \code{n_init}, \code{random_state}, invariance constraints and priors. It
+is returned as \verb{$step1}, and the returned fit's item parameters are
+exactly step 1's. Step 2 runs no random starts of its own: with the
+statuses fixed there is nothing left for them to search.
 
-Standard errors for the structural coefficients carry the step-1
-uncertainty. Step 2 holds the measurement parameters fixed, but they were
-estimated rather than known, and their sampling error propagates into
-everything built on top of them. What is reported is therefore the
-pseudo-maximum-likelihood variance of Bakk & Kuha's equation 5,
-\eqn{V = V_2 + V_1}: \eqn{V_2} is the inverse observed information, in the
-structural coefficients, of the full likelihood plus the structural prior
-set by \code{smoothing}, and \eqn{V_1} carries step 1's variance -- its own
-default standard errors -- across through the cross-curvature between
-the two blocks. \eqn{V_1} is negligible when the statuses are well separated and
-is most of the variance when they are not, which is the same condition
-that governs the attenuation above. The measurement parameters of a
-two-step fit report the step-1 fit's own standard errors, since that is
-the fit that estimated them.
+The structural coefficients' standard errors include step 1's
+uncertainty. The statuses were estimated, not known, and treating them
+as known would make every standard error too small. The variance is
+Bakk & Kuha's (2018, eq. 5) \eqn{V = V_2 + V_1}{V = V2 + V1}:
+\eqn{V_2}{V2} is step 2's own variance and \eqn{V_1}{V1} the share that
+comes from step 1. \eqn{V_1}{V1} is negligible when the statuses are well
+separated and most of the total when they are not. Both include the
+curvature of the \code{smoothing} prior. The item parameters report step 1's
+own standard errors.
+
+These standard errors take extra time on a large model, and
+\code{se = FALSE} skips them. \code{se = "robust"} gives a sandwich estimate of
+\eqn{V_2}{V2} alone, without step 1's share.
 
 With \code{predictors_items}, step 1 also regresses the initial status and the
-transitions on the item covariates (one slope per covariate shared across
-origins), so the item slopes measure the direct effect on the item alone
-and do not absorb the covariate's association with the status. Step 2
-then replaces that regression with the caller's structural model.
-
-Two costs come with it. The information matrices are differenced
-numerically, which is a few thousand likelihood evaluations and can take
-minutes on a large model; pass \code{se = FALSE} to skip it.
-And \code{se = "robust"} is the sandwich on the case-level
-scores, which is a step-2-only estimator and does not include
-\eqn{V_1}. \code{n_steps = 1} is unaffected by any of this.
+transitions on the item covariates, so the item slopes measure the
+covariate's direct effect on the item and do not absorb its link with
+the status. Step 2 then replaces that regression with the structural
+model you asked for.
 }
 
 \section{The three-step estimator (\code{n_steps = 3})}{
 
 
-Step 1 fits the measurement model with no transitions at all: each
-occasion gets its own status prevalences and nothing links one occasion's
-status to the next. That is deliberate. A model with transitions smooths
-each occasion's posterior along the chain, so the status assigned at
-occasion 2 would carry information about occasions 1 and 3, and step 3
-could no longer treat it as a lone, imperfect measurement of the status
-at occasion 2. \code{measurement_invariance} applies to step 1 as usual.
+\strong{Step 1} fits the measurement model with no transitions: each occasion
+gets its own status prevalences, and nothing links one occasion to the
+next. This is deliberate. With transitions, each occasion's posterior
+would borrow information from the neighbouring occasions, and step 3
+could no longer treat the status assigned at an occasion as a
+measurement of that occasion alone. \code{measurement_invariance} applies as
+usual.
 
-Step 2 assigns a status at every occasion (see \code{assignment}) and records,
-for each occasion separately, how often an assigned status differs from
-the true one. The matrices differ by occasion because the error depends
-on the base rates, and in a transition model the base rates move: on the
-\code{\link{ecls_reading}} panel one status holds 1.8\% of the children at the first
-occasion and 81\% at the last, and it is misclassified two times in five at
-the first occasion against one in fifty averaged over all four. A cell the
-data leave empty is held at 1e-6 rather than zero, so no transition is
-ruled out by a classification table.
+\strong{Step 2} assigns a status at every occasion (see \code{assignment}) and
+records, occasion by occasion, how often the assigned status is wrong.
+The error differs by occasion because it depends on how common each
+status is, and that changes over time: in \code{\link{ecls_reading}} one status
+holds 1.8\% of the children at the first occasion and 81\% at the last,
+and it is misclassified two times in five at the first occasion against
+one in fifty averaged over all four. A cell of an error table that the
+data leave empty is set to 1e-6 rather than zero, so no transition is
+ruled out by the classification alone.
 
-Step 3 is a latent transition model with one indicator per occasion, the
-assigned status, whose response probabilities are those matrices held
-fixed. It takes \code{predictors_initial}, \code{predictors_transition},
-\code{transition_effects}, \code{transition_invariance} and \code{forbidden_transitions}
-exactly as a one-step fit does. The returned object is the step-3 fit;
-\verb{$step1} is step 1, and \verb{$threestep} holds the error matrices (rows the
-assigned status, columns the true one), the step-1 prevalences by
-occasion and the modal assignments.
+\strong{Step 3} fits a latent transition model with one indicator per
+occasion, the assigned status, whose error rates are held at step 2's
+values. It takes \code{predictors_initial}, \code{predictors_transition},
+\code{transition_effects}, \code{transition_invariance} and
+\code{forbidden_transitions} exactly as a one-step fit does.
+\code{predictors_items} acts in step 1 only, where the status at every
+occasion is also regressed on the same covariates, so the item slopes do
+not absorb the covariate's link with the status.
 
-The step-3 fit's \code{loglik} and \code{metrics} are the likelihood of the
-assigned statuses, not of the items, and are on a different scale from a
-one- or two-step fit's. \code{print()} and \code{\link[=compare_longitudinal]{compare_longitudinal()}}
+\strong{Reading the result.} The returned object is the step-3 fit. \verb{$step1}
+is step 1, and \verb{$threestep} holds the error tables (rows the assigned
+status, columns the true one), step 1's prevalences by occasion and the
+modal assignments. The step-3 \code{loglik} and \code{metrics} describe the
+assigned statuses, not the items, so they are on a different scale from
+a one- or two-step fit's. \code{print()} and \code{\link[=compare_longitudinal]{compare_longitudinal()}}
 therefore report step 1's criteria, labelled as such, and \code{\link[=lr_test]{lr_test()}}
-refuses a three-step fit beside a one- or two-step one.
+refuses to compare a three-step fit with a one- or two-step one.
 
-With \code{measurement_invariance = "none"} and no transitions, nothing in
-step 1 says which status at occasion 2 is the same as a given status at
-occasion 1. The labels are matched: status \eqn{k} at every occasion is
-the one whose item profile is closest, in summed squared distance, to
-status \eqn{k}'s at occasion 1. \verb{$threestep$alignment} records the match.
-With \code{transition_invariance = "none"} step 3's likelihood does not depend
-on the labels, only its reading does; with \code{"full"} or \code{"slopes"} it does,
-so inspect the step-1 profiles before relying on those.
+\strong{Matching labels across occasions.} With
+\code{measurement_invariance = "none"}, nothing in step 1 says which status
+at occasion 2 is the same as a given status at occasion 1. Status
+\eqn{k}{k} at every occasion is taken to be the one whose item profile is
+closest (in summed squared distance) to status \eqn{k}{k}'s at occasion
+1, and \verb{$threestep$alignment} records the match. Under
+\code{transition_invariance = "none"} the match changes only the labels; under
+\code{"full"} or \code{"slopes"} it changes the fit, so check the step-1 profiles
+first.
 
-Step 3's standard errors carry step 1's uncertainty. The error matrices
-are computed from step 1's estimates, which have sampling error of their
-own, so treating them as known understates every standard error in step
-3. The reported variance is the first-order pseudo-maximum-likelihood
-one of Bakk, Oberski and Vermunt (2014): step 3's own inverse information
-plus the variance of step 1's estimates, carried through the error
-matrices (and, under proportional assignment, through the weights the
-posteriors give the reduced data). The step-3-only part is kept as
-\verb{$se$threestep_V2} and step 1's variance as \verb{$se$step1_vcov}. Both are
-the inverse information of the objective each step maximises, the
-log-likelihood plus the prior set by \code{smoothing} (and, in step 1, the
-item prior of \code{bayes_constants}), so they include the prior's
-curvature. Under
-\code{correction = "none"} with modal assignment step 1 never reaches step 3,
-and the standard errors are step 3's own.
+\strong{Standard errors} include step 1's uncertainty, because the error
+tables are computed from step 1's estimates (Bakk, Oberski & Vermunt,
+2014). The variance is step 3's own plus step 1's, carried through the
+error tables (and, under proportional assignment, through the case
+weights). The two parts are kept as \verb{$se$threestep_V2} (step 3's own)
+and \verb{$se$step1_vcov} (step 1's). Both include the curvature of the
+\code{smoothing} prior and, in step 1, of the item prior in
+\code{bayes_constants}. Under \code{correction = "none"} with modal assignment no
+error table is used, and the standard errors are step 3's own.
 
-With \code{strata} or \code{cluster} and \code{assignment = "modal"}, the variance is
-the design-based sandwich over both steps at once: each case's scores in
-step 1 and in step 3 are combined through the same first-order term,
+\strong{Survey designs.} With \code{strata} or \code{cluster} and
+\code{assignment = "modal"}, the variance is a design-based sandwich over both
+steps together: each case's contributions to step 1 and to step 3 are
 summed within primary sampling units and compared across them within
-strata. Clustering therefore widens the step-1 part as well as step 3's
-own, and any correlation between the two steps' scores within a cluster
-is counted rather than assumed away. Proportional assignment refuses a
-design, because its step-3 rows are status combinations, not cases.
+strata, so clustering widens step 1's share too. Proportional assignment
+refuses a design, because its step-3 rows are status combinations, not
+cases.
 
-Two more things to know when reading the result. Step 3's log-likelihood
-is that of the assigned statuses, not of the items, so it must never be
-compared with a one- or two-step fit's. And the estimator covers one
-chain of statuses on a measurement model every case shares: random
-intercepts, \code{n_classes > 1}, \code{mover_stayer} and \code{group} are refused.
+\strong{BCH} (\code{correction = "BCH"}; Bolck, Croon & Hagenaars, 2004) gives
+each case a weight on every possible status path, built from the
+inverted error tables, and step 3 fits the initial statuses and
+transitions to those weighted paths. Some weights are negative and are
+kept. It uses modal assignment, reports the BCH-weighted
+log-likelihood, and its standard errors are a sandwich clustered by
+case. A \code{distal} outcome fitted on the same weights leaves the
+transitions exactly as they were.
 
-\code{predictors_items} is accepted and acts in step 1 only, where the status
-at every occasion is also regressed on the same covariates (without that
-regression the item slope would have to carry the whole association
-between the covariate and the status). Step 3 fits whatever
-\code{predictors_initial} and \code{predictors_transition} ask for. Step 3's
-standard errors carry step 1's uncertainty here too, item slopes and
-status regressions included.
-
-\strong{BCH} (\code{correction = "BCH"}; Bolck, Croon & Hagenaars, 2004) spreads
-each case over the status paths by the product, over occasions, of the
-rows of the inverted error tables for the statuses it was assigned, and
-step 3 fits the initial status and the transitions to those weighted
-paths. Some weights are negative and are kept. It uses modal
-assignment, reports the BCH-weighted log-likelihood, and its standard
-errors are the case-clustered sandwich; it does not yet support
-\code{predictors_items}, \code{strata} or \code{cluster}. A \code{distal} outcome fitted on
-the same weights leaves the transitions exactly as they were.
+\strong{Not supported} with \code{n_steps = 3}: \code{random_intercept},
+\code{n_classes} > 1, \code{mover_stayer} and \code{group}. The three-step estimator
+covers one chain of statuses on a measurement model every case shares;
+use \code{n_steps = 1} for these. \code{correction = "BCH"} also refuses
+\code{predictors_items}, \code{strata} and \code{cluster}.
 }
 
+\examples{
+# Five reading skills (mastered or not) measured at four occasions. The
+# first 500 children keep the example quick; a real analysis would use
+# every case and the default number of starts or more.
+items <- ecls_reading[1:500, -1]   # column 1 is `poverty`, not an item
+fit <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+               n_init = 5, random_state = 1)
+fit   # how common each status is at each occasion
+
+# One table per pair of occasions. A row is the status at the earlier
+# occasion and reads across to where those children are at the next one.
+transition_matrix(fit)
+
+}
 \references{
 Asparouhov, T., & Muthen, B. (2021). Auxiliary variables in mixture
 modeling: Using the BCH method in Mplus to estimate a distal outcome model
