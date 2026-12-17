@@ -419,7 +419,7 @@ m_step.bernoulli_dif <- function(model_state, X, resp, weights = NULL,
 #'
 #' @param fit A model fitted by \code{fit_mixture()} with \code{predictors_items}.
 #' @param se Logical; compute standard errors (costs one numerical Hessian of
-#'   the full parameter vector).
+#'   the full parameter vector). Default `TRUE`.
 #'
 #' @return A data frame with one row per slope: \code{item}, \code{covariate},
 #'   \code{class} (\code{"all"} for a uniform slope), \code{estimate},

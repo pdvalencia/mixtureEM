@@ -10,7 +10,7 @@ dif_effects(fit, se = TRUE)
 \item{fit}{A model fitted by \code{fit_mixture()} with \code{predictors_items}.}
 
 \item{se}{Logical; compute standard errors (costs one numerical Hessian of
-the full parameter vector).}
+the full parameter vector). Default \code{TRUE}.}
 }
 \value{
 A data frame with one row per slope: \code{item}, \code{covariate},

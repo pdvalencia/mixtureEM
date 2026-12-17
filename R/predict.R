@@ -521,7 +521,7 @@ predict.lta_model <- function(object, newdata,
 #'
 #' @param object A fitted model from [`fit_mixture()`], [`fit_lcga()`] or
 #'   [`fit_gmm()`].
-#' @param nsim Number of data sets.
+#' @param nsim Number of data sets. Default `1`.
 #' @param seed `NULL`, or an integer passed to [set.seed()]; the random number
 #'   state is restored afterwards, as for [stats::simulate()].
 #' @param n Cases per data set; defaults to the estimation sample size.

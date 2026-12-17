@@ -55,8 +55,8 @@
 #' `fit_mixture(predictors = , n_steps = 1)`), impute first, from the items,
 #' the predictors and the outcome if there is one, then fit the model on each
 #' completed data set and pool its class regression (sec. 11.3). The classes
-#' must then mean the same thing in every fit: give every fit after the first
-#' `refine_from = ` the first one, which keeps the classes in the same order.
+#' must then mean the same thing in every fit: fit every one after the first
+#' with `refine_from` set to the first fit, which keeps the classes in the same order.
 #' `pool_imputations()` compares the fits' class assignments and stops if two
 #' of them number the classes differently. A missing outcome can be imputed
 #' the same way and its class means pooled from [add_outcome()] fits on one

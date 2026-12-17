@@ -10,7 +10,7 @@
 \item{object}{A fitted model from \code{\link[=fit_mixture]{fit_mixture()}}, \code{\link[=fit_lcga]{fit_lcga()}} or
 \code{\link[=fit_gmm]{fit_gmm()}}.}
 
-\item{nsim}{Number of data sets.}
+\item{nsim}{Number of data sets. Default \code{1}.}
 
 \item{seed}{\code{NULL}, or an integer passed to \code{\link[=set.seed]{set.seed()}}; the random number
 state is restored afterwards, as for \code{\link[stats:simulate]{stats::simulate()}}.}
