@@ -202,9 +202,9 @@ both.
 * **Mixed.** Say so. Look at what drives the disagreement (here, estimates
   stuck at 0 or 1) before choosing a story.
 
-One restriction cannot be written yet: a located model in which one item
-is a perfect indicator for one class (a probability of exactly 0 or 1).
-That needs a fixed probability, while a located model's parameters are
+One restriction a located model cannot write is an item that is a perfect
+indicator for one class (a probability of exactly 0 or 1). That needs a
+fixed probability, and a located model's constraint table names only
 intercepts and slopes.
 
 ## References
