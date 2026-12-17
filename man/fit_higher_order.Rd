@@ -44,29 +44,12 @@ variances away from that boundary.}
 items on their own. \code{TRUE} holds the item parameters of each type
 (probabilities, or means and variances) equal across blocks, which
 needs the same items, item types and number of types in every block:
-the waves form described above.}
+the waves form in Details.}
 
-\item{n_steps}{\code{1} (the default) fits everything at once. \code{2} is the
-two-step estimator (Bakk & Kuha, 2018): step 1 fits each dimension's
-types on its own, as separate latent class analyses; step 2 holds those
-item probabilities fixed and estimates the profiles, so the types mean
-the same thing whatever number of profiles is fitted. The fit keeps
-step 1 as \code{step1}. \code{3} is the three-step estimator with the
-maximum-likelihood correction (Vermunt, 2010): step 1 is the same
-separate analyses; step 2 gives each case its most likely type in each
-dimension it answered and measures how often that assignment is wrong
-(\code{classification_error}, one table per dimension, rows the true type);
-step 3 fits the profiles to the assigned types with those tables held
-fixed, so the misclassification does not blur the profiles. The types
-keep step 1's numbering. The standard errors add the uncertainty of
-the tables, which were computed from step 1's estimates (Bakk, Oberski
-and Vermunt, 2014); the variance with them held fixed is kept in
-\code{se$threestep_V2}.
-Its log-likelihood is that of the assigned types, so compare it only
-with other three-step fits; with \code{n_profiles = 1} it is the baseline
-for those comparisons. To relate an outcome or predictors to the
-profiles, use a one-step fit and the \code{n_steps} of \code{\link[=add_outcome]{add_outcome()}} or
-\code{\link[=add_covariates]{add_covariates()}}.}
+\item{n_steps}{\code{1} (the default) fits everything at once; \code{2} fits each
+dimension's types first and holds them fixed; \code{3} assigns types and
+corrects for the classification error. See "Two- and three-step
+estimators".}
 
 \item{smoothing, bayes_constants, n_init, random_state, n_cores, se}{As in
 \code{\link[=fit_lta]{fit_lta()}}.}
@@ -103,6 +86,32 @@ the same thing at every wave. The profiles are then pathways. Unlike a
 latent transition analysis there is no Markov chain: the waves are linked
 only through the pathway, not through the type held at the wave before.
 }
+\section{Two- and three-step estimators}{
+
+With \code{n_steps = 2} (Bakk & Kuha, 2018), step 1 fits each dimension's
+types on its own, as separate latent class analyses, and step 2 holds
+those item parameters fixed and estimates the profiles, so the types mean
+the same thing whatever number of profiles is fitted. The fit keeps
+step 1 as \code{step1}.
+
+With \code{n_steps = 3} (the maximum-likelihood correction of Vermunt, 2010),
+step 1 is the same separate analyses. Step 2 gives each case its most
+likely type in each dimension it answered and measures how often that
+assignment is wrong (\code{classification_error}, one table per dimension,
+rows the true type). Step 3 fits the profiles to the assigned types with
+those tables held fixed, so the misclassification does not blur the
+profiles. The types keep step 1's numbering. The standard errors include
+the uncertainty of the tables, which were computed from step 1's
+estimates (Bakk, Oberski & Vermunt, 2014); the variance with the tables
+treated as known is kept in \code{se$threestep_V2}. The log-likelihood is
+that of the assigned types, so compare it only with other three-step
+fits (with \code{n_profiles = 1} as the baseline). A three-step fit does not
+take \code{strata} or \code{cluster}.
+
+To relate an outcome or predictors to the profiles, fit in one step and
+use the \code{n_steps} of \code{\link[=add_outcome]{add_outcome()}} or \code{\link[=add_covariates]{add_covariates()}}.
+}
+
 \section{Identification}{
 
 The profiles are a latent class model of the table of types, so they need
