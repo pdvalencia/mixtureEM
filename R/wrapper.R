@@ -6008,232 +6008,285 @@ print.mixture_model <- function(x, ...) {
 #' Compare Mixture Models Across a Range of Class Numbers
 #'
 #' @description
-#' Fits a sequence of mixture models, one for each value of \code{k} in
-#' \code{k_range}, and returns a table of fit indices to guide class
-#' enumeration. The models are measurement-only unless \code{predictors} is
-#' given. The best model according to BIC is identified
-#' automatically.
+#' How many classes do the data hold? `compare_mixtures()` fits the same
+#' model once for each number of classes in `k_range` and prints one table of
+#' fit indices, one row per number of classes, so the candidates can be
+#' compared side by side. The models are measurement-only unless `predictors`
+#' is given. The row with the lowest BIC is named as the best model.
 #'
 #' @details
-#' **Reading the `Entropy` column.** Relative entropy describes how cleanly a
-#' solution separates the classes, on a 0-to-1 scale. The usual anchors are 0.40,
-#' 0.60 and 0.80 for low, medium and high separation (Clark & Muthen, 2009, as
-#' reported by Lee et al., 2023, p. 653); Ram and Grimm (2009, p. 571) put the
-#' same point as "high values of entropy (>.80) indicate that individuals are
-#' classified with confidence", and suggest preferring the higher-entropy model
-#' when choosing among models with similar BIC. Those anchors are on the same
+#' A typical call is `compare_mixtures(X, 1:6, measurement = "binary")`.
+#' Read the table with the sections below: what each column means, which rows
+#' are not usable as they stand, and what the table cannot decide for you.
+#' Before reporting a number of classes, refit any row marked `Unreplicated`
+#' with more starts, look at the chosen solution itself
+#' ([print.mixture_model()], [classification_diagnostics()]), and consider
+#' [`blrt()`] for the comparison of neighbouring rows.
+#'
+#' @section What the columns mean:
+#' Each row is one fitted model. `LL` is its log-likelihood and `Params` its
+#' number of free parameters. `AIC`, `BIC`, `CAIC`, `AWE`, `AIC3`, `ICL` and
+#' `SABIC` are information criteria: lower is better, and they differ in how
+#' heavily they charge for extra parameters. `CAIC` and `AIC3` charge more
+#' than `BIC`; `ICL` is `BIC` charged further for classification entropy
+#' (Baudry); `AWE`, the approximate weight of evidence, charges the most of
+#' the set, \eqn{-2\ell + 2p(\log n + 1.5)}{-2 LL + 2 p (log n + 1.5)}
+#' (Banfield & Raftery, 1993, in the form Masyn, 2013, gives).
+#'
+#' `BF` is the approximate Bayes factor of the row's model against the
+#' *previous* row's,
+#' \eqn{\exp(\mathrm{SIC}_K - \mathrm{SIC}_{K-1})}{exp(SIC_K - SIC_(K-1))}
+#' with \eqn{\mathrm{SIC} = -\mathrm{BIC}/2}{SIC = -BIC/2}: above 1 favours
+#' the row's own (larger) model, above 10 strongly, and below 1 the smaller
+#' one, below 0.1 strongly (Wagenmakers, 2007). The first row is `NA`. Every
+#' pairwise column (`BF`, the VLMR and the BLRT columns) follows this rule: a
+#' row answers "does this K beat the K before it?".
+#'
+#' `cmP` is the approximate probability that the row's model is the correct
+#' one *among the models in the table*,
+#' \eqn{\exp(\mathrm{SIC}_K - \max\mathrm{SIC}) / \sum_j \exp(\mathrm{SIC}_j - \max\mathrm{SIC})}{exp(SIC_K - max SIC) / sum_j exp(SIC_j - max SIC)},
+#' so it changes when the range of K does (Masyn, 2013).
+#'
+#' When every indicator is continuous the table also carries `Separation`,
+#' the smallest distance between two classes' means in pooled within-class
+#' standard deviations (the class separation of
+#' [`classification_diagnostics()`], which explains how to read it; `NA` for
+#' one class).
+#'
+#' @section Reading the Entropy column:
+#' Relative entropy describes how cleanly a solution separates the classes,
+#' on a 0-to-1 scale. The usual anchors are 0.40, 0.60 and 0.80 for low,
+#' medium and high separation (Clark & Muthen, 2009, as reported by Lee et
+#' al., 2023, p. 653); Ram and Grimm (2009, p. 571) put the same point as
+#' "high values of entropy (>.80) indicate that individuals are classified
+#' with confidence", and suggest preferring the higher-entropy model when
+#' choosing among models with similar BIC. Those anchors are on the same
 #' normalisation this package uses.
 #'
 #' Entropy is not evidence for how many classes there are, and there is no
 #' threshold it has to clear: "there are no set cut-off criteria for deciding
-#' whether the entropy is reasonably high" (Jung & Wickrama, 2008, p. 312). The
-#' numbers above are for reading a table, and mixtureEM applies no entropy
-#' threshold anywhere.
+#' whether the entropy is reasonably high" (Jung & Wickrama, 2008, p. 312).
+#' The numbers above are for reading a table, and mixtureEM applies no
+#' entropy threshold anywhere.
 #'
-#' **Reading the `Unreplicated` column.** `TRUE` means the reported maximum for
-#' that K was found by exactly one random start. Refit those values of K with
-#' more starts (`n_init = 100` is the usual next step) before reporting them;
-#' see `vignette("estimation")`.
+#' @section Rows that are not a clean solution:
+#' Three columns flag rows to refit or to set aside.
 #'
-#' **Reading the `NoGain` column.** `TRUE` (printed as `!` after the
-#' log-likelihood) means the K-class fit is no better than the one with a
-#' class fewer: it holds a copied or an empty class, or its log-likelihood is
-#' less than 0.01 above the row before. It is not a K-class solution; refit
-#' that K with more starts. See [`duplicate_classes`].
+#' `Unreplicated` is `TRUE` when the reported maximum for that K was found by
+#' exactly one random start. Refit those values of K with more starts
+#' (`n_init = 100` is the usual next step) before reporting them; see
+#' `vignette("estimation")`.
 #'
-#' **Reading the `Collapsed` column.** `TRUE` (printed as `^` after the
-#' log-likelihood) means a class of that fit collapsed: more than 90% of it
-#' sits on one value of an item whose variance it owns, or on a flat slice of
-#' the data, and its own warning says which. Such a log-likelihood sits on a
-#' spike, not on a maximum, so its BIC cannot be compared with a clean row's,
-#' and the row is never named the best K. Its warning lists the remedies.
+#' `NoGain` is `TRUE` (printed as `!` after the log-likelihood) when the
+#' K-class fit is no better than the one with a class fewer: it holds a
+#' copied or an empty class, or its log-likelihood is less than 0.01 above the
+#' row before. It is not a K-class solution; refit that K with more starts.
+#' See [`duplicate_classes`].
 #'
-#' **Reading the `VLMR` columns.** They appear only when `vlmr` is set, and are
-#' off by default for two reasons. One is cost: the test needs a numerical
-#' Hessian for each model, which is quadratic in the number of parameters, and a
-#' function people call casually should not pay that unasked. The other is that
-#' the test does not deserve to be printed as a matter of course. Vermunt (2024)
-#' concludes that "neither of the two implementations yield uniformly
-#' distributed p-values under the correct null hypothesis, indicating this test
-#' is not the best model selection tool in mixture modeling". Arch and
-#' Nylund-Gibson (2026) likewise found VLMR unreliable across their simulation
-#' conditions and advise against it as a standalone index. The same study is
-#' why the `-> Best model` line and `best_k` use `BIC` alone: it and `CAIC`
-#' were the most reliable indices there; see [print.mixture_comparison()].
+#' `Collapsed` is `TRUE` (printed as `^` after the log-likelihood) when a
+#' class of that fit collapsed: more than 90% of it sits on one value of an
+#' item whose variance it owns, or on a flat slice of the data, and its own
+#' warning says which. Such a log-likelihood sits on a spike, not on a
+#' maximum, so its BIC cannot be compared with a clean row's, and the row is
+#' never named the best K. Its warning lists the remedies.
 #'
-#' The two versions of the test differ only in which covariance matrix of the
-#' parameters enters the reference distribution: the ordinary one
-#' (`vlmr = "standard"`) or the robust sandwich (`vlmr = "robust"`;
-#' Vermunt, 2024). The difference is not
-#' cosmetic: on the same data the two can return p = .00 and p = .15. The robust
-#' version's reference distribution is much more sensitive to the particular
-#' sample, especially when the classes are poorly separated. Neither version's
-#' p-values are uniform under the null, so treat a VLMR result as one input
-#' among several and prefer [`blrt()`] where it is affordable.
+#' @section How the best model is chosen:
+#' The `-> Best model` line and `best_k` use `BIC` alone, among the rows that
+#' are neither `Collapsed` nor `NoGain`. In the simulation of Arch and
+#' Nylund-Gibson (2026), `BIC` and `CAIC` were the most reliable indices; the
+#' other indices are printed for comparison, not used to pick a model. See
+#' [print.mixture_comparison()].
+#'
+#' **A small class is not evidence to refit with one fewer.** Kim et al.
+#' (2026), reviewing 56 applied growth mixture papers, found that 16 of 27
+#' with a class under 10% of the sample excluded it on a rule of thumb, and
+#' their simulation shows this is not safe: dropping one class can redefine
+#' the composition of the classes that remain rather than simply merging the
+#' small one into a larger one, so that "the retained classes could be all
+#' spurious." `compare_mixtures()` applies no minimum class size anywhere in
+#' this table for the same reason it applies no entropy threshold: the
+#' decision needs the substantive context this function does not have.
+#'
+#' @section The VLMR test:
+#' With `vlmr` set, each row carries the Vuong-Lo-Mendell-Rubin test of the
+#' K before it against its own (`VLMR_LR`, and `VLMR_p` and/or
+#' `VLMR_p_robust`). It is off by default for two reasons. One is cost: the
+#' test needs a numerical Hessian for each model, which is quadratic in the
+#' number of parameters, and a function people call casually should not pay
+#' that unasked. The other is that the test does not deserve to be printed as
+#' a matter of course. Vermunt (2024) concludes that "neither of the two
+#' implementations yield uniformly distributed p-values under the correct
+#' null hypothesis, indicating this test is not the best model selection tool
+#' in mixture modeling". Arch and Nylund-Gibson (2026) likewise found VLMR
+#' unreliable across their simulation conditions and advise against it as a
+#' standalone index.
+#'
+#' The two versions differ only in which covariance matrix of the parameters
+#' enters the reference distribution: the ordinary one (`vlmr = "standard"`)
+#' or the robust sandwich (`vlmr = "robust"`; Vermunt, 2024). The difference
+#' is not cosmetic: on the same data the two can return p = .00 and p = .15.
+#' The robust version's reference distribution is much more sensitive to the
+#' particular sample, especially when the classes are poorly separated.
+#' Neither version's p-values are uniform under the null, so treat a VLMR
+#' result as one input among several and prefer [`blrt()`] where it is
+#' affordable.
 #'
 #' The reason is known and is not a numerical artefact. The reference
 #' distribution is derived from a theorem (Vuong, 1989, Theorem 3.3) that
 #' requires the parameters of the larger model to be identified at the point
 #' where it reduces to the smaller one. A mixture never satisfies this: the
 #' larger model reproduces the smaller only by emptying a class or by
-#' duplicating one, and in each case some parameters vanish from the likelihood
-#' and the information matrix is singular (Jeffries, 2003). The test is
-#' therefore best read as a descriptive comparison rather than a calibrated
-#' p-value.
+#' duplicating one, and in each case some parameters vanish from the
+#' likelihood and the information matrix is singular (Jeffries, 2003). The
+#' test is therefore best read as a descriptive comparison rather than a
+#' calibrated p-value.
 #'
-#' **A small class in `fit_table` is not evidence to refit with one fewer.**
-#' Kim et al. (2026), reviewing 56 applied growth mixture papers, found that
-#' 16 of 27 with a class under 10% of the sample excluded it on a rule of
-#' thumb, and their simulation shows this is not safe: dropping one class can
-#' redefine the composition of the classes that remain rather than simply
-#' merging the small one into a larger one, so that "the retained classes
-#' could be all spurious." `compare_mixtures()` applies no minimum class size
-#' anywhere in this table for the same reason it applies no entropy
-#' threshold: the decision needs the substantive context this function does
-#' not have.
+#' @section The bootstrap test:
+#' `blrt = TRUE` adds the bootstrap likelihood-ratio test of K - 1 against K
+#' classes on each row (`BLRT_p`), computed by [`blrt()`] on the sweep's own
+#' two fits, so the observed statistic is twice the gap in the `LL` column.
+#' It is off by default because it is the costliest thing the package does:
+#' it refits both models on `blrt_reps` simulated data sets for every pair.
+#' The cost is announced before the first draw and the time left is shown as
+#' pairs finish; an interrupt keeps the pairs already done.
 #'
-#' @param X A numeric matrix or data frame of indicator variables.
-#' @param k_range Integer vector of class numbers to fit. All values must be >= 1. Default is \code{1:5}.
-#' @param measurement Character string or named list specifying the measurement
-#'   model type. Required; see \code{\link{fit_mixture}} for the accepted values
-#'   and for why there is no default.
-#' @param predictors Optional covariates of class membership: a matrix, data
-#'   frame or vector with one row per row of `X`. Every model with two or more
-#'   classes is then fitted in one step with a multinomial-logit regression of
-#'   class on them, which is a different sweep from the default: each K's
-#'   classes are estimated together with the covariates' effects, so the
-#'   covariates help define them. The one-class model has no regression, since
-#'   there is no second class to predict. Cases missing a predictor are dropped
-#'   once, before any K is fitted, so every row of the table describes the same
-#'   sample (`missing_predictors = "mean"`, passed through `...`, completes them
-#'   instead). Requires `n_steps = 1`. The default sweep without covariates is
-#'   the usual first step (Masyn, 2013): with direct effects of a covariate on
-#'   the items left out of the model, enumeration with covariates suggested
-#'   too many classes when those effects were strong and the sample large
-#'   (Arch & Nylund-Gibson, 2026). Default `NULL`.
-#' @param n_init Positive integer. Number of random restarts per model.
-#'   Default is \code{10}.
-#' @param n_steps Integer. Estimation method: \code{1}, \code{2}, or \code{3}.
-#'   Default is \code{1}.
-#' @param vlmr Character string. Whether to add the Vuong-Lo-Mendell-Rubin test
-#'   of K - 1 against K classes on each row, and in which form: \code{"none"} (the default),
-#'   \code{"standard"} for Vuong's own formulae on the ordinary covariance
-#'   matrix, \code{"robust"} for the variant that substitutes the sandwich
-#'   covariance, or \code{"both"}. See Details for why it is off by default.
-#' @param n_cores Positive integer. Number of processes to spread the random
-#'   starts over, within each K. Default \code{1} (sequential), or the
-#'   value of \code{options(mixtureEM.n_cores = )} where that has been set; an
-#'   argument given here overrides the option.
-#' @param alongside Optional fitted models to show beside the table without
-#'   ranking them: one fit, or a list of fits whose names label the rows. They
-#'   print in a block of their own with their log-likelihood, parameter count,
-#'   `BIC`, `SABIC`, `AIC3` and `Entropy`, and they take no part in `BF`,
-#'   `cmP`, VLMR or the best-model choice, which come from the sweep alone.
-#'   This is the place for a fit that assumes a different within-class
-#'   distribution, such as a normal fit next to a sweep of Poisson fits. Its
-#'   criteria are printed, but the two are not ranked, because information
-#'   criteria do not choose between distributions reliably: under skewed data
-#'   the lowest `BIC` across families belonged to a symmetric model that
-#'   found spurious classes almost every time (Guerra-Pena et al., 2020). The
-#'   choice of distribution is a modelling decision made on substantive and
-#'   distributional grounds -- is the scale bounded, are the counts zero-heavy,
-#'   are there outliers -- not a fit-index decision, and the block says so
-#'   when its family differs. Returned as `alongside` in the result.
-#' @param covariance_types Optional, for continuous indicators: which of the
-#'   four within-class covariance structures of a latent profile model to
-#'   enumerate the classes under (Masyn, 2013), as numbers from 1 to 4. Type 1
-#'   holds each item's variance equal across classes and the items
-#'   uncorrelated within a class (the default model); Type 2 lets the
-#'   variances differ by class; Type 3 adds every within-class covariance,
-#'   equal across classes; Type 4 lets the variances and covariances all
-#'   differ by class. The structure is a modelling choice that can change the
-#'   number of classes the criteria prefer, which is why applied guides
-#'   enumerate under several (Johnson, 2021). With `covariance_types` the sweep
-#'   runs once per type and returns a `mixture_type_comparison`: `types`, one
-#'   ordinary comparison per type (its own table, `BF`, `cmP`, VLMR and BLRT
-#'   tests, all of which compare K with K - 1 under that structure only);
-#'   `summary`,
-#'   one row per type holding the number of classes `BIC` prefers under it;
-#'   and `best`, the type and number of classes with the lowest `BIC` in that
-#'   summary. The structures themselves are compared by the information
-#'   criteria only. Not combined with `variances_equal`,
-#'   `residual_covariances` or `covariances_equal`, which it sets for each
-#'   type, nor with `group` or `alongside`. A single structure with named pairs
-#'   is swept by passing `residual_covariances` (and `covariances_equal`)
-#'   through `...` instead, as [fit_mixture()] takes them.
+#' A p-value that no draw reached is printed as `< 1/B` (`< 0.010` at 100
+#' draws), since a bootstrap cannot measure anything smaller. Pairs the
+#' bootstrap does not cover come back `NA`, with one warning naming them,
+#' before any draw. A finished sweep gets the column later with `blrt(x)`.
+#' The draws also serve `absolute_fit(x, k = , bootstrap = TRUE)`, which
+#' reuses them. The pair ending at K is drawn from seed
+#' `blrt_control$random_state + K`, so one row can be reproduced alone with
+#' `set.seed(random_state + K)` and `blrt(fits = )`.
 #'
-#'   With `factors` in `...` as well, a factor mixture joins the sweep as one
-#'   more within-class structure, so the summary answers "groups or a
-#'   continuum?" (Lubke & Muthen, 2005; Clark et al., 2013): beside each
-#'   profile type's best model it holds two rows from the factor mixture's own
-#'   sweep, its one-class model (the factor model, a continuum with no
-#'   classes) and its best model with two or more classes (classes that differ
-#'   in their factor means, the factors carrying the covariation inside each
-#'   class). The profile types are fitted without the factors.
-#' @param blrt Logical. Add the bootstrap likelihood-ratio test of K - 1
-#'   against K classes on each row (`BLRT_p`), computed by [`blrt()`] on the
-#'   sweep's own two fits, so the observed statistic is twice the gap in the
-#'   `LL` column. Off by default because it is the costliest thing the package
-#'   does: it refits both models on `blrt_reps` simulated data sets for every
-#'   pair. The cost is announced before the first draw and the time left is
-#'   shown as pairs finish; an interrupt keeps the pairs already done. A p-value
-#'   that no draw reached is printed as `< 1/B` (`< 0.010` at 100 draws), since
-#'   a bootstrap cannot measure anything smaller. Pairs the bootstrap does not
-#'   cover come back `NA`, with one warning naming them, before any draw. A
-#'   finished sweep gets the column later with `blrt(x)`. The draws also
-#'   serve `absolute_fit(x, k = , bootstrap = TRUE)`, which reuses them.
-#' @param blrt_reps Number of bootstrap draws per pair (see [`blrt()`]'s
-#'   `n_reps`). Default `100`.
-#' @param blrt_control A list of further settings: `n_init_boot` ([`blrt()`]'s,
-#'   default `10`), `random_state` (default `1`) and `sequential` ([`blrt()`]'s,
-#'   default `TRUE`). The pair ending at K is
-#'   drawn from seed `random_state + K`, so one row can be reproduced alone
-#'   with `set.seed(random_state + K)` and `blrt(fits = )`.
-#' @param ... Additional arguments passed to \code{\link{fit_mixture}}. With
-#'   `factors` (and `intercepts_equal`, `factor_variances_equal`,
-#'   `loadings_equal`) the sweep is
-#'   of factor mixtures: each row a factor mixture with that many classes, and
-#'   the one-class row the ordinary factor model. Enumerating with a factor
-#'   inside the classes answers whether a class count found under local
-#'   independence is an artefact of forcing correlated items apart (Halpin et
-#'   al., 2011). Not combined with `predictors` yet.
+#' @section Enumerating with covariates:
+#' With `predictors`, every model with two or more classes is fitted in one
+#' step with a multinomial-logit regression of class on them. This is a
+#' different sweep from the default: each K's classes are estimated together
+#' with the covariates' effects, so the covariates help define them. The
+#' one-class model has no regression, since there is no second class to
+#' predict. Cases missing a predictor are dropped once, before any K is
+#' fitted, so every row of the table describes the same sample
+#' (`missing_predictors = "mean"`, passed through `...`, completes them
+#' instead). Requires `n_steps = 1`.
+#'
+#' The default sweep without covariates is the usual first step (Masyn,
+#' 2013): with direct effects of a covariate on the items left out of the
+#' model, enumeration with covariates suggested too many classes when those
+#' effects were strong and the sample large (Arch & Nylund-Gibson, 2026).
+#'
+#' @section Showing other fits beside the table:
+#' `alongside` takes one fitted model, or a named list of them, and prints
+#' them in a block of their own with their log-likelihood, parameter count,
+#' `BIC`, `SABIC`, `AIC3` and `Entropy`. They take no part in `BF`, `cmP`,
+#' VLMR or the best-model choice, which come from the sweep alone.
+#'
+#' This is the place for a fit that assumes a different within-class
+#' distribution, such as a normal fit next to a sweep of Poisson fits. Its
+#' criteria are printed, but the two are not ranked, because information
+#' criteria do not choose between distributions reliably: under skewed data
+#' the lowest `BIC` across families belonged to a symmetric model that found
+#' spurious classes almost every time (Guerra-Pena et al., 2020). The choice
+#' of distribution is a modelling decision made on substantive and
+#' distributional grounds -- is the scale bounded, are the counts
+#' zero-heavy, are there outliers -- not a fit-index decision, and the block
+#' says so when its family differs.
+#'
+#' @section Comparing covariance structures:
+#' For continuous indicators, `covariance_types` enumerates the classes under
+#' several of the four within-class covariance structures of a latent profile
+#' model (Masyn, 2013), given as numbers from 1 to 4. Type 1 holds each
+#' item's variance equal across classes and the items uncorrelated within a
+#' class (the default model); Type 2 lets the variances differ by class; Type
+#' 3 adds every within-class covariance, equal across classes; Type 4 lets the
+#' variances and covariances all differ by class. The structure is a
+#' modelling choice that can change the number of classes the criteria
+#' prefer, which is why applied guides enumerate under several (Johnson,
+#' 2021).
+#'
+#' The sweep then runs once per type and returns a `mixture_type_comparison`:
+#' `types`, one ordinary comparison per type (its own table, `BF`, `cmP`,
+#' VLMR and BLRT tests, all of which compare K with K - 1 under that
+#' structure only); `summary`, one row per type holding the number of classes
+#' `BIC` prefers under it; and `best`, the type and number of classes with the
+#' lowest `BIC` in that summary. The structures themselves are compared by the
+#' information criteria only.
+#'
+#' `covariance_types` is not combined with `variances_equal`,
+#' `residual_covariances` or `covariances_equal`, which it sets for each
+#' type, nor with `group` or `alongside`. A single structure with named pairs
+#' is swept by passing `residual_covariances` (and `covariances_equal`)
+#' through `...` instead, as [fit_mixture()] takes them.
+#'
+#' @section Factor mixtures in the sweep:
+#' With `factors` (and `intercepts_equal`, `factor_variances_equal`,
+#' `loadings_equal`) passed through `...`, the sweep is of factor mixtures:
+#' each row a factor mixture with that many classes, and the one-class row
+#' the ordinary factor model. Enumerating with a factor inside the classes
+#' answers whether a class count found under local independence is an
+#' artefact of forcing correlated items apart (Halpin et al., 2011). Not
+#' combined with `predictors`.
+#'
+#' With `covariance_types` as well, the factor mixture joins the sweep as one
+#' more within-class structure, so the summary answers "groups or a
+#' continuum?" (Lubke & Muthen, 2005; Clark et al., 2013): beside each profile
+#' type's best model it holds two rows from the factor mixture's own sweep,
+#' its one-class model (the factor model, a continuum with no classes) and its
+#' best model with two or more classes (classes that differ in their factor
+#' means, the factors carrying the covariation inside each class). The
+#' profile types are fitted without the factors.
 #'
 #' @section Warnings:
 #' A warning one of the fits raises is given after the table, starting with
 #' the model it came from ("3-class model: ..."); a message several models
 #' raised word for word is given once, naming them all.
 #'
-#' @return An object of class `mixture_comparison`: a named list with three
-#'   elements, which can be indexed exactly as a plain list.
+#' @param X A numeric matrix or data frame of indicator variables.
+#' @param k_range Integer vector of the class numbers to fit, all 1 or more.
+#'   Default `1:5`.
+#' @param measurement The measurement model, as in [fit_mixture()] (which
+#'   lists the accepted values and says why there is no default). Required.
+#' @param predictors Optional covariates of class membership, one row per row
+#'   of `X`. Each model with two or more classes is then fitted together with
+#'   a regression of class on them; see "Enumerating with covariates" for when
+#'   that is advisable. Default `NULL`.
+#' @param n_init Number of random starts per model. Default `10`; raise it
+#'   for rows marked `Unreplicated`.
+#' @param n_steps `1` (the default), `2` or `3`: the estimation method, as in
+#'   [fit_mixture()].
+#' @param vlmr Add the Vuong-Lo-Mendell-Rubin test to each row: `"none"` (the
+#'   default), `"standard"`, `"robust"` (the sandwich-covariance variant) or
+#'   `"both"`. See "The VLMR test" for why it is off by default.
+#' @param n_cores Number of processes to spread each model's random starts
+#'   over. Default `1`, or `options(mixtureEM.n_cores = )` where set; an
+#'   argument given here overrides the option.
+#' @param alongside Optional fitted models to show beside the table without
+#'   ranking them: one fit, or a list of fits whose names label the rows. See
+#'   "Showing other fits beside the table".
+#' @param covariance_types Optional, for continuous indicators: the
+#'   within-class covariance structures (numbers 1 to 4) to repeat the sweep
+#'   under. See "Comparing covariance structures".
+#' @param blrt `TRUE` adds the bootstrap likelihood-ratio test of K - 1
+#'   against K classes on each row. Default `FALSE`, because it is slow; see
+#'   "The bootstrap test".
+#' @param blrt_reps Number of bootstrap draws per pair (see [`blrt()`]'s
+#'   `n_reps`). Default `100`.
+#' @param blrt_control A list of further bootstrap settings: `n_init_boot`
+#'   (default `10`), `random_state` (default `1`) and `sequential` (default
+#'   `TRUE`), as in [`blrt()`].
+#' @param ... Further arguments for [fit_mixture()], applied to every model.
+#'   With `factors` the sweep is of factor mixtures; see "Factor mixtures in
+#'   the sweep".
+#'
+#' @return An object of class `mixture_comparison`: a named list, which can
+#'   be indexed exactly as a plain list.
 #'   * `fit_table` Data frame with one row per K and columns `Classes`, `LL`,
 #'     `Params`, `AIC`, `BIC`, `CAIC`, `AWE`, `AIC3`, `ICL`, `SABIC`,
-#'     `Entropy`, `Unreplicated`, `NoGain`, `Collapsed`, `BF` and `cmP`. `CAIC` and `AIC3` apply a
-#'     heavier parameter penalty than `BIC`; `ICL` is `BIC` penalised further by
-#'     classification entropy (Baudry). `AWE`, the approximate weight of
-#'     evidence, is \eqn{-2\ell + 2p(\log n + 1.5)} (Banfield & Raftery, 1993,
-#'     in the form Masyn, 2013, gives), the heaviest penalty of the set. `BF`
-#'     is the approximate Bayes factor of the row's model against the
-#'     *previous* row's, \eqn{\exp(\mathrm{SIC}_K - \mathrm{SIC}_{K-1})} with
-#'     \eqn{\mathrm{SIC} = -\mathrm{BIC}/2}: above 1 favours the row's own
-#'     (larger) model, above 10 strongly, and below 1 the smaller one, below
-#'     0.1 strongly (Wagenmakers, 2007). The first row is `NA`. Every
-#'     pairwise column (`BF`, the VLMR and the BLRT columns) follows this rule:
-#'     a row answers "does this K beat the K before it?".
-#'     `cmP` is the approximate probability that the row's model is the correct
-#'     one *among the models in the table*, \eqn{\exp(\mathrm{SIC}_K -
-#'     \max\mathrm{SIC}) / \sum_j \exp(\mathrm{SIC}_j - \max\mathrm{SIC})}, so
-#'     it changes when the range of K does (Masyn, 2013). The
-#'     `-> Best model` line and `best_k` below are always chosen by `BIC`
-#'     alone; the other indices are printed for comparison, not used to pick a
-#'     model. When every indicator is continuous it also carries `Separation`,
-#'     the smallest distance between two classes' means in pooled within-class
-#'     standard deviations (the class separation of
-#'     [`classification_diagnostics()`], which explains how to read it; `NA`
-#'     for one class), and prints it. With
-#'     `vlmr` set it also carries `VLMR_LR` and one p-value column per
-#'     requested form (`VLMR_p`, `VLMR_p_robust`); each row tests the K
-#'     before it in the table against its own, so the first row is `NA`. With
-#'     `blrt = TRUE` it carries `BLRT_p` on the same rule.
+#'     `Entropy`, `Unreplicated`, `NoGain`, `Collapsed`, `BF` and `cmP`, plus
+#'     `Separation` when every indicator is continuous, `VLMR_LR` and one
+#'     p-value column per requested form (`VLMR_p`, `VLMR_p_robust`) with
+#'     `vlmr` set, and `BLRT_p` with `blrt = TRUE`. "What the columns mean"
+#'     explains each.
 #'   * `models` Named list of fitted `mixture_model` objects, one per K
 #'     (names are `"K1"`, `"K2"`, etc.).
 #'   * `best_k` Integer. The value of K with the lowest BIC among the rows
@@ -6241,11 +6294,10 @@ print.mixture_model <- function(x, ...) {
 #'     row is one or the other).
 #'   * `vlmr` Present only when `vlmr` is set: one entry per row of the table,
 #'     named by the row's K (`$vlmr$K3` is the test of 2 against 3 classes;
-#'     the first is `NULL`),
-#'     holding the likelihood-ratio statistic and, for each requested form, the
-#'     mean and standard deviation of the reference distribution alongside the
-#'     p-value. Those two moments are what say which distribution produced a
-#'     given p-value, and are not printed.
+#'     the first is `NULL`), holding the likelihood-ratio statistic and, for
+#'     each requested form, the mean and standard deviation of the reference
+#'     distribution alongside the p-value. Those two moments are what say
+#'     which distribution produced a given p-value, and are not printed.
 #'   * `blrt` Present only when `blrt = TRUE`: the [`blrt()`] result of each
 #'     pair, named and placed as `vlmr` is (an entry with a `reason` where a
 #'     pair was not tested).
