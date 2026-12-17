@@ -35,145 +35,94 @@ fit_mixture_internal(
 )
 }
 \arguments{
-\item{X}{A numeric matrix or data frame of indicator variables for the
-measurement model. Rows are observations; columns are items or variables.}
+\item{X}{Matrix or data frame of the items: one row per case, one column
+per item.}
 
-\item{Y}{Optional numeric matrix or data frame of outcome or covariate
-variables for the structural model. Must be provided when
-\code{structural} is not \code{NULL}.}
+\item{Y}{Optional matrix or data frame of the structural model's variables
+(covariates or outcome). Needed when \code{structural} is given.}
 
-\item{n_components}{Positive integer. Number of latent classes (or profiles)
-to estimate. Default is \code{2}.}
+\item{n_components}{Number of classes (or profiles). Default \code{2}.}
 
-\item{measurement}{Character string or named list specifying the measurement
-model type. Accepted strings: \code{"binary"} / \code{"bernoulli"},
-\code{"categorical"} / \code{"multinoulli"},
-\code{"continuous"} / \code{"gaussian_diag"},
-\code{"gaussian"} / \code{"gaussian_unit"},
-\code{"count"} / \code{"poisson"},
-\code{"zip"} (zero-inflated Poisson: per class and item, a rate for
-the cases at risk and a probability of a structural zero),
-\code{"negbin"} (negative binomial, NB2: per class and item, a mean;
-per item, an overdispersion alpha shared by the classes, variance =
-mean + alpha mean^2).
-Missing values are handled automatically: any indicator column containing
-\code{NA} is estimated with a full-information (FIML) variant that masks the
-missing cells under a missing-at-random assumption, while complete columns
-use the faster complete-data estimator. A single specification (e.g.
-\code{"binary"}) therefore covers both complete and incomplete data, and the
-fitted object reports any missingness it found. Cases missing on
-\emph{every} indicator are the exception: they carry no information about
-class membership, so they are deleted before estimation and
-reported by \code{print()} and in \code{$missing_data$n_empty_rows}. The explicit \code{"*_nan"}
-forms (e.g. \code{"binary_nan"}, \code{"continuous_nan"}) remain accepted as
-aliases that force the missing-data variant.
-Pass a named list to specify a mixed (nested) measurement model with
-different variable types; each block's missing-data handling is resolved
-from the columns it governs. Default is \code{"binary"}.}
+\item{measurement}{Type of the items, a string or a named list; default
+\code{"binary"}. See "Measurement types" below.}
 
-\item{structural}{Character string specifying the structural model type.
-One of \code{"covariate"}, \code{"distal_regression"},
-\code{"distal_pooled"}, \code{"distal_continuous"},
-\code{"distal_continuous_regression"}. Requires \code{Y}. Default is
-\code{NULL} (measurement model only).}
+\item{structural}{Type of structural model: \code{"covariate"},
+\code{"distal_regression"}, \code{"distal_pooled"},
+\code{"distal_continuous"} or \code{"distal_continuous_regression"}.
+\code{NULL} (default) fits the measurement model only.}
 
-\item{n_steps}{Integer. Estimation approach: \code{1} for simultaneous
-1-step, \code{2} for the two-step estimator of Bakk and Kuha (2018;
-measurement model fixed at its step-1 estimate, structural model
-maximised on the full likelihood), or \code{3} for bias-corrected 3-step.
-Default is \code{1}.}
+\item{n_steps}{\code{1} (default) estimates everything together; \code{2}
+is the two-step estimator of Bakk and Kuha (2018), the measurement model
+held at its step-1 estimate; \code{3} is the bias-corrected three-step.}
 
-\item{correction}{Character. Bias correction for 3-step estimation.
-One of \code{"none"}, \code{"BCH"}, or \code{"ML"}. Ignored when
-\code{n_steps} is not \code{3}. Default is \code{"none"}.}
+\item{correction}{Bias correction for the three-step: \code{"none"}
+(default), \code{"BCH"} or \code{"ML"}. Ignored unless \code{n_steps = 3}.}
 
-\item{assignment}{Character. How step-one class membership is carried into
-the step-three correction. \code{"proportional"} (default) uses the full
-posterior class probabilities; \code{"modal"} hardens each case to its
-most likely class first. Ignored when \code{n_steps} is not \code{3}.}
+\item{assignment}{How step 1's classes enter the three-step correction:
+\code{"proportional"} (default) by their posterior probabilities,
+\code{"modal"} by each case's most likely class. Ignored unless
+\code{n_steps = 3}.}
 
-\item{n_init}{Positive integer. Number of random restarts. The solution
-with the highest log-likelihood is retained. Default is \code{20}.}
+\item{n_init}{Number of random starts; the one with the highest
+log-likelihood is kept. Default \code{20}.}
 
-\item{max_iter}{Positive integer. Maximum EM iterations per restart.
-Default is \code{1000}.}
+\item{max_iter}{Maximum EM iterations per start. Default \code{1000}.}
 
-\item{random_state}{Optional integer seed for reproducibility. Default is
-\code{NULL}.}
+\item{random_state}{Optional seed, for a reproducible search.}
 
-\item{order_by_size}{Logical. If \code{TRUE} (default), classes are sorted
-from largest to smallest after fitting.}
+\item{order_by_size}{Logical: number the classes from largest to smallest
+(default \code{TRUE}).}
 
-\item{weights}{Optional numeric vector of length \code{nrow(X)} for survey
-or case weights. Default is \code{NULL} (equal weights of 1).}
+\item{weights}{Optional case weights, one per row of \code{X}.}
 
-\item{weight_type}{Either \code{"sampling"} (default; weights are rescaled to
-sum to the number of cases) or \code{"frequency"} (weights are counts of
-identical cases and set the effective sample size).}
+\item{weight_type}{\code{"sampling"} (default; rescaled to sum to the
+number of cases) or \code{"frequency"} (counts of identical cases, which
+set the sample size).}
 
-\item{strata}{Optional vector of stratum identifiers for complex survey designs.}
+\item{strata, cluster}{Optional stratum and cluster identifiers of a
+complex survey design.}
 
-\item{cluster}{Optional vector of cluster identifiers for complex survey designs.}
+\item{refine}{Logical: after EM, run a quasi-Newton pass to finish the
+climb (default \code{TRUE}). Where it does not apply it is skipped, and EM
+runs to a tighter stopping rule instead; see "How many starts" in
+\code{\link[=fit_mixture]{fit_mixture()}}.}
 
-\item{refine}{Logical. If \code{TRUE} (default), runs an L-BFGS pass after EM
-convergence to finish climbing the penalized maximum likelihood.
+\item{bayes_constants}{Optional list of prior strengths (\code{latent},
+\code{categorical}, \code{poisson}, \code{variances}), each \code{1} by
+default. See "Priors" in \code{\link[=fit_mixture]{fit_mixture()}}.}
 
-\strong{The pass does not cover every model, and where it does not it is
-skipped rather than refused.} It is written for binary and continuous
-indicators with class-varying variances, in flat and repeated-measures
-models. It is skipped for polytomous and count indicators, for
-mixed-measurement models, for \code{fit_lcga()} and \code{fit_gmm()}, for
-continuous indicators at \code{variances_equal = TRUE}, for any model
-carrying covariates or \code{group_effects}, and for block models holding
-parameters invariant across blocks. Such a fit is not left part-way up:
-EM is given a tighter stopping rule instead and is the whole estimator for
-it. See \code{\link{fit_mixture}} for what that costs, which is measured
-and small.}
+\item{warm_start}{Optional function of \code{(model_state, X, Y)} returning
+one extra starting point for EM, or \code{NULL} to skip it. \code{NULL}
+(default) uses only the random starts.}
 
-\item{bayes_constants}{Optional named list of prior strengths
-(\code{latent}, \code{categorical}, \code{poisson}, \code{variances}), each
-defaulting to \code{1}. See \code{\link{fit_mixture}}.}
+\item{dif}{Optional direct covariate effects on binary items, as
+\code{\link[=fit_mixture]{fit_mixture()}} builds them from \code{predictors_items}: a list of
+\code{Z} (the covariates), \code{free} (items by covariates, which slopes
+exist) and \code{by_class} (which items' slopes differ by class).
+One-step fits only.}
 
-\item{warm_start}{Optional function of \code{(model_state, X, Y)} returning a
-starting model state for EM, or \code{NULL} to skip that start. Used by the
-group-varying measurement search to seed each fit from the pooled solution.
-\code{NULL} (default) uses only the usual random initializations.}
+\item{se}{Standard errors of a covariate model fitted in three steps:
+\code{"corrected"} (default) adds step 1's uncertainty to the step-3
+sandwich (Bakk et al., 2014), \code{"robust"} keeps the sandwich alone,
+\code{"hessian"} inverts the step-3 information alone. See
+\link{covariate_se}. Ignored otherwise.}
 
-\item{dif}{Optional direct covariate effects on binary items, as built by
-\code{fit_mixture()} from \code{predictors_items}: a list of \code{Z}
-(the covariates), \code{free} (items by covariates, which slopes exist) and
-\code{by_class} (which items' slopes differ by class). One-step fits only.}
-
-\item{se}{Character. How standard errors for a covariate (class-prediction)
-structural model are computed when \code{n_steps} is \code{3}.
-\code{"corrected"} (default) is the first-order corrected estimator of
-Bakk et al. (2014): the step-3 sandwich plus the variance
-propagated from step 1; on a measurement model that term cannot be
-computed for, the sandwich alone is reported with a warning.
-\code{"robust"} keeps only the sandwich.
-\code{"hessian"} inverts the
-step-3 observed information alone. See \code{\link{covariate_se}} for the
-differences and when they matter. Ignored for other structural models and
-for \code{n_steps = 1} and \code{2}.}
-
-\item{n_cores}{Positive integer. Number of processes to spread the random
-starts over. Default \code{1} (sequential), or the value of
-\code{options(mixtureEM.n_cores = )} where that has been set; an argument
-given here overrides the option.}
+\item{n_cores}{Number of processes to spread the random starts over:
+\code{1}, or \code{options(mixtureEM.n_cores = )} where set.}
 
 \item{missing_predictors}{What to do with a case missing a covariate:
-\code{"listwise"} (the default), \code{"mean"} or \code{"fiml"}, as in
-\code{\link{fit_mixture}}.}
+\code{"listwise"} (default), \code{"mean"} or \code{"fiml"}, as in
+\code{\link[=fit_mixture]{fit_mixture()}}.}
 
-\item{constraints}{Optional data frame of fixed values and equalities on the
-item parameters, as in \code{\link{fit_mixture}}.}
+\item{constraints}{Optional data frame of fixed values and equalities on
+the item parameters, as in \code{\link[=fit_mixture]{fit_mixture()}}.}
 
-\item{prior_centre}{Internal: the data and weights the measurement prior is
-centred on, and the share of its strength this fit carries, when it is one
-group's warm-start fit for a multiple-group model.}
+\item{prior_centre}{Used by multiple-group fits: the data and weights the
+measurement prior is centred on, and the share of its strength this fit
+carries. Leave \code{NULL}.}
 
-\item{...}{Additional arguments passed to the measurement or structural
-model constructors (e.g., \code{max_val} for multinoulli models).}
+\item{...}{Passed on to the measurement or structural model (e.g.
+\code{max_val} for categorical items).}
 }
 \value{
 An object of class \code{mixture_model}, a list with:
@@ -193,29 +142,57 @@ Use \code{exp(fit$log_resp)} to obtain posterior probabilities.
 }
 }
 \description{
-The core estimation function. Fits a latent class analysis (LCA) or latent
-profile analysis (LPA) model using the EM algorithm. Optionally fits a
-structural model (covariates or distal outcomes) using 1-, 2-, or 3-step
-estimation with optional bias correction.
+The estimation engine behind \code{\link[=fit_mixture]{fit_mixture()}}: fits a latent class (LCA) or
+latent profile (LPA) model by EM, optionally with a structural model
+(covariates or a distal outcome) in one, two or three steps. Most analyses
+should call \code{\link[=fit_mixture]{fit_mixture()}}, which takes the same models in plainer terms
+and checks its arguments. Use this function when a script names the
+structural model by type (\code{structural}) and passes its variables as
+one matrix (\code{Y}).
 }
+\section{Measurement types}{
+
+\code{measurement} accepts \code{"binary"} (or \code{"bernoulli"}),
+\code{"categorical"} (or \code{"multinoulli"}), \code{"continuous"} (or
+\code{"gaussian_diag"}), \code{"gaussian"} (or \code{"gaussian_unit"}),
+\code{"count"} (or \code{"poisson"}), \code{"zip"} (zero-inflated Poisson:
+per class and item, a rate for the cases at risk and a probability of a
+structural zero) and \code{"negbin"} (negative binomial, NB2: per class and
+item, a mean; per item, an overdispersion alpha shared by the classes,
+variance = mean + alpha mean^2). A named list gives a mixed model with
+several types, as in \code{\link[=fit_mixture]{fit_mixture()}}.
+
+Missing values need nothing switched on. An item with \code{NA} is
+estimated by full-information maximum likelihood, which assumes the values
+are missing at random; complete items use the complete-data estimator, and
+in a mixed model each block is handled from its own columns. Cases missing
+every item carry no information about class membership, so they are
+dropped before estimation and reported by \code{print()} and in
+\code{$missing_data$n_empty_rows}. The \code{"*_nan"} spellings (e.g.
+\code{"binary_nan"}) are still accepted and force the missing-data
+estimator.
+}
+
 \examples{
-# Binary LCA with 3 classes and 5 random restarts
+# A binary latent class model with 3 classes and 5 random starts
 set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
-fit <- fit_mixture(X, n_components = 3, measurement = "binary", n_init = 5)
-print(fit)
-summary(fit)
+fit <- fit_mixture_internal(X, n_components = 3, measurement = "binary",
+                            n_init = 5)
+fit
 measurement_summary(fit)
 
-# Continuous LPA (2 classes)
+# A latent profile model (2 profiles)
 X_cont <- matrix(rnorm(300), nrow = 100)
-fit_lpa <- fit_mixture(X_cont, n_components = 2, measurement = "continuous")
+fit_lpa <- fit_mixture_internal(X_cont, n_components = 2,
+                                measurement = "continuous")
 
-# 3-step LCA with a covariate and ML correction
+# Three steps with a covariate and the ML correction
 Z <- matrix(rnorm(100), nrow = 100)
-fit_cov <- fit_mixture(X, Y = Z, n_components = 2, measurement = "binary",
-                       structural = "covariate",
-                       n_steps = 3, correction = "ML", n_init = 5)
+fit_cov <- fit_mixture_internal(X, Y = Z, n_components = 2,
+                                measurement = "binary",
+                                structural = "covariate", n_steps = 3,
+                                correction = "ML", n_init = 5)
 summary(fit_cov)
 
 }

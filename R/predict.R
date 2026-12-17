@@ -4,15 +4,17 @@
 
 #' Classify new cases from a fitted model
 #'
-#' Computes the posterior class probabilities of cases that were not in the
-#' estimation sample, holding every parameter of the fitted model fixed. This is
-#' the E-step of the fitted model applied to new rows: by Bayes' rule a case's
-#' posterior is its class-specific likelihood times its prior class probability,
-#' normalised over classes. Vermunt and Magidson (2025) show that for the
-#' standard emissions this is exactly a logistic (or, with class-specific
-#' variances, quadratic) scoring equation, and that missing items change only
-#' its constant; running the E-step gives the same numbers without assembling
-#' the equation, missing values included.
+#' Assigns cases that were not in the estimation sample to the classes of a
+#' fitted model, with each case's probability of belonging to each class. Every
+#' parameter of the fit is held fixed, so new cases are classified by the same
+#' rule as the old ones.
+#'
+#' A case's class probabilities follow from Bayes' rule: how likely its answers
+#' are in each class, times that class's size, rescaled to sum to one. Vermunt
+#' and Magidson (2025) show that for the usual item types this is a logistic
+#' (or, with class-specific variances, quadratic) scoring equation, and that a
+#' missing item changes only its constant; `predict()` gives the same numbers,
+#' missing values included, without writing the equation out.
 #'
 #' @details
 #' **Matching the new data to the fit.** Indicators are matched to the fitted
@@ -78,13 +80,14 @@
 #' case was observed at, earlier and later alike (the smoothed probability of
 #' the forward-backward recursion), which is what [`class_assignments()`]
 #' reports for the estimation sample; a mixture of chains, such as a
-#' mover-stayer model, is mixed over its classes the same way. Fits with
-#' predictors, groups, a random intercept, direct effects on items, or three
-#' steps are not covered yet.
+#' mover-stayer model, is mixed over its classes the same way.
 #'
-#' **Not covered.** Models with direct effects of covariates on items
-#' (`predictors_items`) and models combining predictors with a distal outcome
-#' in one structural model are refused with an error.
+#' **Not covered.** These are refused with an error: models with direct
+#' effects of covariates on items (`predictors_items`); models combining
+#' predictors with a distal outcome in one structural model; and latent
+#' transition fits with predictors, groups, a random intercept, direct effects
+#' on items, or three steps. For the estimation sample, use
+#' [`class_assignments()`].
 #'
 #' @param object A fitted model from [`fit_mixture()`], [`fit_gmm()`],
 #'   [`fit_lcga()`], [`fit_rmlca()`] or [`fit_lta()`].
