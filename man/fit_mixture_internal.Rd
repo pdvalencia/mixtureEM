@@ -121,6 +121,11 @@ the item parameters, as in \code{\link[=fit_mixture]{fit_mixture()}}.}
 measurement prior is centred on, and the share of its strength this fit
 carries. Leave \code{NULL}.}
 
+\item{step1_group}{Used by multiple-group fits in steps: the names of the
+group's columns in \code{Y}, on which step 1 regresses the classes before
+step 3 corrects with one classification table per group. Leave
+\code{NULL}.}
+
 \item{...}{Passed on to the measurement or structural model (e.g.
 \code{max_val} for categorical items).}
 }

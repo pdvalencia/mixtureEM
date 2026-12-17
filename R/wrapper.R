@@ -2743,6 +2743,10 @@ summary.mixture_model <- function(object, ref_class = NULL, ...) {
 #' @param prior_centre Used by multiple-group fits: the data and weights the
 #'   measurement prior is centred on, and the share of its strength this fit
 #'   carries. Leave \code{NULL}.
+#' @param step1_group Used by multiple-group fits in steps: the names of the
+#'   group's columns in \code{Y}, on which step 1 regresses the classes before
+#'   step 3 corrects with one classification table per group. Leave
+#'   \code{NULL}.
 #' @param ... Passed on to the measurement or structural model (e.g.
 #'   \code{max_val} for categorical items).
 #'
