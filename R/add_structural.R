@@ -704,236 +704,294 @@ add_covariates <- function(fit, predictors,
 #' Examine a Distal Outcome on a Fitted Model
 #'
 #' @description
-#' Takes the latent class model you have already chosen and relates the classes
-#' to a distal outcome with the bias-adjusted three-step approach. The
-#' measurement model is reused exactly as fitted — no re-estimation, and no
-#' risk of landing on a different solution.
+#' Asks whether the classes of a model you have already chosen differ on an
+#' outcome: a mean, a proportion, or a regression of the outcome on covariates
+#' within each class. The classes are taken exactly as fitted, so adding the
+#' outcome cannot change them; the estimates are corrected for the fact that
+#' class membership is never known for certain.
 #'
-#' @param fit A fitted unconditional model from [fit_mixture()] (or
+#' @section What the three steps are:
+#' Step 1 is the model you fitted, on the items alone. Step 2 assigns each
+#' case to the classes, by default spreading it over them by its posterior
+#' probabilities. Step 3 relates the assigned classes to the outcome and
+#' corrects for the cases the assignment puts in the wrong class, so the class
+#' means or probabilities are those of the true classes (Vermunt, 2010; Bakk,
+#' Tekle & Vermunt, 2013).
+#'
+#' @section Two steps or three:
+#' Both keep the classes the items define. The three-step classifies the
+#' cases and corrects for the classification error. The two-step (`n_steps =
+#' 2`, Bakk & Kuha, 2018) instead holds `fit`'s measurement model and class
+#' sizes fixed and estimates the outcome model by maximising the full
+#' likelihood, every case's class probabilities recomputed under the joint
+#' model at each iteration: no classification step, no correction. See
+#' `n_steps` in [fit_mixture()]. Its standard errors carry step 1's
+#' uncertainty under `se = "corrected"` (Bakk & Kuha, 2018), the class sizes
+#' included, with or without `covariates`; `"hessian"` gives step 2's observed
+#' information alone and `"robust"` its sandwich. `correction` is an error
+#' with `n_steps = 2`.
+#'
+#' @section Class-specific slopes:
+#' `slopes` may name some covariates (a character vector, or a one-sided
+#' formula such as `~ loc1 + loc2`), which then get a slope per class while
+#' the rest stay pooled: the class moderates those and only adjusts for the
+#' others. That form is for continuous outcomes only. For a continuous
+#' outcome, `"class_specific"` is the same model as naming every covariate,
+#' and is fitted as one: its standard errors are the sandwich clustered on the
+#' case, and [outcome_contrasts()] can compare its slopes. For a categorical
+#' outcome, [summary()] tests, for each covariate, whether its slopes are
+#' equal in every class (a Wald test over all of the outcome's categories at
+#' once).
+#'
+#' With a continuous outcome, `variances = "equal"` pools every case into one
+#' variance (the residual variance, with `covariates`), the more stable choice
+#' when a class is small; `"class_specific"` is the better description when
+#' the classes really do differ in spread. The two can be compared by their
+#' BIC on the same fit.
+#'
+#' @section Predictors and outcome together:
+#' With `predictors`, the class-membership regression and the outcome are
+#' estimated together in one step-3 model: each case's contribution is
+#' \eqn{\sum_k P(k \mid z) f(y \mid k, x)} times the classification-error
+#' term, so the class probabilities the outcome is related to are the
+#' covariate-specific ones rather than the overall class sizes (Vermunt,
+#' 2010). Estimated separately, the outcomes and the predictors would each
+#' answer a different question from different class probabilities; estimated
+#' jointly, the paths from the predictors to the classes, from the classes to
+#' each outcome, and from the covariates to each outcome are adjusted for one
+#' another.
+#'
+#' `outcome` may then name several distal outcomes (a data frame, or a
+#' formula naming several columns of `data`); each is specified as it would be
+#' on its own, and all share `covariates`. This works with `correction =
+#' "ML"` (the default here) or `"BCH"`, and any `slopes`. The same variable
+#' may be named both in `predictors` and in `covariates`; see "The class as a
+#' mediator" below. `missing_predictors = "fiml"` applies to `predictors`
+#' with `correction = "ML"`: the case is kept and its contribution averaged
+#' over the values the missing predictor could take, each class weighted by
+#' the case's outcome density, as in "Missing predictors" in
+#' [add_covariates()]; a covariate of the outcome must then be complete.
+#'
+#' @section Standard errors:
+#' `se` governs the covariate part of the third step. `"hessian"` is replaced
+#' by `"robust"`, with a message, on a fit with a survey design.
+#'
+#' Under `correction = "BCH"`, every outcome, and a BCH model with
+#' `predictors`, reports a sandwich clustered on the case whatever `se` says,
+#' with `"corrected"` adding step 1's uncertainty. The expanded data set
+#' carries one weighted record per class per case, so a case-clustered
+#' sandwich is the only estimator that prices the information the correction
+#' gives up. A BCH distal outcome fitted without `predictors` takes the same
+#' step-1 term, as the one-block case of the same model.
+#'
+#' Under ML with `predictors`, the standard errors are those of the joint
+#' step-3 log-likelihood (`se = "hessian"` for the inverse observed
+#' information, otherwise the sandwich); under BCH the model is fitted to the
+#' BCH-weighted log-likelihood and its standard errors are the case-clustered
+#' sandwich. With `predictors`, under either correction, `"corrected"` adds
+#' the step-1 term of [covariate_se] over the whole joint model, so the
+#' outcome blocks carry step 1's uncertainty too; under BCH it enters through
+#' the BCH weights, which are rebuilt from the moved posteriors, and is added
+#' to the case-clustered sandwich. Under ML, a distal outcome fitted without
+#' `predictors`, continuous or categorical, gets the inverse observed
+#' information of step 3 under `"hessian"`, its sandwich under `"robust"`, and
+#' the sandwich plus the same step-1 term under `"corrected"`. [summary()]
+#' names the estimator used.
+#'
+#' The step-1 term is first-order: with poorly separated classes (entropy
+#' R-squared below about .70) and a few hundred cases, the corrected BCH
+#' standard errors tend to run wide, by up to about 20% in simulation, where
+#' the sandwich alone runs narrow by about as much; the excess shrinks as the
+#' sample grows.
+#'
+#' @section Outcomes on a latent transition model:
+#' `distal_on` says what the outcome is related to. `"last"` is the status at
+#' the last wave, and the default for a model with one chain of statuses. It
+#' works for a model with a random intercept too, whose statuses can only be
+#' read off the whole fitted model (the factor runs through every wave), so
+#' `n_steps = 2`, BCH and ML all start from that model's own posteriors
+#' (Asparouhov & Muthen, 2021, sec. 10). `"chain"` (the default with
+#' `n_classes >= 2` or `mover_stayer = TRUE`) is the type of change, the
+#' latent class above the chain of statuses (with `mover_stayer = TRUE`,
+#' movers and stayers), so the outcome answers "do people who change in this
+#' way do better or worse later?". `"both"` is the type of change together
+#' with the state at the last wave, one mean (or probability) per pair; a pair
+#' that few cases are likely to occupy has a very uncertain mean.
+#'
+#' The classes are those of `fit`, never moved by the outcome; each case's
+#' chance of belonging to each class (or pair) is what the correction works
+#' from, so everything on this page applies unchanged, `n_steps = 2`
+#' included, and `se = "corrected"` carries the uncertainty of every parameter
+#' of the transition model. `fit_lta(n_steps = 3, distal = )` is the other
+#' route to the state at the last wave, from occasion-by-occasion
+#' classifications.
+#'
+#' With covariates or a group on the initial status or the transitions
+#' (`"last"` only: a mixture takes neither), each case's chance of each last
+#' status is its own, given its covariates; BCH and `n_steps = 2` work from
+#' those, and an ML (or uncorrected) step 3, which re-estimates the status
+#' sizes, regresses the last status on the same covariates beside the
+#' outcome. A survey design (`weights`, `strata`, `cluster` on the transition
+#' model) is carried as on any fit: the step-3 sandwiches read it, and step
+#' 1's term is the model-based one. Covariates on the items
+#' (`predictors_items`) are carried too: each case's chance of each last
+#' status already allows for them, and step 1's term includes their slopes.
+#'
+#' When the items separate the types of change poorly, the classes held here
+#' can differ from the true ones and the difference is then pulled towards
+#' zero; fitting the outcome in one step (`fit_lta(distal_on = )`) estimates
+#' it better but can find a difference that is not there. "Which to use" under
+#' `distal_on` in [fit_lta()] has the simulation and the recommended check.
+#' Under ML a lone continuous outcome's standard errors treat these classes as
+#' known (see "Standard errors"), which on a transition model makes them much
+#' too narrow; prefer BCH or `n_steps = 2`.
+#'
+#' @section The class as a cause of the outcome:
+#' `confounders` are the variables that push people into a class and also
+#' move the outcome (a one-sided formula with `data`, a data frame, a matrix
+#' or a vector; one row per case, no missing values). They turn the question
+#' from "do the classes differ on the outcome?" into "how would the outcome
+#' differ had everyone been in class t rather than class 1?", the average
+#' causal effect of class membership. Each case's propensity, its probability
+#' of each class given the confounders, comes from an ML-corrected step 3 of
+#' class on the confounders with proportional assignment, as
+#' [add_covariates()] fits it.
+#'
+#' `causal` picks the estimator. `"ps_covariate"` (the default) is
+#' proportional BCH with the propensities, their squares and pairwise
+#' products as covariates of the outcome, the effect averaged over the sample
+#' (Lê, Clouth & Vermunt, 2025). `"bray"` is the generalized propensity score
+#' weight of Bray, Dziak, Patrick and Lanza (2019), one weight per case,
+#' `1 / sum_t P(class t | confounders) P(class t | items)`, on modal BCH
+#' weights. `"class_ipw"` puts a weight `1 / P(class t | confounders)` on each
+#' case's BCH weight for class t (Lê et al., 2025); its intervals are much
+#' wider and it can fail when a class is small. The weights multiply the BCH
+#' weights after the classification error is corrected, never the
+#' classification table itself.
+#'
+#' The outcome is continuous or binary (the effect on the probability of its
+#' second value). For a binary outcome `"ps_covariate"` fits a logit with one
+#' pseudo-case per class (half of each value) so that sparse cells cannot push
+#' a probability to 0 or 1; where a class's BCH-corrected share of the second
+#' value leaves 0-1 it stops and points to `outcome_type = "continuous"`, the
+#' linear probability model.
+#'
+#' The default was chosen by simulation (18 conditions, 500 data sets each):
+#' `"ps_covariate"` stayed within a few percent of the true effect wherever
+#' the effect is the same for people with different confounders, while
+#' `"bray"` shrank it 15-30% toward zero at ordinary class separation; where
+#' the effect does differ with the confounders, `"ps_covariate"` misses, and
+#' `"bray"` is the check. Standard errors are the case-clustered sandwich with
+#' the BCH and propensity weights treated as known, so they leave out step 1's
+#' and the propensity model's own uncertainty and run slightly narrow. On a
+#' multiple-group fit, see "On a multiple-group fit".
+#'
+#' @param fit A fitted model without an outcome: from [fit_mixture()] (or
 #'   [fit_rmlca()], [fit_lcga()], [fit_gmm()]), or a mixture latent
 #'   transition model from [fit_lta()] (`n_classes >= 2` or `mover_stayer =
 #'   TRUE`, fitted without `distal`); see `distal_on`.
 #' @param outcome The distal outcome: a numeric vector (continuous) or a
-#'   factor/character/integer vector (categorical). Must have one value per
-#'   case of the data the model was fit to.
+#'   factor/character/integer vector (categorical), one value per case of the
+#'   data the model was fitted to. A missing value is fine; see "Missing
+#'   outcomes" below.
 #' @param covariates Optional covariates that adjust the outcome.
-#' @param outcome_type One of `"auto"` (default; inferred from `outcome`),
-#'   `"continuous"`, or `"categorical"`.
-#' @param slopes When `covariates` are supplied, whether their effect is
-#'   `"pooled"` (default; one slope shared across classes), `"class_specific"`
-#'   (every covariate gets its own slope per class), or a character vector of
-#'   covariate names (or a one-sided formula naming them, e.g. `~ loc1 +
-#'   loc2`) giving a slope per class to just those covariates while the rest
-#'   stay pooled. The last form -- letting the class moderate some covariates
-#'   while adjusting for others -- is continuous-outcome only. For a
-#'   continuous outcome, `"class_specific"` is the same model as naming every
-#'   covariate, and is fitted as one: its standard errors are the sandwich
-#'   clustered on the case, and [outcome_contrasts()] can compare its slopes.
-#'   For a categorical outcome, [summary()] tests, for each covariate, whether
-#'   its slopes are equal in every class (a Wald test over all of the
-#'   outcome's categories at once).
-#' @param predictors Optional covariates that predict class membership, in any
-#'   form [add_covariates()] accepts. When supplied, the class-membership
-#'   regression and the outcome are estimated together in one step-3 model:
-#'   each case's contribution is \eqn{\sum_k P(k \mid z) f(y \mid k, x)} times
-#'   the classification-error term, so the class probabilities the outcome is
-#'   related to are the covariate-specific ones rather than the overall class
-#'   sizes (Vermunt, 2010). `outcome` may then name several distal outcomes (a
-#'   data frame, or a formula naming several columns of `data`); each is
-#'   specified as it would be on its own and all share `covariates`. Estimated
-#'   separately, the outcomes and the predictors would each answer a
-#'   different question from different class probabilities; estimated jointly,
-#'   the paths from the predictors to the classes, from the classes to each
-#'   outcome, and from the covariates to each outcome are adjusted for one
-#'   another. Available with `correction = "ML"` (the default here) or
-#'   `"BCH"`, and any `slopes`. The same variable may be named both here and
-#'   in `covariates`; see "The class as a mediator" below. Under ML the standard errors are those of the
-#'   joint step-3 log-likelihood (`se = "hessian"` for the inverse observed
-#'   information, otherwise the sandwich); under BCH the model is fitted to
-#'   the BCH-weighted log-likelihood and its standard errors are always the
-#'   sandwich clustered on the case. Under `se = "corrected"` both add step
-#'   1's uncertainty; see `se`.
-#' @param variances For a continuous outcome: `"equal"` (default; one
-#'   variance, or residual variance when there are `covariates`, shared by the
-#'   classes) or `"class_specific"` (one per class). The shared variance is
-#'   the more stable choice when a class is small, because one estimate pools
-#'   every case; one per class is the better description when the classes
-#'   really do differ in spread, and the two can be compared by their BIC on
-#'   the same fit. With `mediators`, `"class_specific"` frees, in every
-#'   class, the mediator's residual variance (with several mediators, their
-#'   residual covariance matrix) and the outcomes' residual covariance
-#'   matrix; the slopes stay as `mediator_slopes` and `covariates` set them,
-#'   estimated by weighting each class by its own precision. Every mediator
-#'   and outcome must then be continuous, and `mediation_effects()` splits
-#'   the indirect effect by mediator (`structure = "parallel"`) only.
-#' @param correction Bias correction for the third step: `"auto"` (default)
-#'   picks `"BCH"` for continuous outcomes (Bakk & Vermunt, 2016) and `"ML"`
-#'   for categorical outcomes; or set `"BCH"`, `"ML"`, `"none"` directly.
-#'   Three-step only; an error with `n_steps = 2`.
-#' @param n_steps `3` (default) for the bias-adjusted three-step, or `2` for
-#'   the two-step estimator of Bakk and Kuha (2018): `fit`'s measurement
-#'   model and class sizes are held fixed and the outcome model is estimated
-#'   by maximising the full likelihood, every case's class probabilities
-#'   recomputed under the joint model at each iteration. No classification
-#'   step, no correction. See `n_steps` in [fit_mixture()]. The two-step's
-#'   standard errors carry step 1's uncertainty under `se = "corrected"`
-#'   (Bakk and Kuha, 2018), the class sizes included, with or without
-#'   `covariates`; `"hessian"` gives step 2's observed information alone
-#'   and `"robust"` its sandwich.
-#' @param se Standard-error estimator passed on to the third step:
-#'   `"corrected"` (default), `"robust"`, or `"hessian"` (replaced by
-#'   `"robust"`, with a message, on a fit with a survey design). It governs the
-#'   covariate part of the third step. Under `correction = "BCH"` every
-#'   outcome, and a BCH model with `predictors`, reports a sandwich clustered
-#'   on the case whatever this is set to, with `"corrected"` adding step 1's
-#'   uncertainty: the
-#'   expanded data set carries one weighted
-#'   record per class per case, so a case-clustered sandwich is the only
-#'   estimator that prices the information the correction gives up. With
-#'   `predictors`, under either correction, `"corrected"` adds the step-1 term
-#'   of [covariate_se] over the whole joint model, so the outcome blocks carry
-#'   step 1's uncertainty too; under BCH it enters through the BCH weights,
-#'   which are rebuilt from the moved posteriors, and is added to the
-#'   case-clustered sandwich. Under BCH a distal outcome fitted without
-#'   `predictors` takes the same term, as the one-block case of the same
-#'   model. The term is first-order: with poorly separated classes (entropy
-#'   R-squared below about .70) and a few hundred cases, the corrected BCH
-#'   standard errors tend to run wide, by up to about 20% in simulation,
-#'   where the sandwich alone runs narrow by about as much; the excess
-#'   shrinks as the sample grows. Under ML a distal outcome fitted without
-#'   `predictors`, continuous or categorical, gets the inverse observed
-#'   information of step 3 under `"hessian"`, its sandwich under `"robust"`,
-#'   and the sandwich plus the same step-1 term under `"corrected"`;
-#'   `summary()` names the estimator used.
-#' @param assignment How step 1's posteriors are turned into the assigned-class
-#'   variable whose classification error the correction inverts.
-#'   `"proportional"` (default) gives every case a weight in every class equal
-#'   to its posterior probability; `"modal"` assigns each case to its most
-#'   likely class outright. The default follows Bakk, Tekle and Vermunt (2013),
-#'   who compared the two rules across 54 simulation conditions and found
-#'   proportional at least as accurate everywhere and clearly better when the
-#'   classes are poorly separated. Use `"modal"` when reproducing an analysis
-#'   whose classes were assigned that way.
+#' @param outcome_type `"auto"` (default) infers the outcome's type from its
+#'   values; set `"continuous"` or `"categorical"` to override.
+#' @param slopes When `covariates` are given: `"pooled"` (default) estimates
+#'   one slope per covariate, shared by every class; `"class_specific"` gives
+#'   every covariate its own slope in each class. To let the classes differ on
+#'   some covariates only, name them (`c("age", "sex")` or `~ age + sex`;
+#'   continuous outcomes only). See "Class-specific slopes" below.
+#' @param predictors Optional covariates that predict class membership, in
+#'   any form [add_covariates()] accepts. The class regression and the
+#'   outcome are then estimated together, so the classes the outcome is
+#'   compared across are each case's predicted ones rather than the overall
+#'   class sizes. `outcome` may then name several outcomes. See "Predictors
+#'   and outcome together" below.
+#' @param variances For a continuous outcome: `"equal"` (default) estimates
+#'   one variance shared by the classes; `"class_specific"` one per class.
+#'   Keep the default when a class is small; compare the two by BIC when the
+#'   classes may really differ in spread.
+#' @param correction How the third step corrects for classification error:
+#'   `"auto"` (default) uses `"BCH"` for a continuous outcome and `"ML"` for a
+#'   categorical one (Bakk & Vermunt, 2016). `"none"` skips the correction.
+#'   Three-step only.
+#' @param n_steps `3` (default) classifies the cases and corrects for the
+#'   error; `2` (Bakk & Kuha, 2018) instead holds the measurement model fixed
+#'   and estimates the outcome model on the full likelihood, with no
+#'   classification step. Both are valid; see "Two steps or three" below.
+#' @param se How the standard errors are computed. `"corrected"` (default)
+#'   also counts the uncertainty in the measurement model; `"robust"` is the
+#'   sandwich estimator; `"hessian"` the inverse observed information. Keep
+#'   the default unless you are reproducing a published analysis that used
+#'   another. See "Standard errors" below.
+#' @param assignment How each case is placed in a class before the
+#'   correction: `"proportional"` (default) spreads it over the classes by its
+#'   posterior probabilities; `"modal"` puts it wholly in its most likely
+#'   class. Proportional was at least as accurate in every condition Bakk,
+#'   Tekle and Vermunt (2013) simulated, and clearly better when the classes
+#'   are poorly separated; use `"modal"` to reproduce an analysis that
+#'   assigned that way.
 #' @param max_iter Maximum iterations for the step-3 estimation.
-#' @param data Optional data frame to take the variables from, in which case
-#'   `outcome` may be a one-sided formula naming one column (`~ bmi`), and
-#'   `covariates` a one-sided formula (interactions included, e.g. `~ age *
-#'   sex`) or a vector of column names.
+#' @param data Optional data frame to take the variables from: `outcome` may
+#'   then be a one-sided formula naming one column (`~ bmi`), and `covariates`
+#'   a one-sided formula (interactions included, e.g. `~ age * sex`) or a
+#'   vector of column names.
 #' @param missing_predictors What to do with a case missing one of
-#'   `covariates` or `predictors`. `"listwise"` (the default) leaves it out of
-#'   the step-3 model (`print()` says how many, see [missing_data]); `"mean"`
-#'   keeps it and completes the missing value under the class-invariant
-#'   Gaussian marginal of the covariates, which for a single covariate is its
-#'   mean. `"fiml"` applies to `predictors` (with `correction = "ML"`): the
-#'   case is kept and its contribution averaged over the values the missing
-#'   predictor could take, each class weighted by the case's outcome
-#'   density, as in "Missing predictors" in [add_covariates()]; a covariate
-#'   of the outcome must then be complete. A missing *outcome* is never
-#'   deleted for this reason: that case simply contributes no outcome
-#'   information. See "Missing covariates" below.
-#' @param distal_on For a latent transition model only: what the outcome is
-#'   related to. `"last"` is the status at the last wave, and the default for
-#'   a model with one chain of statuses; it works for a model with a random
-#'   intercept too, whose statuses can only be read off the whole fitted
-#'   model (the factor runs through every wave), so `n_steps = 2`, BCH and ML
-#'   all start from that model's own posteriors (Asparouhov & Muthen, 2021,
-#'   sec. 10). `"chain"` (the default with `n_classes >= 2` or
-#'   `mover_stayer = TRUE`) is the type of change, the latent
-#'   class above the chain of statuses (with `mover_stayer = TRUE`, movers and
-#'   stayers), so the outcome answers "do people who change in this way do
-#'   better or worse later?". `"both"` is the type of change together with the
-#'   state at the last wave, one mean (or probability) per pair. The classes
-#'   are those of `fit`, never moved by the outcome; each case's chance of
-#'   belonging to each class (or pair) is what the correction works from, so
-#'   everything above applies unchanged, `n_steps = 2` included, and
-#'   `se = "corrected"` carries the uncertainty of every parameter of the
-#'   transition model. A pair that few cases are likely to occupy has a very
-#'   uncertain mean. `fit_lta(n_steps = 3, distal = )` is the other route to
-#'   the state at the last wave, from occasion-by-occasion classifications.
-#'   With covariates or a group on the initial status or the transitions
-#'   (`"last"` only: a mixture takes neither), each case's chance of each
-#'   last status is its own, given its covariates; BCH and `n_steps = 2`
-#'   work from those, and an ML (or uncorrected) step 3, which re-estimates
-#'   the status sizes, regresses the last status on the same covariates
-#'   beside the outcome. A survey design (`weights`, `strata`, `cluster` on the
-#'   transition model) is carried as on any fit: the step-3 sandwiches read it,
-#'   and step 1's term is the model-based one. Covariates on the items
-#'   (`predictors_items`) are carried too: each case's chance of each last
-#'   status already allows for them, and step 1's term includes their slopes.
-#'   When the items separate the types of change
-#'   poorly, the classes held here can differ from the true ones and the
-#'   difference is then pulled towards zero; fitting the outcome in one step
-#'   (`fit_lta(distal_on = )`) estimates it better but can find a difference
-#'   that is not there. "Which to use" under `distal_on` in [fit_lta()] has
-#'   the simulation and the recommended check. Under ML a lone continuous
-#'   outcome's standard errors treat these classes as known (see `se`),
-#'   which on a transition model makes them much too narrow; prefer BCH or
-#'   `n_steps = 2`.
-#' @param mediators The mediator, or mediators, through which the classes
-#'   may act on `outcome`: a vector, a data frame or matrix of several, or a
-#'   formula naming columns of `data`. Each mediator may be continuous or
-#'   binary; with several, at least one must be continuous (the outcomes may
-#'   be binary too). The model is then class → mediator(s) → outcome,
-#'   estimated in one step-3 model; see "Mediation" below. `outcome` may
-#'   name several outcomes. With several mediators, their order is the order
-#'   of a serial chain in [mediation_effects()]`(structure = "serial")`; a
-#'   binary mediator heads such a chain, so list it first.
+#'   `covariates` or `predictors`: `"listwise"` (default) leaves it out of the
+#'   step-3 model, and [print()] says how many (see [missing_data]); `"mean"`
+#'   completes the missing value under the
+#'   class-invariant Gaussian marginal of the covariates (for a single
+#'   covariate, its mean); `"fiml"` keeps it, for `predictors` with
+#'   `correction = "ML"`. See "Missing covariates" below.
+#' @param distal_on For a latent transition model only, what the outcome is
+#'   related to: `"last"` (the status at the last wave), `"chain"` (the type
+#'   of change) or `"both"`. The default is `"chain"` for a mixture of chains
+#'   and `"last"` otherwise. See "Outcomes on a latent transition model"
+#'   below.
+#' @param mediators The mediator, or mediators, through which the classes may
+#'   act on `outcome`: a vector, a data frame or matrix of several, or a
+#'   formula naming columns of `data`. The model is then class → mediator(s)
+#'   → outcome, in one step-3 model. See "Mediation" below.
 #' @param mediator_type With `mediators`: `"auto"` (default), `"continuous"`
-#'   or `"binary"`. Under `"auto"` a mediator with exactly two distinct values
-#'   (a 0/1 or two-valued number, a logical, or a two-level factor) is
-#'   binary and anything else numeric is continuous; the outcomes follow the
-#'   same rule unless `outcome_type` says otherwise (`"categorical"` makes
-#'   every outcome binary, `"continuous"` every one continuous). A binary
-#'   variable is coded 1 for its larger value, `TRUE` or its second factor
-#'   level. Variables with more than two categories are not yet available
-#'   as mediators or outcomes here.
+#'   or `"binary"`. Under `"auto"` a variable with exactly two distinct values
+#'   is binary and anything else numeric is continuous. See "Mediation" below.
 #' @param mediator_slopes With `mediators`: whether each outcome's slopes on
-#'   the mediators are `"pooled"` (default; one slope shared by the classes) or
-#'   `"class_specific"` (one per class: the class changes how the mediator
+#'   the mediators are `"pooled"` (default; one slope shared by the classes)
+#'   or `"class_specific"` (one per class: the class changes how the mediator
 #'   acts as well as its level). [summary()] tests whether class-specific
 #'   slopes are equal.
-#' @param confounders With `causal`: the variables that push people into a
-#'   class and also move the outcome (a one-sided formula with `data`, a data
-#'   frame, a matrix or a vector; one row per case, no missing values). They
-#'   turn the question from "do the classes differ on the outcome?" into "how
-#'   would the outcome differ had everyone been in class t rather than class
-#'   1?", the average causal effect of class membership. Each case's
-#'   propensity, its probability of each class given the confounders, comes
-#'   from an ML-corrected step 3 of class on the confounders with proportional
-#'   assignment, as [add_covariates()] fits it.
-#' @param causal The estimator of that effect when `confounders` is given:
-#'   `"ps_covariate"` (the default), proportional BCH with the propensities,
-#'   their squares and pairwise products as covariates of the outcome, the
-#'   effect averaged over the sample (Lê, Clouth and Vermunt, 2025);
-#'   `"bray"`, the generalized propensity score
-#'   weight of Bray, Dziak, Patrick and Lanza (2019), one weight per case,
-#'   `1 / sum_t P(class t | confounders) P(class t | items)`, on modal BCH
-#'   weights; or `"class_ipw"`, a weight `1 / P(class t | confounders)` on each case's BCH
-#'   weight for class t (Lê et al., 2025), whose intervals are much wider and
-#'   which can fail when a class is small. The weights multiply the BCH
-#'   weights after the classification error is corrected, never the
-#'   classification table itself. The outcome is continuous or binary (the
-#'   effect on the probability of its second value). For a binary outcome
-#'   `"ps_covariate"` fits a logit with one pseudo-case per class (half of
-#'   each value) so that sparse cells cannot push a probability to 0 or 1;
-#'   where a class's BCH-corrected share of the second value leaves 0-1 it
-#'   stops and points to `outcome_type = "continuous"`, the linear
-#'   probability model. The default was chosen by simulation (18 conditions,
-#'   500 data sets each): `"ps_covariate"` stayed within a few percent of the
-#'   true effect wherever the effect is the same for people with different
-#'   confounders, while `"bray"` shrank it 15-30% toward zero at ordinary
-#'   class separation; where the effect does differ with the confounders,
-#'   `"ps_covariate"` misses, and `"bray"` is the check. Standard errors are the
-#'   case-clustered sandwich with the BCH and propensity weights treated as
-#'   known, so they leave out step 1's and the propensity model's own
-#'   uncertainty and run slightly narrow. On a multiple-group fit, see the
-#'   section below. Not yet available with
-#'   `covariates`, `predictors`, `mediators`, `n_steps = 2`, sampling weights,
-#'   or a model other than one from [fit_mixture()].
+#' @param confounders Variables that push people into a class and also move
+#'   the outcome. Giving them turns the analysis into the average causal
+#'   effect of class membership on the outcome. See "The class as a cause of
+#'   the outcome" below.
+#' @param causal With `confounders`, the estimator: `"ps_covariate"`
+#'   (default), `"bray"` or `"class_ipw"`. See "The class as a cause of the
+#'   outcome" below.
 #' @param ... Currently unused.
 #' @param steps Old name of `n_steps`; still accepted.
 #'
 #' @section Mediation:
+#' Each mediator may be continuous or binary; with several, at least one must
+#' be continuous (the outcomes may be binary too), and `outcome` may name
+#' several outcomes. With several mediators, their order is the order of a
+#' serial chain in [mediation_effects()]`(structure = "serial")`; a binary
+#' mediator heads such a chain, so list it first. Under `mediator_type =
+#' "auto"`, a mediator with exactly two distinct values (a 0/1 or two-valued
+#' number, a logical, or a two-level factor) is binary; the outcomes follow
+#' the same rule unless `outcome_type` says otherwise (`"categorical"` makes
+#' every outcome binary, `"continuous"` every one continuous). A binary
+#' variable is coded 1 for its larger value, `TRUE` or its second factor
+#' level.
+#'
+#' With `variances = "class_specific"`, every class gets its own mediator
+#' residual variance (with several mediators, their residual covariance
+#' matrix) and its own outcomes' residual covariance matrix; the slopes stay
+#' as `mediator_slopes` and `covariates` set them, estimated by weighting each
+#' class by its own precision. Every mediator and outcome must then be
+#' continuous, and [mediation_effects()] splits the indirect effect by
+#' mediator (`structure = "parallel"`) only.
+#'
 #' With `mediators`, each class has its own mean mediator, and each outcome
 #' its own intercept per class and a slope on the mediator:
 #' \deqn{M = a_k + g'z + e_M, \quad Y_j = c_{jk} + b_j M + d_j'z + e_j,}
@@ -1095,6 +1153,12 @@ add_covariates <- function(fit, predictors,
 #' classes have the same size in every group (`group_effects =
 #' "measurement"`) is refused there. [add_covariates()]'s `confounders` (a
 #' treatment's effect on the classes) work on these fits too.
+#'
+#' @section Not supported:
+#' `confounders` cannot be combined with `covariates`, `predictors`,
+#' `mediators`, `n_steps = 2` or sampling weights, and works only on a model
+#' from [fit_mixture()]. Mediators and outcomes with more than two
+#' categories are not available with `mediators`.
 #'
 #' @return A `mixture_model` with the distal-outcome model attached. Use
 #'   [summary()] for class-specific means or probabilities and their tests, and
