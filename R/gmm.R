@@ -1695,6 +1695,14 @@ plot.gmm <- function(x, observed = c("means", "cases", "none"), main = NULL,
 
 #' Print a Fitted Growth Mixture Model
 #'
+#' @description
+#' Prints the design (occasions and time scores, the trajectory's shape,
+#' which growth factors vary within a class), each class's growth-factor
+#' means, any covariate effects on the growth factors and the growth-factor
+#' covariance, then the usual mixture printout: fit criteria, entropy and
+#' class sizes. [`growth_estimates()`] gives the same estimates with
+#' standard errors.
+#'
 #' @param x An object returned by [`fit_gmm()`].
 #' @param ... Passed to the next method.
 #' @return `x`, invisibly.

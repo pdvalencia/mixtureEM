@@ -961,6 +961,14 @@ plot.lcga <- function(x, observed = c("means", "cases", "none"), main = NULL,
 
 #' Print a Fitted Latent Class Growth Model
 #'
+#' @description
+#' Prints the design (occasions and time scores, the trajectory's shape and
+#' link), each class's growth coefficients on the link scale, the fitted
+#' trajectory on the response scale and, for a zero-inflated count, the
+#' probability of a structural zero, then the usual mixture printout: fit
+#' criteria, entropy and class sizes. [`growth_estimates()`] gives the same
+#' estimates with standard errors.
+#'
 #' @param x An object returned by [`fit_lcga()`].
 #' @param ... Passed to the next method.
 #' @return `x`, invisibly.

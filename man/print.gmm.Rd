@@ -15,5 +15,10 @@
 \code{x}, invisibly.
 }
 \description{
-Print a Fitted Growth Mixture Model
+Prints the design (occasions and time scores, the trajectory's shape,
+which growth factors vary within a class), each class's growth-factor
+means, any covariate effects on the growth factors and the growth-factor
+covariance, then the usual mixture printout: fit criteria, entropy and
+class sizes. \code{\link[=growth_estimates]{growth_estimates()}} gives the same estimates with
+standard errors.
 }

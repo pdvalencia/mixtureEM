@@ -15,5 +15,10 @@
 \code{x}, invisibly.
 }
 \description{
-Print a Fitted Latent Class Growth Model
+Prints the design (occasions and time scores, the trajectory's shape and
+link), each class's growth coefficients on the link scale, the fitted
+trajectory on the response scale and, for a zero-inflated count, the
+probability of a structural zero, then the usual mixture printout: fit
+criteria, entropy and class sizes. \code{\link[=growth_estimates]{growth_estimates()}} gives the same
+estimates with standard errors.
 }
