@@ -95,96 +95,32 @@
 #'   sum to the number of cases; `"frequency"` treats them as counts of identical
 #'   cases, as in a response-pattern table, and takes their sum as the sample
 #'   size behind AIC and BIC.
-#' @param strata,cluster Optional complex-survey design variables. When either is
-#'   supplied, the standard errors become design-based: the case-level scores are
-#'   aggregated to the primary sampling unit within stratum and used in a
-#'   linearization sandwich, which protects inference against clustering.
-#' @param n_init Number of random starts. Latent transition models have many
-#'   local maxima; the default of 20 is a floor, not a recommendation. The fit
-#'   reports how many starts reached the solution it kept, and warns when that
-#'   count is 1; the answer there is `n_init = 100`, and a maximum that still
-#'   does not replicate at 100 starts points at the specification rather than at
-#'   the search. See `vignette("estimation")`.
-#' @param refine Logical. If `TRUE` (default), each start that runs to
-#'   convergence is followed by an L-BFGS climb on the same penalised objective
-#'   the EM steps maximise, and the starts are then ranked on the refined
-#'   log-likelihoods. EM converges to a fixed point of its own surrogate, which
-#'   on a near-flat likelihood ridge can sit measurably short of the maximum;
-#'   the climb steps past it, and never returns a fit worse than the one it was
-#'   given. This is the same refinement [`fit_mixture()`] has always applied.
-#'   It is a no-op - silently, and the fit is unchanged - for models whose free
-#'   parameters it cannot differentiate: measurement families other than binary
-#'   and continuous. Mixtures over chains (`n_classes` > 1) and covariate
-#'   models are refined like any other supported model.
-#' @param refine_from A model fitted by [`fit_lta()`] on the same data and with
-#'   the same shape, whose solution this fit continues from. No random starts
-#'   are run and `n_init` is ignored, because the search that produced the donor
-#'   already ran and this only carries its winner further - typically to a
-#'   tighter `tol` or a larger `max_iter`. Passing `n_init` alongside is an
-#'   error rather than a silent override.
-#' @param n_cores Positive integer. Number of processes to spread the random
-#'   starts over. Default `1` (sequential). These are the slowest fits in the
-#'   package and `n_init` is high by necessity, so this is where the argument
-#'   earns the most. Starting values are drawn in this session before any
-#'   fitting begins, so the fit is identical at every `n_cores`.
-#'   `options(mixtureEM.n_cores = )` sets the default for a whole session; an
-#'   argument given here overrides it.
+#' @param strata,cluster Optional complex-survey design variables. When
+#'   either is given, the standard errors are design-based (a linearization
+#'   sandwich over the primary sampling units within strata), which protects
+#'   inference against clustering.
+#' @param n_init Number of random starts. Default 20, a floor rather than a
+#'   recommendation: latent transition models have many local maxima. See
+#'   "Starts and convergence".
+#' @param refine If `TRUE` (default), each start that converges is followed by
+#'   a gradient climb on the same objective, and the starts are ranked on the
+#'   refined log-likelihoods. See "Starts and convergence".
+#' @param refine_from A model fitted by [`fit_lta()`] on the same data and
+#'   with the same shape, whose solution this fit continues from, typically
+#'   to a tighter `tol` or a larger `max_iter`. No random starts are run;
+#'   passing `n_init` alongside is an error.
+#' @param n_cores Number of processes to spread the random starts over.
+#'   Default `1` (sequential), or `options(mixtureEM.n_cores = )` where that
+#'   is set; a value given here overrides the option. The fit is identical at
+#'   every `n_cores`.
 #' @param max_iter,tol EM iteration limit and relative convergence tolerance.
-#'   A mixture over chains (`n_classes` > 1) converges much more slowly and
-#'   defaults to a tighter `tol` of 1e-11 and 5000 iterations, since the shared
-#'   rule is a relative one and would otherwise stop the fit mid-climb. The
-#'   restarts are then staged - a short first pass ranks them and only the
-#'   top tenth (floor of 3) run on to convergence - so the tighter rule does
-#'   not multiply the cost of the search. A random intercept with a free
-#'   loading is staged the same way; on binary items its survivors keep the
-#'   ordinary `tol` of 1e-8 and a Newton-type finish takes them to the
-#'   maximum, which reaches the same optimum as the tighter rule several
-#'   times faster, while on ordinal items they run to 1e-11 as above.
-#'   Supplying either argument overrides all of this. (Unlike [`fit_mixture()`],
-#'   whose EM tolerance is fixed and not user-adjustable, `tol` here is a
-#'   real, respected argument, because a chain mixture converges slowly
-#'   enough that the fixed rule would not do.)
-#' @param smoothing How much smoothing to apply to the status prevalences and to
-#'   the transition matrices, expressed as a number of pseudo-cases spread
-#'   evenly over each conditional table. Sparse transition tables
-#'   otherwise collapse onto probabilities of exactly zero, which are awkward to
-#'   interpret and to test. The default of `1` is negligible at any realistic
-#'   sample size; set it to `0` for unsmoothed maximum likelihood. It governs
-#'   the status prevalences, the transition matrices and - with `n_classes` > 1 -
-#'   the class weights, and it does **not** govern the measurement model, whose
-#'   prior is `bayes_constants`.
-#'
-#'   It reaches the regressions too, once covariates predict the statuses.
-#'   With `predictors_initial`, `predictors_transition`, or a `group` whose
-#'   `group_effects` include them, the initial status and the transitions are
-#'   multinomial logits rather than tables of counts, and the same mass is
-#'   spread over the distinct covariate patterns: `smoothing / (K U)`
-#'   pseudo-cases per status and pattern for the initial status, and
-#'   `smoothing / (K^2 U)` per origin, destination and pattern for each
-#'   transition matrix, `U` being the number of distinct covariate patterns.
-#'   That is the prior [`fit_mixture()`] puts on its class regression. It keeps
-#'   a coefficient finite when a covariate pattern never makes a transition,
-#'   and it pulls a rare pattern harder than a common one, since its mass does
-#'   not grow with the pattern's size.
-#'
-#'   The mass is one pseudo-case per *conditional table*, so with `K` statuses
-#'   an origin row of a transition matrix carries a `K`th of it. It is spread
-#'   evenly rather than in proportion to how often each destination is
-#'   occupied: a rare origin row shrunk toward the destination marginal would
-#'   be asserting that everyone moves to the prevalent status, which is a
-#'   confident claim to make about a row the sample says little about, whereas
-#'   an even spread is uninformative.
-#'
-#'   The cost falls on exactly those rows. On a row with few expected cases the
-#'   prior carries a visible share of the estimate - at most
-#'   \eqn{[a / (m + a)](1 - 1/K_a)} of it, where \eqn{a} is that row's share of
-#'   the mass, \eqn{m} the cases expected in it and \eqn{K_a} the reachable
-#'   destinations - and the fit says so when that share exceeds five percentage
-#'   points, naming the worst row. The remedy worth reaching for first is
-#'   `transition_invariance = "full"`, which puts every occasion's cases behind
-#'   one pseudo-case; `smoothing = 0.5` simply halves the pull. `smoothing = 0`
-#'   is not a good answer, since it removes the protection against transition
-#'   probabilities of exactly zero that the prior is there to give.
+#'   The defaults depend on the model (see "Starts and convergence");
+#'   supplying either overrides them.
+#' @param smoothing Pseudo-cases spread evenly over each status-prevalence and
+#'   transition table, so that sparse tables do not collapse onto
+#'   probabilities of exactly zero. Default `1`, negligible at any realistic
+#'   sample size; `0` gives unsmoothed maximum likelihood. It does not govern
+#'   the measurement model, whose prior is `bayes_constants`. See "Smoothing".
 #' @param bayes_constants Optional named list of prior strengths for the
 #'   *measurement* model (`categorical`, `poisson`, `variances`); see
 #'   [`fit_mixture()`]. The status and transition probabilities are governed by
@@ -194,92 +130,38 @@
 #'   first occasion. Ignored whenever the labels already carry meaning, which is
 #'   the case when `forbidden_transitions` defines an ordering of stages or when
 #'   covariates index the statuses through their regression coefficients.
-#' @param se Standard errors. `TRUE` (the default; `"hessian"` is the same)
-#'   uses the inverse observed information of the objective the fit maximises: the
-#'   log-likelihood plus the priors set by `smoothing` and `bayes_constants`,
-#'   so the standard errors include the prior's curvature, which matters for
-#'   rare statuses, transitions near zero and small samples. `FALSE` skips
-#'   them. `"robust"` returns the sandwich estimator around the same
-#'   curvature, \eqn{H^{-1} (B - H_p) H^{-1}}, with \eqn{B} the outer product of
-#'   the case scores and \eqn{H_p} the prior's curvature, so that it reduces to
-#'   the default when the model is correctly specified. In \eqn{B - H_p} the
-#'   prior's curvature is taken on each parameter's natural scale: logits as
-#'   fitted, and for a continuous item's variance the precision
-#'   \eqn{1/\sigma^2}, on which the variance prior's curvature does not
-#'   depend on the data. Under `strata` or
-#'   `cluster` the default is that sandwich with the design-based \eqn{B};
-#'   with sampling weights alone it is the robust sandwich, every case its
-#'   own sampling unit. The
-#'   observed information costs \eqn{2p} passes over the data, \eqn{p} the
-#'   number of free parameters, so it takes seconds on most models and longer
-#'   on a large random-intercept model. A model whose parameters cannot all be
-#'   packed on an unconstrained scale (nominal, count or mixed indicators)
-#'   gets the outer product of the case scores instead, and `"robust"` is not
-#'   available for it; `$se$method` names the estimator used.
+#' @param se Standard errors: `TRUE` (the default; `"hessian"` is the same)
+#'   for the inverse observed information, `"robust"` for the sandwich, or
+#'   `FALSE` to skip them. See "Standard errors".
 #' @param predictors_initial Optional covariates predicting the latent status at
 #'   the first occasion (Collins & Lanza, sec. 8.10.1).
 #' @param predictors_transition Optional covariates predicting the transitions
 #'   between statuses (sec. 8.10.2).
-#' @param predictors_items Optional covariates entering each indicator
-#'   directly, inside each latent status - a test of measurement invariance
-#'   with respect to those covariates. One proportional-odds slope per latent
-#'   status per item per covariate, shared across occasions, so the cost is
-#'   `n_statuses * n_items * ncol(predictors_items)` parameters. **This is not
-#'   `group`**: `group` gives every group its own status prevalences and
-#'   transition matrices while the measurement model stays invariant across
-#'   groups, which is the assumption this argument exists to relax. Requires
-#'   `measurement = "ordinal"` and `measurement_invariance = "full"`.
-#'   Restricted to covariates taking few distinct values - see
-#'   `options(mixtureEM.dif_max_patterns = )`. The item probabilities the fit
-#'   reports are those of a case with every one of these covariates at zero.
-#'
-#'   Alternatively a named list, item name = a data frame (or a matrix with
-#'   column names) of the covariates acting on that item, e.g.
-#'   `list(item3 = data.frame(female))`, which frees slopes on the named items
-#'   only. Items are named as the fit names them (occasion 1's column names
-#'   with the occasion marker dropped), and a covariate is matched across
-#'   items by its column name. Each slope is then shared by every status
-#'   (uniform DIF, one parameter) unless the item is named in
-#'   `predictors_items_by_status`.
+#' @param predictors_items Optional covariates acting on the indicators
+#'   directly, inside each status: a test of measurement invariance with
+#'   respect to those covariates (item bias, DIF). A data frame for every
+#'   item, or a named list for some items only. See "Item bias (DIF)".
 #' @param predictors_items_by_status Names of items in the list form of
 #'   `predictors_items` whose slopes differ by status (non-uniform DIF, one
-#'   slope per status). The matrix form is already by status.
+#'   slope per status). The data-frame form is already by status.
 #' @param predictors_random_intercept Optional covariates predicting the
-#'   continuous random intercept itself (the article's own Step 5). The
-#'   factor's residual variance is fixed at 1 and its residual mean at 0, so no
-#'   intercept is estimated and a constant column is refused: the coefficients
-#'   are the regression of the stable trait on the covariates, and each costs
-#'   one parameter. Requires `random_intercept = "continuous"`. The factor's
-#'   orientation is arbitrary - the fit pins it by making the largest loading
-#'   positive - so the sign of every coefficient is meaningful only relative to
-#'   the loadings.
+#'   continuous random intercept itself (Muthen & Asparouhov, 2022, step 5).
+#'   Requires `random_intercept = "continuous"`. The factor's residual mean
+#'   is 0 and its residual variance 1, so no intercept is estimated and a
+#'   constant column is refused. The factor's sign is pinned by making the
+#'   largest loading positive, so each coefficient's sign is meaningful only
+#'   relative to the loadings.
 #' @param n_steps How the measurement model and the structural model are
-#'   estimated relative to each other. `1` (default) fits both at once: the
-#'   covariates and the latent statuses are estimated in one likelihood, so the
-#'   covariates help decide what the statuses are. `2` is the two-step
-#'   estimator (Bakk & Kuha, 2018; Bartolucci, Montanari & Pandolfi, 2015): the
-#'   measurement model is fitted first on the indicators alone, held fixed, and
-#'   `predictors_initial` / `predictors_transition` /
-#'   `predictors_random_intercept` are then fitted on the full likelihood with
-#'   the statuses no longer free to move. `3` is the bias-adjusted three-step
-#'   estimator (Vermunt, 2010; Nylund-Gibson et al., 2014): the statuses are
-#'   estimated, assigned, and the transitions are then estimated from the
-#'   assignments with their classification error corrected for. See the two
-#'   sections below.
+#'   estimated relative to each other. `1` (default) fits both at once, so the
+#'   covariates help decide what the statuses are; `2` fits the measurement
+#'   model first and holds it fixed; `3` assigns statuses and corrects for
+#'   the classification error. See the sections on the two-step and
+#'   three-step estimators.
 #' @param transition_effects How covariates act on the transitions.
-#'   `"common"` (default) gives each origin status its own intercepts but one
-#'   slope per covariate shared across origins, which is the specification in
-#'   Wang & Wang eq. 6.28 and by far the better-behaved one. `"by_origin"` fits
-#'   a separate regression per origin status, which is saturated and often fails
-#'   to converge usefully when transitions are sparse. A named character
-#'   vector sets it covariate by covariate, e.g.
-#'   `c(female = "by_origin", .default = "common")`: a covariate named
-#'   `"by_origin"` gets its own slopes in every origin status while the others
-#'   keep one slope shared across origins (a factor is named by its variable
-#'   name and all its dummies follow it). Unnamed covariates take `.default`,
-#'   itself `"common"` unless given. The by-origin slopes are reported as the
-#'   last origin status's slope (the covariate's own term) and, for every
-#'   other origin, its difference from that slope (`from:k x covariate`).
+#'   `"common"` (default) gives each origin status its own intercepts but
+#'   one slope per covariate shared across origins; `"by_origin"` fits a
+#'   separate regression per origin status; a named vector sets it covariate
+#'   by covariate. See "Covariates on the transitions".
 #' @param target_status One status number, or `NULL` (default). The predictors
 #'   then move that status against all the others together (Collins & Lanza,
 #'   2010, sec. 8.13): `predictors_initial` acts on the odds of starting in
@@ -662,6 +544,125 @@
 #' only up to the quadrature error the grid already has. `n_quadrature = 1`
 #' (a single node at 0) reduces the model exactly to regular LTA; it is a
 #' check, not a model worth fitting.
+#'
+#' @section Starts and convergence:
+#' The fit reports how many starts reached the solution it kept, and warns
+#' when that count is 1; the answer then is `n_init = 100`, and a maximum
+#' that still does not replicate at 100 starts points at the specification
+#' rather than at the search. See `vignette("estimation")`. These are the
+#' slowest fits in the package and `n_init` is high by necessity, so
+#' `n_cores` earns the most here. Starting values are drawn before any
+#' fitting begins, so the fit does not depend on `n_cores`.
+#'
+#' With `refine = TRUE`, EM's end point is followed by an L-BFGS climb on
+#' the penalised objective EM maximises. EM converges to a fixed point of its
+#' own surrogate, which on a near-flat likelihood ridge can sit measurably
+#' short of the maximum; the climb steps past it, and never returns a fit
+#' worse than the one it was given. Where the climb does not apply, the fit
+#' is left as EM found it.
+#'
+#' The default `tol` is 1e-8. A mixture over chains (`n_classes` > 1)
+#' converges much more slowly and defaults to a tighter `tol` of 1e-11 and
+#' 5000 iterations, since a relative rule would otherwise stop it mid-climb.
+#' Its restarts are staged: a short first pass ranks them and only the top
+#' tenth (at least 3) run on to convergence, so the tighter rule does not
+#' multiply the cost of the search. A random intercept with a free loading
+#' is staged the same way; on binary items its survivors keep `tol` 1e-8
+#' and a Newton-type finish takes them to the maximum, while on ordinal
+#' items they run to 1e-11. Unlike [`fit_mixture()`], whose EM tolerance is
+#' fixed, `tol` here is a real argument, because a chain mixture converges
+#' slowly enough that a fixed rule would not do.
+#'
+#' @section Smoothing:
+#' `smoothing` governs the status prevalences, the transition tables and,
+#' with `n_classes` > 1, the class weights. Once covariates predict the
+#' statuses (`predictors_initial`, `predictors_transition`, or a `group`
+#' whose `group_effects` include them), the initial status and the
+#' transitions are multinomial logits rather than tables of counts, and the
+#' same mass is spread over the distinct covariate patterns:
+#' `smoothing / (K U)` pseudo-cases per status and pattern for the initial
+#' status, and `smoothing / (K^2 U)` per origin, destination and pattern for
+#' each transition table, `U` being the number of distinct covariate
+#' patterns. That is the prior [`fit_mixture()`] puts on its class
+#' regression. It keeps a coefficient finite when a covariate pattern never
+#' makes a transition, and it pulls a rare pattern harder than a common one.
+#'
+#' The mass is one pseudo-case per *conditional table*, so with `K` statuses
+#' an origin row of a transition table carries a `K`th of it. It is spread
+#' evenly rather than in proportion to how often each destination is
+#' occupied: shrinking a rare origin row toward the destination marginal
+#' would assert that everyone moves to the prevalent status, a confident
+#' claim about a row the sample says little about, whereas an even spread is
+#' uninformative.
+#'
+#' The cost falls on exactly those rows. On a row with few expected cases
+#' the prior carries a visible share of the estimate, at most
+#' \eqn{[a / (m + a)](1 - 1/K_a)}{(a / (m + a)) (1 - 1/K_a)} of it, where
+#' \eqn{a} is that row's share of the mass, \eqn{m} the cases expected in it
+#' and \eqn{K_a} the reachable destinations. The fit says so when that share
+#' exceeds five percentage points, naming the worst row. The remedy worth
+#' reaching for first is `transition_invariance = "full"`, which puts every
+#' occasion's cases behind one pseudo-case; `smoothing = 0.5` halves the
+#' pull. `smoothing = 0` is not a good answer, since it removes the
+#' protection against transition probabilities of exactly zero.
+#'
+#' @section Standard errors:
+#' The default is the inverse observed information of the objective the fit
+#' maximises: the log-likelihood plus the priors set by `smoothing` and
+#' `bayes_constants`, so the standard errors include the prior's curvature,
+#' which matters for rare statuses, transitions near zero and small samples.
+#' `"robust"` is the sandwich around the same curvature,
+#' \eqn{H^{-1} (B - H_p) H^{-1}}{H^-1 (B - Hp) H^-1}, with \eqn{B} the outer
+#' product of the case scores and \eqn{H_p}{Hp} the prior's curvature, so it
+#' reduces to the default when the model is correctly specified. In
+#' \eqn{B - H_p}{B - Hp} the prior's curvature is taken on each parameter's
+#' natural scale: logits as fitted, and for a continuous item's variance the
+#' precision \eqn{1/\sigma^2}{1/sigma^2}, on which the variance prior's
+#' curvature does not depend on the data.
+#'
+#' Under `strata` or `cluster` the default is that sandwich with the
+#' design-based \eqn{B}; with sampling weights alone it is the robust
+#' sandwich, every case its own sampling unit. The observed information
+#' costs \eqn{2p} passes over the data, \eqn{p} the number of free
+#' parameters: seconds on most models, longer on a large random-intercept
+#' model. A model the observed information does not cover gets the outer
+#' product of the case scores instead, and `"robust"` is not available for
+#' it. `$se$method` names the estimator used.
+#'
+#' @section Item bias (DIF):
+#' `predictors_items` lets a covariate change how an item is answered within
+#' a status. **This is not `group`**: `group` gives every group its own
+#' status prevalences and transition tables while the measurement model
+#' stays invariant across groups, which is the assumption this argument
+#' exists to relax. It needs `measurement = "ordinal"` (binary items can be
+#' passed as two-category ordinal data, coded 1 and 2) and
+#' `measurement_invariance = "full"`, and covariates taking few distinct
+#' values (see `options(mixtureEM.dif_max_patterns = )`).
+#'
+#' As a data frame, every item gets one proportional-odds slope per status
+#' per covariate, shared across occasions, so the cost is
+#' `n_statuses * n_items * ncol(predictors_items)` parameters. As a named
+#' list, item name = a data frame (or a matrix with column names) of the
+#' covariates acting on that item, e.g. `list(item3 = data.frame(female))`,
+#' slopes are freed on the named items only. Items are named as the fit
+#' names them (occasion 1's column names with the occasion marker dropped),
+#' and a covariate is matched across items by its column name. Each slope is
+#' then shared by every status (uniform DIF, one parameter) unless the item
+#' is named in `predictors_items_by_status`. The item probabilities the fit
+#' reports are those of a case with every one of these covariates at zero.
+#'
+#' @section Covariates on the transitions:
+#' `transition_effects = "common"` is the specification of Wang and Wang's
+#' eq. 6.28 and by far the better-behaved one. `"by_origin"` is
+#' saturated and often fails to converge usefully when transitions are
+#' sparse. A named character vector sets it covariate by covariate, e.g.
+#' `c(female = "by_origin", .default = "common")`: a covariate named
+#' `"by_origin"` gets its own slopes in every origin status while the others
+#' keep one slope shared across origins (a factor is named by its variable
+#' name and all its dummies follow it). Unnamed covariates take `.default`,
+#' itself `"common"` unless given. By-origin slopes are reported as the last
+#' origin status's slope (the covariate's own term) and, for every other
+#' origin, its difference from that slope (`from:k x covariate`).
 #'
 #' @section The two-step estimator (`n_steps = 2`):
 #'
