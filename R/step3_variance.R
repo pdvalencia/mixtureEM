@@ -45,174 +45,166 @@
 #   Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
 #     three-step approaches. Political Analysis, 18, 450-469.
 
-#' Standard Errors for Covariate Effects in Three-Step Models
+#' Standard Errors for Covariate Effects in Stepwise Models
 #'
 #' @description
-#' Relating latent class membership to covariates in two or three steps makes
-#' the third step's "data" — the posterior class assignments, and under the ML
-#' adjustment the classification table built from them — estimates rather than
-#' observations. Ignoring that gives confidence intervals which are too narrow.
-#' The \code{se} argument of \code{\link{fit_mixture}} selects among three
-#' estimators of the covariate covariance matrix.
+#' How sure can you be of a predictor's effect on class membership when the
+#' classes were estimated first? This page explains the three choices of the
+#' `se` argument of [fit_mixture()], [add_covariates()] and [add_outcome()],
+#' and which one to report.
 #'
-#' @details
+#' In a stepwise analysis the classes come from step 1 and the predictor (or
+#' outcome) model is fitted afterwards, with the classes held still. Those
+#' classes are estimates, not observed facts. Standard errors that treat them
+#' as known are too small, and the confidence intervals too narrow. The
+#' default, `se = "corrected"`, adds the uncertainty carried over from step 1.
+#'
+#' @section Which setting to use:
 #' \describe{
-#'   \item{\code{"corrected"} (default)}{The first-order corrected estimator of
-#'     Bakk et al. (2014, eq. 17),
-#'     \eqn{D_3^* = D_3 + J D_1 J'}, where \eqn{D_3} is the step-3 sandwich
-#'     below, \eqn{D_1} the sampling variance of the step-1 measurement model,
-#'     and \eqn{J = (-H_3)^{-1} \partial^2 L_3 / \partial\theta_3
-#'     \partial\theta_1'} the implicit derivative of the step-3 estimates with
-#'     respect to the step-1 parameters. This is the estimator their simulation
-#'     recommends; the second-order form of their eq. 18 adds a term that
-#'     vanishes asymptotically. \eqn{D_1} needs the step-1 model in an
-#'     unconstrained parameterisation, which exists for binary, categorical,
-#'     count and continuous indicators, alone, mixed, in time blocks, by
-#'     group, or with item DIF, and for a growth mixture model or an LCGA as
-#'     step 1. A growth step 1 is put on the scale its estimation works on
-#'     (growth-factor means, covariance elements, log residual standard
-#'     deviations); the corrected variance does not depend on that choice,
-#'     because \eqn{J} and \eqn{D_1} change by the same Jacobian.
-#'     Under a survey design or sampling weights, step 1's estimates come
-#'     from a pseudo-likelihood just as step 3's do, so \eqn{D_1} is measured
-#'     the same way: step 1's own design sandwich
-#'     \eqn{D_1 (B_1 - H_{p1}) D_1}, with \eqn{B_1} the PSU-level outer
-#'     product of the step-1 scores and \eqn{H_{p1}} its prior's curvature.
-#'     The inverse information alone would treat every case as an
-#'     independent draw and miss the clustering.}
-#'   \item{\code{"robust"}}{The step-3 sandwich only,
-#'     \eqn{D_3 = (-H_3)^{-1} (M - H_p) (-H_3)^{-1}}, with \eqn{H_3} the
-#'     Hessian of the penalised step-3 log-likelihood, \eqn{H_p} the prior's
-#'     share of it (see below), and \eqn{M} the outer product of the case-level
-#'     scores (PSU-level within strata when a survey design is attached).
-#'     Proportional assignment gives each case \eqn{K} weighted records, so
-#'     this sandwich is needed even before any step-1 uncertainty is
-#'     considered.}
-#'   \item{\code{"hessian"}}{\eqn{(-H_3)^{-1}} alone. Provided for
-#'     completeness; it ignores the record duplication and is not
-#'     recommended.}
+#'   \item{`"corrected"` (default)}{Sampling variability of the last step
+#'     plus the uncertainty carried over from step 1 (Bakk, Oberski &
+#'     Vermunt, 2014; Bakk & Kuha, 2018). Report this one.}
+#'   \item{`"robust"`}{The last step's sandwich only: the analysis treats the
+#'     classes from step 1 as given. Use it when that is the analysis being
+#'     reported. Its intervals are narrower because it leaves out step 1's
+#'     uncertainty, not because it is more precise.}
+#'   \item{`"hessian"`}{The last step's observed information alone. Not
+#'     recommended for a three-step fit: proportional assignment gives each
+#'     case one weighted record per class (Vermunt, 2010), and only a sandwich
+#'     accounts for
+#'     that. On a fit with a survey design it is replaced by `"robust"`,
+#'     with a message.}
 #' }
 #'
-#' \strong{The priors.} The class regression is fitted with the Dirichlet
-#' prior \code{bayes_constants$latent} (\eqn{\alpha / K} pseudo-cases per
-#' class, spread over the unique covariate patterns), and step 1 with its own
-#' priors, so both estimates maximise a penalised log-likelihood, and every
-#' variance above is that objective's: \eqn{H_3}, the derivative in \eqn{J}
-#' and the step-1 information behind \eqn{D_1} all include the prior's
-#' curvature, and \eqn{H_p} is subtracted once from the middle of the
-#' sandwich. When the model holds, \eqn{M} estimates \eqn{-H_3 + H_p}, so
-#' \code{"robust"} and \code{"hessian"} agree. The prior's share is
-#' \eqn{O(1/n)}: in a simulation from a fitted three-class model it changed no
-#' coverage at n = 300 or more, and at n = 150 brought the standard errors
-#' closer to the empirical spread of the estimates. With
-#' \code{bayes_constants = list(latent = 0)} the step-3 variances are those of
-#' the plain likelihood.
+#' `summary()`, [confint.mixture_model()] and [analytical_wald_test()] all
+#' print the name of the estimator behind the numbers they show.
 #'
-#' None of these is the Hessian the package reported previously, which came from
-#' the M-step and measured the curvature of the \emph{Q function} rather than of
-#' the step-3 log-likelihood, and so was smaller still.
-#'
-#' \code{"corrected"} is the statistically right answer and is the default for
-#' that reason. \code{"robust"} is the step-3 sandwich alone, the estimator
-#' of an analysis that treats the assigned classes as given; use
-#' \code{se = "robust"} when that is the analysis being reported. Under the
-#' default the intervals are wider, and the difference is a difference in
-#' estimator — the corrected form carries step-1 uncertainty that the
-#' sandwich alone omits.
-#'
-#' Under \code{correction = "BCH"} there is no classification table: step 3 is
-#' fitted to the BCH-weighted log-likelihood, and \code{"corrected"} is its
-#' sandwich clustered on the case plus \eqn{J D_1 J'}, with step 1 reaching
-#' step 3 through the BCH weights rebuilt from the moved posteriors. The other
-#' two settings report the case-clustered sandwich alone: the Hessian of the
-#' weighted fit counts each case fully in every class and is too narrow.
-#'
-#' How much this matters depends almost entirely on how well separated the
-#' classes are. A 250-replication coverage study on the design of Bakk et al.
-#' (\code{data-raw/covariate_se_simulation.R} in the package sources) gives, for
-#' a nominal 95 percent interval, ranged over six covariate coefficients:
+#' @section How much it matters:
+#' Almost everything depends on how well separated the classes are. A
+#' 250-replication coverage study on the design of Bakk et al. (2014)
+#' (`data-raw/covariate_se_simulation.R` in the package sources) gives the
+#' coverage of a nominal 95 percent interval, ranged over six covariate
+#' coefficients:
 #'
 #' \tabular{lllll}{
-#'   \strong{design} \tab \strong{entropy R2} \tab \strong{Q Hessian}
+#'   \strong{design} \tab \strong{entropy R2} \tab \strong{naive}
 #'     \tab \strong{robust} \tab \strong{corrected} \cr
 #'   n = 500, rho = .80  \tab .64 \tab .54 - .88 \tab .83 - .98 \tab .92 - .98 \cr
 #'   n = 500, rho = .90  \tab .88 \tab .87 - .94 \tab .94 - .98 \tab .94 - .98 \cr
 #'   n = 2000, rho = .90 \tab .88 \tab .87 - .95 \tab .94 - .97 \tab .94 - .97
 #' }
 #'
-#' where the first column is the estimator this package reported before the
-#' three above existed. With poorly separated classes the correction is the
-#' difference between an interval that covers and one that does not, and it bites
-#' hardest on the largest effects. Once entropy R-squared reaches about .90 the
-#' corrected and robust estimators agree to the third decimal, which matches Bakk
-#' et al.'s finding that above n = 2000 with entropy over .90 no correction is
-#' needed.
+#' The naive column treats each case's class as known (the curvature of the
+#' complete-data likelihood), the mistake the other two avoid. With poorly
+#' separated classes the correction is the difference between an interval
+#' that covers and one that does not, and it matters most for the largest
+#' effects. Once entropy R-squared reaches about .90, the corrected and robust
+#' intervals agree to the third decimal, in line with Bakk et al.'s finding
+#' that with n above 2000 and entropy over .90 no correction is needed.
 #'
-#' A caveat the same study makes visible: at low separation the three-step
-#' \emph{point} estimates are themselves biased (Bakk et al., discussion), because
-#' step 1 underestimates the classification error. No variance estimator repairs
-#' that. A covariate coefficient from a model with entropy below about .60 should
-#' be treated with suspicion however wide its interval.
+#' One caveat no standard error can fix: at low separation the three-step
+#' *point* estimates are themselves biased, because step 1 underestimates the
+#' classification error (Bakk et al., 2014, discussion). Treat a covariate
+#' coefficient from a model with entropy below about .60 with suspicion,
+#' however wide its interval.
 #'
-#' \code{summary()}, \code{\link{confint.mixture_model}} and
-#' \code{\link{analytical_wald_test}} all print the name of the estimator that
-#' produced the numbers they show.
-#'
-#' @section The two-step estimator:
-#' A two-step fit (\code{n_steps = 2}, or \code{steps = 2} in
-#' \code{\link{add_covariates}}) has no assigned classes and no classification
-#' table: the class-prediction coefficients maximise the joint log-likelihood
-#' with the measurement parameters held at their step-1 estimate. The same
-#' three \code{se} values select among the pseudo-maximum-likelihood estimators
-#' of Gong and Samaniego (1981) as written for this case by Bakk and Kuha
-#' (2018, eq. 5):
+#' @section Three-step formulas:
+#' Write \eqn{H_3}{H3} for the Hessian of the step-3 log-likelihood,
+#' \eqn{M} for the outer product of the case-level scores (summed within
+#' primary sampling units and strata when a survey design is attached), and
+#' \eqn{H_p}{Hp} for the prior's share of \eqn{H_3}{H3} (see "The priors"
+#' below).
 #' \describe{
-#'   \item{\code{"corrected"} (default)}{\eqn{V = V_2 + V_1}, where
-#'     \eqn{V_2 = I_{22}^{-1}} is the inverse observed information of the joint
-#'     log-likelihood in the structural parameters (with the latent prior's
-#'     curvature, as above), and
-#'     \eqn{V_1 = I_{22}^{-1} I_{12}' \Sigma_{11} I_{12} I_{22}^{-1}} carries the
-#'     sampling variance \eqn{\Sigma_{11}} of the step-1 measurement parameters
-#'     through the cross-information \eqn{I_{12}}. Both blocks of the
-#'     information matrix are differenced numerically from the joint
-#'     log-likelihood; \eqn{\Sigma_{11}} is the step-1 observed information
-#'     inverted, or the outer product of the step-1 scores above 100
-#'     measurement parameters.}
-#'   \item{\code{"robust"}}{The sandwich \eqn{V_2 (M - H_p) V_2} with \eqn{M} the outer
-#'     product of the case-level scores of the joint log-likelihood (PSU-level
-#'     within strata under a survey design), without the step-1 term.}
-#'   \item{\code{"hessian"}}{\eqn{V_2} alone: what an analysis that treats the
+#'   \item{`"corrected"`}{The first-order corrected estimator of Bakk et al.
+#'     (2014, eq. 17), \eqn{D_3^* = D_3 + J D_1 J'}{D3* = D3 + J D1 J'}.
+#'     \eqn{D_3}{D3} is the sandwich below, \eqn{D_1}{D1} the sampling
+#'     variance of the step-1 estimates, and
+#'     \eqn{J = (-H_3)^{-1} \partial^2 L_3 / \partial\theta_3
+#'     \partial\theta_1'}{J = (-H3)^-1 d2 L3 / d theta3 d theta1'} how the
+#'     step-3 estimates move when the step-1 estimates move. This is the
+#'     estimator their simulation recommends; the second-order form of
+#'     their eq. 18 adds a term that vanishes in large samples.}
+#'   \item{`"robust"`}{\eqn{D_3 = (-H_3)^{-1} (M - H_p)
+#'     (-H_3)^{-1}}{D3 = (-H3)^-1 (M - Hp) (-H3)^-1}.}
+#'   \item{`"hessian"`}{\eqn{(-H_3)^{-1}}{(-H3)^-1}.}
+#' }
+#' Under a survey design or sampling weights, step 1 is a pseudo-likelihood
+#' fit just as step 3 is, so \eqn{D_1}{D1} is step 1's own design sandwich
+#' rather than its inverse information, which would treat every case as an
+#' independent draw.
+#'
+#' With `correction = "BCH"` there is no classification table: step 3 is
+#' fitted to the BCH-weighted log-likelihood. `"corrected"` is then that
+#' fit's sandwich, clustered on the case, plus \eqn{J D_1 J'}{J D1 J'}, with
+#' step 1 reaching step 3 through the BCH weights. `"robust"` and `"hessian"`
+#' both report the case-clustered sandwich alone, because the Hessian of the
+#' weighted fit counts each case fully in every class and is too narrow.
+#' BCH is not recommended for covariates.
+#'
+#' Under modal assignment the derivative in \eqn{J} holds each case's
+#' assigned class fixed and moves only the classification table built from
+#' it.
+#'
+#' @section Two-step formulas:
+#' A two-step fit (`n_steps = 2`) has no assigned classes and no
+#' classification table: the structural parameters maximise the full
+#' log-likelihood with the measurement parameters held at their step-1
+#' estimate. The three `se` settings select among the
+#' pseudo-maximum-likelihood estimators of Gong and Samaniego (1981), as
+#' written for this
+#' case by Bakk and Kuha (2018, eq. 5):
+#' \describe{
+#'   \item{`"corrected"`}{\eqn{V = V_2 + V_1}{V = V2 + V1}, where
+#'     \eqn{V_2 = I_{22}^{-1}}{V2 = I22^-1} is the inverse observed
+#'     information in the structural parameters and
+#'     \eqn{V_1 = I_{22}^{-1} I_{12}' \Sigma_{11} I_{12}
+#'     I_{22}^{-1}}{V1 = I22^-1 I12' S11 I12 I22^-1} carries the sampling
+#'     variance \eqn{\Sigma_{11}}{S11} of the step-1 estimates through the
+#'     cross-information \eqn{I_{12}}{I12}.}
+#'   \item{`"robust"`}{The sandwich \eqn{V_2 (M - H_p) V_2}{V2 (M - Hp) V2},
+#'     without the step-1 term.}
+#'   \item{`"hessian"`}{\eqn{V_2}{V2} alone: what an analysis that treats the
 #'     step-1 estimate as known would report.}
 #' }
+#' The same three settings apply to a class regression and to a distal
+#' outcome. With a distal outcome the step-1 class sizes are not
+#' re-estimated, so their uncertainty is carried over along with that of
+#' the item parameters. Under a survey design or sampling weights, `"corrected"`
+#' measures each step by its own design sandwich.
+#'
 #' The step-1 term is not small when the classes are poorly separated. Bakk
 #' and Kuha (2018, Table 2) put the step-2-only standard error at 40 to 60
-#' percent of the whole at entropy R-squared near 0.36, 73 to 88 percent near
-#' 0.65 and 98 to 99 percent near 0.90, with the 95 percent intervals of the
-#' step-2-only estimator covering 77 to 86 percent at the lowest separation.
-#' Under a survey design \code{"corrected"} uses the model-based \eqn{V_2},
-#' not the linearised one; \code{"robust"} is the design-based choice there.
+#' percent of the whole at entropy R-squared near 0.36, 73 to 88 percent
+#' near 0.65 and 98 to 99 percent near 0.90, with the step-2-only 95 percent
+#' intervals covering 77 to 86 percent at the lowest separation.
 #'
-#' @section Scope:
-#' The corrected and robust estimators cover a covariate (class-prediction)
-#' structural model estimated with \code{n_steps = 3} and
-#' \code{correction = "none"} or \code{"ML"}, and with \code{n_steps = 2}.
-#' Class predictors fitted together with distal outcomes
-#' (\code{add_outcome(predictors = )}, \code{correction = "ML"}) are covered
-#' too: the step-1 term is taken over the whole joint parameter vector, so the
-#' outcome parameters carry it as well. Under modal assignment the derivative
-#' holds each case's assigned class fixed and moves only the classification
-#' table built from it. \code{correction = "BCH"} (not recommended for
-#' covariates) reports the case-clustered sandwich of its weighted fit, with
-#' the step-1 term added under \code{"corrected"}. Two cases fall back to the
-#' uncorrected Hessian, and say so in the printed output:
-#' \code{n_steps = 1}, where measurement and structural parameters are
-#' estimated jointly and no carry-over correction applies; and a two-step fit
-#' whose structural model is a distal outcome rather than class predictors.
-#' The step-1 term additionally requires a measurement model whose parameters
-#' this package can put on an unconstrained scale — binary, polytomous,
-#' Gaussian, count, mixed, and repeated-measures models qualify, and growth
-#' models (\code{fit_gmm()}, \code{fit_lcga()}) qualify for both the
-#' three-step and the two-step term.
+#' @section The priors:
+#' The class regression is fitted with the Dirichlet prior
+#' `bayes_constants$latent` (\eqn{\alpha / K}{alpha / K} pseudo-cases per
+#' class, spread over the covariate patterns), and step 1 with its own
+#' priors. Every variance on this page is that penalised objective's: the
+#' prior's curvature enters \eqn{H_3}{H3}, \eqn{J} and \eqn{D_1}{D1}, and is
+#' taken out of the sandwich's middle once as \eqn{H_p}{Hp}. The prior's
+#' share shrinks like \eqn{1/n}: in a simulation from a fitted three-class
+#' model it changed no coverage at n = 300 or more, and at n = 150 it brought
+#' the standard errors closer to the actual spread of the estimates. With
+#' `bayes_constants = list(latent = 0)` the variances are those of the plain
+#' likelihood.
+#'
+#' @section When the step-1 term is not available:
+#' \itemize{
+#'   \item With `n_steps = 1` nothing is held fixed: the measurement and
+#'     structural parameters are estimated together, and their standard
+#'     errors come from the whole model's observed information (a sandwich
+#'     under `se = "robust"` or a survey design). There is no step-1 term to
+#'     add.
+#'   \item The step-1 term needs a measurement model this package can put on
+#'     an unconstrained scale. Binary, polytomous, continuous, count and
+#'     mixed indicators qualify, alone, in time blocks, by group or with item
+#'     DIF, and so do growth models ([fit_gmm()], [fit_lcga()]). Where it is
+#'     not available, `"corrected"` reports the uncorrected variance with a
+#'     warning, and the printed estimator name says so.
+#' }
 #'
 #' @references
 #' Bakk, Z., Oberski, D. L., & Vermunt, J. K. (2014). Relating latent class
@@ -229,8 +221,9 @@
 #' classes and external variables. \emph{Psychometrika}, \emph{83}(4), 871-892.
 #' \doi{10.1007/s11336-017-9592-7}
 #'
-#' @seealso \code{\link{fit_mixture}}, \code{\link{bootstrap_covariates}},
-#'   \code{\link{confint.mixture_model}}, \code{\link{analytical_wald_test}}
+#' @seealso [fit_mixture()], [add_covariates()], [add_outcome()],
+#'   [bootstrap_covariates()], [confint.mixture_model()],
+#'   [analytical_wald_test()]
 #'
 #' @name covariate_se
 NULL
