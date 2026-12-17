@@ -114,6 +114,18 @@ test_that("the observed marginal is weighted, and dropped when unavailable", {
   expect_true(any(grepl("is omitted above", out, fixed = TRUE)))
 })
 
+test_that("the observed marginal is shown for items without column names", {
+  set.seed(1)
+  X   <- matrix(rbinom(500, 1, 0.5), nrow = 100)
+  fit <- fit_mixture(X, n_classes = 2, measurement = "binary", n_init = 2,
+                     random_state = 1)
+  out <- utils::capture.output(msdf <- measurement_summary(fit))
+  expect_equal(msdf$overall[msdf$class == 1L], unname(colMeans(X)),
+               tolerance = 1e-12)
+  expect_true(any(grepl("| Overall", out, fixed = TRUE)))
+  expect_false(any(grepl("is omitted above", out, fixed = TRUE)))
+})
+
 test_that("class_sizes reports proportions and counts", {
   d   <- .sim_summary_data()
   fit <- suppressMessages(fit_mixture(d$items, n_classes = 2,

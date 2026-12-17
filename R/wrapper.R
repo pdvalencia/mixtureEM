@@ -784,7 +784,11 @@ measurement_summary.default <- function(object,
         wmean(as.numeric(data[, matched[j]] == m)), numeric(1)))))
   }
 
-  matched <- .match_indicator_columns(colnames(mat), data)
+  # Items given as a matrix without column names leave both sides unnamed;
+  # the columns then correspond by position.
+  matched <- if (is.null(colnames(mat)) && is.null(colnames(data)) &&
+                 ncol(mat) == ncol(data)) seq_len(ncol(data)) else
+    .match_indicator_columns(colnames(mat), data)
   if (is.null(matched)) return(NULL)
   vapply(matched, function(cj) wmean(as.numeric(data[, cj])), numeric(1))
 }
