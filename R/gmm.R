@@ -603,12 +603,14 @@
 #'   and its companions, `n_init`, `random_state`, `weights`, `strata` or
 #'   `cluster`.
 #' @param indicator Old name of `indicators`; still accepted.
-#' @return An object of class `c("gmm", "mixture_model")`. In addition to the
-#'   usual fields it carries `$growth`, holding the design matrix, time scores,
-#'   the per-class growth-factor means, the fitted class trajectories, the
-#'   growth-factor covariance of each class, the residual variances and, when
-#'   `growth_predictors` were given, `$growth$coefficients`: one
-#'   growth-factor-by-covariate matrix per class.
+#' @return An object of class `c("gmm", "mixture_model")`, so every
+#'   function that reads a [`fit_mixture()`] fit reads this one. Read the
+#'   curves with [`growth_estimates()`] (growth-factor means, variances and
+#'   residual variances, with standard errors) and `plot()`. The fit also
+#'   carries `$growth`: the design matrix, time scores, each class's
+#'   growth-factor means and covariance, the fitted class trajectories, the
+#'   residual variances and, with `growth_predictors`,
+#'   `$growth$coefficients`, one growth-factor-by-covariate matrix per class.
 #'
 #' @references
 #' Bock, R. D., & Aitkin, M. (1981). Marginal maximum likelihood estimation of
@@ -670,6 +672,8 @@
 #'
 #' @examples
 #' \donttest{
+#' # Simulated data: two groups, one starting higher and growing faster,
+#' # measured at four occasions; cases vary around their group's line.
 #' set.seed(1)
 #' n <- 400
 #' cls <- rbinom(n, 1, 0.5)
@@ -678,7 +682,9 @@
 #' y <- outer(icept, rep(1, 4)) + outer(slope, 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
 #' fit <- fit_gmm(y, times = 4, n_classes = 2, family = "gaussian",
 #'                n_init = 10, random_state = 1)
-#' fit
+#' fit                     # class sizes and fit criteria
+#' growth_estimates(fit)   # growth-factor means (rows 1-4) and the rest
+#' plot(fit)               # the class trajectories
 #' }
 #' @export
 fit_gmm <- function(indicators,

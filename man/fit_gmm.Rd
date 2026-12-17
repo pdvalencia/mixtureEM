@@ -147,12 +147,14 @@ and its companions, \code{n_init}, \code{random_state}, \code{weights}, \code{st
 \item{indicator}{Old name of \code{indicators}; still accepted.}
 }
 \value{
-An object of class \code{c("gmm", "mixture_model")}. In addition to the
-usual fields it carries \verb{$growth}, holding the design matrix, time scores,
-the per-class growth-factor means, the fitted class trajectories, the
-growth-factor covariance of each class, the residual variances and, when
-\code{growth_predictors} were given, \verb{$growth$coefficients}: one
-growth-factor-by-covariate matrix per class.
+An object of class \code{c("gmm", "mixture_model")}, so every
+function that reads a \code{\link[=fit_mixture]{fit_mixture()}} fit reads this one. Read the
+curves with \code{\link[=growth_estimates]{growth_estimates()}} (growth-factor means, variances and
+residual variances, with standard errors) and \code{plot()}. The fit also
+carries \verb{$growth}: the design matrix, time scores, each class's
+growth-factor means and covariance, the fitted class trajectories, the
+residual variances and, with \code{growth_predictors},
+\verb{$growth$coefficients}, one growth-factor-by-covariate matrix per class.
 }
 \description{
 Finds groups of cases that follow different average curves over time on a
@@ -438,6 +440,8 @@ predicts.
 
 \examples{
 \donttest{
+# Simulated data: two groups, one starting higher and growing faster,
+# measured at four occasions; cases vary around their group's line.
 set.seed(1)
 n <- 400
 cls <- rbinom(n, 1, 0.5)
@@ -446,7 +450,9 @@ slope <- ifelse(cls == 1, 1.0, 0.2) + rnorm(n, 0, 0.4)
 y <- outer(icept, rep(1, 4)) + outer(slope, 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
 fit <- fit_gmm(y, times = 4, n_classes = 2, family = "gaussian",
                n_init = 10, random_state = 1)
-fit
+fit                     # class sizes and fit criteria
+growth_estimates(fit)   # growth-factor means (rows 1-4) and the rest
+plot(fit)               # the class trajectories
 }
 }
 \references{
