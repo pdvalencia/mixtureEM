@@ -193,18 +193,17 @@ blrt(k_small = 2, k_large = 3, from_fit = fit_gmm2, n_reps = 100)
 ## Practical cautions
 
 * A GMM whose data cannot support its covariance structure does not fail
-  loudly — it drives a variance towards zero. mixtureEM warns when a
-  residual variance or a class's growth-factor variation has collapsed
-  relative to the observed variance of the outcome; treat that as a sign
-  to simplify (`psi = "equal"`, `random_effects = "intercept"`, fewer
-  classes, or LCGA). Two things about that warning are worth taking
-  literally. The collapsed solution is usually the one with the *best*
-  BIC, because a variance heading for zero inflates the likelihood
-  without bound, so BIC cannot be used to choose between it and a clean
-  fit. And it is not a convergence failure, so raising `n_init` will not
-  fix it: more starts means more chances of finding the spike, and a
-  solution that only one start in fifty reaches is evidence about the
-  specification rather than about the search (Hipp & Bauer, 2006).
+  loudly. Two defaults guard against the worst case, a class whose
+  variance shrinks onto a handful of cases with the same score: a light
+  prior on the variances (`?fit_gmm`, "The variance prior"), and a search
+  that sets aside any start ending that way ("Starts set aside"). What
+  can still happen is a residual variance pinned at its lower limit, or
+  a class left with no growth-factor variation at all. mixtureEM warns
+  when it does; treat that as a sign to simplify (`psi = "equal"`,
+  `random_effects = "intercept"`, fewer classes, or LCGA). Such a fit's
+  BIC cannot be compared with a clean fit's, and raising `n_init` will
+  not fix it: the warning is about the specification, not the search
+  (Hipp & Bauer, 2006).
 * **An impossible variance is a message about the model, not a failed
   fit.** The residual variances are kept positive, and each class's
   covariance of the repeated measures must stay positive definite, but the
@@ -222,7 +221,7 @@ c2 <- rbinom(m, 1, 0.4)
 Z  <- outer(ifelse(c2 == 1, 6, 2) + rnorm(m, 0, 0.9), rep(1, 5)) +
   outer(ifelse(c2 == 1, -0.7, 0.05), waves) +
   matrix(rnorm(m * 5, 0, 0.8), m, 5)
-fit_neg <- fit_gmm(Z, times = 5, n_classes = 2, n_init = 10,
+fit_neg <- fit_gmm(Z, times = 5, n_classes = 2, n_init = 20,
                    random_state = 1, family = "gaussian")
 ```
 
@@ -271,19 +270,9 @@ Liu, M. (2011). *Class enumeration and parameter estimation for the growth
 mixture model and the growth mixture item response theory model* (Doctoral
 dissertation). University of Maryland.
 
-Lee, T. K., Wickrama, K. A. S., & O'Neal, C. W. (2023). An introduction to
-growth mixture models (GMM). In *International Encyclopedia of Education*
-(4th ed., Vol. 14, pp. 646–655). Elsevier.
-<https://doi.org/10.1016/B978-0-12-818630-5.10076-4>
-
 Muthén, B., & Shedden, K. (1999). Finite mixture modeling with mixture
 outcomes using the EM algorithm. *Biometrics*, *55*(2), 463–469.
 <https://doi.org/10.1111/j.0006-341X.1999.00463.x>
-
-Ram, N., & Grimm, K. J. (2009). Growth mixture modeling: A method for
-identifying differences in longitudinal change among unobserved groups.
-*International Journal of Behavioral Development*, *33*(6), 565–576.
-<https://doi.org/10.1177/0165025409343765>
 
 Nylund, K. L., Asparouhov, T., & Muthén, B. O. (2007). Deciding on the
 number of classes in latent class analysis and growth mixture modeling: A
