@@ -236,28 +236,14 @@ one slope per covariate shared across origins; \code{"by_origin"} fits a
 separate regression per origin status; a named vector sets it covariate
 by covariate. See "Covariates on the transitions".}
 
-\item{target_status}{One status number, or \code{NULL} (default). The predictors
-then move that status against all the others together (Collins & Lanza,
-2010, sec. 8.13): \code{predictors_initial} acts on the odds of starting in
-it, and \code{predictors_transition} on the odds of moving into it (from each
-origin under \code{"by_origin"}, or one shift for every origin under
-\code{"common"}). It is the multinomial logit with the covariate slopes of the
-other non-reference statuses held at 0, so the target's slope is the
-binomial log odds ratio and the remaining statuses share out the rest in
-proportions the predictors do not change. Intercepts stay free. Fixed
-slopes print as \code{(fixed)} and are not counted as parameters. Name the
-status on a measurement-only fit, by its item profile, and pass that fit
-as \code{refine_from} so the label holds; a random search labels the statuses
-in its own order. The reference status is the last one, or the one
-before it when the last is the target (the model is the same whichever
-other status is the reference). One-step fits only; \code{group}, mixtures,
-random intercepts, \code{predictors_items}, \code{forbidden_transitions}, a named
-\code{transition_effects} and \code{transition_invariance = "slopes"} are refused.}
+\item{target_status}{One status number, or \code{NULL} (default). The
+predictors then move that status against all the others together
+(Collins & Lanza, 2010, sec. 8.13). See "One status against the rest".}
 
 \item{group}{Optional grouping variable for a multiple-group model
 (Collins & Lanza, sec. 8.2-8.3). It is entered as dummy predictors,
 saturated over the transition rows, which gives each group its own status
-prevalences and its own transition matrices while the measurement model
+prevalences and its own transition tables while the measurement model
 stays invariant across groups.}
 
 \item{group_effects}{Which parameters the grouping variable is allowed to
@@ -271,156 +257,51 @@ Fitting the same data under two of these and comparing them with
 \code{smoothing} instead, so \code{latent} is not read here.}
 
 \item{correction}{Three-step only. \code{"ML"} (default; Vermunt, 2010) holds
-each occasion's classification-error matrix fixed while the transitions
-are estimated, which is what removes the bias. \code{"none"} sets every matrix
-to the identity, which is the naive classify-analyse estimate: useful as
-the baseline the correction is measured against, and biased towards
-whatever the classification gets wrong. \code{"BCH"} (Bolck, Croon and
-Hagenaars, 2004) reweights instead: each case is spread over the status
-paths by the product, over occasions, of the rows of the inverted
-error tables for the statuses it was assigned, and step 3 fits the
-initial status and the transitions to those weighted paths. Some weights
-are negative and are kept. It uses modal assignment, reports the
-BCH-weighted log-likelihood, and its standard errors are the
-case-clustered sandwich; it does not yet support \code{predictors_items},
-\code{strata} or \code{cluster}. With a \code{distal} outcome, the outcome's estimates
-are its weighted means, variances or proportions in each status (or
-status path, \code{distal_on = "path"}), from the same weights, so adding the
-outcome leaves the transitions exactly as they were.}
+each occasion's classification-error table fixed while the transitions
+are estimated, which is what removes the bias. \code{"BCH"} (Bolck, Croon &
+Hagenaars, 2004) reweights the status paths instead. \code{"none"} is the
+naive classify-analyse estimate, a baseline biased towards whatever the
+classification gets wrong. See "The three-step estimator".}
 
 \item{assignment}{Three-step only. How each occasion's posteriors become
-the assigned status step 3 reads. \code{"proportional"} (default) spreads every
-case over the statuses in proportion to its posterior; \code{"modal"} assigns
-each case to its most likely status. The same argument, with the same
-default and for the same reason, as in \code{\link[=add_covariates]{add_covariates()}}.}
+the assigned status step 3 reads: \code{"proportional"} (default) spreads
+every case over the statuses in proportion to its posterior; \code{"modal"}
+assigns each case to its most likely status. As in \code{\link[=add_covariates]{add_covariates()}}.}
 
 \item{distal}{A distal outcome measured after the last occasion: a vector
-or a data frame with one row per case, in the rows of \code{indicators}. What
-it depends on is set by \code{distal_on}. With the default, \code{distal_on = "last"}, it is three-step only, with \code{assignment = "modal"}, and each
-column is modelled by the status at the last occasion -- a 0/1, logical or two-level factor
-column as binary with a status-specific probability, any other numeric
-column as Gaussian with a status-specific mean and variance -- and is
-estimated jointly with the structural model in step 3, so the outcome
-informs the last occasion's posteriors and the transitions (Vermunt,
-2010). A missing value contributes nothing to that case's likelihood.
-The estimates, with standard errors that carry step 1's uncertainty, are
-returned as \code{distal}; \code{\link[=outcome_contrasts]{outcome_contrasts()}} gives the pairwise status
-differences. Under \code{correction = "BCH"} the outcome is fitted on the
-BCH weights instead, beside the transitions and without moving them; a
-case missing the outcome still counts for the transitions. A status
-whose weights leave the outcome no positive variance is refused with
-the reason, since the method has no estimate there (it happens with
-poorly separated statuses and many paths); \code{distal_variances = "equal"}
-is the usual remedy. \code{NULL} (the default) fits no outcome.}
+or a data frame with one row per case, in the rows of \code{indicators}.
+\code{NULL} (the default) fits no outcome. See "Distal outcomes".}
 
-\item{distal_on}{What a \code{distal} outcome depends on. \code{"last"} (the
-default) is the state at the last wave, fitted by the three-step as
-described under \code{distal}. \code{"path"} is the whole sequence of statuses,
-one mean (or proportion) per path, so the outcome can depend on where a
-person started as well as where they ended (Asparouhov & Muthen, 2021,
-sec. 8.3); it needs \code{n_steps = 3} and \code{correction = "BCH"}, and with
-\code{K} statuses and \code{T} occasions it estimates \code{K^T} cells, so each path
-needs enough people. The rows of \code{distal} are labelled by the path, as
-\code{"1-2-2"} (status at each occasion, first occasion first). \code{"chain"} is
-the type of change: the latent
-class above the chain of statuses in a mixture model (\code{n_classes >= 2},
-or \code{mover_stayer = TRUE}, where the classes are movers and stayers), so
-the outcome answers "do people who change in this way do better or worse
-later?". \code{"both"} lets it depend on the type of change and the state at
-the last wave together, one mean (or probability) per pair. Both are
-fitted in one step (\code{n_steps = 1}): the outcome joins the likelihood,
-each column Gaussian with a mean and variance per class (per pair), or
-binary with a probability per class (per pair), a missing value
-contributing nothing. Its variances and probabilities carry the same
-priors as the items (\code{bayes_constants$variances} and
-\verb{$categorical}), centred on the outcome's own mean and variance; set
-both to 0 for plain maximum likelihood. Because the outcome helps define
-the classes, a strong outcome can pull them towards itself; compare the
-classes with and without it. The estimates are returned as \code{distal},
-with a \code{class} column (and \code{status} for \code{"both"}), and
-\code{\link[=outcome_contrasts]{outcome_contrasts()}} gives the class-versus-class differences (with
-\code{mover_stayer = TRUE}, stayers versus movers). Not yet available with
-covariates, groups, a random intercept, \code{strata}/\code{cluster},
-\code{refine_from} or \code{se = "robust"}; the standard errors are
-the observed information of the fitted objective. To keep the classes
-where the model without the outcome puts them, fit it without \code{distal}
-and call \code{\link[=add_outcome]{add_outcome()}} on it, with the same \code{distal_on};
-\code{n_steps = 3} (BCH or ML) or \code{2} (the two-step) here does exactly that.
-\strong{Which to use.} In simulation (two statuses, three occasions) the
-one-step estimated the difference between types of change best: the
-items alone often place the line between movers and non-movers
-wrongly, the stepwise estimates were pulled towards zero, and no
-correction for misclassification restores a class step 1 did not find.
-But when the outcome did not differ at all, the one-step called a
-difference significant 22\% of the time at the 5\% level, against 1-4\%
-for the stepwise routes, because it can split people by outcome noise.
-So estimate with the one-step and confirm with the stepwise route: if
-the one-step's class sizes have moved away from those of the model
-without the outcome, or the stepwise difference is near zero, treat
-the difference as unconfirmed. With \code{mover_stayer = TRUE} the classes
-are fixed by the model and both routes were accurate.}
+\item{distal_on}{What a \code{distal} outcome depends on: \code{"last"} (default),
+the status at the last occasion; \code{"path"}, the whole sequence of
+statuses; \code{"chain"}, the type of change (the latent class above the
+chain); or \code{"both"}, the type of change and the last status together.
+See "Distal outcomes".}
 
 \item{distal_variances}{How many variances a Gaussian \code{distal} outcome
-has. \code{"free"} gives it one per row of its table (per status, path,
-class or pair); \code{"equal"} gives it one variance shared by every row, so
-only the means differ. A shared variance is estimated from every case
-at once, so it stays positive where a status or path with few people
-(or, under BCH, mostly negative weights) would leave its own variance
-at zero or below; its cost is the assumption that the spread around
-each mean is the same. Under \code{correction = "ML"} the two can be
-compared by the BIC of step 3. \code{NULL} (the default) is \code{"free"}, except
-for \code{distal_on = "chain"} or \code{"both"} with \code{n_steps = 2} or \code{3}, which
-take \code{\link[=add_outcome]{add_outcome()}}'s default, \code{"equal"}. Not yet available with
-\code{distal_on = "chain"} or \code{"both"} in one step.}
+has: \code{"free"}, one per row of its table (per status, path, class or
+pair), or \code{"equal"}, one shared by every row. \code{NULL} (the default) is
+\code{"free"}, except for \code{distal_on = "chain"} or \code{"both"} with \code{n_steps} 2
+or 3, which take \code{"equal"}. See "Distal outcomes".}
 
-\item{missing_predictors}{What to do with a case missing a value of
-\code{predictors_initial}, \code{predictors_transition}, \code{predictors_items} or
-\code{predictors_random_intercept}. \code{"listwise"} (the default) fits the
-one-step model (\code{n_steps = 1}) without that case, with a message saying
-how many cases that was; \code{"mean"} keeps it and completes the missing
-value under the Gaussian marginal of the covariates, which for a single
-covariate is its mean. Deleting the case leaves the regressions unbiased
-when whether a covariate is missing depends on the covariate itself or
-on the status, and completing it with the mean does not (Little, 1992).
-Under \code{n_steps = 2} or \code{3}, \code{"listwise"} keeps the case in step 1, where
-its responses still inform the measurement model and the classification
-error, and gives it weight zero in the step that fits the initial-status
-and transition regressions; it keeps its step-1 posterior. A missing
-\code{predictors_items} value is completed in either case. \code{print()} says
-how many cases each step used (\link{missing_data}).}
+\item{missing_predictors}{What to do with a case missing a covariate
+value: \code{"listwise"} (the default) leaves it out of the regressions,
+\code{"mean"} completes the value. See "Missing covariate values".}
 
 \item{residual_associations}{Links between categorical items that the
-statuses do not explain (Asparouhov & Muthen, 2015). \code{"u4 with u5"} (or
-\code{c("u4", "u5")}) links two items at every occasion: one coefficient over
-the occasions when both items are held equal across them, else one per
-occasion. \code{"u1 with u1"} links an item with itself at adjacent
-occasions, one coefficient for every step, and \code{"across_time"} does this
-for every item. Give several as a list. Each linked set of items is one
-loglinear table given the status path; a binary or ordinal pair carries
-one coefficient on the product of the codes (the log odds ratio for a
-binary pair), a nominal pair the full table. The model sums over every
-status path, so it is limited to 1,024 paths (statuses to the power of
-occasions), and it fits one chain of statuses with no covariates,
-classes, groups, random intercept or survey design. The result has class
-\code{"lta_assoc"} (see \link{lta_assoc-methods}).}
+statuses do not explain (Asparouhov & Muthen, 2015): \code{"u4 with u5"} (or
+\code{c("u4", "u5")}) for two items, \code{"u1 with u1"} for an item with itself
+at adjacent occasions, \code{"across_time"} for every item, or a list of
+several. See "Residual associations and covariances".}
 
 \item{associations_equal}{Must be \code{TRUE}: each association is the same in
 every status.}
 
 \item{residual_covariances}{Within-status covariances between continuous
-items that the statuses do not explain ("correlated residuals"). Name
-the pairs by the item base names, as in \code{\link[=fit_mixture]{fit_mixture()}}: \code{"y1 with y2"}, \code{c("y1", "y2")}, a list of pairs, or \code{"all"}. Each pair is freed
-at every occasion, inside that occasion only, so the statuses still form
-a chain and the likelihood is exact with missing items (full
-information). Under \code{measurement_invariance = "full"} a status's means,
-variances and covariances are held equal across occasions; under
-\code{"none"} every occasion has its own. Covariates on the initial statuses
-and the transitions (\code{predictors_initial}, \code{predictors_transition}) are
-available with it; ties by item or by status, a random intercept,
-several classes, item covariates, groups, weights, survey designs and
-the two- and three-step routes are not available with it yet. The
-variance prior (\code{bayes_constants$variances}) applies to each status's
-covariance matrix, centred on each occasion's marginal variances.}
+items that the statuses do not explain ("correlated residuals"), named by
+the item base names as in \code{\link[=fit_mixture]{fit_mixture()}}: \code{"y1 with y2"},
+\code{c("y1", "y2")}, a list of pairs, or \code{"all"}. See "Residual
+associations and covariances".}
 
 \item{covariances_equal}{\code{TRUE} shares each pair's covariance by the
 statuses; the default (\code{NULL}, read as \code{FALSE}) gives each status its
@@ -803,6 +684,143 @@ origin status's slope (the covariate's own term) and, for every other
 origin, its difference from that slope (\verb{from:k x covariate}).
 }
 
+\section{One status against the rest}{
+
+With \code{target_status}, \code{predictors_initial} acts on the odds of starting in
+the target status, and \code{predictors_transition} on the odds of moving into
+it (from each origin under \code{"by_origin"}, or one shift for every origin
+under \code{"common"}). It is the multinomial logit with the covariate slopes
+of the other non-reference statuses held at 0, so the target's slope is
+the binomial log odds ratio and the remaining statuses share out the rest
+in proportions the predictors do not change. Intercepts stay free. Fixed
+slopes print as \code{(fixed)} and are not counted as parameters.
+
+Name the status on a measurement-only fit, by its item profile, and pass
+that fit as \code{refine_from} so the label holds; a random search labels the
+statuses in its own order. The reference status is the last one, or the
+one before it when the last is the target (the model is the same whichever
+other status is the reference). One-step fits only; \code{group}, mixtures,
+random intercepts, \code{predictors_items}, \code{forbidden_transitions}, a named
+\code{transition_effects} and \code{transition_invariance = "slopes"} are refused.
+}
+
+\section{Distal outcomes}{
+
+Each column of \code{distal} is modelled as binary (a 0/1, logical or
+two-level factor column, with a probability per status) or Gaussian (any
+other numeric column, with a mean and variance per status). A missing
+value contributes nothing to that case's likelihood. The estimates are
+returned as \code{distal}, and \code{\link[=outcome_contrasts]{outcome_contrasts()}} gives the pairwise
+differences.
+
+\strong{The status at the last occasion} (\code{distal_on = "last"}) is three-step
+only, with \code{assignment = "modal"}. Under \code{correction = "ML"} the outcome
+is estimated jointly with the structural model in step 3, so it informs
+the last occasion's posteriors and the transitions (Vermunt, 2010), and
+its standard errors carry step 1's uncertainty. Under \code{correction = "BCH"} it is fitted on the BCH weights instead, as its weighted means,
+variances or proportions in each status, beside the transitions and
+without moving them; a case missing the outcome still counts for the
+transitions. A status whose weights leave the outcome no positive
+variance is refused with the reason, since the method has no estimate
+there (it happens with poorly separated statuses and many paths);
+\code{distal_variances = "equal"} is the usual remedy.
+
+\strong{The whole path} (\code{distal_on = "path"}) gives one mean (or proportion)
+per sequence of statuses, so the outcome can depend on where a person
+started as well as where they ended (Asparouhov & Muthen, 2021,
+sec. 8.3). It needs \code{n_steps = 3} and \code{correction = "BCH"}, and with \code{K}
+statuses and \code{T} occasions it estimates \code{K^T} cells, so each path needs
+enough people. The rows of \code{distal} are labelled by the path, as
+\code{"1-2-2"} (status at each occasion, first occasion first).
+
+\strong{The type of change} (\code{distal_on = "chain"}) uses the latent class
+above the chain of statuses in a mixture model (\code{n_classes >= 2}, or
+\code{mover_stayer = TRUE}, where the classes are movers and stayers), so the
+outcome answers "do people who change in this way do better or worse
+later?". \code{"both"} lets it depend on the type of change and the last
+status together, one mean (or probability) per pair. Both are fitted in
+one step (\code{n_steps = 1}): the outcome joins the likelihood, and its
+variances and probabilities carry the same priors as the items
+(\code{bayes_constants$variances} and \verb{$categorical}), centred on the
+outcome's own mean and variance; set both to 0 for plain maximum
+likelihood. The estimates have a \code{class} column (and \code{status} for
+\code{"both"}); with \code{mover_stayer = TRUE} the contrasts are stayers versus
+movers. The standard errors are the observed information of the fitted
+objective. Not yet available with covariates, groups, a random intercept,
+\code{strata}/\code{cluster}, \code{refine_from}, \code{se = "robust"}, or
+\code{distal_variances} in one step.
+
+Because a one-step outcome helps define the classes, a strong outcome can
+pull them towards itself. To keep the classes where the model without the
+outcome puts them, fit it without \code{distal} and call \code{\link[=add_outcome]{add_outcome()}} on it
+with the same \code{distal_on}; \code{n_steps = 3} (BCH or ML) or \code{2} here does
+exactly that. \strong{Which to use.} In simulation (two statuses, three
+occasions) the one-step estimated the difference between types of change
+best: the items alone often place the line between movers and
+non-movers wrongly, the stepwise estimates were pulled towards zero, and
+no correction for misclassification restores a class step 1 did not
+find. But when the outcome did not differ at all, the one-step called a
+difference significant 22\% of the time at the 5\% level, against 1-4\% for
+the stepwise routes, because it can split people by outcome noise. So
+estimate with the one-step and confirm with the stepwise route: if the
+one-step's class sizes have moved away from those of the model without
+the outcome, or the stepwise difference is near zero, treat the
+difference as unconfirmed. With \code{mover_stayer = TRUE} the classes are
+fixed by the model and both routes were accurate.
+
+\strong{One variance or several.} A shared variance (\code{distal_variances = "equal"}) is estimated from every case at once, so it stays positive
+where a status or path with few people (or, under BCH, mostly negative
+weights) would leave its own variance at zero or below; its cost is the
+assumption that the spread around each mean is the same. Under
+\code{correction = "ML"} the two can be compared by the BIC of step 3.
+}
+
+\section{Missing covariate values}{
+
+This applies to \code{predictors_initial}, \code{predictors_transition},
+\code{predictors_items} and \code{predictors_random_intercept}. With \code{"listwise"}, a
+one-step fit leaves the case out, with a message saying how many cases
+that was. Under \code{n_steps = 2} or \code{3} the case stays in step 1, where its
+responses still inform the measurement model and the classification
+error, and weighs zero in the step that fits the initial-status and
+transition regressions; it keeps its step-1 posterior. \code{"mean"} keeps the
+case and completes the missing value under the Gaussian marginal of the
+covariates, which for a single covariate is its mean. Deleting the case
+leaves the regressions unbiased when whether a covariate is missing
+depends on the covariate itself or on the status, and completing it with
+the mean does not (Little, 1992). A missing \code{predictors_items} value is
+completed in either case. \code{print()} says how many cases each step used
+(\link{missing_data}).
+}
+
+\section{Residual associations and covariances}{
+
+\strong{Categorical items} (\code{residual_associations}). \code{"u4 with u5"} links two
+items at every occasion: one coefficient over the occasions when both
+items are held equal across them, else one per occasion. \code{"u1 with u1"}
+links an item with itself at adjacent occasions, one coefficient for
+every step, and \code{"across_time"} does this for every item. Each linked set
+of items is one loglinear table given the status path; a binary or
+ordinal pair carries one coefficient on the product of the codes (the log
+odds ratio for a binary pair), a nominal pair the full table. The model
+sums over every status path, so it is limited to 1,024 paths (statuses to
+the power of occasions), and it fits one chain of statuses with no
+covariates, classes, groups, random intercept or survey design. The
+result has class \code{"lta_assoc"} (see \link{lta_assoc-methods}).
+
+\strong{Continuous items} (\code{residual_covariances}). Each pair is freed at every
+occasion, inside that occasion only, so the statuses still form a chain
+and the likelihood is exact with missing items (full information). Under
+\code{measurement_invariance = "full"} a status's means, variances and
+covariances are held equal across occasions; under \code{"none"} every
+occasion has its own. Covariates on the initial statuses and the
+transitions are available with it; ties by item or by status, a random
+intercept, several classes, item covariates, groups, weights, survey
+designs and the two- and three-step routes are not yet. The variance
+prior (\code{bayes_constants$variances}) applies to each status's covariance
+matrix, centred on each occasion's marginal variances.
+}
+
 \section{The two-step estimator (\code{n_steps = 2})}{
 
 
@@ -943,6 +961,16 @@ between the covariate and the status). Step 3 fits whatever
 \code{predictors_initial} and \code{predictors_transition} ask for. Step 3's
 standard errors carry step 1's uncertainty here too, item slopes and
 status regressions included.
+
+\strong{BCH} (\code{correction = "BCH"}; Bolck, Croon & Hagenaars, 2004) spreads
+each case over the status paths by the product, over occasions, of the
+rows of the inverted error tables for the statuses it was assigned, and
+step 3 fits the initial status and the transitions to those weighted
+paths. Some weights are negative and are kept. It uses modal
+assignment, reports the BCH-weighted log-likelihood, and its standard
+errors are the case-clustered sandwich; it does not yet support
+\code{predictors_items}, \code{strata} or \code{cluster}. A \code{distal} outcome fitted on
+the same weights leaves the transitions exactly as they were.
 }
 
 \references{
@@ -964,6 +992,14 @@ Development}, \emph{2021}, 111-139. \doi{10.1002/cad.20398}
 Vermunt, J. K. (2004). Mover-stayer models. In M. S. Lewis-Beck, A.
 Bryman, & T. F. Liao (Eds.), \emph{The SAGE Encyclopedia of Social Science
 Research Methods} (Vol. 3, p. 666). SAGE. \doi{10.4135/9781412950589.n583}
+
+Asparouhov, T., & Muthen, B. (2015). Residual associations in latent class
+and latent transition analysis. \emph{Structural Equation Modeling},
+\emph{22}(2), 169-177.
+
+Bolck, A., Croon, M., & Hagenaars, J. (2004). Estimating latent structure
+models with categorical variables: One-step versus three-step estimators.
+\emph{Political Analysis}, \emph{12}(1), 3-27.
 
 Collins, L. M., & Lanza, S. T. (2010). \emph{Latent Class and Latent
 Transition Analysis: With Applications in the Social, Behavioral, and Health
