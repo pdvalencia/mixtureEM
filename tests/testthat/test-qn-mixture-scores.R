@@ -212,6 +212,12 @@ test_that("zero-inflated and negative binomial scores equal central differences"
                    label = c("r", "r", NA))
   .sc_check(.sc_fm(na(Xn), K = 2, measurement = "negbin", group = g, constraints = cg),
             label = "negbin groups with a table")
+  # The multiple-group engine packs each group's items on their own.
+  .sc_check(.sc_fm(na(Xn), K = 2, measurement = "negbin", group = g, n_steps = 1),
+            label = "negbin groups, engine")
+  .sc_check(.sc_fm(na(Xn), K = 2, measurement = "negbin", group = g, n_steps = 1,
+                   group_invariant_items = "y1"),
+            label = "negbin groups, engine, invariant item")
 })
 
 test_that("multiple-group measurement scores equal central differences", {

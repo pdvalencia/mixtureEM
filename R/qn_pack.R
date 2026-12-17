@@ -126,6 +126,7 @@
     return(.qn_part(par, .qn_step1_kind[[fam]]))
   }
   if (fam == "ordinal") return(.qn_pack_ordinal(emis, items))
+  if (fam == "negbin") return(.qn_pack_negbin(emis, items))
   if (!is.null(items)) return(NULL)
   switch(fam,
     cat_assoc         = .qn_pack_cat_assoc(emis),
@@ -135,7 +136,6 @@
     mixreg            = .qn_pack_mixreg(emis),
     binary_growth     = .qn_pack_binary_growth(emis),
     zip               = .qn_pack_zip(emis),
-    negbin            = .qn_pack_negbin(emis),
     NULL)
 }
 
@@ -152,7 +152,7 @@
     mixreg            = .qn_unpack_mixreg(emis, par),
     binary_growth     = .qn_unpack_binary_growth(emis, par),
     zip               = .qn_unpack_zip(emis, par),
-    negbin            = .qn_unpack_negbin(emis, par),
+    negbin            = .qn_unpack_negbin(emis, par, items),
     emis)
 }
 
@@ -396,20 +396,32 @@
 }
 
 # Negative binomial items (R/poisson.R): rates as logs, then one log alpha per
-# item (the classes share it), walled at the Poisson boundary.
-.qn_pack_negbin <- function(ms) {
+# item (the classes share it), walled at the Poisson boundary. `items` packs
+# those items alone, which is how a multiple-group model packs each group's
+# block (.qn_pack_blocks()); a constraint table's coordinates span items, so
+# a constrained model is never split.
+.qn_pack_negbin <- function(ms, items = NULL) {
   p <- ms$parameters
   g <- ms$constraints$grids$rates
-  lr <- log(pmax(p$rates, 1e-300))
+  if (!is.null(items) && !is.null(g)) return(NULL)
+  sel <- items %||% seq_len(ncol(p$rates))
+  lr <- log(pmax(p$rates[, sel, drop = FALSE], 1e-300))
   # A constrained fit packs its rates on the table's coordinates (R/constraints.R).
   .qn_join(list(.qn_part(if (is.null(g)) lr else .constraints_pack(lr, g), "log_pos"),
-                .qn_part(log(pmax(p$overdispersion[1L, ], 1e-300)), "log_pos")))
+                .qn_part(log(pmax(p$overdispersion[1L, sel], 1e-300)), "log_pos")))
 }
 
-.qn_unpack_negbin <- function(ms, par) {
+.qn_unpack_negbin <- function(ms, par, items = NULL) {
   g  <- ms$constraints$grids$rates
-  n  <- g$n_slot %||% length(ms$parameters$rates)
   od <- ms$parameters$overdispersion
+  if (!is.null(items)) {
+    n <- ms$n_components * length(items)
+    ms$parameters$rates[, items] <- exp(par[seq_len(n)])
+    ms$parameters$overdispersion[, items] <-
+      matrix(exp(par[n + seq_along(items)]), nrow(od), length(items), byrow = TRUE)
+    return(ms)
+  }
+  n  <- g$n_slot %||% length(ms$parameters$rates)
   ms$parameters$rates <- if (is.null(g))
     array(exp(par[seq_len(n)]), dim(ms$parameters$rates),
           dimnames(ms$parameters$rates)) else

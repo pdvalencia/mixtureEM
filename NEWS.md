@@ -32,6 +32,13 @@
   group's mean. Fits under the default priors move slightly (by about 0.01
   in the log-likelihood on simulated sets); plain maximum-likelihood fits
   (`bayes_constants` at zero) are unchanged.
+* `measurement_estimates()` on a negative binomial fit with `group` and no
+  constraint table stopped with "no parameter packing to differentiate". It
+  now returns the estimates with their standard errors. The same fits are
+  now also finished by the Newton-type step after EM, which EM alone
+  stopped short of: such fits report a slightly higher maximum (by 1e-4 to
+  3e-3 in the log-likelihood on simulated sets of 1,000 to 20,000 cases),
+  the same one the model reaches with a constraint table.
 
 ## Faster constrained count, zero-inflated and threshold fits
 

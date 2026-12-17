@@ -1331,7 +1331,8 @@
     ordinal = , ordinal_nan = , ordinal_dif = list(m = .em_onehot_marginal(
       Xv, one_hot_ragged(Xv, sub$cats), wt,
       function(j) .ordinal_item_cols(sub, j))),
-    poisson = , poisson_nan = {
+    # A negative binomial item's rates carry the Poisson prior.
+    poisson = , poisson_nan = , negbin = , negbin_nan = {
       m <- .em_col_marginal_valid(Xv, wt)
       m[!is.finite(m)] <- 0
       list(m = m)

@@ -281,14 +281,21 @@ test_that("negative binomial items take the table with `group`, one overdispersi
   noop <- data.frame(parameter = "rate", item = "c3", class = 1, group = "A",
                      label = "free")
   f0 <- fit(noop)
-  # The same model as the multiple-group engine's; that engine's EM stops a
-  # few 1e-4 short on negative binomial items, the padded route's finish
-  # does not.
-  d <- as.numeric(logLik(f0)) - as.numeric(logLik(fit(NULL)))
-  expect_gt(d, -1e-7)
-  expect_lt(d, 1e-3)
+  f1 <- fit(NULL)
+  # The same model as the multiple-group engine's, and both routes are
+  # finished to the same maximum.
+  expect_lt(abs(as.numeric(logLik(f0)) - as.numeric(logLik(f1))), 1e-6)
   # Three items' overdispersion in each of the two groups.
-  expect_identical(attr(logLik(f0), "df"), attr(logLik(fit(NULL)), "df"))
+  expect_identical(attr(logLik(f0), "df"), attr(logLik(f1), "df"))
+  # The engine's estimates and standard errors are the padded route's; the
+  # two may number a group's classes differently, so rows are matched by
+  # value within each group, item and parameter.
+  srt <- function(e) e[order(e$block, e$parameter, e$item, round(e$estimate, 4)),
+                       c("block", "parameter", "item", "estimate", "se")]
+  e0 <- srt(measurement_estimates(f0)); e1 <- srt(measurement_estimates(f1))
+  expect_equal(e1$estimate, e0$estimate, tolerance = 1e-4)
+  expect_equal(e1$se, e0$se, tolerance = 1e-3)
+  expect_true(all(is.finite(e1$se)))
   tab <- data.frame(parameter = "rate", item = c("c1", "c1"), class = 2,
                     group = c("A", "B"), label = "r")
   e <- measurement_estimates(fit(tab))
