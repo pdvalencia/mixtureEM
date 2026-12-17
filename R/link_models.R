@@ -79,16 +79,10 @@
 #' @param n_init Number of starting points for step 3; the first is all
 #'   coefficients zero, the rest random.
 #' @param random_state Optional seed for the random starts.
-#' @param se `"corrected"` (default) adds to the step-3 variance the
-#'   uncertainty of each model's step-1 estimates, carried through its
-#'   classification-error table (Bakk, Oberski & Vermunt, 2014). The models
-#'   are fitted separately, so their step-1 estimates enter as independent
-#'   blocks. `"hessian"` treats the error tables as known. A model whose
-#'   step-1 estimates cannot be perturbed one by one (see [covariate_se] for
-#'   the families that can) or that carries a structural model of its own
-#'   cannot be corrected; the standard errors are then the `"hessian"` ones,
-#'   with a warning. With `correction = "none"` there is no error table to
-#'   correct and `se` is ignored. `FALSE` skips the standard errors.
+#' @param se `"corrected"` (the default) includes each model's own
+#'   estimation uncertainty in the standard errors; `"hessian"` treats the
+#'   classification-error tables as known; `FALSE` skips the standard
+#'   errors. See "Standard errors".
 #' @param association `"free"` (default) regresses each later class on the
 #'   previous one; `"none"` leaves that out, the model of no relation.
 #' @param weight_type `"frequency"` or `"sampling"`. Default: the models' own
@@ -100,18 +94,34 @@
 #' @param standard_errors Old way to skip the standard errors
 #'   (`standard_errors = FALSE` is `se = FALSE`); still accepted.
 #'
-#' @return An object of class `linked_model` with the step-3 log-likelihood
-#'   (`loglik`), the number of parameters, BIC, the coefficients and their
-#'   covariance matrix, the implied initial class proportions (`initial`) and
-#'   transition probabilities (`transitions`, one K_t x K_(t+1) matrix per pair
-#'   of occasions, averaged over cases), each occasion's posterior class
-#'   probabilities given the assigned classes (`posterior`), the
-#'   classification-error tables (rows the assigned class, columns the true
-#'   class), the modal assignments and the covariates as step 3 read them
-#'   (`predictors`). With a covariate in both `predictors_initial` and
+#' @return An object of class `linked_model`. The parts most readers use:
+#'   - `initial`, the class proportions at the first occasion, and
+#'     `transitions`, one matrix per pair of occasions (rows the earlier
+#'     model's classes, columns the later one's), averaged over cases;
+#'   - the coefficients and their covariance matrix, the step-3
+#'     log-likelihood (`loglik`), the number of parameters and BIC;
+#'   - `posterior`, each occasion's class probabilities given the assigned
+#'     classes; the classification-error tables (rows the assigned class,
+#'     columns the true class); the modal assignments; and `predictors`, the
+#'     covariates as step 3 read them.
+#'
+#'   With a covariate in both `predictors_initial` and
 #'   `predictors_transition`, [mediation_effects()]`(link, exposure = )`
-#'   splits its effect on the second model's classes into the part carried by
-#'   the first model's classes and the rest.
+#'   splits its effect on the second model's classes into the part carried
+#'   by the first model's classes and the rest.
+#'
+#' @section Standard errors:
+#' By default (`se = "corrected"`) the standard errors include the
+#' uncertainty of each model's own estimates, carried through its
+#' classification-error table (Bakk, Oberski & Vermunt, 2014). The models
+#' were fitted separately, so each one's uncertainty enters on its own.
+#' Two kinds of model cannot be corrected this way: a family whose
+#' estimates the correction cannot reach (see [covariate_se] for the
+#' families it covers), and a model with a structural part of its own (its
+#' own covariates or outcome). With either in the list, the standard errors
+#' fall back to `se = "hessian"`, with a warning. With
+#' `correction = "none"` there is no error table, and `se` only switches
+#' the standard errors on or off.
 #'
 #' @references
 #' Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved

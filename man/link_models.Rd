@@ -41,16 +41,10 @@ coefficients zero, the rest random.}
 
 \item{random_state}{Optional seed for the random starts.}
 
-\item{se}{\code{"corrected"} (default) adds to the step-3 variance the
-uncertainty of each model's step-1 estimates, carried through its
-classification-error table (Bakk, Oberski & Vermunt, 2014). The models
-are fitted separately, so their step-1 estimates enter as independent
-blocks. \code{"hessian"} treats the error tables as known. A model whose
-step-1 estimates cannot be perturbed one by one (see \link{covariate_se} for
-the families that can) or that carries a structural model of its own
-cannot be corrected; the standard errors are then the \code{"hessian"} ones,
-with a warning. With \code{correction = "none"} there is no error table to
-correct and \code{se} is ignored. \code{FALSE} skips the standard errors.}
+\item{se}{\code{"corrected"} (the default) includes each model's own
+estimation uncertainty in the standard errors; \code{"hessian"} treats the
+classification-error tables as known; \code{FALSE} skips the standard
+errors. See "Standard errors".}
 
 \item{association}{\code{"free"} (default) regresses each later class on the
 previous one; \code{"none"} leaves that out, the model of no relation.}
@@ -67,18 +61,23 @@ stratum and the primary sampling unit.}
 (\code{standard_errors = FALSE} is \code{se = FALSE}); still accepted.}
 }
 \value{
-An object of class \code{linked_model} with the step-3 log-likelihood
-(\code{loglik}), the number of parameters, BIC, the coefficients and their
-covariance matrix, the implied initial class proportions (\code{initial}) and
-transition probabilities (\code{transitions}, one K_t x K_(t+1) matrix per pair
-of occasions, averaged over cases), each occasion's posterior class
-probabilities given the assigned classes (\code{posterior}), the
-classification-error tables (rows the assigned class, columns the true
-class), the modal assignments and the covariates as step 3 read them
-(\code{predictors}). With a covariate in both \code{predictors_initial} and
+An object of class \code{linked_model}. The parts most readers use:
+\itemize{
+\item \code{initial}, the class proportions at the first occasion, and
+\code{transitions}, one matrix per pair of occasions (rows the earlier
+model's classes, columns the later one's), averaged over cases;
+\item the coefficients and their covariance matrix, the step-3
+log-likelihood (\code{loglik}), the number of parameters and BIC;
+\item \code{posterior}, each occasion's class probabilities given the assigned
+classes; the classification-error tables (rows the assigned class,
+columns the true class); the modal assignments; and \code{predictors}, the
+covariates as step 3 read them.
+}
+
+With a covariate in both \code{predictors_initial} and
 \code{predictors_transition}, \code{\link[=mediation_effects]{mediation_effects()}}\verb{(link, exposure = )}
-splits its effect on the second model's classes into the part carried by
-the first model's classes and the rest.
+splits its effect on the second model's classes into the part carried
+by the first model's classes and the rest.
 }
 \description{
 Relates the latent classes of two or more mixture models fitted on the same
@@ -115,6 +114,21 @@ scaling correction a weighted likelihood needs.
 under every model and then by the link; \code{\link[=report_methods]{report_methods()}} writes the
 methods paragraph.
 }
+\section{Standard errors}{
+
+By default (\code{se = "corrected"}) the standard errors include the
+uncertainty of each model's own estimates, carried through its
+classification-error table (Bakk, Oberski & Vermunt, 2014). The models
+were fitted separately, so each one's uncertainty enters on its own.
+Two kinds of model cannot be corrected this way: a family whose
+estimates the correction cannot reach (see \link{covariate_se} for the
+families it covers), and a model with a structural part of its own (its
+own covariates or outcome). With either in the list, the standard errors
+fall back to \code{se = "hessian"}, with a warning. With
+\code{correction = "none"} there is no error table, and \code{se} only switches
+the standard errors on or off.
+}
+
 \examples{
 \donttest{
 set.seed(1)
