@@ -297,133 +297,147 @@ growth-factor covariance of each class, the residual variances and, when
 growth-factor-by-covariate matrix per class.
 }
 \description{
-Fits class-specific growth curves to a continuous outcome measured
-repeatedly, allowing cases to vary about their own class's trajectory through
-random growth factors. This is the growth mixture model of Muthen & Shedden
-(1999) and, with \code{random_effects = "none"}, latent
-class growth analysis for a continuous outcome.
-
-The model is
-\deqn{y_i \mid c_i = k \sim N(\Lambda (\alpha_k + \Gamma_k x_i),\; \Lambda_r \Psi_k \Lambda_r' + \Theta_k),}
-where \eqn{\Lambda} is the polynomial design in time, \eqn{\alpha_k} the
-growth-factor means of class \eqn{k}, \eqn{\Psi_k} the covariance of the
-growth factors that are allowed to vary within a class, and \eqn{\Theta_k}
-the residual covariance: diagonal, the residual variances, unless
-\code{residual_covariances} frees some of its cells. Because the outcome is
-continuous the random effects integrate out in closed form, so no numerical
-integration is involved and the estimator is the ordinary EM algorithm the
-rest of the package uses.
-
-\strong{Several outcomes.} Give several outcomes measured at the same occasions
-(depression, anxiety and hostility at each wave, say) and each gets its own
-growth curve, fitted jointly: \eqn{\Lambda} is then one polynomial block per
-outcome, the classes are defined by all the curves at once, and the growth
-factors of every outcome share one covariance \eqn{\Psi}, so a case's
-starting level on one outcome can go with its rate of change on another.
-This is the multivariate, or parallel-process, growth mixture model
-(Wickrama et al., 2022, ch. 9). The growth factors are named
-\code{"<factor>_<outcome>"} (\code{"intercept_DEP"}, \code{"linear_DEP"}, ...), and the
-outcomes take their names from the columns. Residuals of two outcomes
-measured at the same occasion usually share occasion-specific influences,
-which \code{residual_covariances = "occasion"} lets them carry. Everything else
-works as it does for one outcome: \code{psi} and \code{residual_equal} let the
-growth-factor covariance and the residual variances differ by class,
-\code{covariances_equal} does the same for the residual covariances,
-\code{growth_predictors} regress every outcome's growth factors on covariates,
-and \code{fix} holds named growth-factor (co)variances, such as \code{"linear_DEP"}
-or \code{"intercept_DEP with intercept_ANX"}, at a value in one class.
-
-\strong{A binary outcome.} With \code{family = "binomial"} the outcome is 0/1 and the
-trajectory is a curve in its log-odds,
-\deqn{\mathrm{logit}\,P(y_{it} = 1 \mid c_i = k, b_i) = \Lambda_t (\alpha_k + b_i), \qquad b_i \sim N(0, \Psi_k),}
-so cases in a class differ in where their log-odds start and how fast they
-change, about the class's own curve. There is no residual variance (on the
-logit scale it is fixed by the distribution), and the random effects no
-longer integrate out in closed form: the class likelihood is evaluated by
-Gauss-Hermite quadrature over the random effects, laid along each class's
-principal axes of the random effects (see \code{n_quadrature}), and maximised
-by EM with the random effects as missing data (Bock & Aitkin, 1981). With \code{random_effects = "none"} this is
-\code{\link[=fit_lcga]{fit_lcga()}}\code{(family = "binomial")}, which is the model to use. The
-reported trajectory is the probability averaged over the random effects --
-the share of the class expected to answer 1 at each occasion, which is what
-the observed class means estimate -- and \code{fit$growth$fitted_at_mean} holds
-the probability at the class's mean growth factors, which is lower than the
-average where it is above one half and higher where it is below.
-\code{growth_predictors} enter the log-odds as \eqn{\Lambda_t (\alpha_k +
-\Gamma_k x_i + b_i)}, so each case is integrated about its own curve, and
-both trajectories are then reported at the covariates' sample means.
-
-A class whose cases answer exactly as its curve predicts, every one of them
-(all 1 early and all 0 late, say), has no finite maximum: its curve keeps
-steepening towards a step. Its log-odds are then held within 37 in absolute
-value at the curve's anchor occasions (the first and last for a straight
-line), where the probability is already 1 to machine precision, as a
-response probability run to 0 or 1 is held in a latent class model, and
-such a class's estimates describe a near-deterministic group rather than a
-precise curve. Because the hold is on the curve's ends, a class that jumps
-from all 0 to all 1 between two occasions cannot jump sharply: with time
-scores 0 to 6 and the jump right after the first occasion, its probability
-one occasion after the jump stops near .985 where the data say 1. That stop
-is a boundary of the model, not a failure to converge: the likelihood keeps
-rising, by ever smaller amounts, as the curve steepens without limit, and
-the slope of such a class has no finite standard error.
-
-\eqn{\Gamma_k} is present only when \code{growth_predictors} are supplied, and is
-the within-class growth-factor regression: covariates shift a case's own growth factors \emph{within} its
-class, answering "who, in this trajectory group, starts higher or grows
-faster?". It is a different question from \code{predictors}, which is \verb{c ON x} and
-asks who is \emph{in} the group; the two can be asked together, and are then
-estimated in one pass with \code{n_steps = 1}. With covariates
-present \eqn{\alpha_k} is the growth-factor \emph{intercept} rather than its mean,
-and the reported trajectory is evaluated at the sample mean of the
-covariates.
-
-Applied papers usually name a growth mixture model by what the classes are
-allowed to differ in, and Ram and Grimm (2009, pp. 569-570) give the three
-levels. \emph{Means} — classes differ in mean change only — is \code{psi = "equal"},
-the default here. \emph{Means + Covs} — classes also differ in how much
-interindividual variation there is within them — is \code{psi = "free"}, or
-\code{psi = "variances"} when only the growth-factor variances differ and their
-covariances are held equal; the
-residual variances are a separate switch, \code{residual_equal = FALSE}, and
-should not be merged with it. \emph{Means + Covs + Pattern}, where classes differ
-in the shape of change as well, would need class-specific time scores;
-\code{fit_gmm()} builds one design for every class, so that level is not
-available.
-
-Two cautions worth carrying into any such analysis. Classes will be found
-whether or not there are groups to find: a skewed or otherwise non-normal
-outcome can be fitted by extra classes that are not subgroups of anyone (Jung
-& Wickrama, 2008, p. 305; Lee et al., 2023, p. 652, both citing Bauer &
-Curran, 2003). And as Ram and Grimm put it (p. 574), "groups and differences
-among groups will be found; but whether they represent true processes that
-generated the data is unknown" — the remedies they name are replication on
-new data and checking that class membership relates to other measured
-variables in the ways theory predicts.
-
-The likelihood of a mixture of normals is unbounded: it grows without limit
-as a class's covariance \eqn{\Sigma_k} becomes singular on cases that share
-the same values (Kiefer & Wolfowitz, 1956; Day, 1969). An outcome with many
-tied scores, such as a scale with a floor, lets a class sit on the tied cases
-with no spread left, and a start that ends there outscores every meaningful
-solution while describing the ties rather than a subgroup. The search
-therefore counts such a start as one that did not converge and reports the
-best of the others (McLachlan & Peel, 2000, ch. 3); the print method says
-how many were set aside. A start is set aside when a class whose variances
-are its own -- \code{psi} or the residual variances free by class -- has more
-than 90\% of itself on one value of an occasion. That is the rule every model
-in the package applies to its own variances, so a latent profile model, a
-latent transition model and a growth model call the same solution
-degenerate. Only when every start ends that way is such a point reported,
-with a warning.
-
-Contrast \code{\link[=fit_lcga]{fit_lcga()}}, which fixes the growth-factor variances at zero, so
-every case in a class sits on that class's curve up to occasion-level noise.
-LCGA is the more parsimonious model and, in criminology especially, often the
-preferred one; GMM is the more realistic and is what developmental psychology
-and epidemiology usually publish. The two are nested, so the choice can be
-made on BIC.
+Finds groups of cases that follow different average curves over time on a
+repeated outcome, while letting each case vary around its own group's
+curve. This is the growth mixture model (GMM) of Muthen & Shedden (1999).
+The outcome can be continuous or binary (\code{family}), and several outcomes
+measured at the same occasions can be modelled together. With
+\code{random_effects = "none"} every case sits on its class's curve, which is
+latent class growth analysis; \code{\link[=fit_lcga]{fit_lcga()}} fits that directly.
 }
+\section{The model}{
+
+For a continuous outcome,
+\deqn{y_i \mid c_i = k \sim N(\Lambda (\alpha_k + \Gamma_k x_i),\; \Lambda_r \Psi_k \Lambda_r' + \Theta_k),}{y_i | c_i = k ~ N(Lambda (alpha_k + Gamma_k x_i), Lambda_r Psi_k Lambda_r' + Theta_k),}
+where \eqn{\Lambda}{Lambda} is the polynomial design in time,
+\eqn{\alpha_k}{alpha_k} the growth-factor means of class \eqn{k}{k},
+\eqn{\Psi_k}{Psi_k} the covariance of the growth factors that vary within
+a class, and \eqn{\Theta_k}{Theta_k} the residual covariance: diagonal
+(the residual variances) unless \code{residual_covariances} frees some of its
+cells. \eqn{\Gamma_k}{Gamma_k} is there only with \code{growth_predictors}.
+For a continuous outcome the random effects integrate out exactly, so no
+numerical integration is needed.
+}
+
+\section{What the classes may differ in}{
+
+Applied papers usually name a growth mixture model by what the classes
+may differ in, and Ram and Grimm (2009, pp. 569-570) give three levels.
+\emph{Means}, where classes differ in mean change only, is \code{psi = "equal"},
+the default. \emph{Means + Covs}, where classes also differ in how much cases
+vary within them, is \code{psi = "free"}, or \code{psi = "variances"} when only the
+growth-factor variances differ. The residual variances are a separate
+switch, \code{residual_equal = FALSE}, and should not be merged with it.
+\emph{Means + Covs + Pattern}, where classes differ in the shape of change as
+well, would need class-specific time scores; \code{fit_gmm()} builds one design
+for every class, so that level is not available.
+}
+
+\section{GMM or LCGA}{
+
+\code{\link[=fit_lcga]{fit_lcga()}} fixes the growth-factor variances at zero, so every case in
+a class sits on that class's curve up to occasion-level noise. LCGA is the
+more parsimonious model and, in criminology especially, often the
+preferred one; GMM is the more realistic and is what developmental
+psychology and epidemiology usually publish. The two are nested, so the
+choice can be made on BIC.
+}
+
+\section{Covariates on the growth factors}{
+
+\code{growth_predictors} shift a case's own growth factors \emph{within} its class,
+answering "who, in this trajectory group, starts higher or grows
+faster?". That is a different question from \code{predictors}, which asks who
+is \emph{in} the group. The two can be asked together, and are then estimated
+in one pass. With covariates present, \eqn{\alpha_k}{alpha_k} is the
+growth-factor \emph{intercept} rather than its mean, and the reported
+trajectory is evaluated at the sample means of the covariates.
+}
+
+\section{Several outcomes}{
+
+Give several outcomes measured at the same occasions (depression, anxiety
+and hostility at each wave, say) and each gets its own growth curve,
+fitted jointly: the classes are defined by all the curves at once, and
+the growth factors of every outcome share one covariance
+\eqn{\Psi}{Psi}, so a case's starting level on one outcome can go with
+its rate of change on another. This is the multivariate, or
+parallel-process, growth mixture model (Wickrama et al., 2022, ch. 9).
+
+The growth factors are named \code{"<factor>_<outcome>"} (\code{"intercept_DEP"},
+\code{"linear_DEP"}, ...), the outcomes taking their names from the columns.
+Residuals of two outcomes measured at the same occasion usually share
+occasion-specific influences, which \code{residual_covariances = "occasion"}
+lets them carry. Everything else works as for one outcome: \code{psi},
+\code{residual_equal} and \code{covariances_equal} let the covariances differ by
+class, \code{growth_predictors} regress every outcome's growth factors, and
+\code{fix} holds named (co)variances such as \code{"linear_DEP"} or
+\code{"intercept_DEP with intercept_ANX"} at a value in one class.
+}
+
+\section{A binary outcome}{
+
+With \code{family = "binomial"} the outcome is 0/1 and the trajectory is a
+curve in its log-odds,
+\deqn{\mathrm{logit}\,P(y_{it} = 1 \mid c_i = k, b_i) = \Lambda_t (\alpha_k + b_i), \qquad b_i \sim N(0, \Psi_k),}{logit P(y_it = 1 | c_i = k, b_i) = Lambda_t (alpha_k + b_i),  b_i ~ N(0, Psi_k),}
+so cases in a class differ in where their log-odds start and how fast
+they change. There is no residual variance (on the logit scale it is
+fixed). The random effects no longer integrate out exactly, so each
+class's likelihood is computed by Gauss-Hermite quadrature (see
+\code{n_quadrature}) and maximised by EM (Bock & Aitkin, 1981). With
+\code{random_effects = "none"} use \code{\link[=fit_lcga]{fit_lcga()}}\code{(family = "binomial")}.
+
+The reported trajectory is the probability averaged over the random
+effects: the share of the class expected to answer 1 at each occasion,
+which is what the observed class means estimate.
+\code{fit$growth$fitted_at_mean} holds the probability at the class's mean
+growth factors instead, which is lower than the average where it is above
+one half and higher where it is below. \code{growth_predictors} enter the
+log-odds as
+\eqn{\Lambda_t (\alpha_k + \Gamma_k x_i + b_i)}{Lambda_t (alpha_k + Gamma_k x_i + b_i)},
+and both trajectories are then reported at the covariates' sample means.
+
+A class whose cases all answer exactly as its curve predicts (all 1 early
+and all 0 late, say) has no finite maximum: its curve keeps steepening
+towards a step. Its log-odds are then held within 37 in absolute value at
+the curve's anchor occasions (the first and last for a straight line),
+where the probability is already 1 to machine precision. Such a class
+describes a near-deterministic group rather than a precise curve, and its
+slope has no finite standard error. Because the hold is on the curve's
+ends, a class that jumps from all 0 to all 1 between two occasions cannot
+jump sharply: with time scores 0 to 6 and the jump right after the first
+occasion, its probability one occasion later stops near .985 where the
+data say 1. That is a boundary of the model, not a failure to converge.
+}
+
+\section{Starts set aside}{
+
+A class with its own variances (\code{psi} or the residual variances free by
+class) can collapse onto cases that share one score, such as a scale's
+floor, and such a start outscores every meaningful solution while
+describing the ties rather than a subgroup (the likelihood of a mixture
+of normals is unbounded; Kiefer & Wolfowitz, 1956; Day, 1969). The search
+sets aside any start that ends with more than 90\% of a class on one value
+of an occasion and reports the best of the others (McLachlan & Peel,
+2000, ch. 3); \code{print()} says how many were set aside. The rule is the
+same in every model the package fits, and the remedies are in
+\code{\link[=fit_mixture]{fit_mixture()}}'s "Collapsed variances and the spike check". Only when
+every start ends that way is such a point reported, with a warning.
+}
+
+\section{Cautions}{
+
+Classes will be found whether or not there are groups to find: a skewed
+or otherwise non-normal outcome can be fitted by extra classes that are
+not subgroups of anyone (Jung & Wickrama, 2008, p. 305; Lee et al., 2023,
+p. 652, both citing Bauer & Curran, 2003). And as Ram and Grimm put it
+(p. 574), "groups and differences among groups will be found; but whether
+they represent true processes that generated the data is unknown". The
+remedies they name are replication on new data and checking that class
+membership relates to other measured variables in the ways theory
+predicts.
+}
+
 \examples{
 \donttest{
 set.seed(1)
@@ -450,6 +464,11 @@ latent variable mixture modeling (part 2): Longitudinal latent class growth
 analysis and growth mixture models. \emph{Journal of Pediatric Psychology},
 \emph{39}(2), 188-203. \doi{10.1093/jpepsy/jst085}
 
+Bauer, D. J., & Curran, P. J. (2003). Distributional assumptions of growth
+mixture models: Implications for overextraction of latent trajectory
+classes. \emph{Psychological Methods}, \emph{8}(3), 338-363.
+\doi{10.1037/1082-989X.8.3.338}
+
 Day, N. E. (1969). Estimating the components of a mixture of normal
 distributions. \emph{Biometrika}, \emph{56}(3), 463-474.
 
@@ -471,6 +490,9 @@ Lee, T. K., Wickrama, K. A. S., & O'Neal, C. W. (2023). An introduction to
 growth mixture models (GMM). In \emph{International Encyclopedia of Education}
 (4th ed., Vol. 14, pp. 646-655). Elsevier.
 \doi{10.1016/B978-0-12-818630-5.10076-4}
+
+McLachlan, G., & Peel, D. (2000). \emph{Finite Mixture Models}. Wiley.
+\doi{10.1002/0471721182}
 
 Ram, N., & Grimm, K. J. (2009). Growth mixture modeling: A method for
 identifying differences in longitudinal change among unobserved groups.
