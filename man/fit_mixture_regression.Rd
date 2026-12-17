@@ -24,7 +24,7 @@ fit_mixture_regression(
 
 \item{outcomes}{A named list, one entry per outcome column; see Details.}
 
-\item{n_classes}{Number of latent classes.}
+\item{n_classes}{Number of latent classes. Default \code{2}.}
 
 \item{id}{Name of the column identifying people. \code{NULL} means one row per
 person.}
@@ -35,15 +35,17 @@ names, of person-level predictors of class membership.}
 \item{weights}{Optional name of a column of case weights (constant within
 a person).}
 
-\item{n_init}{Number of random starts.}
+\item{n_init}{Number of random starts. Default \code{20}.}
 
-\item{max_iter}{Maximum EM iterations per start.}
+\item{max_iter}{Maximum EM iterations per start. Default \code{1000}.}
 
-\item{random_state}{Seed for the random starts.}
+\item{random_state}{Seed for the random starts; \code{NULL} (the default)
+draws from the session's random number state.}
 
 \item{bayes_constants}{Prior strengths; see Details and \code{\link[=fit_mixture]{fit_mixture()}}.}
 
-\item{n_cores}{Number of cores for the random starts.}
+\item{n_cores}{Number of processes to spread the random starts over.
+Default \code{1}, or \code{options(mixtureEM.n_cores = )} where set.}
 
 \item{...}{Further arguments passed to \code{\link[=fit_mixture]{fit_mixture()}} (for example
 \code{weight_type}, \code{strata}, \code{cluster}).}
@@ -69,7 +71,7 @@ can be modelled at once on the same rows, each with its own family.
 \strong{The model.} Every person belongs to one of \code{n_classes} unobserved
 classes. Within class \eqn{k}, each outcome follows a generalised linear
 model whose linear predictor is
-\deqn{\eta_{k} = x_{b}^\top \beta_{k} + x_{s}^\top \gamma,}
+\deqn{\eta_{k} = x_{b}^\top \beta_{k} + x_{s}^\top \gamma,}{eta_k = x_b' beta_k + x_s' gamma,}
 where \eqn{x_b} are the terms of \code{by_class} (their coefficients differ
 between classes) and \eqn{x_s} the terms of \code{shared} (one coefficient for
 everyone). Given the class, a person's rows and outcomes are independent,
@@ -85,9 +87,9 @@ or \code{"negbin"} (counts; the negative binomial lets the variance exceed the
 mean), \code{"nominal"} (unordered categories; each category's log-odds
 against the first has its own coefficients), \code{"ordinal"} (ordered
 categories, cumulative logit: \eqn{P(y \le j) = \mathrm{logit}^{-1}(\tau_j
-  - \eta)}, one slope per term and \eqn{J - 1} thresholds) or
+  - \eta)}{P(y <= j) = invlogit(tau_j - eta)}, one slope per term and \eqn{J - 1} thresholds) or
 \code{"ordinal_adjacent"} (ordered categories, adjacent-category logit:
-\eqn{\log P(y = j + 1) / P(y = j) = \alpha_j + (s_{j+1} - s_j)\eta},
+\eqn{\log P(y = j + 1) / P(y = j) = \alpha_j + (s_{j+1} - s_j)\eta}{log P(y = j + 1) / P(y = j) = alpha_j + (s_(j+1) - s_j) eta},
 with \eqn{s_j} the category scores, see \code{scores}). For the two ordinal
 families the intercept becomes the thresholds (or steps), class specific
 when it is in \code{by_class};
@@ -99,7 +101,7 @@ every class (default none);
 \item \code{variance} (gaussian only): \code{"by_class"} (default), one residual
 variance per class, or \code{"shared"};
 \item \code{dispersion} (negbin only): \code{"by_class"} (default) or \code{"shared"}, the
-overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2};
+overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2}{Var(y) = mu + alpha mu^2};
 \item \code{scores} (\code{"ordinal_adjacent"} only): \code{"codes"} (default) steps each
 effect by the distance between the category codes, so on codes 1, 2, 3,
 5, 8 an effect moves the odds of 8 against 5 three times as much as those
@@ -111,28 +113,39 @@ every label is a number).
 
 Formula terms are ordinary R model terms, so \code{I(age^2)}, factors and
 \code{splines::bs(age, df = 4)} work as they do in \code{\link[stats:glm]{stats::glm()}}.
+}
+\section{Splines}{
 
-\strong{Splines.} A B-spline in age, \code{splines::bs(age, ...)}, lets each class
+A B-spline in age, \code{splines::bs(age, ...)}, lets each class
 follow a smooth curve of any shape. \code{bs(age, df = 4)} places its inner
 knots (where the pieces of the curve join) at quantiles of \code{age};
 \code{bs(age, knots = equal_knots(age, 1))} places them at equal distances
 between the youngest and the oldest age observed, the outer knots. The
 printout states every spline's degree and knots, and the knots are kept
 with the fit, so \code{\link[=predict]{predict()}} on new data and \code{\link[=plot]{plot()}} use the same curve.
+}
 
-\strong{Two common recipes.} A discrete-time survival model with latent classes
+\section{Two common recipes}{
+
+A discrete-time survival model with latent classes
 (Muthén & Masyn, 2005) is a \code{"binomial"} outcome on person-period rows: one
 row per period a person is at risk, the event indicator 0 until the period
 it happens (1), and no rows after it. Growth at individually varying ages
 is a \code{by_class} formula in age on rows that carry each person's own age.
+}
 
-\strong{Missing data.} A missing outcome value drops that value only; the
+\section{Missing data}{
+
+A missing outcome value drops that value only; the
 person's other rows and outcomes stay. Rows with a missing predictor are
 dropped, and people with no observed outcome value at all are dropped, each
 with a count in a message. Class \code{predictors} and \code{weights} must be the
 same on all of a person's rows.
+}
 
-\strong{Priors.} As in \code{\link[=fit_mixture]{fit_mixture()}}, the default estimates are penalised by
+\section{Priors}{
+
+As in \code{\link[=fit_mixture]{fit_mixture()}}, the default estimates are penalised by
 weak priors that keep a class from collapsing onto a single value
 (\code{bayes_constants}): a residual variance is kept away from zero
 (\code{variances}), a class-specific probability or rate is shrunk slightly
@@ -140,6 +153,7 @@ towards the pooled one (\code{categorical} for binary and categorical
 outcomes, \code{poisson} for counts), and class sizes away from zero (\code{latent}).
 \code{bayes_constants = list(latent = 0, categorical = 0, poisson = 0, variances = 0)} gives plain maximum likelihood.
 }
+
 \examples{
 set.seed(1)
 n <- 300

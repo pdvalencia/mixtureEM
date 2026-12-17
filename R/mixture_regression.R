@@ -27,7 +27,7 @@
 #' **The model.** Every person belongs to one of `n_classes` unobserved
 #' classes. Within class \eqn{k}, each outcome follows a generalised linear
 #' model whose linear predictor is
-#' \deqn{\eta_{k} = x_{b}^\top \beta_{k} + x_{s}^\top \gamma,}
+#' \deqn{\eta_{k} = x_{b}^\top \beta_{k} + x_{s}^\top \gamma,}{eta_k = x_b' beta_k + x_s' gamma,}
 #' where \eqn{x_b} are the terms of `by_class` (their coefficients differ
 #' between classes) and \eqn{x_s} the terms of `shared` (one coefficient for
 #' everyone). Given the class, a person's rows and outcomes are independent,
@@ -42,9 +42,9 @@
 #'   mean), `"nominal"` (unordered categories; each category's log-odds
 #'   against the first has its own coefficients), `"ordinal"` (ordered
 #'   categories, cumulative logit: \eqn{P(y \le j) = \mathrm{logit}^{-1}(\tau_j
-#'   - \eta)}, one slope per term and \eqn{J - 1} thresholds) or
+#'   - \eta)}{P(y <= j) = invlogit(tau_j - eta)}, one slope per term and \eqn{J - 1} thresholds) or
 #'   `"ordinal_adjacent"` (ordered categories, adjacent-category logit:
-#'   \eqn{\log P(y = j + 1) / P(y = j) = \alpha_j + (s_{j+1} - s_j)\eta},
+#'   \eqn{\log P(y = j + 1) / P(y = j) = \alpha_j + (s_{j+1} - s_j)\eta}{log P(y = j + 1) / P(y = j) = alpha_j + (s_(j+1) - s_j) eta},
 #'   with \eqn{s_j} the category scores, see `scores`). For the two ordinal
 #'   families the intercept becomes the thresholds (or steps), class specific
 #'   when it is in `by_class`;
@@ -56,7 +56,7 @@
 #' * `variance` (gaussian only): `"by_class"` (default), one residual
 #'   variance per class, or `"shared"`;
 #' * `dispersion` (negbin only): `"by_class"` (default) or `"shared"`, the
-#'   overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2};
+#'   overdispersion \eqn{\alpha} in \eqn{\mathrm{Var}(y) = \mu + \alpha\mu^2}{Var(y) = mu + alpha mu^2};
 #' * `scores` (`"ordinal_adjacent"` only): `"codes"` (default) steps each
 #'   effect by the distance between the category codes, so on codes 1, 2, 3,
 #'   5, 8 an effect moves the odds of 8 against 5 three times as much as those
@@ -68,7 +68,8 @@
 #' Formula terms are ordinary R model terms, so `I(age^2)`, factors and
 #' `splines::bs(age, df = 4)` work as they do in [stats::glm()].
 #'
-#' **Splines.** A B-spline in age, `splines::bs(age, ...)`, lets each class
+#' @section Splines:
+#' A B-spline in age, `splines::bs(age, ...)`, lets each class
 #' follow a smooth curve of any shape. `bs(age, df = 4)` places its inner
 #' knots (where the pieces of the curve join) at quantiles of `age`;
 #' `bs(age, knots = equal_knots(age, 1))` places them at equal distances
@@ -76,19 +77,22 @@
 #' printout states every spline's degree and knots, and the knots are kept
 #' with the fit, so [predict()] on new data and [plot()] use the same curve.
 #'
-#' **Two common recipes.** A discrete-time survival model with latent classes
+#' @section Two common recipes:
+#' A discrete-time survival model with latent classes
 #' (Muthén & Masyn, 2005) is a `"binomial"` outcome on person-period rows: one
 #' row per period a person is at risk, the event indicator 0 until the period
 #' it happens (1), and no rows after it. Growth at individually varying ages
 #' is a `by_class` formula in age on rows that carry each person's own age.
 #'
-#' **Missing data.** A missing outcome value drops that value only; the
+#' @section Missing data:
+#' A missing outcome value drops that value only; the
 #' person's other rows and outcomes stay. Rows with a missing predictor are
 #' dropped, and people with no observed outcome value at all are dropped, each
 #' with a count in a message. Class `predictors` and `weights` must be the
 #' same on all of a person's rows.
 #'
-#' **Priors.** As in [fit_mixture()], the default estimates are penalised by
+#' @section Priors:
+#' As in [fit_mixture()], the default estimates are penalised by
 #' weak priors that keep a class from collapsing onto a single value
 #' (`bayes_constants`): a residual variance is kept away from zero
 #' (`variances`), a class-specific probability or rate is shrunk slightly
@@ -99,18 +103,20 @@
 #'
 #' @param data A data frame in long format: one row per person and occasion.
 #' @param outcomes A named list, one entry per outcome column; see Details.
-#' @param n_classes Number of latent classes.
+#' @param n_classes Number of latent classes. Default `2`.
 #' @param id Name of the column identifying people. `NULL` means one row per
 #'   person.
 #' @param predictors Optional one-sided formula, or character vector of column
 #'   names, of person-level predictors of class membership.
 #' @param weights Optional name of a column of case weights (constant within
 #'   a person).
-#' @param n_init Number of random starts.
-#' @param max_iter Maximum EM iterations per start.
-#' @param random_state Seed for the random starts.
+#' @param n_init Number of random starts. Default `20`.
+#' @param max_iter Maximum EM iterations per start. Default `1000`.
+#' @param random_state Seed for the random starts; `NULL` (the default)
+#'   draws from the session's random number state.
 #' @param bayes_constants Prior strengths; see Details and [fit_mixture()].
-#' @param n_cores Number of cores for the random starts.
+#' @param n_cores Number of processes to spread the random starts over.
+#'   Default `1`, or `options(mixtureEM.n_cores = )` where set.
 #' @param ... Further arguments passed to [fit_mixture()] (for example
 #'   `weight_type`, `strata`, `cluster`).
 #'
