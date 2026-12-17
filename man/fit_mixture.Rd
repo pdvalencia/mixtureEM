@@ -103,226 +103,68 @@ covariates only, name them (\code{c("loc1", "loc2")} or
 \code{outcome_covariates}) across the classes; \code{"class_specific"}
 estimates one per class. As \code{variances} in \code{\link[=add_outcome]{add_outcome()}}.}
 
-\item{group}{Optional observed grouping variable for a multiple-group
-model (Collins & Lanza, 2010, sec. 5.7-5.12), e.g. grade or gender.
-Unlike \code{predictors}, which only ever shifts class membership, a
-group can also be allowed to shift the item-response probabilities
-themselves; see \code{group_effects}.
+\item{group}{Optional observed grouping variable, such as grade or gender,
+for a multiple-group model (Collins & Lanza, 2010, sec. 5.7-5.12). Unlike
+\code{predictors}, a group can also change how the classes answer the
+items; \code{group_effects} says what it may change. See "Multiple-group
+models" below.}
 
-\strong{A covariate whose effect on class membership differs by group}
--- moderation, not just adjustment -- does not need \code{group} at all:
-build the interaction into \code{predictors} directly, e.g.
-\code{predictors = ~ grade * factor(year), data = df}. Leave
-\code{group} unset for this (or use
-\code{group_effects = "measurement"} if the item parameters should also
-be free by group): a \code{"prevalence"} or \code{"both"} group effect
-appends the group's own design to \code{predictors} internally, so the
-group columns would then appear twice. A covariate matrix built by hand
-instead (\code{model.matrix(~ grade * factor(year))[, -1]}) works the
-same way but carries none of the column-to-variable bookkeeping the
-formula spelling does, so functions like
-\code{\link{analytical_wald_test}} would need the individual interaction
-column names rather than a single variable name.}
+\item{group_effects}{What the groups may differ in: \code{"both"}
+(default) lets class sizes and item responses differ (the configural
+model); \code{"prevalence"} only the class sizes, so the classes mean the
+same in every group; \code{"none"} ignores the group. Fit
+\code{"prevalence"} and \code{"both"} and compare them with \code{\link[=lr_test]{lr_test()}}
+to test measurement invariance. See "Multiple-group models" below.}
 
-\item{group_effects}{What you are allowing the groups to differ in. Pick by
-the question you are asking:
+\item{group_invariant_items}{Items (indices or names) held equal across
+groups even when \code{group_effects} frees the items (partial
+invariance). \code{NULL} (default) leaves every item free. See
+"Multiple-group models" below.}
 
-\describe{
-\item{\code{"prevalence"}}{Do the groups differ in \emph{how many} people
-fall in each class? The classes themselves mean the same thing in every
-group; only their sizes move. This is the model most applied analyses
-want.}
-\item{\code{"both"} (default)}{Does each group need its \emph{own} class
-solution? Both the class sizes and what the classes look like are free
-to differ — the configural model.}
-\item{\code{"none"}}{Ignore the grouping variable when estimating.}
-}
+\item{group_invariant_params}{For continuous items, which kind of parameter
+is held equal across groups for every item: \code{"means"},
+\code{"covariances"}, or both. \code{NULL} (default) frees everything.
+Factor mixtures and residual associations have their own kinds; see
+"Multiple-group models" below.}
 
-\strong{The usual workflow} is to fit \code{"prevalence"} and \code{"both"}
-and compare them with \code{\link[=lr_test]{lr_test()}}. That is the test of measurement
-invariance (Collins & Lanza, 2010, sec. 5.8): it asks whether letting the
-classes mean different things in different groups buys a significantly
-better fit. If it does not — the common outcome, and the one you want — keep
-\code{"prevalence"} and report the group differences in class sizes, which
-are then comparable across groups because the classes are. Comparing
-\code{"none"} against \code{"prevalence"} tests whether the sizes differ at
-all (sec. 5.11). Pass \code{n_steps = 1} for both fits.
+\item{group_prevalence_equal}{Classes (numbers, or \code{TRUE} for all)
+whose size is held to one value across groups. Needs
+\code{group_effects} \code{"prevalence"} or \code{"both"}; \code{NULL}
+(default) leaves every class's size free by group. Naming only some
+classes also needs \code{start_from}. See "Holding class sizes equal
+across groups" below.}
 
-\strong{In steps.} Without \code{n_steps = 1}, a \code{"prevalence"} or
-\code{"both"} fit is a three-step one: step 1 is the measurement model
-with the classes regressed on the group, so each group's posteriors use
-that group's class sizes; step 3 regresses the classes on the group (and
-on any \code{predictors}) and corrects with one classification table per
-group, since the classification error differs by group whenever the
-measurement model does (Vermunt & Magidson, 2021). The ML and BCH
-corrections both use the tables per group. The two-step
-(\code{n_steps = 2}) needs no table: it holds the measurement model
-fixed and fits the class regression, the group included, on the full
-likelihood. \code{missing_predictors = "fiml"} is not available with
-such a fit yet.
-\code{\link{add_covariates}} on such a fit adds predictors beside the
-group, the same model as \code{fit_mixture(group = , predictors = )}.
-\code{\link{add_outcome}} on it relates a distal outcome to the classes
-with the group kept as a class predictor, in one joint step-3 model, so
-the class sizes stay those of each group. The same model can be fitted
-in one call with \code{outcome} and \code{n_steps = 1}: the group's
-dummies join the class regression after any \code{predictors}, and the
-items, the class regression and the outcome are estimated together.
-Without \code{n_steps = 1} a group fit with an \code{outcome} is refused
-and pointed to \code{add_outcome()}. Note that when every
-item is free in every group, which class of one group pairs with which
-class of another is set by the solution alone, and a distal outcome's
-class means pool the classes as paired; check the item profiles group by
-group before reading them.
-
-There is a fourth setting, \code{"measurement"}, which frees the item
-parameters while holding the class sizes pooled. It answers an unusual
-question and is rarely what is wanted; \code{"both"} is the configural model
-the invariance literature actually compares against.
-
-\strong{Do not test "is this class the same size in every group" with
-\code{\link{analytical_wald_test}} on the group dummies.} That test
-asks whether a class's log-odds relative to the reference class departs
-from the reference group's — a comparison relative to the group average,
-not a test that the class's probability is literally constant across
-groups — and it can reach the wrong conclusion where the two disagree.
-\code{group_prevalence_equal} fits the actual restriction, and
-\code{\link[=lr_test]{lr_test()}} against the unrestricted fit is the exact test of it.}
-
-\item{group_invariant_items}{Item indices or names held equal across
-groups even when \code{group_effects} frees the measurement model
-(Collins & Lanza's partial-invariance models, sec. 5.9). \code{NULL}
-(the default) leaves every item free, i.e. a fully configural model.
-Works with a mixed (\code{list}) \code{measurement} too; naming an item
-by its column name is unaffected, but naming it by integer position must
-use the position after \code{measurement} regroups columns by type (the
-order \code{\link[=fit_mixture]{fit_mixture()}}'s own \code{measurement} \code{list} names them
-in), not the original column order.}
-
-\item{group_invariant_params}{For continuous indicators, which \emph{kind}
-of parameter is held equal across groups when \code{group_effects} frees
-the measurement model: \code{"means"}, \code{"covariances"}, or both.
-\code{NULL} (the default) frees everything. Where
-\code{group_invariant_items} shares whole items, this shares one parameter
-matrix for every item — which is the model the latent-profile invariance
-literature actually fits: Olivera-Aguilar and Rikoon's (2018)
-"unconstrained" model frees the class means across groups while holding the
-indicator variances invariant, i.e.
-\code{group_invariant_params = "covariances"}, and it is that model, not
-the fully heterogeneous one, that their invariance test compares against.
-The two are alternatives, not combinable. Categorical indicators have a
-single kind of parameter, so for them this constraint and
-\code{group_invariant_items} coincide and only the latter is offered,
-except with \code{residual_associations}, where the kinds are
-\code{"probabilities"} (every item's terms) and \code{"associations"}.
-For a factor mixture (\code{factors}) the kinds are \code{"loadings"}
-(metric invariance), \code{"intercepts"} (with \code{"loadings"},
-scalar invariance) and \code{"variances"} (the residual variances).}
-
-\item{group_prevalence_equal}{Class indices (or \code{TRUE} for all
-classes) whose prevalence is held to one shared value across every group,
-while the remaining classes' prevalences stay free within each group
-(Collins & Lanza's restricted multiple-group models, sec. 5.11-5.12).
-Requires \code{group_effects} to be \code{"prevalence"} or \code{"both"}.
-\code{NULL} (the default) leaves every class's prevalence free by group,
-fit through the ordinary class-membership regression on \code{group} —
-the two are numerically equivalent when unconstrained, but only the
-regression route has \code{predict_class}'s usual Wald-testable
-coefficients. This is why: an ordinary regression coefficient of zero on
-the group dummies pins a class to the \emph{reference group}'s
-prevalence, not to one shared across every group, so there is no
-coefficient value that expresses this constraint. Standard errors for the
-frozen prevalences are not produced in this first pass; compare nested
-models with \code{lr_test()} instead. An out-of-range class index is an
-error, never silently ignored.
-Naming a strict subset of the classes also needs \code{start_from}; see
-there for why a search cannot answer the per-class question on its own.}
-
-\item{predictors_items}{Optional direct effects of covariates on the
-indicators, for testing measurement invariance (differential item
-functioning): a named list mapping an item to a one-sided formula or
-column names in \code{data}, e.g. \code{list(item3 = ~ female)}. Each named
-covariate shifts the log-odds of endorsing that item for people in the same
-class; for an ordinal item it shifts every cumulative log-odds by the same
-amount (a proportional-odds slope), so a positive slope moves responses
-towards the higher categories. Unlike \code{predictors}, which only changes
-who is in which class, this changes what an item means. Binary and ordinal
-indicators and one-step fits only; \code{n_steps} defaults to 1 when this
-is given. The covariates must be
-complete and take few distinct values (see
-\code{options(mixtureEM.dif_max_patterns = )}). The item probabilities the
-fit reports are those of a case with these covariates at zero. The slopes
-are reported by \code{\link{dif_effects}}; compare nested fits with
-\code{\link{lr_test}}. A fit whose \code{predictors} name only these
-covariates also serves as step 1 of a three-step analysis:
-\code{\link{add_covariates}} then corrects with one classification table
-per covariate value (its section "When a predictor also acts on the
-items").}
+\item{predictors_items}{Optional direct effects of covariates on items,
+for testing differential item functioning (DIF): a named list mapping an
+item to a one-sided formula or column names in \code{data}, e.g.
+\code{list(item3 = ~ female)}. Unlike \code{predictors}, which changes
+who is in which class, this changes how an item is answered within a
+class. See "Item bias (DIF)" below.}
 
 \item{predictors_items_by_class}{Names of items in \code{predictors_items}
-whose slopes differ by class. Every other named item gets one slope shared
-by all classes (uniform DIF), the default because a class-specific slope
-needs much more data to estimate.}
+whose slopes differ by class (non-uniform DIF). Every other item gets one
+slope shared by the classes (uniform DIF), the default because a
+class-specific slope needs much more data.}
 
-\item{start_from}{A fitted model to start from, in place of the random
-restarts. Available only alongside \code{group_prevalence_equal} or
-\code{target_class}. With \code{group_prevalence_equal}, pass the
-unrestricted multiple-group fit that the restricted one is going to be
-tested against, and the restricted fit starts from its item parameters and
-its per-group class probabilities and runs no other start. \code{n_init} is
-not accepted at the same time, because there are no random restarts left
-for it to size.
+\item{start_from}{A fitted model to start from instead of random starts,
+accepted only with \code{group_prevalence_equal} (pass the unrestricted
+group fit) or \code{target_class} (pass the fit without predictors where
+you identified the class). No other start is run, so \code{n_init} is not
+accepted. See "Holding class sizes equal across groups" and "One class
+against the rest" below.}
 
-The reason it is needed: "class \emph{k} has the same prevalence in every
-group" is a restriction on a \emph{named} class, and a mixture's classes are
-named only by their own parameters, so permuting the labels moves the
-restriction to a different class at exactly the same likelihood. The
-restricted model's global maximum is therefore the same number whichever
-class is named — the cheapest one to freeze — and a search finds it every
-time. What the question asks for is the maximum near the unrestricted
-solution, and that is what an anchored fit returns. Everywhere else in this
-package an informed starting value competes with the random restarts rather
-than replacing them; this is the exception, and it has to be asked for by
-name. Standard errors are not produced for the restricted prevalences
-either way; compare the two fits with \code{lr_test()}.
+\item{target_class}{One class number: the \code{predictors} then explain
+membership in that class against all the others together, and leave the
+other classes' sizes relative to each other alone (Collins & Lanza, 2010,
+sec. 6.12). Pair it with \code{start_from}. See "One class against the
+rest" below.}
 
-Alongside \code{target_class}, pass the measurement-only fit in which the
-target class was identified: the fit starts from its item parameters and
-class sizes, and keeps its class numbering, so class \code{k} is still
-the class you named.}
-
-\item{target_class}{One class number. The \code{predictors} then move the
-odds of membership in that class against all the other classes taken
-together (a binomial logistic regression of "class \emph{k} vs the
-rest"), and leave the other classes' sizes relative to each other
-untouched (Collins & Lanza, 2010, sec. 6.12). It is the multinomial
-regression with every other class's slopes fixed at zero against a
-reference class that is not the target, so the target's slope is the
-binomial log odds ratio, the intercepts stay free, and the model has
-\eqn{(K - 2) \times P}{(K - 2) x P} fewer parameters than the multinomial
-one (\eqn{P} predictors); \code{lr_test()} compares the two. The class is
-named on a fit without predictors, identified by its item profile, and
-that fit is passed as \code{start_from}. Without \code{start_from} the
-random restarts decide which class takes the free slope, and
-\code{summary()} says which one did. Here it is a one-step fit
-(\code{n_steps = 1}, the default here; for the three-step, pass
-\code{target_class} to \code{\link{add_covariates}()}), and not with \code{group},
-\code{predictors_items} or \code{constraints}. Beside an
-\code{outcome} (one step) the class regression is the same. With two classes it
-changes nothing, since "class \emph{k} vs the rest" is then the ordinary
-logit.}
-
-\item{refine_from}{A fitted model of the same shape whose solution this fit
-continues from. One EM run is seeded from that model's own converged
-parameters and carried on under this call's \code{max_iter}; no random
-restarts are run, because the search that produced the donor already ran
-and this only continues its winner. \code{n_init} is not accepted at the
-same time.
-
-It is not \code{start_from}, and the two cannot be combined. \code{start_from}
-\emph{replaces} a search that has not happened, which is safe only under the
-relabelling argument set out there; \code{refine_from} sits downstream of a
-search that has, so it skips nothing.}
+\item{refine_from}{A fitted model of the same shape to continue from: one
+EM run starts at its solution and carries on under this call's
+\code{max_iter}. No random starts are run, because the search that
+produced it already ran, so \code{n_init} is not accepted. Not combinable
+with \code{start_from}, which replaces a search that has not happened;
+\code{refine_from} continues one that has.}
 
 \item{variances_equal}{Logical, for continuous indicators only: hold each
 item's variance equal across the classes, so the classes differ in location
@@ -1094,22 +936,182 @@ or \code{max_iter}; if it seems to miss the best solution, raise
 
 \section{Multiple-group models}{
 
-Under \code{group_effects = "both"} or \code{"measurement"} each group's item
-parameters are estimated from that group's own cases, so the \emph{class
-labels} need not line up across groups: "Class 1" in one group's profile is
-not guaranteed to be the same kind of class as "Class 1" in another's. Read
-the per-group profiles by their item patterns rather than by position. The
-likelihood-ratio comparison is unaffected, since it only differences total
-log-likelihoods.
+\strong{Choosing \code{group_effects}.} Pick by the question:
+\describe{
+\item{\code{"prevalence"}}{Do the groups differ in \emph{how many} people
+fall in each class? The classes mean the same thing in every group; only
+their sizes move. This is the model most applied analyses want.}
+\item{\code{"both"} (default)}{Does each group need its \emph{own} class
+solution? Both the class sizes and what the classes look like may
+differ: the configural model.}
+\item{\code{"none"}}{Ignore the grouping variable when estimating.}
+\item{\code{"measurement"}}{Frees the item parameters but keeps the class
+sizes pooled. It answers an unusual question; \code{"both"} is the
+configural model the invariance literature compares against.}
+}
 
-The log-likelihood is that of the indicators \emph{given} the group; the
-grouping variable's own distribution is not modelled and its proportions are
-not counted as parameters. The other convention -- the \emph{known-class}
-formulation, which treats the grouping variable as a latent class variable
-observed without error -- adds both. A \code{group} fit also carries the
-log-likelihood and parameter count on that scale, as
-\code{metrics$ll_knownclass} and \code{metrics$n_params_knownclass}; the
-difference is a fixed constant and cancels in \code{\link[=lr_test]{lr_test()}}.
+\strong{The usual workflow} is to fit \code{"prevalence"} and \code{"both"},
+both with \code{n_steps = 1}, and compare them with \code{\link[=lr_test]{lr_test()}}. That is the
+test of measurement invariance (Collins & Lanza, 2010, sec. 5.8): does
+letting the classes mean different things in different groups fit
+significantly better? If not (the common outcome, and the one you want),
+keep \code{"prevalence"} and report the group differences in class sizes,
+which are comparable because the classes are. Comparing \code{"none"} with
+\code{"prevalence"} tests whether the sizes differ at all (sec. 5.11).
+
+\strong{Partial invariance.} \code{group_invariant_items} holds whole items
+equal across groups (sec. 5.9). For continuous items,
+\code{group_invariant_params} instead holds one kind of parameter equal for
+every item. This is the model the latent-profile invariance literature
+fits: Olivera-Aguilar and Rikoon's (2018) "unconstrained" model frees the
+class means across groups but holds the item variances invariant, that is
+\code{group_invariant_params = "covariances"}, and their invariance test
+compares against that model, not the fully heterogeneous one. The two
+arguments are alternatives and cannot be combined. Categorical items have
+one kind of parameter, so for them only \code{group_invariant_items} is
+offered, except with \code{residual_associations}, where the kinds are
+\code{"probabilities"} (every item's terms) and \code{"associations"}. For
+a factor mixture (\code{factors}) the kinds are \code{"loadings"} (metric
+invariance), \code{"intercepts"} (with \code{"loadings"}, scalar
+invariance) and \code{"variances"} (the residual variances). With a mixed
+(\code{list}) \code{measurement}, an item named by position must use its
+position after the columns are regrouped by type, in the order the
+\code{measurement} list names them, not the original column order; naming
+it by column name avoids this.
+
+\strong{Reading the classes group by group.} Under \code{"both"} or
+\code{"measurement"} each group's item parameters come from that group's
+own cases, so the \emph{class labels} need not line up: "Class 1" in one
+group need not be the same kind of class as "Class 1" in another. Read each
+group's profile by its item pattern, not by position. The likelihood-ratio
+test is unaffected, since it compares total log-likelihoods. A distal
+outcome's class means pool the classes as they are paired across groups,
+so check the item profiles group by group before reading them.
+
+\strong{The log-likelihood} is that of the items \emph{given} the group: the
+group's own distribution is not modelled and its proportions are not
+counted as parameters. The known-class formulation, which treats the group
+as a latent class variable observed without error, adds both; a
+\code{group} fit also reports the log-likelihood and parameter count on
+that scale, as \code{metrics$ll_knownclass} and
+\code{metrics$n_params_knownclass}. The difference is a constant and
+cancels in \code{\link[=lr_test]{lr_test()}}.
+
+\strong{A covariate whose effect differs by group} (moderation, not just
+adjustment) does not need \code{group}: write the interaction into
+\code{predictors}, e.g. \code{predictors = ~ grade * factor(year), data =
+df}, and leave \code{group} unset (or use \code{group_effects =
+"measurement"} if the item parameters should also be free by group). A
+\code{"prevalence"} or \code{"both"} group effect adds the group's own
+columns to the class regression, so they would appear twice. A hand-built
+\code{model.matrix(~ grade * factor(year))[, -1]} gives the same model but
+loses the link from columns to variables, so \code{\link[=analytical_wald_test]{analytical_wald_test()}}
+would need each interaction column's name rather than one variable name.
+
+\strong{Do not test "is this class the same size in every group" with
+\code{\link[=analytical_wald_test]{analytical_wald_test()}} on the group dummies.} That test asks whether a
+class's log-odds against the reference class departs from the reference
+group's, which is not the same as the class's probability being constant
+across groups, and the two can disagree. \code{group_prevalence_equal} fits
+the actual restriction, and \code{\link[=lr_test]{lr_test()}} against the unrestricted fit is the
+exact test of it.
+}
+
+\section{Holding class sizes equal across groups}{
+
+\code{group_prevalence_equal} gives the named classes one shared
+prevalence in every group, while the other classes stay free within each
+group (Collins & Lanza's restricted multiple-group models, sec.
+5.11-5.12). Left \code{NULL}, every class's size is free by group and is
+fitted as the ordinary class-membership regression on \code{group}. The two
+give the same fit, but only the regression has the usual Wald-testable
+coefficients. A regression coefficient of zero on the group dummies pins a
+class to the \emph{reference group}'s prevalence, not to one shared by all
+groups, so no coefficient value expresses this restriction. Standard errors
+are not produced for the restricted prevalences; compare the fits with
+\code{\link[=lr_test]{lr_test()}}. An out-of-range class number is an error.
+
+Naming only some of the classes needs \code{start_from}: pass the
+unrestricted fit the restricted one will be tested against. The restricted
+fit then starts from its item parameters and per-group class sizes and runs
+no other start, so \code{n_init} is not accepted. The reason: "class
+\emph{k} has the same size in every group" restricts a \emph{named} class,
+and a mixture's classes are named only by their parameters. Relabelling
+the classes moves the restriction to another class at the same likelihood,
+so the restricted model's best solution is the same whichever class is
+named (the cheapest one to freeze), and a random search finds that every
+time. The question asks for the solution near the unrestricted one, which
+is what a fit started from it returns. Everywhere else an informed start
+competes with the random starts rather than replacing them; this is the
+exception, and it has to be asked for by name.
+}
+
+\section{Multiple groups in steps}{
+
+Without \code{n_steps = 1}, a \code{"prevalence"} or \code{"both"} fit is a
+three-step one. Step 1 is the measurement model with the classes regressed
+on the group, so each group's posteriors use that group's class sizes. Step
+3 regresses the classes on the group (and any \code{predictors}) and
+corrects with one classification table per group, since classification
+error differs by group whenever the measurement model does (Vermunt &
+Magidson, 2021); the ML and BCH corrections both work that way. The
+two-step (\code{n_steps = 2}) needs no table: it holds the measurement
+model fixed and fits the class regression, group included, on the full
+likelihood. \code{missing_predictors = "fiml"} is not available with such
+a fit.
+
+\code{\link[=add_covariates]{add_covariates()}} on a group fit adds predictors beside the group, the
+same model as \code{fit_mixture(group = , predictors = )}. \code{\link[=add_outcome]{add_outcome()}}
+on it relates a distal outcome to the classes with the group kept as a
+class predictor, in one step-3 model, so the class sizes stay each
+group's. The same model fits in one call with \code{outcome} and
+\code{n_steps = 1}: the group's dummies join the class regression after
+any \code{predictors}, and items, class regression and outcome are
+estimated together. Without \code{n_steps = 1} a group fit with an
+\code{outcome} is refused and pointed to \code{\link[=add_outcome]{add_outcome()}}.
+}
+
+\section{Item bias (DIF)}{
+
+Each covariate in \code{predictors_items} shifts the log-odds of endorsing
+its item for people in the same class. For an ordinal item it shifts every
+cumulative log-odds by the same amount (a proportional-odds slope), so a
+positive slope moves answers towards the higher categories. Binary and
+ordinal items and one-step fits only; \code{n_steps} defaults to 1 when
+\code{predictors_items} is given. The covariates must be complete and take
+few distinct values (see \code{options(mixtureEM.dif_max_patterns = )}).
+The item probabilities the fit reports are those of a case with these
+covariates at zero. \code{\link[=dif_effects]{dif_effects()}} reports the slopes; compare nested fits
+with \code{\link[=lr_test]{lr_test()}}.
+
+A fit whose \code{predictors} name only these covariates also serves as
+step 1 of a three-step analysis: \code{\link[=add_covariates]{add_covariates()}} then corrects with one
+classification table per covariate value (its section "When a predictor
+also acts on the items").
+}
+
+\section{One class against the rest}{
+
+With \code{target_class = k} the class regression is a binomial logistic
+regression of "class \emph{k} vs the rest". It is the multinomial
+regression with every other class's slopes fixed at zero against a
+reference class that is not the target, so the target's slope is the
+binomial log odds ratio, the intercepts stay free, and the model has
+\eqn{(K - 2) \times P}{(K - 2) x P} fewer parameters than the multinomial
+one (\eqn{P} predictors); \code{\link[=lr_test]{lr_test()}} compares the two. With two classes it
+changes nothing, since "class \emph{k} vs the rest" is then the ordinary
+logit.
+
+Name the class on a fit without predictors, by its item profile, and pass
+that fit as \code{start_from}: the fit starts from its item parameters and
+class sizes and keeps its class numbering, so class \code{k} is still the
+class you named. Without \code{start_from} the random starts decide which
+class gets the free slope, and \code{summary()} says which one did.
+
+This is a one-step fit (\code{n_steps = 1}, the default here); for the
+three-step, pass \code{target_class} to \code{\link[=add_covariates]{add_covariates()}}. It works beside
+an \code{outcome} (one step) with the same class regression, but not with
+\code{group}, \code{predictors_items} or \code{constraints}.
 }
 
 \examples{
