@@ -1,15 +1,13 @@
 # Random-intercept loadings
 
-The loading of each indicator on the between-subject factor a
+How strongly each indicator reflects the random intercept of a
 `random_intercept = "continuous"`
 [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
-model estimates, with the standard error when the fit computed one. A
-loading is on the logit scale of the indicator, shared across occasions
-by construction, and its size says how much of that indicator's response
-is stable between-person difference rather than latent status: the
-larger it is, the less the indicator says about which status a person is
-in at a given occasion. The factor's sign is arbitrary and is fixed by
-making the largest loading positive.
+model. The larger the loading, the more of that item's answers is a
+stable difference between people rather than the status they are in at
+the time. Loadings are on the item's logit scale and the same at every
+occasion. The factor's sign is arbitrary; it is fixed by making the
+largest loading positive.
 
 ## Usage
 
@@ -28,7 +26,7 @@ random_intercept_loadings(fit)
 ## Value
 
 A data frame with one row per indicator: `item`, `loading`, `se` (`NA`
-when the fit was run with `standard_errors = FALSE`) and `z`.
+when the fit was run with `se = FALSE`) and `z`.
 
 ## See also
 

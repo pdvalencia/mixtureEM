@@ -16,14 +16,24 @@
   Transitions](https://pdvalencia.github.io/mixtureEM/articles/rilta.md):
 - [Two Latent Class Variables: Association, Covariates and
   Moderation](https://pdvalencia.github.io/mixtureEM/articles/joint_classes.md):
+- [When Two Items Agree Too Much: Residual
+  Associations](https://pdvalencia.github.io/mixtureEM/articles/residual_associations.md):
+- [Writing a Hypothesis Into the Model: Fixed and Equal
+  Parameters](https://pdvalencia.github.io/mixtureEM/articles/confirmatory_lca.md):
+- [Types or a Continuum? Located Latent
+  Classes](https://pdvalencia.github.io/mixtureEM/articles/types_or_continuum.md):
 - [Trajectory Classes: LCGA and Growth Mixture
   Models](https://pdvalencia.github.io/mixtureEM/articles/growth_mixture.md):
 - [Count Trajectories: Poisson, Zero-Inflated and Negative Binomial
   LCGA](https://pdvalencia.github.io/mixtureEM/articles/count_trajectories.md):
+- [Profiles of Profiles: Higher-Order Latent Class
+  Analysis](https://pdvalencia.github.io/mixtureEM/articles/higher_order.md):
+- [Mixture Regression on Long Data: Expectations, Events and Distal
+  Outcomes](https://pdvalencia.github.io/mixtureEM/articles/mixture_regression.md):
 - [LCA with Complex Survey
   Data](https://pdvalencia.github.io/mixtureEM/articles/survey_lca.md):
-- [Multiple-Group LCA: Do the Classes Differ by
-  Grade?](https://pdvalencia.github.io/mixtureEM/articles/mglca_yrbs.md):
+- [Multiple-Group Latent Class
+  Analysis](https://pdvalencia.github.io/mixtureEM/articles/multiple_group_lca.md):
 
 ### Reference
 

@@ -41,7 +41,8 @@ fit
 #> =========================================================
 #> Classes Estimated  : 2
 #> Estimation Method  : 1-step
-#> Converged          : TRUE (in 19 iterations)
+#> Converged          : TRUE (in 17 iterations)
+#> Observations       : 400 (complete)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -909.47
 #>   Parameters     : 9
@@ -59,164 +60,103 @@ fit
 ```
 
 **Why 20.** In Hipp and Bauer’s (2006) simulations of correctly
-specified models, the best solution was reached by 44% to 77% of the
-converged starts, and “in all replications the highest log-likelihood
-occurred in at least 39% of the random starts” (p. 46). At those rates
-20 starts should find the maximum somewhere between eight and fifteen
-times, which is more than enough to *see* a stable maximum when there is
-one. Twenty also sits inside the range other comparisons of
-initialisation strategies use: Biernacki, Celeux and Govaert (2003) run
-ten repetitions throughout; Shireman, Steinley and Brusco (2017)
-recommend thirty configurations.
+specified models, “in all replications the highest log-likelihood
+occurred in at least 39% of the random starts” (p. 46). At that rate 20
+starts find the maximum several times over, which is enough to *see* a
+stable maximum when there is one.
 
-**How to read the report.** The applied benchmark is a rate, not a
-count. Nylund-Gibson and Choi (2018, p. 454) describe a log-likelihood
-“replicated 82 times out of the 500 requested, which is more than
-sufficient (e.g., some recommend that 3–10% is needed)”. Read carefully,
-that band says less about a 20-start search than it looks like it does:
-3–10% of 20 is 0.6 to 2 replications, so a count of **1 is inside the
-band** and cannot be told apart from luck *at that sample size*. That is
-a statement about the resolution of a 20-start search, not a verdict on
-the fit — which is exactly why the action is to raise `n_init` rather
-than to conclude anything. At 100 starts the band is 3 to 10, and a
-count of 1 falls outside it.
+**How to read the count.** A best solution found by only 1 of 20 starts
+cannot be told apart from luck. The applied benchmark is a rate:
+Nylund-Gibson and Choi (2018, p. 454) cite a recommendation that 3-10%
+of starts reach the best log-likelihood, and at 20 starts that band is
+0.6 to 2 replications, too coarse to judge. Raising the number of starts
+is what sharpens it.
 
-**What to do.** Refit with `n_init = 100`. Hipp and Bauer (p. 49) put
-the escalation there directly: “simply generating 10 sets of start
-values will be insufficient …; instead, at least 50 to 100 sets of
-starting values will be needed. This becomes even more necessary with
-models containing more classes since they converge less frequently.” If
-the maximum still does not replicate at 100 starts, stop raising it. “If
-the optimal solution is found only rarely, this may suggest an error in
-the model specification” (p. 48) — most often more classes than the data
-support. mixtureEM warns about this case rather than leaving it to the
-printed line, and the warning names the same number.
+**What to do.** Refit with `n_init = 100`. Hipp and Bauer (p. 49): “at
+least 50 to 100 sets of starting values will be needed. This becomes
+even more necessary with models containing more classes since they
+converge less frequently.” If the maximum still does not replicate at
+100 starts, stop raising it: “if the optimal solution is found only
+rarely, this may suggest an error in the model specification” (p. 48),
+most often more classes than the data support. mixtureEM warns about
+this case and names the same number.
 
-**The honest limits.** Twenty is a floor for small, well-separated
-models, not a guarantee. Local optima multiply as classes are added and
-as separation falls: in Shireman et al.’s simulations the rate of local
-solutions rose from 0.62 at two clusters to 0.86 at six, and on one real
-dataset of 11,782 cases, 1,000 random starts produced 1,000 *distinct*
-solutions — their footnote concludes that “a minimal number of starting
-values in order to arrive at an adequate solution should exceed 1,000
-for some data types” (p. 284). Nor is agreement among a handful of
-starts evidence of anything. A common rule of thumb holds that the best
-log-likelihood repeating twice is enough; Hipp and Bauer (p. 49)
-explicitly reject it, and in their own case study the best four-class
-solution was found by about 3% of converged starts, roughly 1 in 30. Two
-agreeing starts is not the bar.
+**Twenty is a floor, not a guarantee.** Local maxima multiply as classes
+are added and as separation falls. In Shireman, Steinley and Brusco’s
+(2017) simulations the rate of local solutions rose from 0.62 at two
+clusters to 0.86 at six, and on one large real data set 1,000 random
+starts produced 1,000 different solutions. Nor is “the best
+log-likelihood appeared twice” a standard to meet: Hipp and Bauer
+(p. 49) reject that rule of thumb.
 
-**When two starts count as the same solution.** The replication count
-treats restarts whose log-likelihoods are within 0.01 as having found
-the same maximum. That is deliberately looser than a numerical-identity
-threshold — Shireman et al. separate solutions at a BIC difference of
-1e-16 — because the failure it avoids is real and the one it risks is
-not: genuinely different optima in these models sit whole units apart,
-while four starts landing at -6483.1620, -6483.1613, -6483.1612 and
--6483.1607 are one optimum reported four times. At a tighter threshold
-that fit reports “found by 1 of 6”.
+The count treats starts whose log-likelihoods are within 0.01 of each
+other as the same maximum: genuinely different maxima sit whole units
+apart, and four starts at -6483.1620, -6483.1613, -6483.1612 and
+-6483.1607 are one maximum reported four times.
 
 Set `random_state` to make the search reproducible.
 
 ## How long EM runs, and when it stops
 
-Each start runs until the log-likelihood stops improving by more than
-`1e-6`, or until it has taken `max_iter = 1000` iterations, whichever
+Each start stops when the log-likelihood improves by less than `1e-6`
+between iterations, or after `max_iter = 1000` iterations, whichever
 comes first.
 
-The iteration budget has a direct precedent: Biernacki et al. (2003)
-budget 1,000 iterations in their comparison, and the first
-recommendation of their discussion is “for a good solution, do not skimp
-on the number of iterations” (p. 574). Their exploration moves on a
-multiplicative scale — 60, 120, 240, 480, 960 and on up — which is why
-the advice when a fit stops at the cap is to **double** `max_iter`
-rather than to multiply it by ten. mixtureEM’s non-convergence warning
-names the doubled value.
+**If a fit stops at the cap**, mixtureEM warns you and names a doubled
+`max_iter`. Double it rather than multiplying by ten: slow fits usually
+need a little more room, not an order of magnitude (Biernacki, Celeux &
+Govaert, 2003, p. 574: “do not skimp on the number of iterations”).
 
-The tolerance is a different kind of number, and it is worth being plain
-about it: `1e-6` is a pragmatic choice from this package’s own
-accuracy-versus-cost measurements, not a value taken from the
-literature. If anything the literature argues against relying on a rule
-of that form at all. Biernacki et al. (p. 568): “We do not use stopping
-criteria based on the relative change of the estimates or loglikelihood
-because the slow convergence of the EM makes such criteria hazardous.”
-Their own short runs stop instead on progress relative to progress
-already made, $`(L^q - L^{q-1}) / (L^q - L^0)`$.
-
-That objection is exactly why the hard cap exists alongside the
-tolerance rather than instead of it. A slow-converging EM can satisfy an
-absolute tolerance while still climbing; the cap makes that visible,
-because a fit that hits it says so.
+**Why both rules.** A slow EM can improve by less than the tolerance
+while still climbing. The cap makes that case visible, because a fit
+that hits it says so; a fit that stopped on the tolerance did not.
 
 ## The bootstrap test and how many draws it needs
 
 [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
-compares *k* against *k* − 1 classes by generating data from the smaller
+compares *k* against *k* - 1 classes by generating data from the smaller
 model, refitting both to each generated sample, and locating the
-observed likelihood-ratio statistic in the resulting distribution. The
-p-value is
+observed likelihood-ratio statistic among the generated ones. With all
+*B* draws run, the p-value is
 
 ``` math
 p = \frac{1 + \#\{t^*_r \ge t\}}{B + 1},
 ```
 
-which is Davison and Hinkley’s (1997) eq. (4.11). The `+1`s are not a
-continuity correction: with them, the p-value is uniform on
-$`\{1/(B+1), \ldots, 1\}`$ under the null, and “in this sense the Monte
-Carlo test is exact” (p. 141).
+Davison and Hinkley’s (1997) eq. (4.11). The `+1`s make the test exact:
+under the null the p-value is uniform on $`\{1/(B+1), \ldots, 1\}`$
+(p. 141).
+[`?blrt`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+explains how it stops early on pairs that are clearly not significant.
 
-**Why B = 100 is the default.** Dziak, Lanza and Tan (2014, p. 3):
-“Simulation evidence in McLachlan (1987) suggests that B should be at
-least 99 to obtain optimal power; we use B = 100 in this paper.” Davison
-and Hinkley agree on the floor — “it is advisable to take R to be at
-least 99” (p. 143) — and quantify what it costs. Against the full test,
-99 replicates retain a power ratio of 0.83 at α = .05 and 0.95 at 999,
-so “the loss of power with R = 99 is not serious for α ≥ .05, and R =
-999 should generally be safe”. At α = .01 the ratio at 99 draws falls to
-0.60.
-
-**Where 100 stops being adequate.** The attainable p-values are 1/(B+1)
-apart, so at 100 draws the smallest is 0.0099 and the test cannot
-separate .04 from .06. Where the decision turns on that, “the critical
-region of a fixed-level test has been randomly displaced” (p. 155).
+**How many draws.** The default `n_reps = 100` follows Dziak, Lanza and
+Tan (2014), who used B = 100 on McLachlan’s (1987) evidence that B
+should be at least 99. Davison and Hinkley give the price: against the
+full test, 99 draws keep a power ratio of 0.83 at α = .05, and 999 draws
+keep 0.95. At 100 draws the attainable p-values are about 0.01 apart, so
+the test cannot separate .04 from .06;
 [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
 warns when the result lands within one step of .05 and names
 `n_reps = 999`.
 
-**Each replicate’s null fit is seeded from the observed data, not
-searched.** A replicate is generated from the observed (*k*-1)-class
-model, so that model’s own converged parameters are already the best
-available start for refitting it; a random search there can only
-rediscover the same basin at a cost.
+**How many starts per draw.** The smaller model’s refit on each draw
+starts from its own observed estimates, since the draw was generated
+from them. The larger model gets `2 * n_init_boot` random starts (20 by
+default). That is a compute compromise, not a recommendation: too few
+starts there can leave the larger model at a poorer maximum and make the
+likelihood-ratio statistic negative (Dziak et al., 2014, p. 4, who used
+50).
 [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
-therefore starts a replicate’s (*k*-1)-class fit from those parameters
-and runs no random restarts on it.
-
-**`n_init_boot = 10` sizes the *k*-class replicate’s search alone, and
-is a compute compromise, not a recommendation** — the alternative gets
-`2 * n_init_boot` restarts (20 by default), the budget the null no
-longer needs, because the *k*-class side is the one that can land in a
-wrong basin and is where the cost lives. No source endorses the number
-10 itself. Dziak et al. (p. 4, fn. 3) say the minimum “is not known”,
-that too few starts under the alternative “can lead to invalid results”,
-and that a local maximum there can make “the calculated likelihood ratio
-… occasionally be nonsensical negative value”; they used 50. Lee,
-Wickrama and O’Neal (2023, p. 654) make the same point from the applied
-side: “If a local solution is detected in either the k-1 class or the
-k-class model (or both), the difference between the log-likelihood
-values will be biased. In turn, this leads to biased inference
-statistics (p-values).” That negative statistic is the diagnostic, and
-[`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
-counts it: any negative draw and it warns, naming `n_init_boot = 50`.
+counts the negative draws and, if there are any, warns and names
+`n_init_boot = 50`.
 
 **A non-significant BLRT is not evidence that there is no extra class.**
 Its power turns on class separation far more than on sample size. In
-Tekle, Gudicha and Vermunt’s (2016) Table 2, distinguishing two classes
-from three with six indicators needs 25 cases at high separation and 670
-at low; for three against four, 1,830. Dziak et al. (p. 6) report power
-of 4% at *n* = 100 with unequal classes and poor measurement, against
-99% with strong measurement and equal classes. The same test, the same
-number of draws.
+Tekle, Gudicha and Vermunt’s (2016) Table 2, telling two classes from
+three with six indicators needs 25 cases at high separation and 670 at
+low; three from four, 1,830. Dziak et al. (p. 6) report power of 4% at
+*n* = 100 with unequal classes and poor measurement, against 99% with
+strong measurement and equal classes.
 
 ## When mixtureEM warns you
 
@@ -299,33 +239,15 @@ Then check the result rather than just that the warning stopped: the
 flagged variance should no longer be far below the others, and its class
 mean should have come off the floor or ceiling of the response scale.
 
-Two things about that prior are worth knowing, because they are what
-make the advice a rule rather than a number to copy.
-
-It is centred on each item’s *own* observed marginal variance, not on a
-fixed quantity. That is what lets one constant mean the same thing on a
-five-point scale and on an income variable: rescale an indicator and the
-prior rescales with it. A penalty pinned to a constant has no such
-property, and the penalised-likelihood literature prefers the
-data-scaled form for exactly this reason (Chen, Tan & Zhang, 2008,
-sec. 4).
-
+Two things about that prior make the advice a rule rather than a number
+to copy. It is centred on each item’s *own* observed variance, so one
+constant means the same thing on a five-point scale and on an income
+variable (the data-scaled form Chen, Tan & Zhang, 2008, sec. 4, prefer).
 And the constant is divided among the classes, so
-`variances = n_classes` is the setting that holds it at one artificial
-observation per class at *every* number of classes — the way the
-literature applies it, the same amount to every component. A bare number
-does the opposite: it is a different amount of prior in a three-class
-model than in a six-class one. Write it as `n_classes` and it stays
-comparable across the models you are enumerating.
-
-Theory settles the *form* of this prior and not its size. Within the
-conditions Chen, Tan & Zhang (2008) impose — which any fixed positive
-constant meets — a penalty that diverges as a variance approaches zero,
-and grows more slowly than the sample, gives a consistent estimator
-whatever its constant. That result is proved for *univariate* normal
-mixtures; the multivariate case, which is what this package fits, they
-leave open (sec. 5). So the choice of constant is all the more a
-finite-sample judgement, which is why the default is deliberately weak
+`variances = n_classes` keeps it at one artificial observation per class
+at *every* number of classes; a bare number would be a different amount
+of prior in a three-class model than in a six-class one. Theory settles
+the form of this prior, not its size, which is why the default is weak
 and the advice above comes with a check attached.
 
 ### A clean fit is not proof that there is no spike
@@ -350,51 +272,39 @@ pile-up makes up a larger share of each smaller sample, so a model that
 looks clean on the whole sample deserves the check again on the parts.
 
 One check runs on its own. After the search, every converged start is
-scored again with its single best-fitted case removed — the 1-deleted
-log-likelihood Seo & Lindsay (2010, sec. 4) suggest for choosing between
-maxima. A real subgroup survives losing one case; a spike does not,
-because most of its height came from that case. When some other start
-beats the reported one on this score,
-[`print()`](https://rdrr.io/r/base/print.html) adds a `Spike check`
-line: the reported maximum may rest on a few observations rather than on
-a subgroup. The answer is not changed — the reported fit is still the
-highest — and the numbers are in `$metrics` (`kdel_ll`, `kdel_best`,
-`kdel_disagrees`). With the default constants the score is taken on the
-same penalised scale the search ranks on, so the line appears only when
-one case, not the prior, decides the order. It is silent on a class that
-has wrapped itself around a single outlier, since the rest of that
-solution still fits the other cases best; the collapsed-variance warning
-covers that one.
+scored again with its single best-fitted case removed, the 1-deleted
+log-likelihood of Seo and Lindsay (2010, sec. 4). A real subgroup
+survives losing one case; a spike does not, because most of its height
+came from that case. When some other start beats the reported one on
+this score, [`print()`](https://rdrr.io/r/base/print.html) adds a
+`Spike check` line: the reported maximum may rest on a few observations
+rather than on a subgroup. The answer is not changed, and the numbers
+are in `$metrics` (`kdel_ll`, `kdel_best`, `kdel_disagrees`). The check
+is silent on a class wrapped around a single outlier, since the rest of
+that solution still fits the other cases best; the collapsed-variance
+warning covers that one.
 
 ## Transitions get their own prior
 
 [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
 smooths the status prevalences and the transition matrices with a
 second, separate prior, set by `smoothing` rather than by
-`bayes_constants`. The two are not interchangeable: `bayes_constants`
-governs the measurement model — how the statuses relate to the items —
-while `smoothing` governs the chain. Sparse transition tables are the
-reason. A transition probability estimated at exactly zero says the move
-never happens, which is rarely what a handful of cases in an origin row
-can support, and it carries the same broken standard errors as any other
-boundary estimate.
+`bayes_constants`: `bayes_constants` governs how the statuses relate to
+the items, `smoothing` governs the chain. Sparse transition tables are
+the reason. A transition probability estimated at exactly zero says the
+move never happens, which is rarely what a handful of cases in an origin
+row can support, and it carries the same broken standard errors as any
+other boundary estimate.
 
 What is added is **one pseudo-case per conditional table**, spread
-evenly over its cells. A transition matrix is one such table, so with
-$`K`$ statuses an origin row of it carries $`\alpha / K`$ of the mass.
-Both halves of that are choices. The mass is per table rather than per
-cell, in the spirit of the prior Chung, Lanza and Loken (2008) use for
-exactly this model - they describe it as adding one observation to each
-class at the first occasion - and the boundary solutions maximum
-likelihood produces at *n* = 100 disappear under it. The spread is even
-rather than proportional to how often each destination is occupied:
-shrinking a rare origin row toward the destination marginal would assert
-that everyone in it moves to the prevalent status, which is a confident
-claim about a row the data say little about, where an even spread claims
-nothing (Fienberg & Holland, 1973, sec. 6).
+evenly over its cells, in the spirit of the prior Chung, Lanza and Loken
+(2008) use for this model. With $`K`$ statuses, an origin row of a
+transition matrix carries $`\alpha / K`$ of that case. The even spread
+claims nothing about where a rare origin row’s cases go (Fienberg &
+Holland, 1973, sec. 6).
 
-The cost falls on precisely those rows, and it has an exact form.
-Writing $`a`$ for the share of the mass a row carries, then for a row
+The cost falls on rows with few cases, and it has an exact form. Writing
+$`a`$ for the share of the pseudo-case a row carries, then for a row
 with $`m`$ expected cases and $`K_a`$ reachable destinations the prior
 can move any probability in it by at most
 
@@ -404,19 +314,18 @@ can move any probability in it by at most
 
 A fit reports this per row and tells you when it exceeds five percentage
 points on any of them, naming the worst. That is a reading caution, not
-a verdict on the model: it says those transitions rest partly on the
-prior, so report them as indicative rather than at face value. The
-remedy worth reaching for first is `transition_invariance = "full"`,
-which puts every occasion’s cases behind the one pseudo-case and adds
-information rather than removing a prior — available whenever the
+a verdict on the model: report those transitions as indicative rather
+than at face value. The remedy worth reaching for first is
+`transition_invariance = "full"`, which puts every occasion’s cases
+behind the one pseudo-case and adds information, whenever the
 transitions can be assumed constant over time. `smoothing = 0.5` simply
 halves the pull. `smoothing = 0` is not a good answer: it hands back the
 zeros the prior exists to prevent.
 
-Note that adding statuses makes this worse and adding occasions does
-not. An origin row’s expected count is the sample divided among the
-statuses (and, with `n_classes` \> 1, among the classes as well), while
-every occasion’s transition table is built from all *n* cases.
+Adding statuses makes this worse and adding occasions does not. An
+origin row’s expected count is the sample divided among the statuses
+(and, with `n_classes` \> 1, among the classes as well), while every
+occasion’s transition table is built from all *n* cases.
 
 ## Missing data needs nothing from you
 
@@ -484,11 +393,9 @@ Kiefer, J., & Wolfowitz, J. (1956). Consistency of the maximum
 likelihood estimator in the presence of infinitely many incidental
 parameters. *The Annals of Mathematical Statistics*, *27*(4), 887-906.
 
-Lee, T. K., Wickrama, K. A. S., & O’Neal, C. W. (2023). An introduction
-to growth mixture models (GMM). In *International Encyclopedia of
-Education* (4th ed., Vol. 14, pp. 646-655). Elsevier.
-
-McLachlan, G. J., & Peel, D. (2000). *Finite Mixture Models*. Wiley.
+McLachlan, G. J. (1987). On bootstrapping the likelihood ratio test
+statistic for the number of components in a normal mixture. *Applied
+Statistics*, *36*(3), 318-324.
 
 Nylund-Gibson, K., & Choi, A. Y. (2018). Ten frequently asked questions
 about latent class analysis. *Translational Issues in Psychological

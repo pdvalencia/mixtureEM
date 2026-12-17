@@ -46,7 +46,7 @@ skew_kurtosis_test(fit, nsim = 100, seed = NULL)
 
 - nsim:
 
-  Number of simulated data sets.
+  Number of simulated data sets. Default `100`.
 
 - seed:
 
@@ -97,41 +97,41 @@ cls <- rbinom(n, 1, 0.5)
 y <- outer(ifelse(cls == 1, 3, 1), rep(1, 4)) +
   outer(ifelse(cls == 1, 1, 0.2), 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
 fit <- fit_gmm(y, n_classes = 2, times = 4, random_effects = "none",
-               n_init = 3, random_state = 1)
+               family = "gaussian", n_init = 3, random_state = 1)
 skew_kurtosis_test(fit, nsim = 20, seed = 1)
 #> 
 #> Skewness and kurtosis tests of model fit (20 simulated data sets)
 #> 
 #> Multivariate
 #>  statistic variables sample   mean    sd p_value
-#>   skewness       all  0.478  0.349 0.090     0.1
-#>   kurtosis       all 22.467 22.048 0.715     0.8
+#>   skewness       all  0.478  0.349 0.089     0.1
+#>   kurtosis       all 22.467 22.052 0.715     0.8
 #> 
 #> Univariate
 #>  statistic variables sample   mean    sd p_value
 #>   skewness  Item1@T1 -0.018  0.062 0.111     0.6
-#>   skewness  Item1@T2  0.217  0.096 0.150     0.5
-#>   skewness  Item1@T3  0.164  0.124 0.131     0.7
-#>   skewness  Item1@T4  0.110  0.138 0.153     0.8
-#>   kurtosis  Item1@T1 -0.946 -0.833 0.151     0.4
-#>   kurtosis  Item1@T2 -1.099 -1.128 0.073     0.6
-#>   kurtosis  Item1@T3 -1.492 -1.437 0.067     0.4
-#>   kurtosis  Item1@T4 -1.596 -1.600 0.050     0.9
+#>   skewness  Item1@T2  0.217  0.096 0.149     0.5
+#>   skewness  Item1@T3  0.164  0.123 0.130     0.7
+#>   skewness  Item1@T4  0.110  0.138 0.152     0.8
+#>   kurtosis  Item1@T1 -0.946 -0.829 0.151     0.4
+#>   kurtosis  Item1@T2 -1.099 -1.122 0.073     0.6
+#>   kurtosis  Item1@T3 -1.492 -1.428 0.068     0.4
+#>   kurtosis  Item1@T4 -1.596 -1.591 0.050     0.7
 #> 
 #> Bivariate
 #>  statistic             variables sample  mean    sd p_value
 #>   skewness Item1@T1 and Item1@T2  0.126 0.079 0.040     0.1
-#>   skewness Item1@T1 and Item1@T3  0.057 0.085 0.059     0.9
-#>   skewness Item1@T1 and Item1@T4  0.055 0.098 0.059     0.5
+#>   skewness Item1@T1 and Item1@T3  0.057 0.085 0.058     0.9
+#>   skewness Item1@T1 and Item1@T4  0.055 0.098 0.058     0.5
 #>   skewness Item1@T2 and Item1@T3  0.214 0.093 0.059     0.1
 #>   skewness Item1@T2 and Item1@T4  0.071 0.088 0.071     0.9
-#>   skewness Item1@T3 and Item1@T4  0.037 0.092 0.047     0.3
-#>   kurtosis Item1@T1 and Item1@T2  6.909 6.541 0.351     0.3
-#>   kurtosis Item1@T1 and Item1@T3  6.382 6.529 0.326     0.6
-#>   kurtosis Item1@T1 and Item1@T4  6.379 6.414 0.258     0.8
-#>   kurtosis Item1@T2 and Item1@T3  6.232 6.374 0.261     0.5
-#>   kurtosis Item1@T2 and Item1@T4  6.050 6.371 0.320     0.2
-#>   kurtosis Item1@T3 and Item1@T4  6.646 6.228 0.325     0.3
+#>   skewness Item1@T3 and Item1@T4  0.037 0.092 0.046     0.3
+#>   kurtosis Item1@T1 and Item1@T2  6.909 6.545 0.351     0.3
+#>   kurtosis Item1@T1 and Item1@T3  6.382 6.535 0.327     0.6
+#>   kurtosis Item1@T1 and Item1@T4  6.379 6.420 0.259     0.8
+#>   kurtosis Item1@T2 and Item1@T3  6.232 6.379 0.261     0.5
+#>   kurtosis Item1@T2 and Item1@T4  6.050 6.377 0.320     0.2
+#>   kurtosis Item1@T3 and Item1@T4  6.646 6.234 0.325     0.3
 #> 
 # }
 ```

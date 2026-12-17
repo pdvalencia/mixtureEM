@@ -1,15 +1,16 @@
 # Bootstrap Standard Errors for Covariate Model Parameters
 
-Estimates standard errors and p-values for the covariate structural
-model parameters using nonparametric bootstrap resampling. In each
-replicate, a new model is fitted on a bootstrap sample and class labels
-are aligned to those of the original model via globally optimal
-assignment (solving the linear sum assignment problem by enumeration for
-K \<= 8), correcting for label switching. Results can be passed directly
-to
-[`confint.mixture_model`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md)
+Standard errors and p-values for the effects of class predictors, from
+the nonparametric bootstrap rather than a formula. Each replicate draws
+cases with replacement, refits the model, and matches its classes to the
+original model's, so that "class 2" means the same class in every
+replicate. Use it in small samples, when classes overlap heavily, or as
+a check on the analytical standard errors of
+[covariate_se](https://pdvalencia.github.io/mixtureEM/reference/covariate_se.md).
+The result goes to
+[`confint.mixture_model()`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md)
 and
-[`wald_omnibus_test`](https://pdvalencia.github.io/mixtureEM/reference/wald_omnibus_test.md).
+[`wald_omnibus_test()`](https://pdvalencia.github.io/mixtureEM/reference/wald_omnibus_test.md).
 
 ## Usage
 
@@ -29,41 +30,40 @@ bootstrap_covariates(
 
 - model_state:
 
-  A fitted `mixture_model` object with a covariate structural model
-  (fitted with `structural = "covariate"`).
+  A fitted model with class predictors, from
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)`(predictors = )`.
 
 - X:
 
-  Numeric matrix. The original measurement data used to fit
-  `model_state`.
+  The indicator matrix the model was fitted to.
 
 - Y:
 
-  Numeric matrix. The original covariate data used to fit `model_state`.
+  The predictor matrix the model was fitted to.
 
 - n_reps:
 
-  Positive integer. Number of bootstrap replications. Default is `100`.
+  Number of bootstrap replications. Default `100`; a few hundred or more
+  for intervals you will report.
 
 - n_cores:
 
-  Positive integer. Number of processes to spread the bootstrap
-  replicates over. Default `1` (sequential), or the value of
-  `options(mixtureEM.n_cores = )` where that has been set; an argument
-  given here overrides the option.
+  Number of processes to spread the replicates over. Default `1`
+  (sequential), or `options(mixtureEM.n_cores = )` where that is set; a
+  value given here overrides the option.
 
 - random_state:
 
-  Integer seed for reproducibility. Default is `123`.
+  Seed for reproducibility. Default `123`.
 
 - ref_class:
 
-  Integer. Reference class for centering bootstrap betas. Should match
-  the `ref_class` used in subsequent calls to
-  [`confint.mixture_model`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md)
+  The class the coefficients are measured against. Use the same
+  `ref_class` in later calls to
+  [`confint.mixture_model()`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md)
   and
-  [`wald_omnibus_test`](https://pdvalencia.github.io/mixtureEM/reference/wald_omnibus_test.md).
-  Default is `1`.
+  [`wald_omnibus_test()`](https://pdvalencia.github.io/mixtureEM/reference/wald_omnibus_test.md).
+  Default `1`.
 
 ## Value
 
@@ -89,10 +89,9 @@ set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 Z <- matrix(rnorm(100), nrow = 100)
 colnames(Z) <- "age"
-fit <- fit_mixture(X, Y = Z, n_components = 2, measurement = "binary",
-                   structural = "covariate",
-                   n_steps = 3, correction = "ML", n_init = 5)
-boot <- bootstrap_covariates(fit, X, Z, n_reps = 200)
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                   predictors = Z, n_init = 5)
+boot <- bootstrap_covariates(fit, X, Z, n_reps = 50)
 boot$p_values
 confint(fit, boot_results = boot)
 } # }

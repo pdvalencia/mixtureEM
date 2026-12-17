@@ -1,9 +1,12 @@
 # Extract Covariate Odds Ratios from a Fitted Mixture Model
 
-Extracts the logistic regression coefficients from a covariate
-structural model and returns them as a matrix of odds ratios, centered
-on a reference class. Only available when the model was fitted with
-`structural = "covariate"`.
+How do the predictors change the odds of being in each class?
+[`coef()`](https://rdrr.io/r/stats/coef.html) returns the
+multinomial-logit coefficients of class membership on the predictors as
+a matrix of odds ratios, one row per class, relative to a reference
+class. Available for a model with class predictors, whether fitted with
+`predictors =` or added with
+[`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md).
 
 ## Usage
 
@@ -16,7 +19,7 @@ coef(object, ref_class = 1, covariate_names = NULL, exponentiate = TRUE, ...)
 
 - object:
 
-  A fitted `mixture_model` object with a covariate structural model.
+  A fitted `mixture_model` with class predictors.
 
 - ref_class:
 
@@ -72,15 +75,14 @@ set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 Z <- matrix(rnorm(100), nrow = 100)
 colnames(Z) <- "age"
-fit <- fit_mixture(X, Y = Z, n_components = 2, measurement = "binary",
-                   structural = "covariate",
-                   n_steps = 3, correction = "ML", n_init = 5)
-#> Note: `X`, `Y`, `n_components`, and `structural` are the legacy interface. The current arguments are `indicators`, `n_classes`, `predictors`, and `outcome` / `outcome_covariates`.
-coef(fit)
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                   predictors = Z, n_steps = 3, correction = "ML",
+                   n_init = 5)
+coef(fit)                        # odds ratios of class membership
 #>               Intercept       age
 #> Class 1 (Ref) 1.0000000 1.0000000
 #> Class 2       0.7389665 0.3394237
-coef(fit, exponentiate = FALSE)
+coef(fit, exponentiate = FALSE)  # the same on the logit scale
 #>                Intercept       age
 #> Class 1 (Ref)  0.0000000  0.000000
 #> Class 2       -0.3025026 -1.080506

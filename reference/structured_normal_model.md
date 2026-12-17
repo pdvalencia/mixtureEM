@@ -19,6 +19,15 @@ structured_normal_model(
   growth_covariates_equal = TRUE,
   psi_fixed = NULL,
   theta_pairs = NULL,
+  theta_cov_equal = NULL,
+  theta_prior = FALSE,
+  theta_prior_resid = FALSE,
+  ties = NULL,
+  prior_s2 = NULL,
+  prior_scale = 1,
+  group_padded = FALSE,
+  factor_spec = NULL,
+  sog_spec = NULL,
   ...
 )
 ```
@@ -82,6 +91,68 @@ structured_normal_model(
   classes or not as `residual_equal` says. Built by
   [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
   from its `residual_covariances` argument.
+
+- theta_cov_equal:
+
+  Logical or `NULL`. Hold the free residual covariances equal across
+  classes; `NULL` follows `residual_equal`. Set apart from it by
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)'s
+  `covariances_equal`.
+
+- theta_prior:
+
+  Logical. Put the variance prior on each class's covariance matrix,
+  centred on each column's own variance (see Details of
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)'s
+  `residual_covariances`). Set by
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  for a latent profile model with residual covariances and by
+  [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+  for one outcome.
+
+- theta_prior_resid:
+
+  Logical. Put the variance prior on the residual variances alone,
+  centred on the pooled variance of every observed score, usually with
+  `prior_scale` one over the number of occasions.
+
+- ties, prior_s2, prior_scale:
+
+  Set by
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  for a multiple-group latent profile model with residual covariances,
+  fitted on the group-padded data: `ties` holds label matrices (the
+  shapes of the class means, variances and free covariances) whose equal
+  labels are held equal; `prior_s2` the items' variances the covariance
+  prior is centred on; `prior_scale` the share of the prior each group
+  carries.
+
+- group_padded:
+
+  Logical, or the number of indicators in each group's block of columns.
+  Set by
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  on that group-padded data: the covariance update takes one Newton step
+  per EM iteration instead of solving it, and, given the number of
+  indicators, takes each group's moments from that group's own cases
+  only.
+
+- factor_spec:
+
+  Set by
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  for a factor mixture (its `factors` argument): `lambda_free`, an
+  indicators-by-factors logical matrix of the loadings estimated (the
+  design's factor columns hold the fixed ones), and `intercepts_equal`.
+
+- sog_spec:
+
+  Set by
+  [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+  for a second-order growth model (its `second_order` argument): the
+  first-order loadings, intercepts and second-order loadings, fixed and
+  estimated, and how the shared growth factors' covariance is held
+  across classes.
 
 - ...:
 

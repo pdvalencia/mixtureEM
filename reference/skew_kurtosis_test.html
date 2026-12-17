@@ -51,7 +51,7 @@ sampling noise and change little."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -69,10 +69,15 @@ sampling noise and change little."></head><body>
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul></li>
@@ -134,7 +139,7 @@ sampling noise and change little.</p>
 
 
 <dt id="arg-nsim">nsim<a class="anchor" aria-label="anchor" href="#arg-nsim"></a></dt>
-<dd><p>Number of simulated data sets.</p></dd>
+<dd><p>Number of simulated data sets. Default <code>100</code>.</p></dd>
 
 
 <dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
@@ -182,41 +187,41 @@ modeling: Comment on Bauer and Curran (2003). <em>Psychological Methods</em>,
 <span class="r-in"><span><span class="va">y</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/outer.html" class="external-link">outer</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/ifelse.html" class="external-link">ifelse</a></span><span class="op">(</span><span class="va">cls</span> <span class="op">==</span> <span class="fl">1</span>, <span class="fl">3</span>, <span class="fl">1</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">4</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span></span>
 <span class="r-in"><span>  <span class="fu"><a href="https://rdrr.io/r/base/outer.html" class="external-link">outer</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/ifelse.html" class="external-link">ifelse</a></span><span class="op">(</span><span class="va">cls</span> <span class="op">==</span> <span class="fl">1</span>, <span class="fl">1</span>, <span class="fl">0.2</span><span class="op">)</span>, <span class="fl">0</span><span class="op">:</span><span class="fl">3</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span> <span class="op">*</span> <span class="fl">4</span>, <span class="fl">0</span>, <span class="fl">0.7</span><span class="op">)</span>, <span class="va">n</span>, <span class="fl">4</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="fit_gmm.html">fit_gmm</a></span><span class="op">(</span><span class="va">y</span>, n_classes <span class="op">=</span> <span class="fl">2</span>, times <span class="op">=</span> <span class="fl">4</span>, random_effects <span class="op">=</span> <span class="st">"none"</span>,</span></span>
-<span class="r-in"><span>               n_init <span class="op">=</span> <span class="fl">3</span>, random_state <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
+<span class="r-in"><span>               family <span class="op">=</span> <span class="st">"gaussian"</span>, n_init <span class="op">=</span> <span class="fl">3</span>, random_state <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">skew_kurtosis_test</span><span class="op">(</span><span class="va">fit</span>, nsim <span class="op">=</span> <span class="fl">20</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Skewness and kurtosis tests of model fit (20 simulated data sets)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Multivariate</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>  statistic variables sample   mean    sd p_value</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness       all  0.478  0.349 0.090     0.1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis       all 22.467 22.048 0.715     0.8</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness       all  0.478  0.349 0.089     0.1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis       all 22.467 22.052 0.715     0.8</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Univariate</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>  statistic variables sample   mean    sd p_value</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   skewness  Item1@T1 -0.018  0.062 0.111     0.6</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness  Item1@T2  0.217  0.096 0.150     0.5</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness  Item1@T3  0.164  0.124 0.131     0.7</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness  Item1@T4  0.110  0.138 0.153     0.8</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis  Item1@T1 -0.946 -0.833 0.151     0.4</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis  Item1@T2 -1.099 -1.128 0.073     0.6</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis  Item1@T3 -1.492 -1.437 0.067     0.4</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis  Item1@T4 -1.596 -1.600 0.050     0.9</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness  Item1@T2  0.217  0.096 0.149     0.5</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness  Item1@T3  0.164  0.123 0.130     0.7</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness  Item1@T4  0.110  0.138 0.152     0.8</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis  Item1@T1 -0.946 -0.829 0.151     0.4</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis  Item1@T2 -1.099 -1.122 0.073     0.6</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis  Item1@T3 -1.492 -1.428 0.068     0.4</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis  Item1@T4 -1.596 -1.591 0.050     0.7</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Bivariate</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>  statistic             variables sample  mean    sd p_value</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   skewness Item1@T1 and Item1@T2  0.126 0.079 0.040     0.1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness Item1@T1 and Item1@T3  0.057 0.085 0.059     0.9</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness Item1@T1 and Item1@T4  0.055 0.098 0.059     0.5</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness Item1@T1 and Item1@T3  0.057 0.085 0.058     0.9</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness Item1@T1 and Item1@T4  0.055 0.098 0.058     0.5</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   skewness Item1@T2 and Item1@T3  0.214 0.093 0.059     0.1</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   skewness Item1@T2 and Item1@T4  0.071 0.088 0.071     0.9</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness Item1@T3 and Item1@T4  0.037 0.092 0.047     0.3</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T1 and Item1@T2  6.909 6.541 0.351     0.3</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T1 and Item1@T3  6.382 6.529 0.326     0.6</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T1 and Item1@T4  6.379 6.414 0.258     0.8</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T2 and Item1@T3  6.232 6.374 0.261     0.5</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T2 and Item1@T4  6.050 6.371 0.320     0.2</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T3 and Item1@T4  6.646 6.228 0.325     0.3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   skewness Item1@T3 and Item1@T4  0.037 0.092 0.046     0.3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T1 and Item1@T2  6.909 6.545 0.351     0.3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T1 and Item1@T3  6.382 6.535 0.327     0.6</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T1 and Item1@T4  6.379 6.420 0.259     0.8</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T2 and Item1@T3  6.232 6.379 0.261     0.5</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T2 and Item1@T4  6.050 6.377 0.320     0.2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   kurtosis Item1@T3 and Item1@T4  6.646 6.234 0.325     0.3</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>

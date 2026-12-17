@@ -1,26 +1,36 @@
 # Absolute Fit of a Categorical Mixture Model
 
-Compares the observed response-pattern frequencies with those the model
-implies, over the contingency table formed by crossing every categorical
-indicator. Three members of the power-divergence family are reported:
-the likelihood-ratio statistic \\G^2\\ (also written \\L^2\\), the
-Pearson \\X^2\\, and the Cressie-Read statistic (\\\lambda = 2/3\\),
-each on \\df = W - P - 1\\ degrees of freedom, where \\W\\ is the number
-of cells in the table and \\P\\ the number of free parameters.
+Does the model reproduce the data as a whole? `absolute_fit()` compares
+how often each response pattern was observed with how often the model
+expects it, over the contingency table formed by crossing every
+categorical indicator. A small p-value says the model misses something.
+[`bivariate_residuals()`](https://pdvalencia.github.io/mixtureEM/reference/bivariate_residuals.md)
+then says which pairs of items it misses.
+
+Three members of the power-divergence family are reported: the
+likelihood-ratio statistic \\G^2\\ (also written \\L^2\\), the Pearson
+\\X^2\\, and the Cressie-Read statistic (\\\lambda = 2/3\\), each on
+\\df = W - P - 1\\ degrees of freedom, where \\W\\ is the number of
+cells in the table and \\P\\ the number of free parameters.
 
 The statistics require fully categorical indicators. Even then they
 should be read with care: the table has \\W\\ cells and is usually
-extremely sparse, so the chi-square reference distribution is unreliable
-and the value is best used to compare models rather than to test one in
-isolation.
+extremely sparse, so the chi-square reference distribution is
+unreliable. `bootstrap = TRUE` gives p-values that do not rely on it
+(see "Bootstrap p-values"), and
 [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
-tests a model against one with fewer classes without relying on that
-reference distribution.
+tests a model against one with fewer classes in the same way.
 
 ## Usage
 
 ``` r
-absolute_fit(object)
+absolute_fit(
+  object,
+  bootstrap = FALSE,
+  reps = 500,
+  bootstrap_control = list(),
+  k = NULL
+)
 ```
 
 ## Arguments
@@ -31,18 +41,51 @@ absolute_fit(object)
   [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
   [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
   or
-  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md).
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md),
+  or a comparison of several (see `k`).
+
+- bootstrap:
+
+  Logical; add bootstrap p-values. Default `FALSE`. See "Bootstrap
+  p-values".
+
+- reps:
+
+  Number of bootstrap draws. Default `500`, which puts the Monte Carlo
+  error of a p-value near .05 at about .01.
+
+- bootstrap_control:
+
+  A list of settings for the draws: `n_init`, random starts per draw
+  besides the one from the fitted estimates (default `0`); `n_cores`
+  (default `getOption("mixtureEM.n_cores", 1)`); `seed`, an integer
+  making the draws reproducible; and `verbose` (default `TRUE`).
+
+- k:
+
+  With a comparison from
+  [`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+  or
+  [`compare_longitudinal()`](https://pdvalencia.github.io/mixtureEM/reference/compare_longitudinal.md)
+  as `object`: the number of classes of the model to assess. A
+  comparison that ran the BLRT lends its draws; see "Bootstrap
+  p-values".
 
 ## Value
 
 An object of class `absolute_fit` with elements `g2`, `x2`,
-`cressie_read`, `df`, the corresponding `p_value`s, `dissimilarity`,
+`cressie_read`, `df`, the corresponding `p_value`s, `dissimilarity` (the
+index of dissimilarity: the share of cases that would have to change
+response pattern for the expected table to match the observed one),
 `n_cells` and `n_patterns`; or `NULL` (with a message) when the
 statistics do not apply. With missing data, also `g2_mcar`, `x2_mcar`,
 `cressie_read_mcar`, `df_mcar` and `p_value_mcar` for the block computed
 under MCAR, `ll_sat` for the saturated model's log-likelihood, and
 `mar = TRUE`. For a multiple-group measurement fit, also `n_groups` and
 `by_group`, a data frame of each group's own `g2`/`x2`/`cressie_read`.
+With `bootstrap = TRUE`, also `boot`: the bootstrap `p_value`,
+`p_value_x2`, `p_value_cressie_read` and `p_value_dissimilarity`, the
+`draws` themselves, and `n_draws`, `n_failed` and `n_requested`.
 
 ## Missing data
 
@@ -79,19 +122,64 @@ hundreds of orders of magnitude apart.
 
 ## Multiple-group fits
 
-For a `group_effects = "measurement"` fit, the model is \\P(y \mid
-\mathrm{group})\\, so the saturated comparison is one \\W\\ -cell table
-*per group*, not one \\W\\-cell table for the pooled data: \\df =
-Q(W - 1) - P\\ for \\Q\\ groups, and the statistics are the sum of each
-group's own. The per-group breakdown is returned in `$by_group`. Treat
-its level as a within-package diagnostic: it is the sum of per-group
-tables, not a single pooled table, and is only comparable with figures
-built the same way. `group_effects = "both"` instead attaches a
-covariate structural model for the prevalence effect and is refused as
-any conditional model is; refit with `group_effects = "measurement"` to
-check the measurement side on its own.
+A one-step multiple-group fit (`group_effects = "measurement"`,
+`"prevalence"` or `"both"`) is a model for \\P(y \mid \mathrm{group})\\,
+so the saturated comparison is one \\W\\-cell table *per group*, not one
+\\W\\-cell table for the pooled data: \\df = Q(W - 1) - P\\ for \\Q\\
+groups, and the statistics are the sum of each group's own. Each group's
+table is built from its own class sizes when those differ by group. This
+is the test of Clogg and Goodman's (1985) simultaneous latent class
+models; the per-group breakdown is returned in `$by_group`. A fit whose
+class sizes also depend on a predictor other than the group is refused,
+as any conditional model is. `group_effects = "none"` pools the groups
+into one table.
+
+## Bootstrap p-values
+
+The chi-square p-values assume every cell of the table expects a fair
+number of cases. With many items, or several occasions, most cells
+expect almost none, and the chi-square p-value can then be wrong by many
+orders of magnitude in either direction: a true model rejected, or a
+poor one passed. `bootstrap = TRUE` replaces the guess with a simulation
+(Langeheine, Pannekoek & van de Pol, 1996). It treats the fitted model
+as the truth, draws `reps` data sets of the same size from it, fits the
+same model to each and computes the same statistics. The bootstrap
+p-value is the share of those draws that fit at least as badly as the
+real data did. It needs no degrees of freedom, so it also sidesteps the
+df problems that empty cells and estimates at 0 or 1 cause. With missing
+data each simulated case keeps the real case's missing answers, and the
+statistic compared is the MAR one printed above; the dissimilarity
+index, which there also measures how far the missing answers are from
+being missing completely at random, gets no bootstrap p-value. A p-value
+below \\1/B\\ prints as `< 1/B`: with \\B\\ draws, nothing smaller can
+be measured.
+
+Each draw is a model fit, so this takes time: `reps = 500` on a small
+model is seconds, on a large latent transition model minutes. Spread it
+over cores with `bootstrap_control = list(n_cores = )`; the p-values do
+not depend on the number of cores. Interrupting keeps the draws already
+made and reports p-values from them.
+
+Each draw's fit starts from the fitted estimates, since the draw was
+generated from them, so it starts next to its own maximum; in
+simulations ten extra random starts never improved a draw, which is why
+`bootstrap_control`'s `n_init` defaults to `0`. `seed` makes the draws
+reproducible, and the session's random number state is restored
+afterwards.
+
+With a comparison from
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+or
+[`compare_longitudinal()`](https://pdvalencia.github.io/mixtureEM/reference/compare_longitudinal.md)
+and `k`, a comparison that ran the BLRT has already drawn data from the
+\\k\\-class model and refitted it, in its test of \\k\\ against \\k +
+1\\ classes. Those refits are reused as bootstrap draws here (data
+without missing values only), and only the rest of `reps` is drawn.
 
 ## References
+
+Clogg, C. C., & Goodman, L. A. (1985). Simultaneous latent structure
+analysis in several groups. *Sociological Methodology*, *15*, 81-110.
 
 Langeheine, R., Pannekoek, J., & van de Pol, F. (1996). Bootstrapping
 goodness-of-fit measures in categorical data analysis. *Sociological
@@ -112,9 +200,8 @@ for testing the missingness mechanism on its own.
 ``` r
 set.seed(1)
 X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
-#> Note: `X`, `Y`, `n_components`, and `structural` are the legacy interface. The current arguments are `indicators`, `n_classes`, `predictors`, and `outcome` / `outcome_covariates`.
-absolute_fit(fit)
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
+absolute_fit(fit)   # G2, X2 and Cressie-Read with their p-values
 #> =========================================================
 #>                   ABSOLUTE FIT                           
 #> =========================================================

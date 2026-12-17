@@ -1,51 +1,22 @@
 # Latent Class Growth Analysis
 
-Fits class-specific growth curves to a single outcome measured
-repeatedly: each latent class follows its own polynomial trajectory over
-time, with no within-class random effects. This is Nagin's group-based
-trajectory modelling (Nagin, 2005). Because there are no random effects,
-the occasions are conditionally independent given class, so everything
-the package already offers - model selection, the bootstrap
+Finds groups of cases that follow different curves over time on a
+repeated outcome, with every case in a group following its group's curve
+(no variation around it). This is latent class growth analysis, Nagin's
+group-based trajectory modelling (Nagin, 2005). The outcome can be
+binary, continuous or a count (`family`).
+
+Because no case varies around its class's curve, the occasions are
+independent given the class, so everything the package offers for a
+latent class model applies unchanged: model selection, the bootstrap
 likelihood-ratio test, predictors of class membership, distal outcomes,
-survey designs and FIML for missing occasions - applies unchanged.
-
-The trajectory is modelled on the link scale, \$\$g(E\[y\_{it} \mid c_i
-= k\]) = \beta\_{k0} + \beta\_{k1} t + \beta\_{k2} t^2 + \dots,\$\$ with
-the logit link for a binary outcome. Contrast
-[`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md),
-which also produces trajectory classes but leaves each occasion's
-response parameter free rather than constraining it to a smooth curve;
-LCGA is the more parsimonious model and the one that extrapolates.
-
-**What the zero-variance assumption costs when you enumerate classes.**
-In an LCGA the information criteria can keep improving as classes are
-added, because the within-class variation the model refuses to estimate
-has to be absorbed somewhere, and more classes is where it goes. Berlin
-et al. (2014, p. 196) hit this in their own analysis — "increasing the
-number of latent classes resulted in increasingly better (i.e., smaller)
-AICs, BICs, and SSA-BICs, without any detriment to entropy" — and read
-it as a symptom rather than a result: "this is probably a poorly
-specified model … The assumption of zero variance within classes (as
-modeled here) is not likely tenable and might account for each
-successive model … seeming to improve the fit." So before reading a
-monotone BIC as evidence for many classes, fit a
-[`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
-at the same K and compare.
-
-That is not an argument against the model. Where within-class
-homogeneity genuinely holds, LCGAs "often allow for more straightforward
-interpretations" (Ram & Grimm, 2009, p. 574), and the constraint "may be
-particularly helpful when working with smaller sample sizes or when more
-complex models fail due to nonconvergence, out of range estimates, or
-other statistical problems, or as an initial modeling step prior to
-specifying a GMM model" (Berlin et al., 2014, p. 191) — which is also
-how Jung and Wickrama (2008, p. 304) recommend starting.
+survey designs and full-information estimation with missing occasions.
 
 ## Usage
 
 ``` r
 fit_lcga(
-  indicator,
+  indicators,
   n_classes = 2,
   times = NULL,
   degree = 1,
@@ -59,109 +30,82 @@ fit_lcga(
   item = NULL,
   time_labels = NULL,
   predictors = NULL,
-  ...
+  ...,
+  indicator = NULL
 )
 ```
 
 ## Arguments
 
-- indicator:
+- indicators:
 
-  The repeated outcome. Either a wide matrix or data frame with one
-  column per occasion, a three-dimensional array with dimensions n by 1
-  by times, or a long data frame together with `id` and `time`. Exactly
-  one variable may be modelled; for several at once see
-  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md).
-  Named for consistency with
-  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)'s
-  `indicators`, and so that `outcome=` stays free for a distal outcome
-  caused by the trajectory class.
+  The repeated outcome: a wide matrix or data frame with one column per
+  occasion, an n by 1 by times array, or a long data frame with `id` and
+  `time`. Binary and count families take one outcome (for trajectory
+  classes over several items, see
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md));
+  with `family = "gaussian"` several outcomes are allowed, as in
+  [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md).
 
 - n_classes:
 
-  Integer. Number of trajectory classes.
+  Number of trajectory classes.
 
 - times:
 
-  Integer. Number of occasions. Required for wide input; inferred
+  Number of occasions. Required for wide input; read from the data
   otherwise.
 
 - degree:
 
-  Degree of the polynomial in time: `1` for a linear trajectory
-  (intercept and slope), `2` for a quadratic, and so on. Must leave at
-  least one occasion beyond the coefficients being estimated, so
-  `degree` cannot exceed `times - 2`. In practice that means three time
-  points support a linear pattern, four a quadratic as well, and five a
+  Degree of the polynomial in time: `1` for a straight line (intercept
+  and slope), `2` for a quadratic, and so on. It must leave one occasion
+  spare, so three occasions support a line, four a quadratic and five a
   cubic (Berlin et al., 2014, p. 191).
 
 - family:
 
-  Distribution of the outcome given class, which also sets the link the
-  trajectory is linear on:
+  Required: the outcome's distribution, which also sets the scale the
+  trajectory is a polynomial on. There is no default, because the
+  outcome's distribution is the model's most consequential choice.
 
-  - `"binomial"` — a binary outcome in `{0, 1}`, logit link. The
-    trajectory is a curve in the probability of the event.
+  - `"binomial"`: a 0/1 outcome; the trajectory is a curve in the
+    log-odds of the event.
 
-  - `"gaussian"` — a continuous outcome, identity link. The trajectory
-    is a curve in the mean, and each class also carries a residual
-    variance, constant across occasions. This is LCGA in the sense of
-    Nagin's censored-normal model without the censoring, and the
-    no-random-effects special case of a growth mixture model. A class
-    with more than 90% of its scores, over all occasions, on one value
-    (a floor of zeros, say) has no residual spread left; a start that
-    ends there is set aside, as in every model the package fits, and a
-    warning is given only if every start did.
+  - `"gaussian"`: a continuous outcome; the trajectory is a curve in the
+    mean, with one residual variance per occasion shared by the classes.
+    This is
+    [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+    with `random_effects = "none"`, which returns the fit; its
+    `residual` and `residual_equal` pass through `...`.
 
-  - `"poisson"` — a count outcome, log link. The trajectory is a curve
-    in the event rate. Counts must be whole and non-negative. A Poisson
-    count's variance equals its mean; for counts that spread more, use
-    `"negbin"`.
+  - `"poisson"`: a count (whole and non-negative); the trajectory is a
+    curve in the log of the event rate.
 
-  - `"zip"` — a zero-inflated count, log link. A zero has two sources: a
-    structural zero, from a case that is not at risk of the event at
-    that occasion, and a Poisson zero, from a case that is at risk but
-    had no event (Lambert, 1992; Nagin & Land, 1993, call the first
-    intermittency). Each class has its own trajectory in the rate of the
-    at-risk part and its own probability of a structural zero, estimated
-    on the logit scale: constant over occasions, or linear in time with
-    `inflation_degree = 1`. Excess zeros fitted with `"poisson"` have
-    nowhere to go but extra classes, so where zeros pile up beyond what
-    the rate implies, compare the two families before reading the class
-    count.
+  - `"zip"`: a zero-inflated count. See "Count outcomes".
 
-  - `"negbin"` — an overdispersed count, log link: the negative binomial
-    in its NB2 form, variance mu + alpha mu^2 (Cameron & Trivedi, 2013,
-    ch. 3), so alpha = 0 is the Poisson. Each class has its own
-    trajectory in the mean count; how alpha is shared is set by
-    `dispersion`. A Poisson fit can only absorb extra spread by adding
-    classes, so on overdispersed counts compare the two families before
-    reading the class count.
+  - `"negbin"`: an overdispersed count. See "Count outcomes".
 
 - dispersion:
 
-  Character, `family = "negbin"` only. `"occasion"` (the default)
-  estimates one alpha per occasion, shared by the classes; `"class"`
-  estimates one alpha per class, constant over occasions.
+  `family = "negbin"` only: `"occasion"` (the default) estimates one
+  \\\alpha\\ per occasion, shared by the classes; `"class"` one per
+  class, constant over occasions.
 
 - inflation_degree:
 
-  `family = "zip"` only. Degree of the polynomial in time for the logit
-  of the structural-zero probability, in each class: `0` (the default)
-  holds the probability constant over occasions, `1` lets it rise or
-  fall linearly on the logit scale, which is how a share of cases that
-  stop or start being at risk with age is written (Nagin & Land, 1993).
-  Uses the same `time_scores` as the trajectory. Higher degrees are not
-  offered: a structural zero and a Poisson zero look alike at every
-  occasion, so the inflation curve is the weakest-identified part of the
-  model.
+  `family = "zip"` only: `0` (the default) holds each class's
+  probability of a structural zero constant over occasions; `1` lets it
+  rise or fall linearly in time on the logit scale, which is how a share
+  of cases that stop or start being at risk with age is written (Nagin &
+  Land, 1993). It uses the same `time_scores`.
 
 - time_scores:
 
-  Numeric values of time used in the polynomial, one per occasion.
-  Defaults to `0, 1, ..., times - 1`, which makes the intercept the
-  fitted value at the first occasion. Supply the actual measurement
-  times when the occasions are unequally spaced.
+  The value of time at each occasion. Defaults to
+  `0, 1, ..., times - 1`, which makes the intercept the fitted value at
+  the first occasion. Give the actual measurement times when the
+  occasions are unequally spaced.
 
 - layout:
 
@@ -170,8 +114,8 @@ fit_lcga(
 
 - id, time:
 
-  For long input, the case and occasion identifiers, given either as
-  column names or as vectors.
+  For long input, the case and occasion identifiers, as column names or
+  vectors.
 
 - item:
 
@@ -183,9 +127,8 @@ fit_lcga(
 
 - predictors:
 
-  Optional predictors of class membership, passed to
-  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)'s
-  three-step machinery.
+  Optional predictors of class membership, as in
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md).
 
 - ...:
 
@@ -194,22 +137,97 @@ fit_lcga(
   such as `outcome` and its companions, `n_init`, `random_state`,
   `weights`, `strata` or `cluster`.
 
+- indicator:
+
+  Old name of `indicators`; still accepted.
+
 ## Value
 
-An object of class `c("lcga", "mixture_model")`. In addition to the
-usual fields it carries `$growth`, holding the design matrix, time
-scores, family, per-class coefficients, the fitted trajectories, and —
-for `family = "gaussian"` — the per-class residual variance, or — for
-`family = "zip"` — the per-class inflation logits (`inflation`, one
-column per inflation coefficient) and the probability of a structural
-zero they imply (`inflation_probability`: one per class, or a K x T
-matrix when `inflation_degree = 1`). The fitted trajectory of a `"zip"`
-fit is the at-risk rate; the expected count is that rate times one minus
-the inflation probability. A `"negbin"` fit carries `overdispersion`,
-the K x T matrix of alpha (repeated across the classes or the occasions
-it is shared by), and `dispersion`, the structure.
+An object of class `c("lcga", "mixture_model")`, or for
+`family = "gaussian"` the
+[`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+fit (class `c("gmm", "mixture_model")`). Read the trajectories with
+[`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
+and [`plot()`](https://rdrr.io/r/graphics/plot.default.html). The fit
+also carries `$growth`: the design matrix, time scores, family, each
+class's coefficients and fitted trajectory, and by family:
+
+- `"zip"`: `inflation`, each class's inflation logits, and
+  `inflation_probability`, the probability of a structural zero (one per
+  class, or a classes-by-occasions matrix with `inflation_degree = 1`).
+  The fitted trajectory is the at-risk rate; the expected count is that
+  rate times one minus the inflation probability.
+
+- `"negbin"`: `overdispersion`, the classes-by-occasions matrix of
+  \\\alpha\\ (repeated where it is shared), and `dispersion`, how it is
+  shared.
+
+## The model
+
+Each class's trajectory is a polynomial in time on the link scale,
+\$\$g(E\[y\_{it} \mid c_i = k\]) = \beta\_{k0} + \beta\_{k1} t +
+\beta\_{k2} t^2 + \dots,\$\$ with the logit link for a binary outcome,
+the identity for a continuous one and the log for counts.
+[`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
+also finds trajectory classes but leaves each occasion's response free
+instead of tying it to a smooth curve; LCGA is the more parsimonious
+model and the one that extrapolates.
+[`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+lets cases vary around their class's curve.
+
+## Counting classes when nobody varies within a class
+
+In an LCGA the information criteria can keep improving as classes are
+added, because the within-class variation the model leaves out has to be
+absorbed somewhere, and more classes is where it goes. Berlin et al.
+(2014, p. 196) met this in their own analysis, "increasing the number of
+latent classes resulted in increasingly better (i.e., smaller) AICs,
+BICs, and SSA-BICs, without any detriment to entropy", and read it as a
+symptom: "this is probably a poorly specified model ... The assumption
+of zero variance within classes (as modeled here) is not likely tenable
+and might account for each successive model ... seeming to improve the
+fit." So before reading a BIC that keeps falling as evidence for many
+classes, fit a
+[`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+at the same number of classes and compare.
+
+That is not an argument against the model. Where cases within a class
+really are alike, LCGAs "often allow for more straightforward
+interpretations" (Ram & Grimm, 2009, p. 574), and the constraint "may be
+particularly helpful when working with smaller sample sizes or when more
+complex models fail due to nonconvergence, out of range estimates, or
+other statistical problems, or as an initial modeling step prior to
+specifying a GMM model" (Berlin et al., 2014, p. 191), which is also how
+Jung and Wickrama (2008, p. 304) recommend starting.
+
+## Count outcomes
+
+`"poisson"` models the trajectory of the event rate. A Poisson count's
+variance equals its mean, so counts that spread more, or have more zeros
+than the rate implies, can only be absorbed by extra classes. Two
+families address that; where it applies, compare them with `"poisson"`
+before reading the number of classes.
+
+`"zip"`, the zero-inflated Poisson, gives a zero two sources: a
+structural zero, from a case not at risk of the event at that occasion,
+and a Poisson zero, from a case at risk that had no event (Lambert,
+1992; Nagin & Land, 1993, call the first intermittency). Each class has
+its own trajectory in the at-risk rate and its own probability of a
+structural zero, constant over occasions or, with
+`inflation_degree = 1`, changing linearly in time on the logit scale.
+Higher degrees are not offered: a structural zero and a Poisson zero
+look alike at every occasion, so the inflation curve is the
+weakest-identified part of the model.
+
+`"negbin"`, the negative binomial in its NB2 form, has variance \\\mu +
+\alpha \mu^2\\ (Cameron & Trivedi, 2013, ch. 3), so \\\alpha = 0\\ is
+the Poisson. Each class has its own trajectory in the mean count, and
+`dispersion` says how \\\alpha\\ is shared.
 
 ## References
+
+Nagin, D. S. (2005). *Group-Based Modeling of Development*. Harvard
+University Press.
 
 Nagin, D. S. (1999). Analyzing developmental trajectories: A
 semiparametric, group-based approach. *Psychological Methods*, *4*(2),
@@ -267,13 +285,16 @@ for a model in which class membership itself changes.
 
 ``` r
 # \donttest{
+# Simulated data: a 0/1 outcome at four occasions in two groups, one
+# whose chance of the event climbs steeply and one that stays low.
 set.seed(1)
 n <- 400
 cls <- rbinom(n, 1, 0.5)
 eta <- outer(ifelse(cls == 1, 0.0, -0.8), rep(1, 4)) +
   outer(ifelse(cls == 1, 1.1, -0.1), 0:3)
 y <- matrix(rbinom(n * 4, 1, plogis(eta)), n, 4)
-fit <- fit_lcga(y, times = 4, n_classes = 2, n_init = 5, random_state = 1)
+fit <- fit_lcga(y, times = 4, n_classes = 2, family = "binomial",
+                n_init = 5, random_state = 1)
 fit
 #> 
 #> =========================================================
@@ -296,7 +317,8 @@ fit
 #> =========================================================
 #> Classes Estimated  : 2
 #> Estimation Method  : 1-step
-#> Converged          : TRUE (in 70 iterations)
+#> Converged          : TRUE (in 54 iterations)
+#> Observations       : 400 (complete)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -1032.40
 #>   Parameters     : 5
@@ -311,5 +333,21 @@ fit
 #>   Class 2: 41.39%
 #> =========================================================
 #> Type summary(model) for structural parameters or measurement_summary(model) for item parameters.
+growth_estimates(fit)   # intercepts and slopes in log-odds, then the
+#>      parameter       item class    estimate         se          z       p_value
+#> 1  growth_mean  intercept     1 -0.73242856 0.12379027 -5.9166890  3.284869e-09
+#> 2  growth_mean  intercept     2 -0.04595756 0.17393693 -0.2642197  7.916107e-01
+#> 3  growth_mean     linear     1 -0.05094010 0.09667989 -0.5268945  5.982669e-01
+#> 4  growth_mean     linear     2  1.14683622 0.16917758  6.7788900  1.211027e-11
+#> 5       fitted         T1     1  0.32466202 0.02714183 11.9616834  5.640668e-33
+#> 6       fitted         T1     2  0.48851263 0.04346128 11.2401807  2.588520e-29
+#> 7       fitted         T2     1  0.31359432 0.02000348 15.6769911  2.173073e-55
+#> 8       fitted         T2     2  0.75042470 0.04203380 17.8528857  2.744797e-71
+#> 9       fitted         T3     1  0.30273478 0.03032745  9.9822019  1.823739e-23
+#> 10      fitted         T3     2  0.90445324 0.03088506 29.2844950 1.634212e-188
+#> 11      fitted         T4     1  0.29209127 0.04685242  6.2342835  4.538505e-10
+#> 12      fitted         T4     2  0.96753381 0.01608875 60.1372882  0.000000e+00
+#> 13 class_logit log(p1/p2)     1  0.34790596 0.20098947  1.7309661  8.345781e-02
+                        # fitted probability at each occasion
 # }
 ```

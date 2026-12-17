@@ -19,7 +19,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,10 +39,15 @@
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul>
@@ -129,22 +134,22 @@ defaults put a light prior on the status and transition probabilities
 (<code>smoothing = 1</code>) and on the item probabilities
 (<code>bayes_constants</code>), which keeps estimates off the boundary
 and is the right default for exploratory work. Here they are switched
-off so the fits are plain maximum likelihood, which is what the
-published analyses of these data report and what the numbers below can
-be checked against. On a sample this size the difference is about one
-log-likelihood unit and no change in interpretation.</p>
+off, so the fits are plain maximum likelihood, the kind of estimate the
+published analyses of these data report. On a sample this size the
+difference is about one log-likelihood unit and changes no
+conclusion.</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">ml</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>smoothing <span class="op">=</span> <span class="fl">0</span>, bayes_constants <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>categorical <span class="op">=</span> <span class="fl">0</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-<p>Every fit is also run at <code>standard_errors = FALSE</code> until
-the final model, because the standard errors are the slow part and are
-not needed to compare models.</p>
+<p>Every fit is also run at <code>se = FALSE</code> until the final
+model, because the standard errors are the slow part and are not needed
+to compare models.</p>
 </div>
 <div class="section level2">
 <h2 id="step-1-the-ordinary-lta">Step 1: the ordinary LTA<a class="anchor" aria-label="anchor" href="#step-1-the-ordinary-lta"></a>
 </h2>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">fit_lta0</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, n_init <span class="op">=</span> <span class="fl">50</span>,</span>
-<span>                    random_state <span class="op">=</span> <span class="fl">7</span>, standard_errors <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<code class="sourceCode R"><span><span class="va">fit_lta0</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, measurement <span class="op">=</span> <span class="st">"binary"</span>,</span>
+<span>                    n_init <span class="op">=</span> <span class="fl">50</span>, random_state <span class="op">=</span> <span class="fl">7</span>, se <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>                    smoothing <span class="op">=</span> <span class="va">ml</span><span class="op">$</span><span class="va">smoothing</span>, bayes_constants <span class="op">=</span> <span class="va">ml</span><span class="op">$</span><span class="va">bayes_constants</span><span class="op">)</span></span>
 <span><span class="va">fit_lta0</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -155,7 +160,8 @@ not needed to compare models.</p>
 <span><span class="co">#&gt; Items x Occasions  : 5 x 4</span></span>
 <span><span class="co">#&gt; Item parameters    : binary, held equal across occasions</span></span>
 <span><span class="co">#&gt; Transitions        : 3 tables, one per pair of occasions</span></span>
-<span><span class="co">#&gt; Converged          : TRUE (in 34 iterations)</span></span>
+<span><span class="co">#&gt; Converged          : TRUE (in 33 iterations)</span></span>
+<span><span class="co">#&gt; Observations       : 3575 (complete)</span></span>
 <span><span class="co">#&gt; ---------------------------------------------------------</span></span>
 <span><span class="co">#&gt;   Log-Likelihood : -21793.17</span></span>
 <span><span class="co">#&gt;   Parameters     : 35</span></span>
@@ -188,7 +194,7 @@ Keep the transition matrices in mind:</p>
 <span><span class="co">#&gt; from           Status 1     Status 2   Status 3</span></span>
 <span><span class="co">#&gt;   Status 1 3.382792e-01 6.493230e-01 0.01239781</span></span>
 <span><span class="co">#&gt;   Status 2 5.355704e-04 6.517031e-01 0.34776137</span></span>
-<span><span class="co">#&gt;   Status 3 1.388794e-11 9.189912e-12 1.00000000</span></span>
+<span><span class="co">#&gt;   Status 3 1.388794e-11 1.141541e-11 1.00000000</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; $`T2 -&gt; T3`</span></span>
 <span><span class="co">#&gt;           to</span></span>
@@ -214,9 +220,9 @@ stable trait. The factor is integrated out numerically, and
 <code>n_quadrature</code> sets how finely: 30 nodes is the setting the
 published analyses of these data used, and is checked below.</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">fit_ri</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, n_init <span class="op">=</span> <span class="fl">20</span>,</span>
-<span>                  random_intercept <span class="op">=</span> <span class="st">"continuous"</span>, n_quadrature <span class="op">=</span> <span class="fl">30</span>,</span>
-<span>                  random_state <span class="op">=</span> <span class="fl">7</span>, standard_errors <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<code class="sourceCode R"><span><span class="va">fit_ri</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, measurement <span class="op">=</span> <span class="st">"binary"</span>,</span>
+<span>                  n_init <span class="op">=</span> <span class="fl">20</span>, random_intercept <span class="op">=</span> <span class="st">"continuous"</span>, n_quadrature <span class="op">=</span> <span class="fl">30</span>,</span>
+<span>                  random_state <span class="op">=</span> <span class="fl">7</span>, se <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>                  smoothing <span class="op">=</span> <span class="va">ml</span><span class="op">$</span><span class="va">smoothing</span>, bayes_constants <span class="op">=</span> <span class="va">ml</span><span class="op">$</span><span class="va">bayes_constants</span><span class="op">)</span></span>
 <span><span class="va">fit_ri</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -228,6 +234,7 @@ published analyses of these data used, and is checked below.</p>
 <span><span class="co">#&gt; Item parameters    : binary, held equal across occasions</span></span>
 <span><span class="co">#&gt; Transitions        : 3 tables, one per pair of occasions</span></span>
 <span><span class="co">#&gt; Converged          : TRUE (in 149 iterations)</span></span>
+<span><span class="co">#&gt; Observations       : 3575 (complete)</span></span>
 <span><span class="co">#&gt; ---------------------------------------------------------</span></span>
 <span><span class="co">#&gt;   Log-Likelihood : -20328.51</span></span>
 <span><span class="co">#&gt;   Parameters     : 40</span></span>
@@ -249,17 +256,15 @@ published analyses of these data used, and is checked below.</p>
 <span><span class="co">#&gt; Note: item response probabilities at the boundary: context in status 1 (logit -10.87, p = 1.9e-05); sight in status 1 (logit -8.55, p = 0.000194); letters in status 3 (logit +8.08, p = 1). Each may be a real absence or a response this sample happened not to give. Read the probability, not the logit: the logit has run off towards infinity, so it and its standard error are not meaningful. To check that a cell is not driving the other estimates, refit with `bayes_constants = list(categorical = 3)` and compare.</span></span>
 <span><span class="co">#&gt; =========================================================</span></span>
 <span><span class="co">#&gt; Type summary(model) for transitions, measurement_summary(model) for items.</span></span></code></pre></div>
-<p>Two things before the numbers. The note about item response
-probabilities at the boundary is consistent with the zero the ordinary
-model has — nobody in the low-alphabet stage reads words in context —
-now stated on the logit scale the random-intercept model works on, where
-a probability of zero is a logit of minus infinity. Read those cells’
-probabilities, not their logits; <code><a href="../reference/measurement_summary.html">measurement_summary()</a></code>
-repeats the note below. And
+<p>Two notes before the numbers. The note about item probabilities at
+the boundary says what the ordinary model already showed: nobody in the
+low-alphabet stage reads words in context. The random-intercept model
+works on the logit scale, where a probability of zero is a logit of
+minus infinity, so read those cells’ probabilities, not their logits.
+And
 <code>Best solution: found by 3 of 3 starts that ran to convergence (of 20 requested)</code>
-is how the random-intercept search reports: the twenty starts are ranked
-cheaply and only the best few are run to convergence, so replication is
-counted among those.</p>
+means that the twenty starts were ranked after a short run and only the
+best few were run to the end; replication is counted among those.</p>
 <p>The fit line to read is the log-likelihood: −20,329 against −21,793,
 for five more parameters (the loadings). A BIC drop of almost three
 thousand is not a subtle improvement. <strong>Do not turn this into a
@@ -347,22 +352,22 @@ different times.</p>
 <span><span class="co">#&gt;           to</span></span>
 <span><span class="co">#&gt; from           Status 1     Status 2  Status 3</span></span>
 <span><span class="co">#&gt;   Status 1 1.700196e-01 8.197158e-01 0.0102646</span></span>
-<span><span class="co">#&gt;   Status 2 9.957691e-13 8.110426e-01 0.1889574</span></span>
+<span><span class="co">#&gt;   Status 2 9.957687e-13 8.110425e-01 0.1889575</span></span>
 <span><span class="co">#&gt;   Status 3 1.000000e-12 1.000000e-12 1.0000000</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; $`T2 -&gt; T3`</span></span>
 <span><span class="co">#&gt;           to</span></span>
 <span><span class="co">#&gt; from          Status 1     Status 2   Status 3</span></span>
-<span><span class="co">#&gt;   Status 1 0.242936997 7.384889e-01 0.01857410</span></span>
-<span><span class="co">#&gt;   Status 2 0.001283216 9.303204e-01 0.06839641</span></span>
-<span><span class="co">#&gt;   Status 3 0.021901956 9.998155e-13 0.97809804</span></span>
+<span><span class="co">#&gt;   Status 1 0.242937023 7.384889e-01 0.01857411</span></span>
+<span><span class="co">#&gt;   Status 2 0.001283217 9.303204e-01 0.06839641</span></span>
+<span><span class="co">#&gt;   Status 3 0.021901978 9.998155e-13 0.97809802</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; $`T3 -&gt; T4`</span></span>
 <span><span class="co">#&gt;           to</span></span>
 <span><span class="co">#&gt; from          Status 1     Status 2  Status 3</span></span>
-<span><span class="co">#&gt;   Status 1 0.165944031 1.158332e-11 0.8340560</span></span>
+<span><span class="co">#&gt;   Status 1 0.165944221 1.158332e-11 0.8340558</span></span>
 <span><span class="co">#&gt;   Status 2 0.003912394 1.896336e-02 0.9771242</span></span>
-<span><span class="co">#&gt;   Status 3 0.008504424 9.999939e-13 0.9914956</span></span></code></pre></div>
+<span><span class="co">#&gt;   Status 3 0.008504417 9.999939e-13 0.9914956</span></span></code></pre></div>
 <p>The transition matrices now describe a cohort moving almost as one:
 82% leave the low-alphabet stage over the first half of kindergarten,
 and essentially everyone in early word reading moves up to comprehension
@@ -380,7 +385,7 @@ point:</p>
 <span><span class="fu">paths</span><span class="op">(</span><span class="va">fit_ri</span><span class="op">)</span></span>
 <span><span class="co">#&gt;    T1 T2 T3 T4     count proportion</span></span>
 <span><span class="co">#&gt; 15  1  2  2  3 2525.5560 0.70644923</span></span>
-<span><span class="co">#&gt; 6   1  1  2  3  415.8188 0.11631294</span></span>
+<span><span class="co">#&gt; 6   1  1  2  3  415.8187 0.11631294</span></span>
 <span><span class="co">#&gt; 18  1  2  3  3  188.4078 0.05270147</span></span></code></pre></div>
 <p>In the ordinary LTA the most common path accounts for a third of the
 children; in the random-intercept model the path 1 → 2 → 2 → 3 — low
@@ -396,9 +401,9 @@ the log-likelihood. <code>refine_from</code> continues the converged fit
 on a finer grid without repeating the random-start search, so the check
 is cheap:</p>
 <div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">fit_ri60</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>,</span>
+<code class="sourceCode R"><span><span class="va">fit_ri60</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, measurement <span class="op">=</span> <span class="st">"binary"</span>,</span>
 <span>                    random_intercept <span class="op">=</span> <span class="st">"continuous"</span>, n_quadrature <span class="op">=</span> <span class="fl">60</span>,</span>
-<span>                    refine_from <span class="op">=</span> <span class="va">fit_ri</span>, standard_errors <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>                    refine_from <span class="op">=</span> <span class="va">fit_ri</span>, se <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>                    smoothing <span class="op">=</span> <span class="va">ml</span><span class="op">$</span><span class="va">smoothing</span>, bayes_constants <span class="op">=</span> <span class="va">ml</span><span class="op">$</span><span class="va">bayes_constants</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>nodes_30 <span class="op">=</span> <span class="va">fit_ri</span><span class="op">$</span><span class="va">loglik</span>, nodes_60 <span class="op">=</span> <span class="va">fit_ri60</span><span class="op">$</span><span class="va">loglik</span><span class="op">)</span></span>
 <span><span class="co">#&gt;  nodes_30  nodes_60 </span></span>
@@ -426,9 +431,9 @@ alternative is two latent <em>types</em> of person — a binary random
 intercept, <code>random_intercept = "binary"</code> — which asks a
 different question and is compared by BIC like everything else:</p>
 <div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">fit_ri2</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, n_init <span class="op">=</span> <span class="fl">20</span>,</span>
-<span>                   random_intercept <span class="op">=</span> <span class="st">"binary"</span>,</span>
-<span>                   random_state <span class="op">=</span> <span class="fl">7</span>, standard_errors <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<code class="sourceCode R"><span><span class="va">fit_ri2</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, measurement <span class="op">=</span> <span class="st">"binary"</span>,</span>
+<span>                   n_init <span class="op">=</span> <span class="fl">20</span>, random_intercept <span class="op">=</span> <span class="st">"binary"</span>,</span>
+<span>                   random_state <span class="op">=</span> <span class="fl">7</span>, se <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>                   smoothing <span class="op">=</span> <span class="va">ml</span><span class="op">$</span><span class="va">smoothing</span>, bayes_constants <span class="op">=</span> <span class="va">ml</span><span class="op">$</span><span class="va">bayes_constants</span><span class="op">)</span></span></code></pre></div>
 <div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fits</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>`Regular LTA` <span class="op">=</span> <span class="va">fit_lta0</span>,</span>
@@ -460,18 +465,17 @@ in (<code>predictors_initial</code>) and on the transitions
 Poverty predicting the trait means poor children have lower reading
 readiness throughout; poverty predicting transitions means they advance
 more slowly <em>given</em> their readiness.</p>
-<p>Random-start searches are slow once the factor is regressed on
-covariates, and unnecessary: the unconditional fit is already the right
-neighbourhood. <code>refine_from</code> continues from it in a single
-run.</p>
+<p>There is no need for a new random-start search, which is slow once
+the factor is regressed on covariates: <code>refine_from</code>
+continues from the unconditional fit in a single run.</p>
 <div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">pov</span> <span class="op">&lt;-</span> <span class="va">ecls_reading</span><span class="op">[</span><span class="st">"poverty"</span><span class="op">]</span></span>
-<span><span class="va">fit_pov_ri</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>,</span>
+<span><span class="va">fit_pov_ri</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, measurement <span class="op">=</span> <span class="st">"binary"</span>,</span>
 <span>                      random_intercept <span class="op">=</span> <span class="st">"continuous"</span>, n_quadrature <span class="op">=</span> <span class="fl">30</span>,</span>
 <span>                      predictors_random_intercept <span class="op">=</span> <span class="va">pov</span>,</span>
-<span>                      refine_from <span class="op">=</span> <span class="va">fit_ri</span>, standard_errors <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>                      refine_from <span class="op">=</span> <span class="va">fit_ri</span>, se <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>                      smoothing <span class="op">=</span> <span class="va">ml</span><span class="op">$</span><span class="va">smoothing</span>, bayes_constants <span class="op">=</span> <span class="va">ml</span><span class="op">$</span><span class="va">bayes_constants</span><span class="op">)</span></span>
-<span><span class="va">fit_pov_tr</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>,</span>
+<span><span class="va">fit_pov_tr</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_lta.html">fit_lta</a></span><span class="op">(</span><span class="va">items</span>, n_statuses <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, measurement <span class="op">=</span> <span class="st">"binary"</span>,</span>
 <span>                      random_intercept <span class="op">=</span> <span class="st">"continuous"</span>, n_quadrature <span class="op">=</span> <span class="fl">30</span>,</span>
 <span>                      predictors_random_intercept <span class="op">=</span> <span class="va">pov</span>,</span>
 <span>                      predictors_transition <span class="op">=</span> <span class="va">pov</span>,</span>
@@ -504,8 +508,8 @@ most of that effect was the trait all along.</p>
 <span><span class="co">#&gt; Likelihood-ratio test for nested models</span></span>
 <span><span class="co">#&gt; ---------------------------------------------------------</span></span>
 <span><span class="co">#&gt;   Restricted : LL =  -20127.6888   parameters = 41</span></span>
-<span><span class="co">#&gt;   Full       : LL =  -20106.2316   parameters = 47</span></span>
-<span><span class="co">#&gt;   -2 x diff  : 42.9144   df = 6   p = 1.213e-07</span></span>
+<span><span class="co">#&gt;   Full       : LL =  -20106.2313   parameters = 47</span></span>
+<span><span class="co">#&gt;   -2 x diff  : 42.9149   df = 6   p = 1.213e-07</span></span>
 <span><span class="co">#&gt;   The restriction is rejected: the full model fits significantly better.</span></span></code></pre></div>
 <p>A fit continued with <code>refine_from</code> keeps its donor’s
 status labels, so status 1 is still the low-alphabet stage and status 3
@@ -525,36 +529,36 @@ comprehension</em>:</p>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;   [occasion 1 -&gt; 2]</span></span>
 <span><span class="co">#&gt;       Status      Term Estimate    SE     z     p           OR</span></span>
-<span><span class="co">#&gt;  to Status 1 Intercept  -30.564    NA    NA    NA 0.000000e+00</span></span>
-<span><span class="co">#&gt;  to Status 1    from:1   33.432    NA    NA    NA 3.306627e+14</span></span>
-<span><span class="co">#&gt;  to Status 1    from:2    7.219    NA    NA    NA 1.364840e+03</span></span>
-<span><span class="co">#&gt;  to Status 1   poverty   -0.001 0.527  0.00 0.999 9.990000e-01</span></span>
-<span><span class="co">#&gt;  to Status 2 Intercept  -28.890    NA    NA    NA 0.000000e+00</span></span>
-<span><span class="co">#&gt;  to Status 2    from:1   33.407    NA    NA    NA 3.225714e+14</span></span>
-<span><span class="co">#&gt;  to Status 2    from:2   30.184    NA    NA    NA 1.283941e+13</span></span>
-<span><span class="co">#&gt;  to Status 2   poverty   -0.655 0.526 -1.25 0.213 5.190000e-01</span></span>
+<span><span class="co">#&gt;  to Status 1 Intercept  -31.490    NA    NA    NA 0.000000e+00</span></span>
+<span><span class="co">#&gt;  to Status 1    from:1   34.360    NA    NA    NA 8.363048e+14</span></span>
+<span><span class="co">#&gt;  to Status 1    from:2    8.109    NA    NA    NA 3.322607e+03</span></span>
+<span><span class="co">#&gt;  to Status 1   poverty   -0.001 0.527  0.00 0.998 9.990000e-01</span></span>
+<span><span class="co">#&gt;  to Status 2 Intercept  -29.670    NA    NA    NA 0.000000e+00</span></span>
+<span><span class="co">#&gt;  to Status 2    from:1   34.188    NA    NA    NA 7.040997e+14</span></span>
+<span><span class="co">#&gt;  to Status 2    from:2   30.961    NA    NA    NA 2.794370e+13</span></span>
+<span><span class="co">#&gt;  to Status 2   poverty   -0.656 0.526 -1.25 0.212 5.190000e-01</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;   [occasion 2 -&gt; 3]</span></span>
 <span><span class="co">#&gt;       Status      Term Estimate    SE     z        p           OR</span></span>
-<span><span class="co">#&gt;  to Status 1 Intercept   -5.111 1.104 -4.63 3.67e-06 6.000000e-03</span></span>
-<span><span class="co">#&gt;  to Status 1    from:1    7.323 1.213  6.04 1.55e-09 1.514444e+03</span></span>
-<span><span class="co">#&gt;  to Status 1    from:2   -0.045 2.393 -0.02    0.985 9.560000e-01</span></span>
-<span><span class="co">#&gt;  to Status 1   poverty    1.870 0.453  4.13 3.63e-05 6.485000e+00</span></span>
-<span><span class="co">#&gt;  to Status 2 Intercept  -32.920    NA    NA       NA 0.000000e+00</span></span>
-<span><span class="co">#&gt;  to Status 2    from:1   36.560    NA    NA       NA 7.546237e+15</span></span>
-<span><span class="co">#&gt;  to Status 2    from:2   35.520    NA    NA       NA 2.668479e+15</span></span>
+<span><span class="co">#&gt;  to Status 1 Intercept   -5.112 1.104 -4.63 3.66e-06 6.000000e-03</span></span>
+<span><span class="co">#&gt;  to Status 1    from:1    7.324 1.213  6.04 1.54e-09 1.516122e+03</span></span>
+<span><span class="co">#&gt;  to Status 1    from:2   -0.045 2.394 -0.02    0.985 9.560000e-01</span></span>
+<span><span class="co">#&gt;  to Status 1   poverty    1.870 0.453  4.13 3.62e-05 6.486000e+00</span></span>
+<span><span class="co">#&gt;  to Status 2 Intercept  -32.947    NA    NA       NA 0.000000e+00</span></span>
+<span><span class="co">#&gt;  to Status 2    from:1   36.587    NA    NA       NA 7.753328e+15</span></span>
+<span><span class="co">#&gt;  to Status 2    from:2   35.547    NA    NA       NA 2.740342e+15</span></span>
 <span><span class="co">#&gt;  to Status 2   poverty    0.108 0.359  0.30    0.764 1.114000e+00</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;   [occasion 3 -&gt; 4]</span></span>
 <span><span class="co">#&gt;       Status      Term Estimate    SE     z        p           OR</span></span>
-<span><span class="co">#&gt;  to Status 1 Intercept   -4.816 0.815 -5.91 3.37e-09 8.000000e-03</span></span>
-<span><span class="co">#&gt;  to Status 1    from:1    3.821 0.913  4.19 2.83e-05 4.563000e+01</span></span>
+<span><span class="co">#&gt;  to Status 1 Intercept   -4.816 0.814 -5.91 3.36e-09 8.000000e-03</span></span>
+<span><span class="co">#&gt;  to Status 1    from:1    3.821 0.912  4.19 2.82e-05 4.564300e+01</span></span>
 <span><span class="co">#&gt;  to Status 1    from:2   -0.774 0.962 -0.81    0.421 4.610000e-01</span></span>
-<span><span class="co">#&gt;  to Status 1   poverty    0.184 0.457  0.40    0.688 1.202000e+00</span></span>
-<span><span class="co">#&gt;  to Status 2 Intercept  -36.880    NA    NA       NA 0.000000e+00</span></span>
-<span><span class="co">#&gt;  to Status 2    from:1   21.189    NA    NA       NA 1.593213e+09</span></span>
-<span><span class="co">#&gt;  to Status 2    from:2   32.509    NA    NA       NA 1.313044e+14</span></span>
-<span><span class="co">#&gt;  to Status 2   poverty    1.097 0.737  1.49    0.137 2.994000e+00</span></span>
+<span><span class="co">#&gt;  to Status 1   poverty    0.183 0.457  0.40    0.688 1.201000e+00</span></span>
+<span><span class="co">#&gt;  to Status 2 Intercept  -37.267    NA    NA       NA 0.000000e+00</span></span>
+<span><span class="co">#&gt;  to Status 2    from:1   21.538    NA    NA       NA 2.259672e+09</span></span>
+<span><span class="co">#&gt;  to Status 2    from:2   32.895    NA    NA       NA 1.932790e+14</span></span>
+<span><span class="co">#&gt;  to Status 2   poverty    1.096 0.737  1.49    0.137 2.994000e+00</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; SE NA: the fit expects almost no case to make a transition this coefficient</span></span>
 <span><span class="co">#&gt; depends on, so its logit has no finite maximum and no standard error. The</span></span>
@@ -590,11 +594,11 @@ come with theirs:</p>
 <div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/random_intercept_loadings.html">random_intercept_loadings</a></span><span class="op">(</span><span class="va">fit_pov_tr</span><span class="op">)</span></span>
 <span><span class="co">#&gt;        item  loading         se        z</span></span>
-<span><span class="co">#&gt; 1   letters 3.100603 0.13850042 22.38696</span></span>
-<span><span class="co">#&gt; 2 beginning 2.441256 0.08801736 27.73608</span></span>
-<span><span class="co">#&gt; 3    ending 2.309455 0.07666247 30.12498</span></span>
-<span><span class="co">#&gt; 4     sight 3.415089 0.14930346 22.87347</span></span>
-<span><span class="co">#&gt; 5   context 3.470466 0.16447333 21.10048</span></span></code></pre></div>
+<span><span class="co">#&gt; 1   letters 3.100432 0.13850106 22.38562</span></span>
+<span><span class="co">#&gt; 2 beginning 2.441152 0.08802047 27.73391</span></span>
+<span><span class="co">#&gt; 3    ending 2.309387 0.07666561 30.12286</span></span>
+<span><span class="co">#&gt; 4     sight 3.415004 0.14930765 22.87226</span></span>
+<span><span class="co">#&gt; 5   context 3.470447 0.16448553 21.09880</span></span></code></pre></div>
 <p><code><a href="../reference/random_intercept_scores.html">random_intercept_scores()</a></code> returns each child’s estimated
 position on the trait, which is the natural quantity to relate to
 anything else in the data:</p>
@@ -623,11 +627,10 @@ intercept that belongs distorts the statuses and the transitions, while
 adding one that does not belong costs a few parameters that BIC will
 identify as wasted.</li>
 <li>
-<strong>Starts.</strong> Random-intercept models have a well-known
-second optimum in which the factor takes over the statuses.
-<code><a href="../reference/fit_lta.html">fit_lta()</a></code>’s restart search is built for it, but still read
-the <code>Best solution</code> line, and raise <code>n_init</code> when
-it is not replicated.</li>
+<strong>Starts.</strong> Random-intercept models often have a second
+solution in which the factor takes over the statuses. Read the
+<code>Best solution</code> line, and raise <code>n_init</code> when the
+best solution is not replicated.</li>
 <li>
 <strong>Quadrature.</strong> Check <code>n_quadrature</code> the way
 it is checked above, over a range of node counts, and expect the node
@@ -640,9 +643,8 @@ by BIC, never by <code><a href="../reference/lr_test.html">lr_test()</a></code>.
 <li>
 <strong>Not available.</strong> Continuous indicators, random
 slopes, correlated residuals across occasions and second-order (lag-2)
-transitions are not part of this release; the last of these is reported
-as significant in both of the article’s own examples, and is a real
-simplification.</li>
+transitions. Muthén and Asparouhov report the last as significant in
+both of their examples, so leaving it out is a real simplification.</li>
 </ul>
 </div>
 <div class="section level2">
@@ -651,9 +653,6 @@ simplification.</li>
 <p>Muthén, B., &amp; Asparouhov, T. (2022). Latent transition analysis
 with random intercepts (RI-LTA). <em>Psychological Methods</em>,
 <em>27</em>(1), 1–16. <a href="https://doi.org/10.1037/met0000370" class="external-link uri">https://doi.org/10.1037/met0000370</a></p>
-<p>Kaplan, D. (2008). An overview of Markov chain methods for the study
-of stage-sequential developmental processes. <em>Developmental
-Psychology</em>, <em>44</em>(2), 457–467. <a href="https://doi.org/10.1037/0012-1649.44.2.457" class="external-link uri">https://doi.org/10.1037/0012-1649.44.2.457</a></p>
 <p>Tseng, M.-C. (2024). Latent profile transition analysis with random
 intercepts (RI-LPTA). <em>Structural Equation Modeling</em>,
 <em>31</em>(4), 626-634. <a href="https://doi.org/10.1080/10705511.2023.2284671" class="external-link uri">https://doi.org/10.1080/10705511.2023.2284671</a></p>

@@ -1,7 +1,14 @@
 # Vuong-Lo-Mendell-Rubin Test of K Against K + 1 Classes
 
-Compares a mixture with one class fewer (`restricted`) against one with
-an extra class (`full`), fitted to the same data, by the
+Does one more class fit better? `vlmr_test()` compares two fits already
+in hand.
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+and
+[`compare_longitudinal()`](https://pdvalencia.github.io/mixtureEM/reference/compare_longitudinal.md)
+run the same test on every row of a class sweep with `vlmr =`.
+
+It compares a mixture with one class fewer (`restricted`) against one
+with an extra class (`full`), fitted to the same data, by the
 likelihood-ratio statistic \\2(\ell_1 - \ell_0)\\ referred to the
 weighted sum of chi-squares of Vuong (1989), as Lo, Mendell and Rubin
 (2001) proposed for mixtures, and by their finite-sample adjusted
@@ -84,9 +91,11 @@ y <- outer(ifelse(cls == 1, 3, 1), rep(1, 4)) +
   outer(ifelse(cls == 1, 1, 0.2), 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
 off <- list(categorical = 0, latent = 0, variances = 0)
 f1 <- fit_gmm(y, n_classes = 1, times = 4, random_effects = "none",
-              n_init = 5, random_state = 1, bayes_constants = off)
+              family = "gaussian", n_init = 5, random_state = 1,
+              bayes_constants = off)
 f2 <- fit_gmm(y, n_classes = 2, times = 4, random_effects = "none",
-              n_init = 5, random_state = 1, bayes_constants = off)
+              family = "gaussian", n_init = 5, random_state = 1,
+              bayes_constants = off)
 vlmr_test(f1, f2)
 #> 
 #> Vuong-Lo-Mendell-Rubin test, 1 vs 2 classes (robust)

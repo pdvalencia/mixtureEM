@@ -56,6 +56,7 @@ fit
 #> Classes Estimated  : 5
 #> Estimation Method  : 1-step
 #> Converged          : TRUE (in 144 iterations)
+#> Observations       : 13840 (3802 incomplete, FIML)
 #> Missing Data       : 7186 / 166080 cells (4.3%) in 12 items — FIML (MAR assumption)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -47487.93
@@ -143,33 +144,36 @@ results <- summary(fit_cov)
 #>              STRUCTURAL MODEL SUMMARY                    
 #> =========================================================
 #>   Best solution  : found by 10 of 20 starts
+#> Step 1 n           : 13840 (3802 incomplete, FIML)
+#> Step 3 n           : 13818 of 13840 (22 listwise)
+#> (What these counts mean: ?missing_data)
 #> 
 #> CATEGORICAL LATENT VARIABLE REGRESSION (CLASS PREDICTORS)
 #> Reference Class: 1
-#> Standard errors: Bakk-Oberski-Vermunt corrected (survey-linearized step 3, hessian step 1)
+#> Standard errors: Bakk-Oberski-Vermunt corrected (survey-linearized step 3, survey-linearized step 1)
 #> ---------------------------------------------------------
 #>                               OR         [95% CI]         P-Value
 #> 
 #> Class 2 ON
-#>   Intercept                0.126  [    0.103,     0.156]    < .001
-#>   sex.Male                 1.874  [    1.560,     2.252]    < .001
+#>   Intercept                0.126  [    0.101,     0.159]    < .001
+#>   sex.Male                 1.874  [    1.549,     2.268]    < .001
 #> 
 #> Class 3 ON
-#>   Intercept                0.107  [    0.081,     0.139]    < .001
-#>   sex.Male                 1.217  [    0.985,     1.502]     0.069
+#>   Intercept                0.107  [    0.079,     0.143]    < .001
+#>   sex.Male                 1.217  [    0.968,     1.529]     0.093
 #> 
 #> Class 4 ON
-#>   Intercept                0.082  [    0.065,     0.104]    < .001
-#>   sex.Male                 0.685  [    0.545,     0.860]     0.001
+#>   Intercept                0.082  [    0.063,     0.108]    < .001
+#>   sex.Male                 0.685  [    0.540,     0.868]     0.002
 #> 
 #> Class 5 ON
-#>   Intercept                0.037  [    0.029,     0.047]    < .001
-#>   sex.Male                 2.123  [    1.640,     2.747]    < .001
+#>   Intercept                0.037  [    0.029,     0.048]    < .001
+#>   sex.Male                 2.123  [    1.638,     2.751]    < .001
 #> 
 #> OMNIBUS TEST PER COVARIATE (effect across all classes)
 #> ---------------------------------------------------------
 #>                          Wald Chi2   df  P-Value
-#>   sex                       75.081    4    < .001
+#>   sex                       70.677    4    < .001
 #>   Note: a non-significant test beside large coefficients can be the
 #>         Hauck-Donner effect; confirm with wald_omnibus_test().
 #> =========================================================

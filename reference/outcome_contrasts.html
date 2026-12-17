@@ -7,15 +7,11 @@ p-value.
 Each contrast is reported as class minus reference, so a positive
 estimate means the class scores above the class it is compared with. With
 ref = NULL every pair of classes is reported once; naming a class in ref
-holds it fixed as the comparison.
-The standard errors account for the covariance between the class parameters,
-which is not optional here. Two class means from one fit are estimated from
-the same posteriors, and under the BCH correction from the same inverted
-classification-error matrix, so they are correlated; the standard error of
-their difference is not the root of the sum of their squared standard errors,
-and the naive version is conservative exactly when the correlation is
-positive. The full sandwich covariance the fit already carries is used
-wherever it is available."><meta property="og:description" content="Tests which latent classes differ on a distal outcome attached by
+compares every other class with it.
+Two class means from one fit are estimated from the same data, so they are
+correlated, and the standard error of their difference has to include that
+correlation. It does here: the contrasts use the full covariance the fit
+carries, and the method attribute of the result names it."><meta property="og:description" content="Tests which latent classes differ on a distal outcome attached by
 add_outcome(), rather than whether any of them do. The omnibus Wald test
 printed by summary() is a single joint statistic; this is the set of
 contrasts behind it, each with a standard error, a confidence interval and a
@@ -23,15 +19,11 @@ p-value.
 Each contrast is reported as class minus reference, so a positive
 estimate means the class scores above the class it is compared with. With
 ref = NULL every pair of classes is reported once; naming a class in ref
-holds it fixed as the comparison.
-The standard errors account for the covariance between the class parameters,
-which is not optional here. Two class means from one fit are estimated from
-the same posteriors, and under the BCH correction from the same inverted
-classification-error matrix, so they are correlated; the standard error of
-their difference is not the root of the sum of their squared standard errors,
-and the naive version is conservative exactly when the correlation is
-positive. The full sandwich covariance the fit already carries is used
-wherever it is available."></head><body>
+compares every other class with it.
+Two class means from one fit are estimated from the same data, so they are
+correlated, and the standard error of their difference has to include that
+correlation. It does here: the contrasts use the full covariance the fit
+carries, and the method attribute of the result names it."></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -39,7 +31,7 @@ wherever it is available."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -57,10 +49,15 @@ wherever it is available."></head><body>
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul></li>
@@ -90,15 +87,11 @@ p-value.</p>
 <p>Each contrast is reported as <code>class</code> minus <code>reference</code>, so a positive
 estimate means the class scores above the class it is compared with. With
 <code>ref = NULL</code> every pair of classes is reported once; naming a class in <code>ref</code>
-holds it fixed as the comparison.</p>
-<p>The standard errors account for the covariance between the class parameters,
-which is not optional here. Two class means from one fit are estimated from
-the same posteriors, and under the BCH correction from the same inverted
-classification-error matrix, so they are correlated; the standard error of
-their difference is not the root of the sum of their squared standard errors,
-and the naive version is conservative exactly when the correlation is
-positive. The full sandwich covariance the fit already carries is used
-wherever it is available.</p>
+compares every other class with it.</p>
+<p>Two class means from one fit are estimated from the same data, so they are
+correlated, and the standard error of their difference has to include that
+correlation. It does here: the contrasts use the full covariance the fit
+carries, and the <code>method</code> attribute of the result names it.</p>
     </div>
 
     <div class="section level2">
@@ -133,10 +126,8 @@ of classes. <code>NULL</code> (the default) reports all pairs.</p></dd>
 <dt id="arg-adjust">adjust<a class="anchor" aria-label="anchor" href="#arg-adjust"></a></dt>
 <dd><p>Multiplicity adjustment across the reported contrasts, passed
 to <code><a href="https://rdrr.io/r/stats/p.adjust.html" class="external-link">stats::p.adjust()</a></code>: <code>"none"</code> (the default), <code>"BH"</code>, <code>"holm"</code> or
-<code>"bonferroni"</code>. With <code>"none"</code> the p-values are the per-contrast ones, which
-is what to report when the contrasts were named in advance; an adjustment
-belongs on the all-pairs table read as a family. See "Choosing an
-adjustment" below.</p></dd>
+<code>"bonferroni"</code>. Keep <code>"none"</code> for contrasts named in advance; adjust when
+the all-pairs table is read as a family. See "Choosing an adjustment".</p></dd>
 
 
 <dt id="arg-level">level<a class="anchor" aria-label="anchor" href="#arg-level"></a></dt>
@@ -144,23 +135,23 @@ adjustment" below.</p></dd>
 
 
 <dt id="arg-outcome">outcome<a class="anchor" aria-label="anchor" href="#arg-outcome"></a></dt>
-<dd><p>For a fit holding several distal outcomes (see <code>predictors</code>
-in <code><a href="add_outcome.html">add_outcome()</a></code>), the outcome to contrast, by name or position.
-<code>NULL</code> (the default) is the first; the <code>outcome</code> attribute of the result
-names the one used.</p></dd>
+<dd><p>For a fit holding several distal outcomes, the outcome to
+contrast, by name or position. <code>NULL</code> (the default) is the first; the
+<code>outcome</code> attribute of the result names the one used.</p></dd>
 
 
 <dt id="arg-term">term<a class="anchor" aria-label="anchor" href="#arg-term"></a></dt>
 <dd><p>For an outcome regressed on covariates with class-specific
 slopes (<code>slopes</code> in <code><a href="add_outcome.html">add_outcome()</a></code> naming the covariate), the covariate
 whose slopes to contrast, by its column name. <code>NULL</code> (the default)
-contrasts the class intercepts instead. See "Slope contrasts" below.</p></dd>
+contrasts the class intercepts instead. See "Slope contrasts".</p></dd>
 
 
 <dt id="arg-effect-size">effect_size<a class="anchor" aria-label="anchor" href="#arg-effect-size"></a></dt>
 <dd><p>If <code>TRUE</code>, add standardized effect sizes for a
-continuous outcome: Cohen's d for every contrast and the LTB-\(\omega\)
-across all classes. Default <code>FALSE</code>. See "Effect sizes" below.</p></dd>
+continuous outcome: Cohen's d for every contrast and the
+LTB-\(\omega\) across all classes. Default <code>FALSE</code>. See "Effect
+sizes".</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -179,75 +170,78 @@ log odds. With <code>effect_size = TRUE</code>, also <code>d</code>, <code>d_se<
 covariance the standard errors came from.</p>
     </div>
     <div class="section level2">
-    <h2 id="effect-sizes">Effect sizes<a class="anchor" aria-label="anchor" href="#effect-sizes"></a></h2>
-
-
-<p>A contrast's p-value says whether two classes can be told apart, not how
-far apart they are; with enough cases a trivial gap is significant, and a
-large one can miss significance in a small class. <code>effect_size = TRUE</code>
-reports the size of the differences on a scale that does not depend on the
-outcome's units.</p>
-<p>For each pair, Cohen's d is the difference between the two class means
-divided by the square root of the average of the two class variances,
-\(d_{jk} = (\mu_j - \mu_k) / \sqrt{(\sigma^2_j + \sigma^2_k)/2}\)
-(Carter, 2026); with a variance shared by the classes it is the gap
-measured in within-class standard deviations. The point estimate is the
-standardized mean difference of Hedges and Olkin (2014).</p>
-<p>Across all classes, the LTB-\(\omega\) of Lanza, Tan and Bray (2013) is
-the spread of the class means around their overall mean, each weighted by
-its class size: \(\omega = \sqrt{\sum_k \pi_k (\mu_k - \bar\mu)^2}\),
-\(\bar\mu = \sum_k \pi_k \mu_k\). It is in the outcome's units. The
-printed value is standardized by the outcome's total standard deviation,
-\(\omega_{std} = \omega / \sqrt{\sum_k \pi_k \sigma^2_k + \omega^2}\), so
-that \(\omega_{std}^2\) is the share of the outcome's variance that lies
-between the classes. Both are in the <code>omega</code> attribute of the result
-(<code>$standardized</code> and <code>$raw</code>, each with <code>estimate</code>, <code>se</code>, <code>lower</code> and
-<code>upper</code>); the raw one is the \(\omega\) of Carter's reporting workflow.
-The effect size answers a different question from the omnibus test in
-<code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> and does not replace it.</p>
-<p>Standard errors and intervals are by the delta method from the joint
-covariance of the class sizes, means and variances, so the uncertainty in
-the sizes and the variances is carried along with that of the means. That
-covariance is stored by a one-step <code><a href="fit_gmm.html">fit_gmm()</a></code> or <code><a href="fit_lcga.html">fit_lcga()</a></code> outcome
-(the robust sandwich of <code><a href="growth_estimates.html">growth_estimates()</a></code>), by
-<code>add_outcome(correction = "ML")</code> and by <code>add_outcome(correction = "BCH")</code>
-for an outcome without covariates. Under both corrections it treats step
-1's estimates as known, whatever <code>se</code> the outcome was fitted with; under
-BCH it is the sandwich of the BCH-weighted sizes, means and variances,
-and it is not formed under sampling weights. For other outcome models
-<code>effect_size = TRUE</code> is an error. No thresholds such as
-"small" or "large" are attached: what size of difference matters depends on
-the outcome and the field.</p>
-    </div>
-    <div class="section level2">
     <h2 id="choosing-an-adjustment">Choosing an adjustment<a class="anchor" aria-label="anchor" href="#choosing-an-adjustment"></a></h2>
 
 
 <p>The adjustments answer different questions. <code>"holm"</code> and <code>"bonferroni"</code>
 control the family-wise error rate, the chance of even one false positive
-among the contrasts; that is the right guarantee for a narrowly
-confirmatory comparison, where a single wrong claim is costly. <code>"BH"</code>
-(Benjamini and Hochberg, 1995) controls the false discovery rate, the
-expected share of false positives among the contrasts declared
-significant; that is the right guarantee when the aim is to describe the
-pattern of differences between the classes, which is the usual aim of a
-distal-outcome analysis.</p>
+among the contrasts: the right guarantee for a narrowly confirmatory
+comparison, where a single wrong claim is costly. <code>"BH"</code> (Benjamini and
+Hochberg, 1995) controls the false discovery rate, the expected share of
+false positives among the contrasts declared significant: the right
+guarantee when the aim is to describe the pattern of differences between
+the classes, which is the usual aim of a distal-outcome analysis.</p>
 <p>The pairwise contrasts are positively dependent by construction: each class
 mean enters several of them (in a three-class model, class 1's mean is in
 both the 1-vs-2 and the 1-vs-3 contrast). Family-wise procedures do not
 use that dependence and are conservative here, so they suppress more of a
 real pattern than the number of contrasts alone suggests. Benjamini and
-Yekutieli (2001) prove that the BH procedure keeps its false discovery rate
-under positive regression dependence, which covers positively correlated
-one-sided tests; the p-values here are two-sided, for which that proof does
-not apply as it stands.</p>
+Yekutieli (2001) prove that BH keeps its false discovery rate under
+positive regression dependence, which covers positively correlated
+one-sided tests; the p-values here are two-sided, for which that proof
+does not apply as it stands.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="effect-sizes">Effect sizes<a class="anchor" aria-label="anchor" href="#effect-sizes"></a></h2>
+
+
+<p>A contrast's p-value says whether two classes can be told apart, not how
+far apart they are: with enough cases a trivial gap is significant, and a
+large one can miss significance in a small class. <code>effect_size = TRUE</code>
+reports the size of the differences on a scale that does not depend on the
+outcome's units. No thresholds such as "small" or "large" are attached:
+what size of difference matters depends on the outcome and the field.</p>
+<p>For each pair, Cohen's d is the difference between the two class means
+divided by the square root of the average of the two class variances,
+\(d_{jk} = (\mu_j - \mu_k) / \sqrt{(\sigma^2_j +
+\sigma^2_k)/2}\)
+(Carter, 2026). With a variance shared by the classes it is the gap
+measured in within-class standard deviations, the standardized mean
+difference of Hedges and Olkin (2014).</p>
+<p>Across all classes, the LTB-\(\omega\) of Lanza, Tan and Bray
+(2013) is the spread of the class means around their overall mean, each
+weighted by its class size:
+\(\omega = \sqrt{\sum_k \pi_k (\mu_k - \bar\mu)^2}\), with
+\(\bar\mu = \sum_k \pi_k \mu_k\). It is in the
+outcome's units. The printed value divides it by the outcome's total
+standard deviation,
+\(\omega_{std} = \omega / \sqrt{\sum_k \pi_k \sigma^2_k +
+\omega^2}\), so that
+its square is the share of the outcome's variance that lies between the
+classes. Both are in the <code>omega</code> attribute of the result (<code>$standardized</code>
+and <code>$raw</code>, each with <code>estimate</code>, <code>se</code>, <code>lower</code> and <code>upper</code>); the raw one
+is the \(\omega\) of Carter's reporting workflow. The effect size
+answers a different question from the omnibus test in <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> and does
+not replace it.</p>
+<p>Effect sizes are available for a continuous outcome without covariates
+attached by <code><a href="add_outcome.html">add_outcome()</a></code>, and for the outcome of a one-step <code><a href="fit_gmm.html">fit_gmm()</a></code>
+or <code><a href="fit_lcga.html">fit_lcga()</a></code>; for other outcome models <code>effect_size = TRUE</code> is an
+error. Their standard errors and intervals come by the delta method from
+the joint covariance of the class sizes, means and variances, so the
+uncertainty in the sizes and variances is carried along with that of the
+means. That covariance is the one of the <code>se</code> the outcome was fitted with,
+with one exception: under <code>correction = "BCH"</code> it treats step 1 as known,
+and it is not formed under sampling weights. With class predictors in the
+same step 3 (<code>add_outcome(predictors = )</code>) each case has its own class
+probabilities, so \(\pi_k\) is their average over the cases
+analysed.</p>
     </div>
     <div class="section level2">
     <h2 id="slope-contrasts">Slope contrasts<a class="anchor" aria-label="anchor" href="#slope-contrasts"></a></h2>
 
 
-<p>When the class moderates a covariate's effect on the outcome – each class
-has its own regression line – the question after "do the slopes differ at
+<p>When the class moderates a covariate's effect on the outcome (each class
+has its own regression line), the question after "do the slopes differ at
 all" (the Wald test printed by <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code>) is "which classes differ in
 slope". A slope contrast answers it: the estimate is how much more the
 outcome rises per unit of the covariate in <code>class</code> than in <code>reference</code>.
@@ -258,11 +252,11 @@ third is each class's slope against zero, both already in <code><a href="https:/
 <code>add_outcome(fit, y, covariates = df["x"], slopes = "x")</code>, and pass
 <code>term = "x"</code>. That fit estimates every class's line in one regression, so
 its covariance includes the covariance between the slopes of different
-classes, which the contrast standard error needs. On a continuous outcome
+classes, which the contrast needs. On a continuous outcome
 <code>slopes = "class_specific"</code> is the same fit, with every covariate
 moderated, and can be contrasted the same way.</p>
 <p>With <code>term</code> left <code>NULL</code> on such a fit the contrasts are between the class
-intercepts, i.e. the class means at covariate values of zero; centring the
+intercepts, the class means at covariate values of zero; centring the
 covariate first moves that comparison to its mean.</p>
     </div>
     <div class="section level2">
@@ -288,10 +282,8 @@ Modeling</em>, <em>20</em>(1), 1–26. <a href="https://doi.org/10.1080/10705511
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
-    <div class="dont-index"><p><code><a href="add_outcome.html">add_outcome()</a></code> for fitting the outcome model and <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> for
-the omnibus test; <code><a href="wald_omnibus_test.html">wald_omnibus_test()</a></code> and <code><a href="bootstrap_covariates.html">bootstrap_covariates()</a></code> for
-the bootstrap route, which is what to use for an outcome whose parameters
-are estimated one class at a time.</p></div>
+    <div class="dont-index"><p><code><a href="add_outcome.html">add_outcome()</a></code> for fitting the outcome model, <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> for
+the omnibus test, <a href="covariate_se.html">covariate_se</a> for what the <code>se</code> choices mean.</p></div>
     </div>
 
     <div class="section level2">

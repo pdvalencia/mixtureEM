@@ -1,13 +1,13 @@
 # Joint Latent-Status Pattern Table
 
-The joint distribution of latent status across every occasion at once:
-one row per possible sequence of statuses, with the count and proportion
-of cases following it. This is one of the standard LTA reports and is
-not derivable from
+Which whole sequences of statuses are common: one row per possible
+sequence across every occasion, with the count and proportion of cases
+following it.
 [`transition_matrix()`](https://pdvalencia.github.io/mixtureEM/reference/transition_matrix.md)
-or
-[`status_prevalences()`](https://pdvalencia.github.io/mixtureEM/reference/status_prevalences.md),
-which each describe only one or two occasions at a time.
+and
+[`status_prevalences()`](https://pdvalencia.github.io/mixtureEM/reference/status_prevalences.md)
+look at one or two occasions at a time; this table shows the full paths,
+such as how many people move up once and stay there.
 
 ## Usage
 
@@ -28,24 +28,10 @@ transition_patterns(
 
 - type:
 
-  `"model"` (default) propagates \\\delta\\ through the transition
-  matrices. With `n_classes` \> 1 the classes are summed, weighted by
-  `class_weights`, unless `class` selects one. `"posterior"` sums each
-  case's actual posterior probability over every possible path; it is
-  exact but there is no shortcut for it – the path posterior does not
-  factorise, so every path is enumerated directly – and it is
-  additionally refused for a model with more than one latent class,
-  where `"modal"` is the alternative. `"modal"` cross-tabulates the
-  joint-MAP (Viterbi) path from `class_assignments(object, "viterbi")`.
-  That is a different thing from a cross-tabulation of the per-occasion
-  modal statuses, which can put mass on a pattern the model itself gives
-  zero probability; see
-  [`class_assignments()`](https://pdvalencia.github.io/mixtureEM/reference/class_assignments.md)'s
-  own documentation of the distinction. A per-occasion modal
-  classification table is the more common summary of a latent transition
-  model, not this joint decode – get it with
-  `table(class_assignments(object, "modal"))` rather than
-  `type = "modal"` if that is the number being matched against.
+  Where the counts come from. `"model"` (the default) gives the shares
+  the fitted model implies. `"posterior"` adds up each case's posterior
+  probability of every path. `"modal"` counts each case's single most
+  likely path. See "Which type".
 
 - class:
 
@@ -57,21 +43,53 @@ transition_patterns(
 A data frame with one integer column per occasion, named from the
 model's time labels, then `count` and `proportion`.
 
-## Details
+## Which type
 
-The table has one row per possible status sequence, so it has \\K^T\\
-rows whatever `type` is asked for, and every `type` is refused above
-\\K^T \> 10000\\. No `type` escapes that: the enumeration is the shape
-of the answer, not a way of computing it. To describe a model with more
-occasions than that allows, use
+`"model"` carries the first-occasion prevalences forward through the
+transition tables. With `n_classes` \> 1 it sums over the classes,
+weighted by their sizes, unless `class` picks one.
+
+`"posterior"` is exact, but it has to list every path for every case, so
+it is slower. It is not available with `n_classes` \> 1; use `"modal"`
+there.
+
+`"modal"` counts the most likely whole path of each case, from
+`class_assignments(object, "viterbi")`. That is not the same as counting
+each occasion's most likely status separately: the separate counts can
+put cases on a path the model itself gives zero probability (see
+[`class_assignments()`](https://pdvalencia.github.io/mixtureEM/reference/class_assignments.md)).
+For the more usual per-occasion table, use
+`table(class_assignments(object, "modal"))`.
+
+## Size limit
+
+The table has one row for each of the \\K^T\\ possible sequences (`K`
+statuses, `T` occasions), whatever `type` is asked for, and it is
+refused above 10,000 rows. For a larger model, use
 [`transition_matrix()`](https://pdvalencia.github.io/mixtureEM/reference/transition_matrix.md)
 or
 [`status_prevalences()`](https://pdvalencia.github.io/mixtureEM/reference/status_prevalences.md),
-which look at one or two occasions at a time, or decode each case's own
-path with `class_assignments(object, "viterbi")`, which returns one row
-per *case* and so is bounded by the sample rather than by \\K^T\\.
+or decode each case's own path with
+`class_assignments(object, "viterbi")`, which has one row per case.
 
 ## See also
 
 [`transition_matrix()`](https://pdvalencia.github.io/mixtureEM/reference/transition_matrix.md),
 [`status_prevalences()`](https://pdvalencia.github.io/mixtureEM/reference/status_prevalences.md).
+
+## Examples
+
+``` r
+items <- ecls_reading[1:300, -1]   # five reading skills at four occasions
+fit <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+               n_init = 3, random_state = 1)
+pat <- transition_patterns(fit)
+head(pat[order(-pat$proportion), ])   # the most common paths
+#>    T1 T2 T3 T4     count proportion
+#> 15  1  2  2  3 118.65827 0.39552755
+#> 42  2  2  2  3  43.07450 0.14358166
+#> 54  2  3  3  3  34.30733 0.11435776
+#> 2   1  1  1  2  25.00924 0.08336412
+#> 6   1  1  2  3  21.61996 0.07206652
+#> 18  1  2  3  3  12.11546 0.04038485
+```

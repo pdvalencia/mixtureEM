@@ -8,6 +8,11 @@ statistic and a two-sided p-value. It is the standard-error companion to
 [`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md),
 which prints the same estimates without them.
 
+On a
+[`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+model it reports the item parameters by status and occasion; see the
+section on latent transition models.
+
 ## Usage
 
 ``` r
@@ -19,7 +24,9 @@ measurement_estimates(fit, se = c("robust", "hessian", "opg"))
 - fit:
 
   A model returned by
-  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md).
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  or
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md).
 
 - se:
 
@@ -60,7 +67,9 @@ delta method. The three estimators are those of
 
 A gap between `"robust"` and `"hessian"` is a sign of misspecification.
 Sample `weights` and a `cluster` variable are honoured as in
-[`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md).
+[`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md):
+under a survey design `"hessian"` is replaced by `"robust"`, with a
+message.
 
 A parameter held equal across classes – a variance under
 `variances_equal = TRUE` – is repeated once per class, with the same
@@ -95,6 +104,32 @@ held where it stopped, as a fixed value, and its standard error is `NA`;
 the other parameters' standard errors are those of the model with it
 fixed.
 
+## Latent transition models
+
+For a
+[`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+model the table has an `occasion` column in place of `block` and
+`status` in place of `class`, and no prevalence rows: the initial-status
+and transition probabilities, with their standard errors, are in
+[`summary()`](https://rdrr.io/r/base/summary.html). A parameter held
+equal over occasions is one parameter and gets one row, whose `occasion`
+is `"all"` or lists the occasions it is shared by; free parameters get
+one row per occasion. The standard errors are those of the whole model
+(the prior's curvature included, as above), carried from the logit scale
+to the probabilities by the delta method. A fit made with `n_steps = 2`
+or `3` estimated its items in step 1, and reports step 1's. Items with
+covariate effects (`predictors_items`) are refused; their coefficients
+are in [`coef()`](https://rdrr.io/r/stats/coef.html). Standard errors
+are available for binary, ordinal and continuous items; for
+`measurement = "categorical"` refit with `"ordinal"`, which with a
+threshold per status is the same model.
+
+For a
+[`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+model the table has a `variable` column (`"x"` or `"y"`) and a `class`
+column: each variable's items under its own classes, with the items' own
+names.
+
 ## References
 
 White, H. (1982). Maximum likelihood estimation of misspecified models.
@@ -126,28 +161,28 @@ measurement_estimates(fit)
 #> 1   <NA>        mean     Cont_1       NA     1 0.115005689 0.08965207
 #> 2   <NA>        mean     Cont_1       NA     2 2.162196420 0.10559641
 #> 3   <NA>        mean     Cont_2       NA     1 0.006602604 0.10315324
-#> 4   <NA>        mean     Cont_2       NA     2 2.031920995 0.12217525
-#> 5   <NA>        mean     Cont_3       NA     1 0.135073104 0.11388157
-#> 6   <NA>        mean     Cont_3       NA     2 1.953767073 0.10576493
+#> 4   <NA>        mean     Cont_2       NA     2 2.031920995 0.12217526
+#> 5   <NA>        mean     Cont_3       NA     1 0.135073104 0.11388156
+#> 6   <NA>        mean     Cont_3       NA     2 1.953767073 0.10576491
 #> 7   <NA>    variance     Cont_1       NA     1 0.790528560 0.09592641
 #> 8   <NA>    variance     Cont_1       NA     2 0.790528560 0.09592641
-#> 9   <NA>    variance     Cont_2       NA     1 1.112948932 0.13183461
-#> 10  <NA>    variance     Cont_2       NA     2 1.112948932 0.13183461
+#> 9   <NA>    variance     Cont_2       NA     1 1.112948932 0.13183462
+#> 10  <NA>    variance     Cont_2       NA     2 1.112948932 0.13183462
 #> 11  <NA>    variance     Cont_3       NA     1 1.098648458 0.11896911
 #> 12  <NA>    variance     Cont_3       NA     2 1.098648458 0.11896911
-#> 13  <NA> class_logit log(p1/p2)       NA     1 0.113577140 0.15331914
+#> 13  <NA> class_logit log(p1/p2)       NA     1 0.113577140 0.15331915
 #>              z      p_value boundary
-#> 1   1.28280019 1.995621e-01    FALSE
-#> 2  20.47604077 3.521450e-93    FALSE
+#> 1   1.28280018 1.995621e-01    FALSE
+#> 2  20.47604029 3.521486e-93    FALSE
 #> 3   0.06400772 9.489641e-01    FALSE
-#> 4  16.63119938 4.142189e-62    FALSE
-#> 5   1.18608393 2.355892e-01    FALSE
-#> 6  18.47273159 3.423162e-76    FALSE
-#> 7   8.24098959 1.707921e-16    FALSE
-#> 8   8.24098959 1.707921e-16    FALSE
-#> 9   8.44200876 3.119300e-17    FALSE
-#> 10  8.44200876 3.119300e-17    FALSE
-#> 11  9.23473715 2.589209e-20    FALSE
-#> 12  9.23473715 2.589209e-20    FALSE
-#> 13  0.74078905 4.588214e-01    FALSE
+#> 4  16.63119886 4.142224e-62    FALSE
+#> 5   1.18608403 2.355891e-01    FALSE
+#> 6  18.47273382 3.423020e-76    FALSE
+#> 7   8.24098988 1.707917e-16    FALSE
+#> 8   8.24098988 1.707917e-16    FALSE
+#> 9   8.44200828 3.119313e-17    FALSE
+#> 10  8.44200828 3.119313e-17    FALSE
+#> 11  9.23473750 2.589201e-20    FALSE
+#> 12  9.23473750 2.589201e-20    FALSE
+#> 13  0.74078898 4.588214e-01    FALSE
 ```

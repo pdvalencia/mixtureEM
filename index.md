@@ -111,7 +111,10 @@ summary(fit_cov)
 #> =========================================================
 #>              STRUCTURAL MODEL SUMMARY                    
 #> =========================================================
-#>   Best solution  : found by 20 of 20 starts
+#>   Best solution  : found by 18 of 20 starts
+#> Step 1 n           : 400 (complete)
+#> Step 3 n           : 400 (complete)
+#> (What these counts mean: ?missing_data)
 #> 
 #> CATEGORICAL LATENT VARIABLE REGRESSION (CLASS PREDICTORS)
 #> Reference Class: 1
@@ -158,8 +161,11 @@ summary(fit_cov)
 |----|----|----|
 | Latent class analysis (binary / categorical / count items) | [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md) | [`ventura_leon`](https://pdvalencia.github.io/mixtureEM/articles/ventura_leon.html) |
 | Latent profile analysis (continuous items), class enumeration, covariates and distal outcomes | [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md) | [`liang_park_lpa`](https://pdvalencia.github.io/mixtureEM/articles/liang_park_lpa.html) |
-| Multiple-group LCA: do the classes mean the same thing in every group before comparing their prevalences? | `fit_mixture(group = )` | [`mglca_yrbs`](https://pdvalencia.github.io/mixtureEM/articles/mglca_yrbs.html) |
+| Multiple-group LCA: do the classes mean the same thing in every group before comparing their prevalences? | `fit_mixture(group = )` | [`multiple_group_lca`](https://pdvalencia.github.io/mixtureEM/articles/multiple_group_lca.html) |
 | Choosing the number of classes (ICs, BLRT, fit diagnostics) | [`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md), [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md) | [`class_enumeration`](https://pdvalencia.github.io/mixtureEM/articles/class_enumeration.html) |
+| Writing a hypothesis into the model: fixed values, equal parameters and mirrored error rates, tested against the unrestricted model | `fit_mixture(constraints = )`, [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md) | [`confirmatory_lca`](https://pdvalencia.github.io/mixtureEM/articles/confirmatory_lca.html) |
+| Types or a continuum? Located classes that sit on one dimension, against classes free to differ in kind | `fit_mixture(located = TRUE)` | [`types_or_continuum`](https://pdvalencia.github.io/mixtureEM/articles/types_or_continuum.html) |
+| When two items agree more than their class explains: finding residual associations and modelling them | [`bivariate_residuals()`](https://pdvalencia.github.io/mixtureEM/reference/bivariate_residuals.md), `fit_mixture(residual_associations = )` | [`residual_associations`](https://pdvalencia.github.io/mixtureEM/articles/residual_associations.html) |
 | Predictors of class membership (3-step ML) | [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md) | [`ventura_leon`](https://pdvalencia.github.io/mixtureEM/articles/ventura_leon.html) |
 | Distal outcomes (BCH / ML), alone or together with class predictors; class-specific slopes and which classes differ | [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md), [`outcome_contrasts()`](https://pdvalencia.github.io/mixtureEM/reference/outcome_contrasts.md) | [`liang_park_lpa`](https://pdvalencia.github.io/mixtureEM/articles/liang_park_lpa.html) |
 | Items that work differently for different people (DIF): a covariate acting on the items as well as on the classes | `fit_mixture(predictors_items = )` | [`?fit_mixture`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md) |
@@ -170,10 +176,13 @@ summary(fit_cov)
 | Latent class growth analysis, growth mixture models, for a continuous or binary outcome or for several outcomes at once | [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md), [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md) | [`growth_mixture`](https://pdvalencia.github.io/mixtureEM/articles/growth_mixture.html) |
 | Trajectory classes of a count outcome: Poisson, zero-inflated Poisson or negative binomial, and how to choose among them | `fit_lcga(family = )` | [`count_trajectories`](https://pdvalencia.github.io/mixtureEM/articles/count_trajectories.html) |
 | Two latent class variables in one model: are two typologies linked, and does a covariate change the link? One step or two | [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md) | [`joint_classes`](https://pdvalencia.github.io/mixtureEM/articles/joint_classes.html) |
+| Profiles of profiles: types found in several domains, then grouped into overall profiles | [`fit_higher_order()`](https://pdvalencia.github.io/mixtureEM/reference/fit_higher_order.md) | [`higher_order`](https://pdvalencia.github.io/mixtureEM/articles/higher_order.html) |
+| Mixture regression on long data: classes that differ in how an outcome depends on its predictors, for expectations, events and distal outcomes | [`fit_mixture_regression()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_regression.md) | [`mixture_regression`](https://pdvalencia.github.io/mixtureEM/articles/mixture_regression.html) |
 | Linking two different mixture models by the three-step, e.g. early classes predicting later growth classes | [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md) | [`?link_models`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md) |
 | Complex survey designs (weights, strata, clusters) | every model | [`survey_lca`](https://pdvalencia.github.io/mixtureEM/articles/survey_lca.html) |
 | Growth-model standard errors and tests of equality constraints | [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md), [`wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/wald_test.md) | [`growth_mixture`](https://pdvalencia.github.io/mixtureEM/articles/growth_mixture.html) |
 | After the fit: classifying new cases, simulating from the model, merging classes into clusters, class separation | [`predict()`](https://rdrr.io/r/stats/predict.html), [`simulate()`](https://rdrr.io/r/stats/simulate.html), [`merge_classes()`](https://pdvalencia.github.io/mixtureEM/reference/merge_classes.md), [`classification_diagnostics()`](https://pdvalencia.github.io/mixtureEM/reference/classification_diagnostics.md) | [`?predict.mixture_model`](https://pdvalencia.github.io/mixtureEM/reference/predict.mixture_model.md) |
+| What the package estimates and why: several maxima and the restarts, the default priors, when it warns, missing data | every model | [`estimation`](https://pdvalencia.github.io/mixtureEM/articles/estimation.html) |
 | Writing it up: a methods paragraph, the GRoLTS checklist, measurement standard errors | [`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md), [`grolts_report()`](https://pdvalencia.github.io/mixtureEM/reference/grolts_report.md), [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md) | [`reporting`](https://pdvalencia.github.io/mixtureEM/articles/reporting.html) |
 
 Also included: mixed measurement models (binary + continuous + count
@@ -218,7 +227,7 @@ classes being estimated rather than observed
 If you use mixtureEM in published research, please cite it as:
 
 > Valencia, P. D. (2026). mixtureEM: Latent class and profile analysis
-> via mixture modelling (Version 0.7.1) \[R package\].
+> via mixture modelling (Version 0.7.1.9000) \[R package\].
 > <https://github.com/pdvalencia/mixtureEM>
 
 `citation("mixtureEM")` gives the same reference, and a BibTeX entry.

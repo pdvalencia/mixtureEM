@@ -54,27 +54,25 @@ Two arguments appear on every fit below.
 defaults put a light prior on the status and transition probabilities
 (`smoothing = 1`) and on the item probabilities (`bayes_constants`),
 which keeps estimates off the boundary and is the right default for
-exploratory work. Here they are switched off so the fits are plain
-maximum likelihood, which is what the published analyses of these data
-report and what the numbers below can be checked against. On a sample
-this size the difference is about one log-likelihood unit and no change
-in interpretation.
+exploratory work. Here they are switched off, so the fits are plain
+maximum likelihood, the kind of estimate the published analyses of these
+data report. On a sample this size the difference is about one
+log-likelihood unit and changes no conclusion.
 
 ``` r
 
 ml <- list(smoothing = 0, bayes_constants = list(categorical = 0))
 ```
 
-Every fit is also run at `standard_errors = FALSE` until the final
-model, because the standard errors are the slow part and are not needed
-to compare models.
+Every fit is also run at `se = FALSE` until the final model, because the
+standard errors are the slow part and are not needed to compare models.
 
 ## Step 1: the ordinary LTA
 
 ``` r
 
-fit_lta0 <- fit_lta(items, n_statuses = 3, times = 4, n_init = 50,
-                    random_state = 7, standard_errors = FALSE,
+fit_lta0 <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+                    n_init = 50, random_state = 7, se = FALSE,
                     smoothing = ml$smoothing, bayes_constants = ml$bayes_constants)
 fit_lta0
 #> 
@@ -85,7 +83,8 @@ fit_lta0
 #> Items x Occasions  : 5 x 4
 #> Item parameters    : binary, held equal across occasions
 #> Transitions        : 3 tables, one per pair of occasions
-#> Converged          : TRUE (in 34 iterations)
+#> Converged          : TRUE (in 33 iterations)
+#> Observations       : 3575 (complete)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -21793.17
 #>   Parameters     : 35
@@ -123,7 +122,7 @@ transition_matrix(fit_lta0)
 #> from           Status 1     Status 2   Status 3
 #>   Status 1 3.382792e-01 6.493230e-01 0.01239781
 #>   Status 2 5.355704e-04 6.517031e-01 0.34776137
-#>   Status 3 1.388794e-11 9.189912e-12 1.00000000
+#>   Status 3 1.388794e-11 1.141541e-11 1.00000000
 #> 
 #> $`T2 -> T3`
 #>           to
@@ -151,9 +150,9 @@ used, and is checked below.
 
 ``` r
 
-fit_ri <- fit_lta(items, n_statuses = 3, times = 4, n_init = 20,
-                  random_intercept = "continuous", n_quadrature = 30,
-                  random_state = 7, standard_errors = FALSE,
+fit_ri <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+                  n_init = 20, random_intercept = "continuous", n_quadrature = 30,
+                  random_state = 7, se = FALSE,
                   smoothing = ml$smoothing, bayes_constants = ml$bayes_constants)
 fit_ri
 #> 
@@ -165,6 +164,7 @@ fit_ri
 #> Item parameters    : binary, held equal across occasions
 #> Transitions        : 3 tables, one per pair of occasions
 #> Converged          : TRUE (in 149 iterations)
+#> Observations       : 3575 (complete)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -20328.51
 #>   Parameters     : 40
@@ -188,18 +188,15 @@ fit_ri
 #> Type summary(model) for transitions, measurement_summary(model) for items.
 ```
 
-Two things before the numbers. The note about item response
-probabilities at the boundary is consistent with the zero the ordinary
-model has — nobody in the low-alphabet stage reads words in context —
-now stated on the logit scale the random-intercept model works on, where
-a probability of zero is a logit of minus infinity. Read those cells’
-probabilities, not their logits;
-[`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
-repeats the note below. And
+Two notes before the numbers. The note about item probabilities at the
+boundary says what the ordinary model already showed: nobody in the
+low-alphabet stage reads words in context. The random-intercept model
+works on the logit scale, where a probability of zero is a logit of
+minus infinity, so read those cells’ probabilities, not their logits.
+And
 `Best solution: found by 3 of 3 starts that ran to convergence (of 20 requested)`
-is how the random-intercept search reports: the twenty starts are ranked
-cheaply and only the best few are run to convergence, so replication is
-counted among those.
+means that the twenty starts were ranked after a short run and only the
+best few were run to the end; replication is counted among those.
 
 The fit line to read is the log-likelihood: −20,329 against −21,793, for
 five more parameters (the loadings). A BIC drop of almost three thousand
@@ -295,22 +292,22 @@ transition_matrix(fit_ri)
 #>           to
 #> from           Status 1     Status 2  Status 3
 #>   Status 1 1.700196e-01 8.197158e-01 0.0102646
-#>   Status 2 9.957691e-13 8.110426e-01 0.1889574
+#>   Status 2 9.957687e-13 8.110425e-01 0.1889575
 #>   Status 3 1.000000e-12 1.000000e-12 1.0000000
 #> 
 #> $`T2 -> T3`
 #>           to
 #> from          Status 1     Status 2   Status 3
-#>   Status 1 0.242936997 7.384889e-01 0.01857410
-#>   Status 2 0.001283216 9.303204e-01 0.06839641
-#>   Status 3 0.021901956 9.998155e-13 0.97809804
+#>   Status 1 0.242937023 7.384889e-01 0.01857411
+#>   Status 2 0.001283217 9.303204e-01 0.06839641
+#>   Status 3 0.021901978 9.998155e-13 0.97809802
 #> 
 #> $`T3 -> T4`
 #>           to
 #> from          Status 1     Status 2  Status 3
-#>   Status 1 0.165944031 1.158332e-11 0.8340560
+#>   Status 1 0.165944221 1.158332e-11 0.8340558
 #>   Status 2 0.003912394 1.896336e-02 0.9771242
-#>   Status 3 0.008504424 9.999939e-13 0.9914956
+#>   Status 3 0.008504417 9.999939e-13 0.9914956
 ```
 
 The transition matrices now describe a cohort moving almost as one: 82%
@@ -332,7 +329,7 @@ paths(fit_lta0)
 paths(fit_ri)
 #>    T1 T2 T3 T4     count proportion
 #> 15  1  2  2  3 2525.5560 0.70644923
-#> 6   1  1  2  3  415.8188 0.11631294
+#> 6   1  1  2  3  415.8187 0.11631294
 #> 18  1  2  3  3  188.4078 0.05270147
 ```
 
@@ -350,9 +347,9 @@ grid without repeating the random-start search, so the check is cheap:
 
 ``` r
 
-fit_ri60 <- fit_lta(items, n_statuses = 3, times = 4,
+fit_ri60 <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
                     random_intercept = "continuous", n_quadrature = 60,
-                    refine_from = fit_ri, standard_errors = FALSE,
+                    refine_from = fit_ri, se = FALSE,
                     smoothing = ml$smoothing, bayes_constants = ml$bayes_constants)
 c(nodes_30 = fit_ri$loglik, nodes_60 = fit_ri60$loglik)
 #>  nodes_30  nodes_60 
@@ -383,9 +380,9 @@ compared by BIC like everything else:
 
 ``` r
 
-fit_ri2 <- fit_lta(items, n_statuses = 3, times = 4, n_init = 20,
-                   random_intercept = "binary",
-                   random_state = 7, standard_errors = FALSE,
+fit_ri2 <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+                   n_init = 20, random_intercept = "binary",
+                   random_state = 7, se = FALSE,
                    smoothing = ml$smoothing, bayes_constants = ml$bayes_constants)
 ```
 
@@ -420,19 +417,19 @@ predicting the trait means poor children have lower reading readiness
 throughout; poverty predicting transitions means they advance more
 slowly *given* their readiness.
 
-Random-start searches are slow once the factor is regressed on
-covariates, and unnecessary: the unconditional fit is already the right
-neighbourhood. `refine_from` continues from it in a single run.
+There is no need for a new random-start search, which is slow once the
+factor is regressed on covariates: `refine_from` continues from the
+unconditional fit in a single run.
 
 ``` r
 
 pov <- ecls_reading["poverty"]
-fit_pov_ri <- fit_lta(items, n_statuses = 3, times = 4,
+fit_pov_ri <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
                       random_intercept = "continuous", n_quadrature = 30,
                       predictors_random_intercept = pov,
-                      refine_from = fit_ri, standard_errors = FALSE,
+                      refine_from = fit_ri, se = FALSE,
                       smoothing = ml$smoothing, bayes_constants = ml$bayes_constants)
-fit_pov_tr <- fit_lta(items, n_statuses = 3, times = 4,
+fit_pov_tr <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
                       random_intercept = "continuous", n_quadrature = 30,
                       predictors_random_intercept = pov,
                       predictors_transition = pov,
@@ -474,8 +471,8 @@ lr_test(fit_pov_ri, fit_pov_tr)
 #> Likelihood-ratio test for nested models
 #> ---------------------------------------------------------
 #>   Restricted : LL =  -20127.6888   parameters = 41
-#>   Full       : LL =  -20106.2316   parameters = 47
-#>   -2 x diff  : 42.9144   df = 6   p = 1.213e-07
+#>   Full       : LL =  -20106.2313   parameters = 47
+#>   -2 x diff  : 42.9149   df = 6   p = 1.213e-07
 #>   The restriction is rejected: the full model fits significantly better.
 ```
 
@@ -500,36 +497,36 @@ lta_covariate_summary(fit_pov_tr)
 #> 
 #>   [occasion 1 -> 2]
 #>       Status      Term Estimate    SE     z     p           OR
-#>  to Status 1 Intercept  -30.564    NA    NA    NA 0.000000e+00
-#>  to Status 1    from:1   33.432    NA    NA    NA 3.306627e+14
-#>  to Status 1    from:2    7.219    NA    NA    NA 1.364840e+03
-#>  to Status 1   poverty   -0.001 0.527  0.00 0.999 9.990000e-01
-#>  to Status 2 Intercept  -28.890    NA    NA    NA 0.000000e+00
-#>  to Status 2    from:1   33.407    NA    NA    NA 3.225714e+14
-#>  to Status 2    from:2   30.184    NA    NA    NA 1.283941e+13
-#>  to Status 2   poverty   -0.655 0.526 -1.25 0.213 5.190000e-01
+#>  to Status 1 Intercept  -31.490    NA    NA    NA 0.000000e+00
+#>  to Status 1    from:1   34.360    NA    NA    NA 8.363048e+14
+#>  to Status 1    from:2    8.109    NA    NA    NA 3.322607e+03
+#>  to Status 1   poverty   -0.001 0.527  0.00 0.998 9.990000e-01
+#>  to Status 2 Intercept  -29.670    NA    NA    NA 0.000000e+00
+#>  to Status 2    from:1   34.188    NA    NA    NA 7.040997e+14
+#>  to Status 2    from:2   30.961    NA    NA    NA 2.794370e+13
+#>  to Status 2   poverty   -0.656 0.526 -1.25 0.212 5.190000e-01
 #> 
 #>   [occasion 2 -> 3]
 #>       Status      Term Estimate    SE     z        p           OR
-#>  to Status 1 Intercept   -5.111 1.104 -4.63 3.67e-06 6.000000e-03
-#>  to Status 1    from:1    7.323 1.213  6.04 1.55e-09 1.514444e+03
-#>  to Status 1    from:2   -0.045 2.393 -0.02    0.985 9.560000e-01
-#>  to Status 1   poverty    1.870 0.453  4.13 3.63e-05 6.485000e+00
-#>  to Status 2 Intercept  -32.920    NA    NA       NA 0.000000e+00
-#>  to Status 2    from:1   36.560    NA    NA       NA 7.546237e+15
-#>  to Status 2    from:2   35.520    NA    NA       NA 2.668479e+15
+#>  to Status 1 Intercept   -5.112 1.104 -4.63 3.66e-06 6.000000e-03
+#>  to Status 1    from:1    7.324 1.213  6.04 1.54e-09 1.516122e+03
+#>  to Status 1    from:2   -0.045 2.394 -0.02    0.985 9.560000e-01
+#>  to Status 1   poverty    1.870 0.453  4.13 3.62e-05 6.486000e+00
+#>  to Status 2 Intercept  -32.947    NA    NA       NA 0.000000e+00
+#>  to Status 2    from:1   36.587    NA    NA       NA 7.753328e+15
+#>  to Status 2    from:2   35.547    NA    NA       NA 2.740342e+15
 #>  to Status 2   poverty    0.108 0.359  0.30    0.764 1.114000e+00
 #> 
 #>   [occasion 3 -> 4]
 #>       Status      Term Estimate    SE     z        p           OR
-#>  to Status 1 Intercept   -4.816 0.815 -5.91 3.37e-09 8.000000e-03
-#>  to Status 1    from:1    3.821 0.913  4.19 2.83e-05 4.563000e+01
+#>  to Status 1 Intercept   -4.816 0.814 -5.91 3.36e-09 8.000000e-03
+#>  to Status 1    from:1    3.821 0.912  4.19 2.82e-05 4.564300e+01
 #>  to Status 1    from:2   -0.774 0.962 -0.81    0.421 4.610000e-01
-#>  to Status 1   poverty    0.184 0.457  0.40    0.688 1.202000e+00
-#>  to Status 2 Intercept  -36.880    NA    NA       NA 0.000000e+00
-#>  to Status 2    from:1   21.189    NA    NA       NA 1.593213e+09
-#>  to Status 2    from:2   32.509    NA    NA       NA 1.313044e+14
-#>  to Status 2   poverty    1.097 0.737  1.49    0.137 2.994000e+00
+#>  to Status 1   poverty    0.183 0.457  0.40    0.688 1.201000e+00
+#>  to Status 2 Intercept  -37.267    NA    NA       NA 0.000000e+00
+#>  to Status 2    from:1   21.538    NA    NA       NA 2.259672e+09
+#>  to Status 2    from:2   32.895    NA    NA       NA 1.932790e+14
+#>  to Status 2   poverty    1.096 0.737  1.49    0.137 2.994000e+00
 #> 
 #> SE NA: the fit expects almost no case to make a transition this coefficient
 #> depends on, so its logit has no finite maximum and no standard error. The
@@ -569,11 +566,11 @@ come with theirs:
 
 random_intercept_loadings(fit_pov_tr)
 #>        item  loading         se        z
-#> 1   letters 3.100603 0.13850042 22.38696
-#> 2 beginning 2.441256 0.08801736 27.73608
-#> 3    ending 2.309455 0.07666247 30.12498
-#> 4     sight 3.415089 0.14930346 22.87347
-#> 5   context 3.470466 0.16447333 21.10048
+#> 1   letters 3.100432 0.13850106 22.38562
+#> 2 beginning 2.441152 0.08802047 27.73391
+#> 3    ending 2.309387 0.07666561 30.12286
+#> 4     sight 3.415004 0.14930765 22.87226
+#> 5   context 3.470447 0.16448553 21.09880
 ```
 
 [`random_intercept_scores()`](https://pdvalencia.github.io/mixtureEM/reference/random_intercept_scores.md)
@@ -605,11 +602,9 @@ poverty.
   that belongs distorts the statuses and the transitions, while adding
   one that does not belong costs a few parameters that BIC will identify
   as wasted.
-- **Starts.** Random-intercept models have a well-known second optimum
-  in which the factor takes over the statuses.
-  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)’s
-  restart search is built for it, but still read the `Best solution`
-  line, and raise `n_init` when it is not replicated.
+- **Starts.** Random-intercept models often have a second solution in
+  which the factor takes over the statuses. Read the `Best solution`
+  line, and raise `n_init` when the best solution is not replicated.
 - **Quadrature.** Check `n_quadrature` the way it is checked above, over
   a range of node counts, and expect the node count to matter more once
   the factor is regressed on covariates.
@@ -621,19 +616,15 @@ poverty.
   [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md)
   as usual.
 - **Not available.** Continuous indicators, random slopes, correlated
-  residuals across occasions and second-order (lag-2) transitions are
-  not part of this release; the last of these is reported as significant
-  in both of the article’s own examples, and is a real simplification.
+  residuals across occasions and second-order (lag-2) transitions.
+  Muthén and Asparouhov report the last as significant in both of their
+  examples, so leaving it out is a real simplification.
 
 ## References
 
 Muthén, B., & Asparouhov, T. (2022). Latent transition analysis with
 random intercepts (RI-LTA). *Psychological Methods*, *27*(1), 1–16.
 <https://doi.org/10.1037/met0000370>
-
-Kaplan, D. (2008). An overview of Markov chain methods for the study of
-stage-sequential developmental processes. *Developmental Psychology*,
-*44*(2), 457–467. <https://doi.org/10.1037/0012-1649.44.2.457>
 
 Tseng, M.-C. (2024). Latent profile transition analysis with random
 intercepts (RI-LPTA). *Structural Equation Modeling*, *31*(4), 626-634.

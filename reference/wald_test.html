@@ -4,12 +4,12 @@ fitted model – for example, that a growth-factor mean is the same in three
 classes – without refitting the model under the constraints. The
 constraints name parameters by label; the labels are those of
 growth_estimates() for a growth model and those of
-vcov() for a covariate model (see Details)."><meta property="og:description" content="Tests a set of linear equality constraints on the estimated parameters of a
+vcov() for a model with class predictors (see Details)."><meta property="og:description" content="Tests a set of linear equality constraints on the estimated parameters of a
 fitted model – for example, that a growth-factor mean is the same in three
 classes – without refitting the model under the constraints. The
 constraints name parameters by label; the labels are those of
 growth_estimates() for a growth model and those of
-vcov() for a covariate model (see Details)."></head><body>
+vcov() for a model with class predictors (see Details)."></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -17,7 +17,7 @@ vcov() for a covariate model (see Details)."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -35,10 +35,15 @@ vcov() for a covariate model (see Details)."></head><body>
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul></li>
@@ -65,7 +70,7 @@ fitted model – for example, that a growth-factor mean is the same in three
 classes – without refitting the model under the constraints. The
 constraints name parameters by label; the labels are those of
 <code><a href="growth_estimates.html">growth_estimates()</a></code> for a growth model and those of
-<code><a href="vcov.mixture_model.html">vcov()</a></code> for a covariate model (see Details).</p>
+<code><a href="vcov.mixture_model.html">vcov()</a></code> for a model with class predictors (see Details).</p>
     </div>
 
     <div class="section level2">
@@ -79,8 +84,10 @@ constraints name parameters by label; the labels are those of
 
 <dl><dt id="arg-fit">fit<a class="anchor" aria-label="anchor" href="#arg-fit"></a></dt>
 <dd><p>A model from <code><a href="fit_gmm.html">fit_gmm()</a></code>, <code><a href="fit_lcga.html">fit_lcga()</a></code> or
-<code><a href="fit_joint_classes.html">fit_joint_classes()</a></code> (labels as in <code><a href="joint_coefficients.html">joint_coefficients()</a></code>), or a
-<code>mixture_model</code> with a covariate structural model.</p></dd>
+<code><a href="fit_joint_classes.html">fit_joint_classes()</a></code> (labels as in <code><a href="joint_coefficients.html">joint_coefficients()</a></code>), a
+<code><a href="fit_lta.html">fit_lta()</a></code> model with covariates, or a <code><a href="fit_mixture.html">fit_mixture()</a></code> model (its
+class-regression coefficients when it has class predictors, its item
+parameters otherwise).</p></dd>
 
 
 <dt id="arg-constraints">constraints<a class="anchor" aria-label="anchor" href="#arg-constraints"></a></dt>
@@ -93,10 +100,11 @@ or a single value recycled. Default <code>0</code>.</p></dd>
 
 
 <dt id="arg-se">se<a class="anchor" aria-label="anchor" href="#arg-se"></a></dt>
-<dd><p>For growth models, which covariance estimator to use: <code>"robust"</code>
-(default), <code>"hessian"</code> or <code>"opg"</code>, as in <code><a href="growth_estimates.html">growth_estimates()</a></code>. Ignored
-for covariate models, whose covariance is the one the model was fitted
-with (see <code><a href="vcov.mixture_model.html">vcov()</a></code>).</p></dd>
+<dd><p>For growth models and item parameters, which covariance
+estimator to use: <code>"robust"</code> (default), <code>"hessian"</code> or <code>"opg"</code>, as in
+<code><a href="growth_estimates.html">growth_estimates()</a></code> and <code><a href="measurement_estimates.html">measurement_estimates()</a></code>. Ignored for
+models with class predictors, whose covariance is the one the model was fitted with
+(see <code><a href="vcov.mixture_model.html">vcov()</a></code>).</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -118,9 +126,31 @@ matrix of the parameters.</p>
 <code>"growth_variance[linear, 2]"</code>, <code>"residual_variance[t1, 1]"</code>, and so on.
 A parameter constrained equal across classes appears once per class with
 the same value, and equating two of its copies is not a constraint at all.
-For a mixture model with a covariate structural model the labels are the
+For a mixture model with class predictors the labels are the
 names of <code>vcov(fit)</code>, <code>"Class k:predictor"</code>, which are the multinomial-logit
-coefficients relative to the class reported in its <code>ref_class</code> attribute.</p>
+coefficients relative to the class reported in its <code>ref_class</code> attribute.
+For a latent transition model with covariates they are the names of
+<code><a href="vcov.mixture_model.html">vcov()</a></code> too (<code>"Initial Status k:term"</code>,
+<code>"Transition to Status k:term"</code>, ...).</p>
+<p>For any other <code><a href="fit_mixture.html">fit_mixture()</a></code> model – a latent class or latent profile
+model, mixed items, no class predictors – the parameters are the item
+parameters of <code><a href="measurement_estimates.html">measurement_estimates()</a></code>, on the scale it reports them
+(a probability, a mean, a variance, a rate), labelled
+<code>"&lt;parameter&gt;[&lt;item&gt;, &lt;class&gt;]"</code>: <code>"mean[y1, 2]"</code>,
+<code>"probability[y4, 1]"</code>, <code>"rate[y2, 3]"</code>, with the category before the
+class for a polytomous item (<code>"probability[y3, 2, 1]"</code>). So "is item y1's
+mean the same in classes 1 and 2?" is
+<code>wald_test(fit, list(c("mean[y1, 1]", "mean[y1, 2]")))</code>. A binary item's
+probability and a count's rate are offered on a second scale as well, the
+one the model is linear in: <code>"logit[y4, 1]"</code> and <code>"log_rate[y2, 3]"</code>.
+Equality of two probabilities is the same hypothesis as equality of their
+logits, but the Wald statistic is not invariant to the scale, so in a
+finite sample the two differ; the logit and log-rate scales are where such
+tests are usually stated (and where the estimates are closer to normal),
+the probability scale is where a difference in probabilities is read. For
+a mean or a variance there is one scale. A parameter at the edge of its
+range – a probability at 0 or 1 – has no standard error (see
+<code><a href="measurement_estimates.html">measurement_estimates()</a></code>), and a constraint involving one is refused.</p>
 <p><strong>Constraints.</strong> Either a list, each element one constraint:</p><ul><li><p>a pair of labels, <code>c("a", "b")</code>, meaning <code>a - b = 0</code>;</p></li>
 <li><p>a named numeric vector of weights, <code>c(a = 1, b = -2)</code>, meaning
 <code>a - 2 b = rhs</code>;</p></li>
@@ -133,7 +163,7 @@ redundant.</p>
 equal (or equal to these values)?" for any parameters of the model.
 <code><a href="analytical_wald_test.html">analytical_wald_test()</a></code> answers the narrower and common question "does
 this covariate affect class membership at all?", and needs only the
-covariate's name; on a covariate model it is the same statistic as
+covariate's name; on a model with class predictors it is the same statistic as
 <code>wald_test()</code> with every one of that covariate's coefficients set to zero.
 <code><a href="wald_omnibus_test.html">wald_omnibus_test()</a></code> answers the same question from bootstrapped
 standard errors, for samples too small to trust the analytical ones.</p>
@@ -164,7 +194,8 @@ model, <code><a href="analytical_wald_test.html">analytical_wald_test()</a></cod
 <span class="r-in"><span><span class="va">icept</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/ifelse.html" class="external-link">ifelse</a></span><span class="op">(</span><span class="va">cls</span> <span class="op">==</span> <span class="fl">1</span>, <span class="fl">3</span>, <span class="fl">1</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span>, <span class="fl">0</span>, <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">slope</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/ifelse.html" class="external-link">ifelse</a></span><span class="op">(</span><span class="va">cls</span> <span class="op">==</span> <span class="fl">1</span>, <span class="fl">1.0</span>, <span class="fl">0.2</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span>, <span class="fl">0</span>, <span class="fl">0.4</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">y</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/outer.html" class="external-link">outer</a></span><span class="op">(</span><span class="va">icept</span>, <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">4</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/base/outer.html" class="external-link">outer</a></span><span class="op">(</span><span class="va">slope</span>, <span class="fl">0</span><span class="op">:</span><span class="fl">3</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span> <span class="op">*</span> <span class="fl">4</span>, <span class="fl">0</span>, <span class="fl">0.7</span><span class="op">)</span>, <span class="va">n</span>, <span class="fl">4</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="fit_gmm.html">fit_gmm</a></span><span class="op">(</span><span class="va">y</span>, times <span class="op">=</span> <span class="fl">4</span>, n_classes <span class="op">=</span> <span class="fl">2</span>, n_init <span class="op">=</span> <span class="fl">10</span>, random_state <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="fit_gmm.html">fit_gmm</a></span><span class="op">(</span><span class="va">y</span>, times <span class="op">=</span> <span class="fl">4</span>, n_classes <span class="op">=</span> <span class="fl">2</span>, family <span class="op">=</span> <span class="st">"gaussian"</span>,</span></span>
+<span class="r-in"><span>               n_init <span class="op">=</span> <span class="fl">10</span>, random_state <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="co"># Do the two classes share their mean slope?</span></span></span>
 <span class="r-in"><span><span class="fu">wald_test</span><span class="op">(</span><span class="va">fit</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"growth_mean[linear, 1]"</span>, <span class="st">"growth_mean[linear, 2]"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> =========================================================</span>
@@ -172,7 +203,7 @@ model, <code><a href="analytical_wald_test.html">analytical_wald_test()</a></cod
 <span class="r-out co"><span class="r-pr">#&gt;</span> =========================================================</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   Method    : Sandwich (robust)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> ---------------------------------------------------------</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   Wald χ²(1) = 109.370,  p &lt; .001</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Wald χ²(1) = 109.120,  p &lt; .001</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> =========================================================</span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>

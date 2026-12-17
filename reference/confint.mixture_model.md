@@ -1,14 +1,14 @@
 # Confidence Intervals for Odds Ratios in a Mixture Model
 
-Computes confidence intervals for the odds ratios of covariate effects
-on latent class membership, using whichever analytical variance the
-model was fitted with — see the `se` argument of
-[`fit_mixture`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
-and
-[`covariate_se`](https://pdvalencia.github.io/mixtureEM/reference/covariate_se.md).
-The estimator used is named in the printed output and carried in the
-`method` attribute of the result. Bootstrapped standard errors from
-[`bootstrap_covariates`](https://pdvalencia.github.io/mixtureEM/reference/bootstrap_covariates.md)
+How much does each predictor change the odds of being in one class
+rather than the reference class, and how sure is that? This gives the
+odds ratios of the class-prediction coefficients with confidence
+intervals, from the variance the model was fitted with (the `se`
+argument; see
+[covariate_se](https://pdvalencia.github.io/mixtureEM/reference/covariate_se.md)).
+The estimator is named in the printed output and in the `method`
+attribute of the result. Bootstrapped standard errors from
+[`bootstrap_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/bootstrap_covariates.md)
 can be supplied instead, which is worth doing in small samples, when
 classes overlap heavily, or as a check on the analytical intervals.
 
@@ -24,14 +24,23 @@ confint(
   ref_class = 1,
   ...
 )
+
+# S3 method for class 'joint_classes'
+confint(object, parm = NULL, level = 0.95, ...)
+
+# S3 method for class 'lta_model'
+confint(object, parm = NULL, level = 0.95, ...)
 ```
 
 ## Arguments
 
 - object:
 
-  A fitted `mixture_model` object with a covariate structural model
-  (fitted with `structural = "covariate"`).
+  A fitted model with class predictors, from
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)`(predictors = )`
+  or
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md),
+  or a model described under Value.
 
 - parm:
 
@@ -67,6 +76,20 @@ intercept). Each data frame has columns `OR` (odds ratio), `Lower`, and
 returned at full precision and rounded only for display, so
 `log(confint(fit)$age$OR)` recovers the log-odds coefficient exactly.
 
+For a latent transition model from
+[`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+with covariates, and for a
+[`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+model, the result is instead one data frame with a row per coefficient:
+`parameter` (the label of
+[`vcov()`](https://pdvalencia.github.io/mixtureEM/reference/vcov.mixture_model.md)
+and
+[`wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/wald_test.md)),
+`estimate` and `se` (logit scale), `lower`, `upper`, and the odds ratio
+`OR` with `OR_lower` and `OR_upper`. There `parm` selects rows by label
+or position, and the covariance is the one the model was fitted with
+(`$se$method`).
+
 ## See also
 
 [`coef`](https://pdvalencia.github.io/mixtureEM/reference/coef.mixture_model.md)
@@ -81,12 +104,12 @@ set.seed(1)
 X <- matrix(rbinom(500, 1, 0.5), nrow = 100)
 Z <- matrix(rnorm(100), nrow = 100)
 colnames(Z) <- "age"
-fit <- fit_mixture(X, Y = Z, n_components = 2, measurement = "binary",
-                   structural = "covariate",
-                   n_steps = 3, correction = "ML", n_init = 5)
-#> Note: `X`, `Y`, `n_components`, and `structural` are the legacy interface. The current arguments are `indicators`, `n_classes`, `predictors`, and `outcome` / `outcome_covariates`.
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary",
+                   predictors = Z, n_init = 5)
+#> Using 3-step estimation (set `n_steps` to override).
+#> Using 'ML' bias correction (set `correction` to override).
 
-# Analytical CIs (from Hessian)
+# Intervals from the variance the model was fitted with
 confint(fit)
 #> =========================================================
 #>         CONFIDENCE INTERVALS FOR ODDS RATIOS             
@@ -106,7 +129,7 @@ confint(fit)
 #> =========================================================
 
 if (FALSE) { # \dontrun{
-# Bootstrapped CIs
+# Bootstrapped intervals
 boot <- bootstrap_covariates(fit, X, Z, n_reps = 200)
 confint(fit, boot_results = boot)
 } # }

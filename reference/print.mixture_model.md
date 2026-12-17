@@ -39,8 +39,7 @@ Invisibly returns `x`. Called for its printed side-effect.
 ``` r
 set.seed(1)
 X <- matrix(rbinom(300, 1, 0.5), nrow = 100)
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
-#> Note: `X`, `Y`, `n_components`, and `structural` are the legacy interface. The current arguments are `indicators`, `n_classes`, `predictors`, and `outcome` / `outcome_covariates`.
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 print(fit)
 #> =========================================================
 #>                   LATENT MIXTURE MODEL                   
@@ -48,6 +47,7 @@ print(fit)
 #> Classes Estimated  : 2
 #> Estimation Method  : 1-step
 #> Converged          : TRUE (in 150 iterations)
+#> Observations       : 100 (complete)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -203.34
 #>   Parameters     : 7
@@ -70,6 +70,7 @@ fit
 #> Classes Estimated  : 2
 #> Estimation Method  : 1-step
 #> Converged          : TRUE (in 150 iterations)
+#> Observations       : 100 (complete)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -203.34
 #>   Parameters     : 7

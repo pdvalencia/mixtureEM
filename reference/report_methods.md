@@ -17,6 +17,9 @@ report_methods(object, ...)
 # S3 method for class 'lta_model'
 report_methods(object, ...)
 
+# S3 method for class 'linked_model'
+report_methods(object, ...)
+
 # S3 method for class 'mixture_comparison'
 report_methods(object, k = NULL, ...)
 ```
@@ -30,7 +33,9 @@ report_methods(object, k = NULL, ...)
   [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md),
   [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md),
   [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md),
-  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md))
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)),
+  a link from
+  [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md),
   or a comparison from
   [`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
   or
@@ -125,7 +130,7 @@ report_methods(fit)
 #> Garre & Vermunt, 2006): 1 pseudo-observation for the class proportions
 #> and 1 pseudo-observation for the item-response probabilities. The
 #> search used 5 random starts; the best log-likelihood was reached by 5
-#> of them. The algorithm converged in 180 iterations.
+#> of them. The algorithm converged in 178 iterations.
 #> 
 #> The model's log-likelihood was -405.31 with 13 free parameters (AIC =
 #> 836.62, BIC = 870.49, sample-size-adjusted BIC = 829.43).
@@ -136,10 +141,10 @@ report_methods(fit)
 #> cleanly cases are classified; they are not criteria for the number of
 #> classes (Masyn, 2013).
 #> 
-#> Models were estimated with the R package mixtureEM (version 0.7.1) in R
-#> 4.6.2. Random starts were drawn with random_state = 1. The model is
-#> refitted by: fit_mixture(indicators = X, n_classes = 2, measurement =
-#> "binary", n_init = 5, random_state = 1)
+#> Models were estimated with the R package mixtureEM (version 0.7.1.9000)
+#> in R 4.6.2. Random starts were drawn with random_state = 1. The model
+#> is refitted by: fit_mixture(indicators = X, n_classes = 2, measurement
+#> = "binary", n_init = 5, random_state = 1)
 #> 
 #> References
 #> Dempster, A. P., Laird, N. M., & Rubin, D. B. (1977). Maximum

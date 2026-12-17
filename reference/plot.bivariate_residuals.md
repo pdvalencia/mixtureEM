@@ -45,7 +45,6 @@ plot(x, max_shade = 4, main = NULL, ...)
 ``` r
 set.seed(1)
 X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
-#> Note: `X`, `Y`, `n_components`, and `structural` are the legacy interface. The current arguments are `indicators`, `n_classes`, `predictors`, and `outcome` / `outcome_covariates`.
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 plot(bivariate_residuals(fit))
 ```

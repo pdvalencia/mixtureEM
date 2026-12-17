@@ -30,8 +30,11 @@ lcga_model(
 
 - family:
 
-  Character. `"binomial"`, `"gaussian"`, `"poisson"`, `"zip"` or
-  `"negbin"`.
+  Character. `"binomial"`, `"poisson"`, `"zip"` or `"negbin"`. A
+  continuous outcome's LCGA is a growth mixture model with no random
+  effects
+  ([`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+  with `random_effects = "none"`).
 
 - dispersion_structure:
 

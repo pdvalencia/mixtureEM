@@ -13,7 +13,7 @@ class-common covariance."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -31,10 +31,15 @@ class-common covariance."></head><body>
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul></li>
@@ -75,6 +80,15 @@ class-common covariance.</p>
 <span>  growth_covariates_equal <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  psi_fixed <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  theta_pairs <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  theta_cov_equal <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  theta_prior <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  theta_prior_resid <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  ties <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  prior_s2 <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  prior_scale <span class="op">=</span> <span class="fl">1</span>,</span>
+<span>  group_padded <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  factor_spec <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  sog_spec <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -138,6 +152,57 @@ columns of the outcome whose residuals covary, each pair once. The
 residual covariance is then \(\Theta\) with those cells free, shared by
 the classes or not as <code>residual_equal</code> says. Built by <code><a href="fit_gmm.html">fit_gmm()</a></code> from
 its <code>residual_covariances</code> argument.</p></dd>
+
+
+<dt id="arg-theta-cov-equal">theta_cov_equal<a class="anchor" aria-label="anchor" href="#arg-theta-cov-equal"></a></dt>
+<dd><p>Logical or <code>NULL</code>. Hold the free residual
+covariances equal across classes; <code>NULL</code> follows <code>residual_equal</code>. Set
+apart from it by <code><a href="fit_mixture.html">fit_mixture()</a></code>'s <code>covariances_equal</code>.</p></dd>
+
+
+<dt id="arg-theta-prior">theta_prior<a class="anchor" aria-label="anchor" href="#arg-theta-prior"></a></dt>
+<dd><p>Logical. Put the variance prior on each class's
+covariance matrix, centred on each column's own variance (see Details of
+<code><a href="fit_mixture.html">fit_mixture()</a></code>'s <code>residual_covariances</code>). Set by <code><a href="fit_mixture.html">fit_mixture()</a></code> for a
+latent profile model with residual covariances and by <code><a href="fit_gmm.html">fit_gmm()</a></code> for
+one outcome.</p></dd>
+
+
+<dt id="arg-theta-prior-resid">theta_prior_resid<a class="anchor" aria-label="anchor" href="#arg-theta-prior-resid"></a></dt>
+<dd><p>Logical. Put the variance prior on the residual
+variances alone, centred on the pooled variance of every observed score,
+usually with <code>prior_scale</code> one over the number of occasions.</p></dd>
+
+
+<dt id="arg-ties-prior-s-prior-scale">ties, prior_s2, prior_scale<a class="anchor" aria-label="anchor" href="#arg-ties-prior-s-prior-scale"></a></dt>
+<dd><p>Set by <code><a href="fit_mixture.html">fit_mixture()</a></code> for a
+multiple-group latent profile model with residual covariances, fitted on
+the group-padded data: <code>ties</code> holds label matrices (the shapes of the
+class means, variances and free covariances) whose equal labels are held
+equal; <code>prior_s2</code> the items' variances the covariance prior is centred
+on; <code>prior_scale</code> the share of the prior each group carries.</p></dd>
+
+
+<dt id="arg-group-padded">group_padded<a class="anchor" aria-label="anchor" href="#arg-group-padded"></a></dt>
+<dd><p>Logical, or the number of indicators in each group's
+block of columns. Set by <code><a href="fit_mixture.html">fit_mixture()</a></code> on that group-padded data: the
+covariance update takes one Newton step per EM iteration instead of
+solving it, and, given the number of indicators, takes each group's
+moments from that group's own cases only.</p></dd>
+
+
+<dt id="arg-factor-spec">factor_spec<a class="anchor" aria-label="anchor" href="#arg-factor-spec"></a></dt>
+<dd><p>Set by <code><a href="fit_mixture.html">fit_mixture()</a></code> for a factor mixture
+(its <code>factors</code> argument): <code>lambda_free</code>, an indicators-by-factors logical
+matrix of the loadings estimated (the design's factor columns hold the
+fixed ones), and <code>intercepts_equal</code>.</p></dd>
+
+
+<dt id="arg-sog-spec">sog_spec<a class="anchor" aria-label="anchor" href="#arg-sog-spec"></a></dt>
+<dd><p>Set by <code><a href="fit_gmm.html">fit_gmm()</a></code> for a second-order growth model (its
+<code>second_order</code> argument): the first-order loadings, intercepts and
+second-order loadings, fixed and estimated, and how the shared growth
+factors' covariance is held across classes.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>

@@ -102,6 +102,7 @@ fit
 #> Classes Estimated  : 4
 #> Estimation Method  : 1-step
 #> Converged          : TRUE (in 50 iterations)
+#> Observations       : 400 (complete)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -2531.14
 #>   Parameters     : 67
@@ -238,6 +239,9 @@ results <- summary(fit_cov)
 #>              STRUCTURAL MODEL SUMMARY                    
 #> =========================================================
 #>   Best solution  : found by 26 of 30 starts
+#> Step 1 n           : 400 (complete)
+#> Step 3 n           : 400 (complete)
+#> (What these counts mean: ?missing_data)
 #> 
 #> CATEGORICAL LATENT VARIABLE REGRESSION (CLASS PREDICTORS)
 #> Reference Class: 1
@@ -294,18 +298,18 @@ tables invisibly, so the odds ratios are available as a data frame:
 
 head(results$coefficients)
 #>   class                                term    estimate         se          z
-#> 1     2                           Intercept  0.33366232 0.89259131  0.3738131
+#> 1     2                           Intercept  0.33366232 0.89259130  0.3738131
 #> 2     2                          sex.Female  1.01254307 0.45777205  2.2118936
 #> 3     2                                 age -0.06928884 0.03690716 -1.8773822
 #> 4     2 sexual_orientation.Not heterosexual -0.11389010 0.45895526 -0.2481508
-#> 5     2          relationship_duration.Long  0.13361840 0.38978192  0.3428030
+#> 5     2          relationship_duration.Long  0.13361840 0.38978193  0.3428030
 #> 6     3                           Intercept -1.42973254 0.60311803 -2.3705684
 #>            p        OR   OR_lower  OR_upper
-#> 1 0.70854338 1.3960716 0.24272731 8.0296527
+#> 1 0.70854337 1.3960716 0.24272731 8.0296526
 #> 2 0.02697402 2.7525921 1.12222110 6.7515782
-#> 3 0.06046573 0.9330571 0.86794505 1.0030538
-#> 4 0.80401775 0.8923560 0.36296734 2.1938592
-#> 5 0.73174670 1.1429566 0.53240321 2.4536850
+#> 3 0.06046572 0.9330571 0.86794505 1.0030538
+#> 4 0.80401775 0.8923560 0.36296734 2.1938593
+#> 5 0.73174670 1.1429566 0.53240320 2.4536850
 #> 6 0.01776076 0.2393729 0.07339908 0.7806556
 ```
 
@@ -322,11 +326,11 @@ ratios against that reference:
   related to class membership.
 - **Sexual orientation.** One row looks like a discovery the paper’s
   classify-and-analyze approach missed: non-heterosexual respondents
-  have higher odds of Sexual desire relative to Fidelity (OR = 2.74, p =
-  .022). But the omnibus test for sexual orientation — the one built to
+  have higher odds of Sexual desire relative to Fidelity (OR = 2.67, p =
+  .020). But the omnibus test for sexual orientation — the one built to
   ask whether the covariate distinguishes *any* pair of classes at all —
-  is not significant here either (Wald chi-square = 6.40, df = 3, p =
-  .094), matching the paper’s own null result. With three pairwise
+  is not significant here either (Wald chi-square = 6.90, df = 3, p =
+  .075), matching the paper’s own null result. With three pairwise
   contrasts tested, a single row below .05 is not strong evidence on its
   own; read the omnibus row first, and treat an isolated significant
   contrast beside a non-significant omnibus test as a hypothesis worth a

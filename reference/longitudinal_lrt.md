@@ -1,8 +1,8 @@
 # Likelihood-Ratio Test for Two Nested Models (deprecated name)
 
-Deprecated. The test was never specific to longitudinal models — it
-accepts any pair of nested fits, and most uses of it in this package are
-cross-sectional multiple-group invariance tests. Use
+Deprecated: an older name for
+[`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md),
+which accepts any pair of nested fits, longitudinal or not. Use
 [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md).
 
 ## Usage

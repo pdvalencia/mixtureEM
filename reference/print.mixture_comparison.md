@@ -11,10 +11,11 @@ information criterion in the simulations of Nylund, Asparouhov & Muthen,
 2007), `SABIC` (better than BIC for categorical indicators at smaller
 samples, same source), `AIC3` (strong for latent class models with
 categorical indicators; Dias, 2006), `Entropy` (classification quality,
-not a criterion for K; Masyn, 2013) and the VLMR p-values when they were
-requested. `columns = "all"` adds `AIC`, `CAIC`, `AWE`, `ICL`, `BF` and
-`cmP`, the full table of Masyn (2013). Nothing is dropped from
-`x$fit_table`, which keeps every column at full precision.
+not a criterion for K; Masyn, 2013), `Separation` when every indicator
+is continuous, and the VLMR and BLRT p-values when they were requested.
+`columns = "all"` adds `AIC`, `CAIC`, `AWE`, `ICL`, `BF` and `cmP`, the
+full table of Masyn (2013). Nothing is dropped from `x$fit_table`, which
+keeps every column at full precision.
 
 ## Usage
 

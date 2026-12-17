@@ -25,7 +25,7 @@ Muthén, 2014)."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -43,10 +43,15 @@ Muthén, 2014)."></head><body>
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul></li>
@@ -90,7 +95,12 @@ Muthén, 2014).</p>
 <span>  weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  n_init <span class="op">=</span> <span class="fl">10</span>,</span>
 <span>  random_state <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  standard_errors <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  se <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"corrected"</span>, <span class="st">"hessian"</span><span class="op">)</span>,</span>
+<span>  association <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"free"</span>, <span class="st">"none"</span><span class="op">)</span>,</span>
+<span>  weight_type <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  strata <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  cluster <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  standard_errors <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -117,7 +127,8 @@ classify-analyse baseline.</p></dd>
 
 
 <dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
-<dd><p>Optional case weights, treated as frequencies.</p></dd>
+<dd><p>Optional case weights: frequency counts unless
+<code>weight_type = "sampling"</code> or a survey design is given.</p></dd>
 
 
 <dt id="arg-n-init">n_init<a class="anchor" aria-label="anchor" href="#arg-n-init"></a></dt>
@@ -129,20 +140,50 @@ coefficients zero, the rest random.</p></dd>
 <dd><p>Optional seed for the random starts.</p></dd>
 
 
+<dt id="arg-se">se<a class="anchor" aria-label="anchor" href="#arg-se"></a></dt>
+<dd><p><code>"corrected"</code> (the default) includes each model's own
+estimation uncertainty in the standard errors; <code>"hessian"</code> treats the
+classification-error tables as known; <code>FALSE</code> skips the standard
+errors. See "Standard errors".</p></dd>
+
+
+<dt id="arg-association">association<a class="anchor" aria-label="anchor" href="#arg-association"></a></dt>
+<dd><p><code>"free"</code> (default) regresses each later class on the
+previous one; <code>"none"</code> leaves that out, the model of no relation.</p></dd>
+
+
+<dt id="arg-weight-type">weight_type<a class="anchor" aria-label="anchor" href="#arg-weight-type"></a></dt>
+<dd><p><code>"frequency"</code> or <code>"sampling"</code>. Default: the models' own
+type when the weights are taken from them, <code>"sampling"</code> when <code>strata</code> or
+<code>cluster</code> is given, <code>"frequency"</code> otherwise. Sampling weights are
+rescaled to sum to the number of cases.</p></dd>
+
+
+<dt id="arg-strata-cluster">strata, cluster<a class="anchor" aria-label="anchor" href="#arg-strata-cluster"></a></dt>
+<dd><p>Optional survey design, one value per case: the
+stratum and the primary sampling unit.</p></dd>
+
+
 <dt id="arg-standard-errors">standard_errors<a class="anchor" aria-label="anchor" href="#arg-standard-errors"></a></dt>
-<dd><p>Logical; compute standard errors from the observed
-information of step 3. They treat the error tables as known, so they do
-not include the uncertainty of the step-1 estimates.</p></dd>
+<dd><p>Old way to skip the standard errors
+(<code>standard_errors = FALSE</code> is <code>se = FALSE</code>); still accepted.</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>An object of class <code>linked_model</code> with the step-3 log-likelihood
-(<code>loglik</code>), the number of parameters, BIC, the coefficients and their
-covariance matrix, the implied initial class proportions (<code>initial</code>) and
-transition probabilities (<code>transitions</code>, one K_t x K_(t+1) matrix per pair
-of occasions, averaged over cases), the classification-error tables (rows
-the assigned class, columns the true class) and the modal assignments.</p>
+    <p>An object of class <code>linked_model</code>. The parts most readers use:</p><ul><li><p><code>initial</code>, the class proportions at the first occasion, and
+<code>transitions</code>, one matrix per pair of occasions (rows the earlier
+model's classes, columns the later one's), averaged over cases;</p></li>
+<li><p>the coefficients and their covariance matrix, the step-3
+log-likelihood (<code>loglik</code>), the number of parameters and BIC;</p></li>
+<li><p><code>posterior</code>, each occasion's class probabilities given the assigned
+classes; the classification-error tables (rows the assigned class,
+columns the true class); the modal assignments; and <code>predictors</code>, the
+covariates as step 3 read them.</p></li>
+</ul><p>With a covariate in both <code>predictors_initial</code> and
+<code>predictors_transition</code>, <code><a href="mediation_effects.html">mediation_effects()</a></code><code>(link, exposure = )</code>
+splits its effect on the second model's classes into the part carried
+by the first model's classes and the rest.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -151,11 +192,43 @@ class is regressed on <code>predictors_initial</code>; each later occasion's cla
 the previous occasion's class and on <code>predictors_transition</code>, with one slope
 per destination class shared by every origin class. The last class is the
 reference throughout.</p>
+<p><strong>Are the two classifications related at all?</strong> Fit the link twice, with
+<code>association = "free"</code> and <code>"none"</code>, and compare them with <code><a href="lr_test.html">lr_test()</a></code>:
+<code>lr_test(none, free)</code>. The <code>"none"</code> model keeps every occasion's class
+sizes (and covariate effects) but lets no class depend on the previous one.</p>
+<p><strong>Survey data.</strong> Pass <code>strata</code> and <code>cluster</code> (and sampling <code>weights</code>), or
+fit every model with the same design and leave them out: the link then
+takes the design from the models. Under a design, or with sampling
+weights, the standard errors are a sandwich that sums each case's
+contribution within its cluster, and <code><a href="lr_test.html">lr_test()</a></code> applies the
+scaling correction a weighted likelihood needs.</p>
+<p><strong>New cases.</strong> <a href="predict.linked_model.html">predict()</a> classifies new cases
+under every model and then by the link; <code><a href="report_methods.html">report_methods()</a></code> writes the
+methods paragraph.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="standard-errors">Standard errors<a class="anchor" aria-label="anchor" href="#standard-errors"></a></h2>
+
+
+<p>By default (<code>se = "corrected"</code>) the standard errors include the
+uncertainty of each model's own estimates, carried through its
+classification-error table (Bakk, Oberski &amp; Vermunt, 2014). The models
+were fitted separately, so each one's uncertainty enters on its own.
+Two kinds of model cannot be corrected this way: a family whose
+estimates the correction cannot reach (see <a href="covariate_se.html">covariate_se</a> for the
+families it covers), and a model with a structural part of its own (its
+own covariates or outcome). With either in the list, the standard errors
+fall back to <code>se = "hessian"</code>, with a warning. With
+<code>correction = "none"</code> there is no error table, and <code>se</code> only switches
+the standard errors on or off.</p>
     </div>
     <div class="section level2">
     <h2 id="references">References<a class="anchor" aria-label="anchor" href="#references"></a></h2>
     <p>Vermunt, J. K. (2010). Latent class modeling with covariates: Two improved
 three-step approaches. <em>Political Analysis</em>, 18(4), 450-469.</p>
+<p>Bakk, Z., Oberski, D. L., &amp; Vermunt, J. K. (2014). Relating latent class
+assignments to external variables: Standard errors for correct inference.
+<em>Political Analysis</em>, 22(4), 520-540.</p>
 <p>Bakk, Z., Tekle, F. B., &amp; Vermunt, J. K. (2013). Estimating the association
 between latent class membership and external variables using bias-adjusted
 three-step approaches. <em>Sociological Methodology</em>, 43(1), 272-311.</p>
@@ -181,14 +254,15 @@ Equation Modeling</em>, 21(3), 439-454.</p>
 <span class="r-in"><span><span class="va">link</span> <span class="op">&lt;-</span> <span class="fu">link_models</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>early <span class="op">=</span> <span class="va">a</span>, late <span class="op">=</span> <span class="va">b</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">link</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Three-step link of 2 mixture models (early, late); classes 3 -&gt; 2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Cases: 400, the same in every model</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Log-likelihood -677.560, 5 parameters, BIC 1385.077</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                              Estimate    SE</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> early Class 1 ~ (Intercept)     0.230 0.145</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> early Class 2 ~ (Intercept)     0.056 0.226</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> late Class 1 ~ (Intercept)     -1.389 0.351</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> late Class 1 ~ early Class 1    2.519 0.401</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> late Class 1 ~ early Class 2    1.371 0.540</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> early Class 1 ~ (Intercept)     0.230 0.475</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> early Class 2 ~ (Intercept)     0.056 0.667</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> late Class 1 ~ (Intercept)     -1.389 0.474</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> late Class 1 ~ early Class 1    2.519 0.500</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> late Class 1 ~ early Class 2    1.371 0.571</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Transition probabilities (averaged over cases):</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> early -&gt; late </span>
@@ -197,7 +271,18 @@ Equation Modeling</em>, 21(3), 439-454.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> early Class 2        0.495        0.505</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> early Class 3        0.200        0.800</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Standard errors treat the classification-error tables as known.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Standard errors: Bakk-Oberski-Vermunt corrected: step 3's inverse observed information plus each model's step-1 uncertainty </span>
+<span class="r-in"><span><span class="co"># Are the two classifications related?</span></span></span>
+<span class="r-in"><span><span class="va">none</span> <span class="op">&lt;-</span> <span class="fu">link_models</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>early <span class="op">=</span> <span class="va">a</span>, late <span class="op">=</span> <span class="va">b</span><span class="op">)</span>, association <span class="op">=</span> <span class="st">"none"</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="lr_test.html">lr_test</a></span><span class="op">(</span><span class="va">none</span>, <span class="va">link</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Likelihood-ratio test for nested models</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> ---------------------------------------------------------</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Restricted : LL =    -709.8984   parameters = 3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   Full       : LL =    -677.5600   parameters = 5</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   -2 x diff  : 64.6767   df = 2   p = 9.029e-15</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   The restriction is rejected: the full model fits significantly better.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>
     </div>

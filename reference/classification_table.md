@@ -1,8 +1,12 @@
 # Classification Table and Classification Error
 
-Cross-classifies the probabilistic class memberships against the modal
-assignment, which is what quantifies the cost of treating a fitted class
-as though it were an observed group. Entry \\(k, m)\\ is
+How many cases would be put in the wrong class if each were assigned to
+its most likely class? `classification_table()` answers with the
+classification error, and with the table behind it.
+
+The table cross-classifies the probabilistic class memberships against
+the modal assignment, which is what quantifies the cost of treating a
+fitted class as though it were an observed group. Entry \\(k, m)\\ is
 \\\sum\_{i:\\\mathrm{modal}(i) = m} w_i P(k \mid y_i)\\, so the rows sum
 to the model-expected class sizes and the columns to the modal counts.
 The two sets of totals disagree by exactly the amount modal assignment
@@ -49,8 +53,7 @@ for the per-case assignment this table aggregates.
 ``` r
 set.seed(1)
 X <- matrix(rbinom(600, 1, 0.5), ncol = 6)
-fit <- fit_mixture(X, n_components = 2, measurement = "binary")
-#> Note: `X`, `Y`, `n_components`, and `structural` are the legacy interface. The current arguments are `indicators`, `n_classes`, `predictors`, and `outcome` / `outcome_covariates`.
+fit <- fit_mixture(X, n_classes = 2, measurement = "binary")
 classification_table(fit)
 #> =========================================================
 #>                CLASSIFICATION TABLE                      

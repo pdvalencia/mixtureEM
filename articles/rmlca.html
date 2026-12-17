@@ -19,7 +19,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,10 +39,15 @@
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul>
@@ -130,16 +135,12 @@ the columns map to occasions — here four waves of one item) and prints
 the information criteria side by side:</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">selection</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/compare_longitudinal.html">compare_longitudinal</a></span><span class="op">(</span><span class="va">drink</span>, k_range <span class="op">=</span> <span class="fl">2</span><span class="op">:</span><span class="fl">4</span>, model <span class="op">=</span> <span class="st">"rmlca"</span>,</span>
-<span>                                  times <span class="op">=</span> <span class="fl">4</span>, n_init <span class="op">=</span> <span class="fl">10</span><span class="op">)</span></span>
+<span>                                  times <span class="op">=</span> <span class="fl">4</span>, measurement <span class="op">=</span> <span class="st">"binary"</span>,</span>
+<span>                                  n_init <span class="op">=</span> <span class="fl">10</span><span class="op">)</span></span>
 <span><span class="co">#&gt; Comparing RMLCA models across K = 2 to 4 ...</span></span>
 <span><span class="co">#&gt;   Fitting 2-class model...</span></span>
 <span><span class="co">#&gt;   Fitting 3-class model...</span></span>
 <span><span class="co">#&gt;   Fitting 4-class model...</span></span>
-<span><span class="co">#&gt; Warning: This model has 19 free parameters, but the table of response patterns</span></span>
-<span><span class="co">#&gt; has only 15 free cells (df = -4), so the parameters cannot all be recovered</span></span>
-<span><span class="co">#&gt; from the data (Goodman, 1974). The estimates returned are determined by the</span></span>
-<span><span class="co">#&gt; priors where the data are silent. Fit fewer classes, or restrict parameters to</span></span>
-<span><span class="co">#&gt; be equal.</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; === Model Selection Summary ===</span></span>
 <span><span class="co">#&gt;  Classes         LL Params      BIC    SABIC     AIC3 Entropy</span></span>
@@ -148,7 +149,12 @@ the information criteria side by side:</p>
 <span><span class="co">#&gt;        4 -1979.789      19 4088.823 4028.482 4016.577   0.586</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; -&gt; Best model according to BIC: 3 classes</span></span>
-<span><span class="co">#&gt;    print(x, columns = "all") adds AIC, CAIC, AWE, ICL, BF and cmP.</span></span></code></pre></div>
+<span><span class="co">#&gt;    print(x, columns = "all") adds AIC, CAIC, AWE, ICL, BF and cmP.</span></span>
+<span><span class="co">#&gt; Warning: 4-class model: This model has 19 free parameters, but the table of</span></span>
+<span><span class="co">#&gt; response patterns has only 15 free cells (df = -4), so the parameters cannot</span></span>
+<span><span class="co">#&gt; all be recovered from the data (Goodman, 1974). The estimates returned are</span></span>
+<span><span class="co">#&gt; determined by the priors where the data are silent. Fit fewer classes, or</span></span>
+<span><span class="co">#&gt; restrict parameters to be equal.</span></span></code></pre></div>
 <p>BIC correctly picks the three classes we generated.</p>
 <p>The warning concerns the four-class row and is expected. Four yes/no
 answers can form only 2⁴ = 16 response patterns, so the table the model
@@ -165,8 +171,8 @@ guarantee, so a model that passes it can still be weakly identified.</p>
 <h2 id="the-three-class-solution">The three-class solution<a class="anchor" aria-label="anchor" href="#the-three-class-solution"></a>
 </h2>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_rmlca.html">fit_rmlca</a></span><span class="op">(</span><span class="va">drink</span>, n_classes <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, n_init <span class="op">=</span> <span class="fl">20</span>,</span>
-<span>                 random_state <span class="op">=</span> <span class="fl">7</span><span class="op">)</span></span>
+<code class="sourceCode R"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fit_rmlca.html">fit_rmlca</a></span><span class="op">(</span><span class="va">drink</span>, n_classes <span class="op">=</span> <span class="fl">3</span>, times <span class="op">=</span> <span class="fl">4</span>, measurement <span class="op">=</span> <span class="st">"binary"</span>,</span>
+<span>                 n_init <span class="op">=</span> <span class="fl">20</span>, random_state <span class="op">=</span> <span class="fl">7</span><span class="op">)</span></span>
 <span><span class="va">fit</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; =========================================================</span></span>
@@ -179,7 +185,8 @@ guarantee, so a model that passes it can still be weakly identified.</p>
 <span><span class="co">#&gt; =========================================================</span></span>
 <span><span class="co">#&gt; Classes Estimated  : 3</span></span>
 <span><span class="co">#&gt; Estimation Method  : 1-step</span></span>
-<span><span class="co">#&gt; Converged          : TRUE (in 319 iterations)</span></span>
+<span><span class="co">#&gt; Converged          : TRUE (in 331 iterations)</span></span>
+<span><span class="co">#&gt; Observations       : 900 (complete)</span></span>
 <span><span class="co">#&gt; ---------------------------------------------------------</span></span>
 <span><span class="co">#&gt;   Log-Likelihood : -1981.32</span></span>
 <span><span class="co">#&gt;   Parameters     : 14</span></span>
@@ -248,6 +255,9 @@ raises the odds of the Escalating pathway:</p>
 <span><span class="co">#&gt;              STRUCTURAL MODEL SUMMARY                    </span></span>
 <span><span class="co">#&gt; =========================================================</span></span>
 <span><span class="co">#&gt;   Best solution  : found by 20 of 20 starts</span></span>
+<span><span class="co">#&gt; Step 1 n           : 900 (complete)</span></span>
+<span><span class="co">#&gt; Step 3 n           : 900 (complete)</span></span>
+<span><span class="co">#&gt; (What these counts mean: ?missing_data)</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; CATEGORICAL LATENT VARIABLE REGRESSION (CLASS PREDICTORS)</span></span>
 <span><span class="co">#&gt; Reference Class: 1</span></span>
@@ -256,17 +266,17 @@ raises the odds of the Escalating pathway:</p>
 <span><span class="co">#&gt;                               OR         [95% CI]         P-Value</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Class 2 ON</span></span>
-<span><span class="co">#&gt;   Intercept                0.606  [    0.294,     1.249]     0.174</span></span>
-<span><span class="co">#&gt;   risk                     1.891  [    1.414,     2.529]    &lt; .001</span></span>
+<span><span class="co">#&gt;   Intercept                0.618  [    0.298,     1.284]     0.197</span></span>
+<span><span class="co">#&gt;   risk                     1.780  [    1.332,     2.379]    &lt; .001</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Class 3 ON</span></span>
-<span><span class="co">#&gt;   Intercept                0.409  [    0.204,     0.823]     0.012</span></span>
-<span><span class="co">#&gt;   risk                     0.982  [    0.726,     1.328]     0.905</span></span>
+<span><span class="co">#&gt;   Intercept                0.405  [    0.206,     0.795]     0.009</span></span>
+<span><span class="co">#&gt;   risk                     1.081  [    0.796,     1.467]     0.619</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; OMNIBUS TEST PER COVARIATE (effect across all classes)</span></span>
 <span><span class="co">#&gt; ---------------------------------------------------------</span></span>
 <span><span class="co">#&gt;                          Wald Chi2   df  P-Value</span></span>
-<span><span class="co">#&gt;   risk                      21.540    2    &lt; .001</span></span>
+<span><span class="co">#&gt;   risk                      15.609    2    &lt; .001</span></span>
 <span><span class="co">#&gt;   Note: a non-significant test beside large coefficients can be the</span></span>
 <span><span class="co">#&gt;         Hauck-Donner effect; confirm with wald_omnibus_test().</span></span>
 <span><span class="co">#&gt; =========================================================</span></span></code></pre></div>

@@ -1,5 +1,4478 @@
 # Changelog
 
+## mixtureEM (development version)
+
+### Class orders within groups in the constraint table
+
+- When a constraint table names a group (`group` set on a row), the
+  class numbers inside each group are part of the model: a row binds the
+  class it names in that group, and under another order of that group’s
+  classes the same table can fit better. The search now tries those
+  orders. Next to the start built from each group’s own fit, it scores
+  every combination of class orders over the groups (every combination
+  that reorders one or two groups, where there are more than 2000) where
+  it starts, runs the best eight a short way, and runs to the end at
+  most two of those that are ahead of the first start by then. On
+  simulated Poisson, negative binomial and binary sets with three or
+  four classes in two or three groups, the default search now reports
+  maxima 0.4 to 136 log-likelihood units higher than before on six of
+  seven sets (the largest on 20,000 cases), each one reached again by
+  searches of 200 to 4000 random starts. Fits whose best maximum has the
+  classes lined up across groups report the same maximum, a few per cent
+  slower.
+- [`print()`](https://rdrr.io/r/base/print.html) and
+  [`summary()`](https://rdrr.io/r/base/summary.html) of such a fit add a
+  note when a group’s classes are numbered differently from the first
+  group’s, matched on their item profiles, so that classes are compared
+  across groups by what they look like rather than by number.
+
+### Negative binomial items with `group`: the default prior
+
+- With `group`, a negative binomial item’s rates now carry the default
+  prior the Poisson item carries there: each group’s copy holds 1 / G of
+  the constant, centred on the item’s mean count over every case, so the
+  item carries one prior whether its rates are free by group or held
+  equal. Before, each group’s copy took the whole constant centred on
+  its own group’s mean. Fits under the default priors move slightly (by
+  about 0.01 in the log-likelihood on simulated sets); plain
+  maximum-likelihood fits (`bayes_constants` at zero) are unchanged.
+- [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  on a negative binomial fit with `group` and no constraint table
+  stopped with “no parameter packing to differentiate”. It now returns
+  the estimates with their standard errors. The same fits are now also
+  finished by the Newton-type step after EM, which EM alone stopped
+  short of: such fits report a slightly higher maximum (by 1e-4 to 3e-3
+  in the log-likelihood on simulated sets of 1,000 to 20,000 cases), the
+  same one the model reaches with a constraint table.
+
+### Faster constrained count, zero-inflated and threshold fits
+
+- A fit with a constraint table on count, zero-inflated, negative
+  binomial, nominal or ordered items now runs a staged search: twenty EM
+  steps rank the random starts, the best fifth (at least four) are run
+  to convergence, and where fewer than half of those reach the reported
+  maximum the next starts in line are run on as well. On simulated
+  stress sets the reported maximum is the one the full search finds, at
+  a quarter to a half of the time. `n_starts` and `n_replicated` count
+  the starts that were run to convergence. Binary and continuous items,
+  and fits without a table, search as before.
+- Negative binomial items evaluate their density from one table of whole
+  counts per item and class, and fit the overdispersion pooled over the
+  cases with each count: the same values, several times faster.
+- The Newton-type finish now has exact per-case scores for zero-inflated
+  and negative binomial items, instead of differencing the likelihood.
+- Count and zero-inflated items with missing answers build their
+  missing- and zero-cell indicators once per fit instead of at every EM
+  step, the threshold update keeps the map of its coordinates for the
+  whole fit, a multiple-group fit cuts each group’s columns once, and a
+  tied parameter pools its numerators and denominators in one pass. The
+  estimates are unchanged (equal to the last digit, or to 1e-15 for
+  count items with missing answers); a constrained zero-inflated fit
+  runs about a third faster, a constrained count or threshold fit with
+  groups about a tenth.
+- Corrected step-3 standard errors on a step 1 whose two
+  parameterisations are not linearly related (ordered items with missing
+  answers under a threshold table, for example) take the step-1
+  curvature once, at the maximum, instead of rebuilding a Jacobian at
+  every differencing point. The standard errors agree with the previous
+  ones to about nine digits.
+- The corrected standard errors of a multiple-group fit’s class sizes,
+  and the threshold update of a constrained ordered item, skip repeated
+  bookkeeping: the step-1 parameters are no longer re-packed at every
+  differencing point, and the threshold update takes its derivatives
+  only where it uses them. Every estimate and standard error is
+  unchanged to the last digit; a constrained threshold fit with groups
+  runs about a tenth faster, its standard errors about two fifths
+  faster.
+
+### Thresholds, mixed measurement and continuous groups in the constraint table
+
+- `fit_mixture(constraints =)` now takes `parameter = "threshold"` rows
+  on categorical items whose codes are ordered: the threshold with
+  `category = m` is the cumulative logit of answering m or lower in that
+  class. A `value` fixes it; a `label` holds it equal to other
+  thresholds, across classes, cuts or items. The update is a Newton step
+  on the cumulative logits, which keeps every iteration of the EM
+  algorithm climbing. The category probabilities remain what
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  reports, marked `"threshold"`, with standard errors from the
+  constrained model. Probability rows (`category` fixed, whole vector
+  tied) work on ordered items as on nominal ones. The measurement
+  summary’s “Constrained:” line names only the kinds of constraint a fit
+  has, e.g. “2 items through their thresholds”. A tied threshold whose
+  cells include a category with probability ~0 no longer stops the fit
+  or
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  with an [`eigen()`](https://rdrr.io/r/base/eigen.html) error: it is
+  held as a parameter on the boundary, with no standard error.
+- Mixed measurement models (a named list for `measurement`) take the
+  table: each row goes to the block holding its item and behaves there
+  as it does in a model of that type alone. A label joining items of two
+  types is refused, since a probability, a mean and a rate are not on
+  one scale.
+- With `group`, the table now covers continuous and count items (Poisson
+  and negative binomial) as well as binary and nominal ones: means,
+  variances and rates can be fixed in one group or held equal across
+  groups, and `group_invariant_items` holds a continuous item’s mean and
+  variance, or a count item’s rate, equal across groups in every class.
+  A negative binomial item keeps one overdispersion per group, as
+  without a table. A table that restricts nothing gives the same fit as
+  the multiple-group model without one.
+- Fits without these rows are unchanged.
+
+### Fixed and equal rates on count items
+
+- `fit_mixture(constraints =)` now takes rows on count items
+  (`measurement = "count"` and `"negbin"`): `parameter = "rate"`, a
+  class’s mean count, with a `value` to fix it or a `label` to hold it
+  equal to other rates. A tied rate is the pooled rate of its classes; a
+  negative binomial item keeps one overdispersion shared by the classes.
+  Zero-inflated items (`measurement = "zip"`) take `"rate"` rows and
+  `"inflation"` rows, the probability of a structural zero, fixed or
+  tied in the same way.
+- Poisson latent class models now run their search on the table of
+  distinct response patterns when at least half the rows repeat one, as
+  the categorical models already did, and no longer recompute each
+  case’s log-factorial term at every step. On 50,000 cases with five
+  count items a three-class fit takes about 2 seconds instead of 24. The
+  starting values are the ones the full rows give, so the estimates do
+  not change. Negative binomial and zero-inflated Poisson models do the
+  same: on 30,000 cases with four count items a three-class negative
+  binomial fit took 29 seconds instead of 210, and a two-class
+  zero-inflated fit 32 instead of 530, with the same estimates.
+- Zero-inflated Poisson fits compute each step for every class at once,
+  so they run three to four times faster (a two-class fit on 30,000
+  cases in about 4 seconds), and fits with `parameter = "threshold"`
+  rows about twice as fast. Estimates are unchanged.
+
+### Fixed and equal growth means and residual variances
+
+- `fit_gmm(fix =)` now takes `growth_mean` and `residual_variance` rows
+  besides the growth-factor variances and covariances, in the names
+  [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
+  prints. A row with a `value` holds the parameter there; rows sharing a
+  `label` are one parameter, such as one slope mean for two classes or
+  one residual variance for several occasions. A row with no class
+  stands for every class. `constraints`, the table’s name on
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
+  is accepted as `fix`’s other name. The fits are on the model’s own
+  closed-form updates, as fast as the unconstrained ones, and each fixed
+  or tied parameter counts once or not at all in BIC and the
+  likelihood-ratio tests. The warning on a residual variance estimated
+  below zero now writes the `fix` row that holds it at zero. Fits
+  without these rows are unchanged.
+
+### Faster standard errors for a latent transition model with predictors
+
+- The standard errors of a one-class-chain latent transition model with
+  binary items, with or without predictors of the initial status and the
+  transitions, now come from the observed information computed directly
+  (Louis, 1982): the expected complete-data information given the data,
+  less the variance of the complete-data score, both summed exactly over
+  every path of statuses a person can take. The fit used to difference
+  its score once per parameter in each direction. The two agree to about
+  1e-9 relative on every model checked, so no printed number changes; on
+  40,000 people with one predictor the whole fit with standard errors
+  takes about 5 seconds instead of 6.5 on four cores and 8.6 on one.
+  Models with more than 64 paths, random intercepts, groups of items
+  that differ by status, or a distal outcome keep the differenced score.
+
+### Residual checks for a mixture regression on long data
+
+- [`bivariate_residuals()`](https://pdvalencia.github.io/mixtureEM/reference/bivariate_residuals.md)
+  now accepts a
+  [`fit_mixture_regression()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_regression.md)
+  fit with an `id` and returns five checks per outcome, each asking
+  whether something the classes were meant to explain is left over:
+  `Case` (people still differ beyond their class), `Pairs` (two records
+  of one person are more alike than their class predicts), `Time` (the
+  occasion still shifts the outcome) and `Lag1`/`Lag2` (records one or
+  two positions apart are more alike than their class predicts). Each is
+  a chi-square per degree of freedom for a categorical outcome and a
+  scaled variance or squared correlation difference for a continuous or
+  count outcome. Gaussian, binomial, Poisson, negative binomial, nominal
+  and ordinal (cumulative or adjacent-category) outcomes are covered. An
+  ordinal outcome’s tables are first smoothed to a one-directional
+  association, its categories scored by their codes, so each statistic
+  counts one parameter per column instead of one per category. For a
+  continuous or count outcome, `Time` is scaled by the variance of the
+  observed values, so adding a constant to the outcome leaves it
+  unchanged, whatever records are missing. Fits with sampling weights
+  are declined with a message. Nothing else changes.
+
+### Corrected step-3 standard errors under a survey design
+
+- A three-step analysis under a survey design (`strata`, `cluster`) or
+  with sampling weights now measures step 1’s uncertainty the same way
+  it measures step 3’s. The corrected standard errors
+  (`se = "corrected"`, the default) add to step 3’s sandwich a term
+  carrying step 1’s sampling variance into the step-3 estimates. Step
+  3’s part already summed the scores within each primary sampling unit;
+  step 1’s part was its inverse information, which treats every case as
+  an independent draw and so ignores the clustering and the weights. It
+  is now step 1’s own design sandwich, as
+  [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+  has used since it learned survey designs. A copy of a case inside its
+  own sampling unit adds no information, and the corrected standard
+  errors now stay where they were when every case is duplicated that
+  way; under the old rule step 1’s share halved. Where the classes
+  cluster, corrected standard errors of a class regression move by up to
+  0.14 on the logit scale. Affected:
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md),
+  `fit_mixture(n_steps = 3)` with predictors or an outcome, and
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  with `correction = "ML"` or `"BCH"`, whenever a design or sampling
+  weights other than one are present. Fits without them,
+  frequency-weighted fits, `se = "robust"` and `se = "hessian"` are
+  unchanged.
+
+- `fit_lta(n_steps = 3)` under a survey design now measures its two
+  steps the same way. Its corrected standard errors were one sandwich
+  over the stacked estimating equations of both steps; they are now step
+  3’s design sandwich plus step 1’s own design sandwich carried into
+  step 3, the rule a one-model step 3 and
+  [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+  use. The two differ in the covariance between a sampling unit’s step-1
+  and step-3 scores, which the stacked form counted and the corrected
+  variance of Bakk, Oberski and Vermunt (2014), a sum of the two steps’
+  own variances, does not; standard errors of the initial-status and
+  transition coefficients move by up to about 0.05 on the logit scale on
+  clustered simulated data. With sampling weights and no strata or
+  clusters the corrected standard errors used to be model-based and ran
+  about 10% narrow; they are now the same sandwich with every case its
+  own unit. Unweighted and frequency-weighted fits are unchanged.
+
+- [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  on a latent transition model fitted under a survey design or with
+  sampling weights now measures the transition model the same way. Step
+  1’s share of the corrected standard errors was the model’s inverse
+  information; it is now the transition model’s own design sandwich, the
+  matrix
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  itself reports under the design, so the duplication property above
+  holds here too. On simulated clustered data the corrected standard
+  errors of the outcome’s class means rose by 1-3%, and by about 11%
+  where the statuses were weakly separated. The estimates,
+  `se = "robust"`, `se = "hessian"`, and fits without a design or
+  weights are unchanged. A transition model fitted before this version
+  carries no copy of its prior’s curvature and keeps the old step-1 term
+  until it is refitted.
+
+- The two-step estimator (`n_steps = 2` in
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md),
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  and
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md))
+  under a survey design or with sampling weights now measures both of
+  its steps by their sandwiches. Its corrected standard errors
+  (`se = "corrected"`, the default) were step 2’s inverse information
+  plus step 1’s carried through, both of which treat every case as an
+  independent draw, so they came out narrower than step 2’s own
+  design-based errors (`se = "robust"`) alone. They are now step 2’s
+  design sandwich plus step 1’s own design sandwich carried into step 2,
+  the rule the three-step corrections use. On clustered simulated data
+  the corrected standard errors of class regressions and outcome means
+  rose by 16-52%. The estimates, `se = "robust"`, `se = "hessian"`, and
+  fits without a design or weights are unchanged; the method label now
+  names both steps’ estimators.
+
+- `fit_lta(n_steps = 2)` under a survey design or with sampling weights
+  follows the same rule. Step 2’s share of the corrected standard errors
+  of the initial-status and transition coefficients was its inverse
+  information; it is now step 2’s design sandwich, and with sampling
+  weights but no strata or clusters step 1’s share is step 1’s weighted
+  sandwich rather than its model-based matrix. On clustered simulated
+  data the standard errors moved by up to 40%, most of them up, a few
+  down. The measurement parameters still report step 1’s own standard
+  errors. Estimates and fits without a design or weights are unchanged.
+
+- [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  under a survey design or with sampling weights now follows the same
+  rule on every path. With `n_steps = 2`, step 1 (the two latent
+  variables’ separate latent class models) contributed its inverse
+  information while the method label named a survey-linearized step 1;
+  its share is now its own design sandwich, and the measurement
+  parameters report that sandwich too. With `association = "none"` and
+  no covariate on `y`, both the one-step fit and the two-step one
+  ignored the design altogether and reported model-based standard
+  errors; they now report the survey-linearized sandwich (one step) and
+  both steps’ sandwiches (two steps). On clustered simulated data the
+  standard errors of the class regressions and the association had been
+  as small as half their design-based size, and a few up to 10% too
+  wide. Estimates and fits without a design or weights are unchanged.
+
+- One-step
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  and
+  [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  with sampling weights but no strata or clusters now report the robust
+  sandwich (`$se$method` says so), with every case its own sampling
+  unit, instead of the inverse observed information. Weights make the
+  estimate a pseudo-likelihood one, and the information alone ignores
+  the extra spread they add; every stepwise route and the
+  cross-sectional fits already measured a weighted fit this way. On
+  simulated weighted data the standard errors of the initial-status and
+  transition coefficients grew by up to 73%, and those of some item
+  parameters more. Estimates, unweighted fits and frequency-weighted
+  fits are unchanged.
+
+- Missing predictors handled by FIML (`missing_predictors = "fiml"`)
+  under a survey design or with sampling weights now measure step 1 by
+  its own design sandwich, as the complete-case analysis already did: in
+  the three-step, the two-step (whose step 2 is now its design sandwich
+  as well) and the nested joint step 3. On clustered simulated data with
+  1% of a predictor missing the corrected standard errors had been up to
+  9% (three-step) and 51% (two-step) too narrow; they now sit within
+  about 2% of the complete-data answer. Fits without a design or weights
+  are unchanged.
+
+- A continuous outcome related to the classes with `correction = "ML"`
+  under a survey design ignored the clusters in its standard errors: the
+  sandwich summed each case’s score as if every case were its own
+  sampling unit. With classes that cluster, the robust standard errors
+  of the class means ran about a third too narrow (0.046 against 0.069
+  on one simulated design). The sandwich now sums the scores within each
+  primary sampling unit and stratum, as every other step-3 sandwich
+  does, and the method is labelled “Survey-linearized”. Fits without a
+  design are unchanged.
+
+### Second-order growth mixtures on data with a floor
+
+- `fit_gmm(second_order = , psi = "variances")` on data where many cases
+  sit at a scale’s lowest value searched far longer than it needed to,
+  and could set aside a start that had reached a proper maximum. A class
+  can close onto the cases tied at the floor, which has no maximum,
+  while the wanted solution may itself have a class nearly that thin. At
+  the point where a start hands over from EM to the Newton-type finish
+  the two look alike; the finish could not tell them apart either, spent
+  about a minute on each, and a thin start it left unconverged was set
+  aside as collapsing even when it sat on a maximum. Such a start now
+  runs on with plain EM for up to 200 iterations first: a maximum
+  converges there (in 2 to 53 iterations on the data that motivated
+  this), and a collapsing class reaches the tied cases and is set aside
+  (within 70). The finish of the leading solution also stops once ten of
+  its iterations together gain less than a single EM iteration may gain
+  when EM declares convergence; at a maximum with a thin class it used
+  to run 450-500 iterations to gain 1e-5 to 1e-4 in all. On the chapter
+  9 data of Wickrama et al. (2022) the three- and four-class
+  factor-of-curves fits with class-specific growth variances now take
+  about one to two minutes instead of 26 to 27, reach the same maxima,
+  and the three-class fit no longer warns that EM did not converge at
+  its maximum. Reported log-likelihoods move by less than 2e-5. Other
+  models are unchanged, except that a start the degeneracy check has
+  already stopped is no longer handed to the finish, which only ever set
+  it aside afterwards.
+
+### Bug fixes
+
+- [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md),
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  and the mixture regression estimates warned that “the information
+  matrix … is singular” whenever either of the two matrices behind their
+  standard errors was, not just the one the requested `se` uses. At a
+  growth mixture maximum where a growth-factor covariance sits on its
+  edge, every case’s score along that direction is zero, so the outer
+  product of the scores is singular while the observed information is
+  not: `se = "hessian"` then gave every standard error and still said
+  they were missing. The warning now speaks only about the estimator
+  asked for. No standard error changes.
+
+- `growth_estimates(se = "robust")` on a growth mixture fitted under the
+  default priors gave robust standard errors that depended on how the
+  fit had stored its residual variances. Once one of them came close to
+  zero, so that it was allowed to cross it, the variance prior’s
+  curvature entered the sandwich on the variance scale instead of the
+  precision scale used everywhere else, and the robust standard errors
+  moved by up to a few percent. Only the `"robust"` and `"opg"` standard
+  errors of such fits change; estimates, `"hessian"` standard errors and
+  fits without priors are unchanged.
+
+- [`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+  on a multiple-group fit titled each group’s table `G1`, `G2`, … rather
+  than by the group’s own levels; the titles now read, for example,
+  “Categorical Probabilities: group 1978”. The returned data frame keeps
+  its `block` column as before.
+
+- An ML three-step of a continuous outcome with covariates of its own
+  and a variance per class stopped with “non-numeric argument to
+  mathematical function” whenever a class’s variance collapsed: the
+  warning about the collapse looked for class means, which such a model
+  does not have. It now names the class’s intercept and the fit is
+  returned.
+
+- A BCH three-step whose class-specific outcome variance came out at or
+  below zero (BCH weights are negative where classes overlap) held it at
+  a tiny floor without saying so; the default standard errors then
+  failed with an error from [`svd()`](https://rdrr.io/r/base/svd.html),
+  and `se = "robust"` printed the fit as if it were valid. The fit now
+  stops with a short message: the weighted likelihood has no maximum on
+  such data, and `variances = "equal"` or `correction = "ML"` fits it.
+  Every other fit is unchanged.
+
+- A BCH three-step with sampling or frequency weights left the weights
+  out of a lone outcome’s estimates (`add_outcome(correction = "BCH")`
+  without a class regression): the classification table was weighted,
+  but the class means, variances and probabilities averaged every case
+  equally. They are now weighted as the table is, and a weighted fit’s
+  standard errors are the joint sandwich, which a survey design already
+  took, in place of the unweighted one. A frequency weight of w now
+  gives exactly what w copies of the row give. Unweighted fits are
+  unchanged.
+
+### The variance prior of a continuous item held equal over time
+
+- In
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md),
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
+  and `fit_higher_order(equal_measurement = TRUE)`, a continuous item
+  whose parameters are held equal across occasions had its variance
+  prior centred on the item’s variance with every occasion stacked into
+  one column. That adds the spread of the occasion means to the centre,
+  although each occasion is its own measurement equation. The centre is
+  now the average of each occasion’s own variance, as the model with
+  residual covariances already used, so a covariance model with no pair
+  and the diagonal model carry the same prior. Penalised fits of such
+  models move slightly (on simulated data the log-prior moved by 0.02 to
+  0.11, and the penalised maximum with it); fits with the priors off
+  (`bayes_constants = list(variances = 0)`) and items free across
+  occasions are unchanged.
+
+### The two-step with an outcome on a multiple-group fit reaches its maximum
+
+- `add_outcome(n_steps = 2)` on a multiple-group fit (the group’s effect
+  on the class estimated together with the outcome, step 1’s items held)
+  was climbed by EM alone, which stopped short where a categorical
+  outcome’s logits run to the boundary: on 30,000 cases 0.049 of
+  log-likelihood below the maximum, and on smaller sets with category
+  logits up to 0.01 away from it. Step 2 now gets the Newton-type finish
+  the one-step fits have, after at most 30 EM iterations; the finish
+  tries the exact curvature again once a logit reaches the boundary.
+  Every log-likelihood on the simulated test sets now sits within 5e-4
+  of the maximum and every estimate within 5e-4. The finish also climbs
+  the structural model’s prior, which the standard errors already
+  included, so at the default Bayes constants the estimates are now the
+  maximum of the same penalised objective as the single-group
+  two-step’s; with the constants at zero only the climb changes. A logit
+  at the boundary is now held fixed in the standard errors, with a
+  standard error of 0, as other routes already held it; left in, it
+  could pull the other coordinates’ default (corrected) errors below
+  step 2’s own. On 30,000 cases the step takes 1.5-2 s longer than
+  before (with `se = "hessian"`, 12.4 s against 10.5 s for a categorical
+  outcome, 4.6 s against 3.2 s for a continuous one); on 1,000 cases the
+  difference is a tenth of a second.
+
+- That step is now two to four times faster on large data. Its
+  curvature, which the finish and the standard errors both need, was
+  found by perturbing every structural parameter and re-evaluating the
+  whole data set for each; it is now computed in closed form from one
+  pass (Louis, 1982), and the finish uses it from its third iteration.
+  On 30,000 cases a categorical outcome takes 5.6 s with
+  `se = "hessian"` (from 12.4 s) and 6.7 s with the default corrected
+  errors (from 18.9 s); a continuous one 1.4 s and 2.7 s (from 4.6 s and
+  11.0 s). Log-likelihoods and estimates are unchanged to 1e-5 or better
+  and step 2’s standard errors to 1e-5 relative.
+
+- With a categorical outcome (and any class predictors discrete) the
+  same step now runs on the distinct combinations of group, item
+  answers, outcome and predictors, each weighted by how many cases share
+  it, and then returns every case’s posterior probabilities: on 30,000
+  cases with six binary items that is a few hundred rows. A categorical
+  outcome now takes 0.5-0.7 s with `se = "hessian"` (from 5.4 s) and
+  0.95 s with the default corrected errors (from 6.7 s). The likelihood
+  is the same weighted sum, so log-likelihoods move by 1e-12, estimates
+  by 1e-11 and standard errors by 1e-10 relative at most, within the
+  variation these fits already showed from run to run. `se = "robust"`
+  computes its meat on the cases as before. A continuous outcome or
+  predictor leaves nearly every case distinct and keeps the cases; its
+  fits are unchanged to the last digit, and slightly faster because the
+  held item model’s likelihood is now computed once per fit rather than
+  at every iteration.
+
+- The default (corrected) standard errors of any step after a step 1
+  whose classes were regressed on something (a multiple-group fit’s
+  classes on the group) take step 1’s curvature from its analytic
+  gradient, as other fits already did, in place of four-point
+  differences of the log-likelihood: 0.25 s against 2.7 s on 30,000
+  cases. Where an item probability sits at the boundary the differences
+  returned rounding noise of the wrong sign there, step 1’s curvature
+  then looked indefinite, and the outer-product estimator stood in for
+  it, as the printed method said. The curvature is now resolved and the
+  intended estimator is used: on simulated sets with such an item the
+  corrected errors move by up to 10%. Fits without a boundary item are
+  unchanged to 1e-5.
+
+### Residual associations between categorical items are faster
+
+- A model with `residual_associations` turns each class’s loglinear
+  parameters into cell probabilities inside every Newton step of its
+  M-step, and found each row’s maximum for that with
+  [`apply()`](https://rdrr.io/r/base/apply.html), a third of the time of
+  a bootstrap draw. It now takes the maximum row by row. The numbers are
+  identical to the last digit; a
+  [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+  draw on a six-item model with one association takes about a quarter
+  less time.
+
+### Second-order growth mixtures are faster
+
+- `fit_gmm(second_order = )` now writes out how each class’s means and
+  covariances change with every parameter, instead of evaluating the
+  model once per parameter in complex arithmetic. The Newton finish
+  needs those rates of change twice per parameter for each curvature it
+  builds, so they were four fifths of a fit’s time. The numbers are the
+  same to rounding (the two forms agree to 1e-16), and log-likelihoods,
+  estimates and standard errors are unchanged. On simulated sets at four
+  cores a factor of curves with 15 residual covariances and 100 starts
+  fits in 34 s instead of 134 s, smaller sets in a half to a quarter of
+  the time, and 30,000 cases in 39 s instead of 41 s.
+
+### Mixture regressions with binary or count outcomes are faster
+
+- A binomial or Poisson outcome in
+  [`fit_mixture_regression()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_regression.md)
+  whose rows share a few distinct values of its predictors (a
+  discrete-time hazard’s periods, a grid of occasions) is now fitted on
+  those design points instead of row by row: each class’s weight and
+  outcome sum are added up per point once, and the M-step’s Newton
+  iterations, the densities and the scores are evaluated per point.
+  Without shared terms each class’s M-step is also solved on its own.
+  This is the same arithmetic in another order: log-likelihoods,
+  estimates and standard errors are unchanged to rounding. A hazard
+  model with 5,000 people and 39,782 person-periods fits in 7-9 s
+  instead of 53-55 s, and smaller binary sets in a third to a quarter of
+  the time.
+
+### A multiple-group latent profile model with residual covariances is faster
+
+- `fit_mixture(residual_covariances = , group = , n_steps = 1)` fits in
+  about three quarters of the time it took (on 400 to 1,400 cases, 4-16
+  s became 3-13 s; on 30,000 cases, 61 s became 47 s). Two changes. When
+  some parameters are held equal across groups (`group_invariant_params`
+  or `group_invariant_items`), the warm start no longer fits the pooled
+  data as well as each group: the first group’s own fit is the reference
+  the others’ classes are matched to, as it already was for the
+  configural model. And each EM iteration of the main search takes one
+  Newton step on the covariance matrices rather than solving their
+  update, as growth models with residual covariances already did; the
+  likelihood still rises at every iteration. Each group’s own fit keeps
+  the full update, because it decides where the warm start begins. The
+  maximum reached, the estimates and the standard errors are unchanged
+  (estimates to 1e-6), and the count of starts reaching the maximum
+  moves by a start either way.
+
+- It is now about twice as fast again (3-13 s became 2-10 s; a
+  1,050-case three-group fit 56 s became 21 s; the 30,000-case fit 47 s
+  became 23 s). The model is fitted on data with one block of columns
+  per group, each case observing only its own group’s block. The EM
+  update treated the other groups’ empty blocks as missing items and
+  filled them in at the current values, so each group’s means and
+  covariance matrices moved only about its share of the sample toward
+  their update at every iteration. Each group’s block now takes its
+  update from its own cases alone (items missing inside a case’s own
+  block are still filled in). The likelihood and its maxima are the
+  same, so every fit reaches the same maximum with the same estimates
+  (to 1e-6) in fewer iterations; on one weakly separated set two of 24
+  searches settled on a different local maximum, one of them the
+  highest, and more starts reach the maximum.
+
+- When every pair of items inside each group’s block is free, the
+  covariance update now has a closed form (each block’s pooled
+  cross-products over its cases) and is taken directly instead of by
+  iterating; the moments and the variance prior’s curvature are computed
+  for all classes at once. Fits with such blocks are up to a third
+  faster again (a three-group fit 3.6 s became 2.8 s, another 5.0 s
+  became 3.2 s). The maxima and estimates are unchanged (to 1e-6).
+
+### A repeated-measures model with some classes held equal over time is faster
+
+- `fit_rmlca(invariant_classes = )` (or a `constraints` table tying some
+  classes’ items across occasions) with binary or categorical items now
+  accelerates EM by squared extrapolation, as the unconditional growth
+  models already did. Most starts converged in 10-20 iterations, but one
+  heading for a poor maximum could crawl for hundreds, and the search
+  waited for it: on 50,000 cases a fit took 4-16 s depending on the seed
+  and now takes 4.5-7 s. Log-likelihoods and estimates are unchanged (to
+  1e-7), and the count of starts reaching the reported maximum moves by
+  a start or two either way. A fit with class predictors runs plain EM
+  as before.
+
+### The ML step 3 of a continuous outcome is faster on large data
+
+- A lone continuous outcome under `correction = "ML"`, with or without
+  covariates of its own, now has its scores and curvature in closed
+  form, as a categorical outcome’s already were. The standard errors no
+  longer difference the likelihood over every pair of parameters, and EM
+  hands over to an exact Newton finish once an iteration gains less than
+  0.1, where it used to crawl on to 1e-10. The outcome-with-covariates
+  M-step also folds each case’s records into one score without
+  regrouping the rows (BCH estimates and standard errors are unchanged
+  to the last digit). On 20,000 to 50,000 cases the step takes 25-50%
+  less time (one outcome and one covariate on 50,000 cases: 17.3 to 9.1
+  s). Estimates and log-likelihoods agree with the previous ones to 1e-6
+  and standard errors to 3e-6 relative, except on fits already warned of
+  a collapsed class variance, whose likelihood has no maximum: those
+  stop at a different point along it.
+
+### An outcome added to a latent transition model under a survey design
+
+- [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  on a latent transition model fitted with `weights`, `strata` and
+  `cluster` no longer refuses it. The design is carried as on any fit:
+  the step-3 sandwiches read the strata and clusters, and step 1’s term
+  in the corrected standard errors is the model’s own observed
+  information, now kept beside the design-based covariance as
+  `fit$se$vcov_model`. Reusing it instead of differencing step 1 takes
+  the default routes on 1,500 cases from about 19 s to under a second.
+
+### An outcome added to a latent transition model with covariates or groups
+
+- [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  on a latent transition model now takes one fitted with
+  `predictors_initial`, `predictors_transition` or `group` (with
+  `distal_on = "last"`, the only choice for such a model). Each case’s
+  chance of each status at the last wave is its own, given its
+  covariates, and the outcome is related to it as follows. The two-step
+  and BCH work from each case’s own posteriors and status probabilities,
+  unchanged. An ML (or uncorrected) three-step re-estimates the status
+  sizes, so it regresses the last status on the same covariates (a
+  group’s dummies included) beside the outcome; the printout says so.
+
+- Covariates on the items (`predictors_items`) are now accepted as well.
+  Each case’s chance of each last status already allows for them, and
+  the corrected standard errors carry the uncertainty of their slopes
+  with the rest of the transition model. They act on the items, not on
+  the statuses, so an ML three-step does not regress the last status on
+  them, and the classification table is pooled over them, which is
+  consistent as long as the outcome does not depend on them once the
+  status is known. Fits without them are unchanged.
+
+### Faster corrected standard errors for an outcome added to a latent transition model
+
+- [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  on a latent transition model (`distal_on = "last"`, `"chain"` or
+  `"both"`) corrects its standard errors for step 1 by moving the
+  transition model’s parameters and reading how each case’s class or
+  last-status probabilities move. That movement was differenced: two
+  passes of the whole model per parameter, each a forward pass per
+  quadrature node under a random intercept. It is now exact: each
+  probability the outcome model reads is a joint probability of the
+  responses and one class or status, and its derivative is the
+  transition model’s own case score with that class or status held
+  fixed, one pass per class or status. The step-1 case scores come from
+  the same pass. On 20,000 cases with a random intercept the corrected
+  two-step went from 60 to 6 seconds, BCH from 60 to 5 and ML from 65 to
+  10-12. Estimates are unchanged and standard errors agree with the
+  previous ones to finite-difference precision (below 2e-6 relative).
+
+### Faster corrected standard errors for a three-step latent transition model
+
+- `fit_lta(n_steps = 3, correction = "ML")` with modal assignment
+  carries step 1’s uncertainty into step 3’s standard errors through the
+  cross derivative of step 3’s likelihood in the two steps’ parameters.
+  Step 3 reads step 1 only through the classification-error tables, so
+  that derivative is now taken through the tables’ cells by the chain
+  rule instead of by differencing the whole step-3 likelihood once per
+  pair of parameters; step 1’s curvature is taken from its differenced
+  scores, and step 3’s own curvature is the one the uncorrected variance
+  has already computed. With a distal outcome step 3 cannot be collapsed
+  to response patterns, and on large samples this was most of the fit’s
+  time: on 30,000 cases with three statuses and three occasions the
+  whole fit went from 252 to 110 seconds. The standard errors agree with
+  the previous ones to finite-difference precision (relative differences
+  below 1e-5 on every model checked).
+- `logLik(step = 3)`, [`AIC()`](https://rdrr.io/r/stats/AIC.html) and
+  [`BIC()`](https://rdrr.io/r/stats/AIC.html) on a `correction = "BCH"`
+  three-step latent transition model now read the BCH objective that
+  step 3 maximises (the transitions’ plus any distal outcome’s term) and
+  its parameter count. Before, they read the uncorrected fit that starts
+  the BCH step; `fit$loglik` and the printout were already right.
+
+### One shared variance for a latent transition model’s distal outcome
+
+- `fit_lta(n_steps = 3, distal = )` takes `distal_variances = "equal"`:
+  a Gaussian outcome gets one variance shared by every status (or, with
+  `distal_on = "path"`, every status path), and only its means differ.
+  Under `correction = "BCH"` the shared variance pools the cells’
+  weighted sums of squares, so it stays positive on weakly separated
+  statuses and thinly populated paths, where a cell’s own BCH-weighted
+  variance can be zero or negative and the fit was refused; that refusal
+  now names the option. Under `correction = "ML"` it is one parameter of
+  step 3’s likelihood, and step 3’s BIC compares the two choices.
+- The default, `NULL`, keeps every existing fit as it was: one variance
+  per row of the outcome’s table, except for `distal_on = "chain"` or
+  `"both"` in two or three steps, which keep
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)’s
+  default of one shared variance; an explicit `"free"` there now gives
+  each class its own. Not yet available with `distal_on = "chain"` or
+  `"both"` in one step. No existing number changes.
+
+### Class predictors and a distal outcome in one step
+
+- `fit_mixture(predictors = , outcome = , n_steps = 1)` now fits the
+  measurement model, the regression of the classes on the predictors and
+  the outcome’s dependence on the classes as one model. The outcome may
+  be continuous or categorical, with or without `outcome_covariates`
+  (pooled slopes; class-specific `slopes` for a categorical outcome),
+  with missing values on it handled in the likelihood. Before, the two
+  arguments could not be combined in
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
+  and the legacy `structural = list(...)` route to the same model
+  stopped with an error before fitting.
+- Its standard errors, for the class regression and the outcome alike,
+  are the whole model’s observed information (the sandwich under
+  `se = "robust"` or a survey design), and the fit is finished at the
+  exact maximum of the objective it reports, priors included.
+  [`summary()`](https://rdrr.io/r/base/summary.html),
+  [`coef()`](https://rdrr.io/r/stats/coef.html),
+  [`vcov()`](https://rdrr.io/r/stats/vcov.html),
+  [`confint()`](https://rdrr.io/r/stats/confint.html),
+  [`analytical_wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/analytical_wald_test.md)
+  and
+  [`outcome_contrasts()`](https://pdvalencia.github.io/mixtureEM/reference/outcome_contrasts.md)
+  read it as they read a lone class regression or outcome;
+  [`coef()`](https://rdrr.io/r/stats/coef.html),
+  [`vcov()`](https://rdrr.io/r/stats/vcov.html),
+  [`confint()`](https://rdrr.io/r/stats/confint.html) and
+  [`analytical_wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/analytical_wald_test.md)
+  now also read the class regression of the stepwise joint model from
+  `add_outcome(predictors = )`, which they refused before.
+- Without `n_steps = 1` the combination still stops, now with a message
+  naming both routes: one step here, or the stepwise
+  `add_outcome(fit, outcome, predictors = )`. Not yet available in one
+  step with `predictors_items`.
+- `group` works beside the outcome in one step. With
+  `group_effects = "both"` or `"prevalence"` the group’s dummies join
+  the class regression after any `predictors`, the same class regression
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  fits on a group fit, now estimated with the group’s item parameters;
+  `predictors` may be left out, so
+  `fit_mixture(group = , outcome = , n_steps = 1)` is the one-call form
+  of fitting a group model and adding its outcome.
+  `group_effects = "measurement"` keeps the class sizes pooled. Without
+  `n_steps = 1` a group fit with an outcome still points to
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md),
+  now naming the one-step route too. `missing_predictors = "fiml"`
+  integrates a missing predictor here as without `group`.
+  `target_class`, `group_prevalence_equal` and `prevalence` rows in
+  `constraints` are not yet available in this model.
+- `missing_predictors = "fiml"` works beside the outcome: a case with a
+  missing class predictor stays in, its class membership averaged over
+  the values that predictor could take, with the outcome’s evidence
+  about the case’s class weighed in as well. The predictors’ own model
+  is reported and counted in the parameters, and the effect sizes
+  average over the same values. A covariate of the outcome itself must
+  still be complete.
+- `target_class` works beside the outcome as it does alone: the
+  predictors move one class’s odds against all the others, every other
+  class’s slopes are held at zero against a non-target reference, those
+  slopes carry no variance, and `start_from` keeps the named class’s
+  number.
+
+### Smaller changes
+
+- A one-step multiple-group fit with a class regression beside a distal
+  outcome (the group, `predictors`, or both) searches in two stages:
+  every start for 20 iterations, the best fifth (at least four) on to
+  convergence beside the warm start, the class regression taking one
+  Newton step per EM iteration until the finish. On 30,000 cases in two
+  groups a fit with a predictor and a distal outcome went from 92 to 16
+  seconds at eight cores. On twenty simulated data sets, with and
+  without gaps, the maxima, estimates and standard errors are those of
+  the search that runs every start to convergence; the count of starts
+  that reached the reported solution is now out of the starts run to
+  convergence.
+
+- The same two-stage search now covers a one-step multiple-group fit
+  with a class regression and no outcome
+  (`fit_mixture(group = , predictors = , n_steps = 1)`), with a first
+  pass of 30 iterations rather than 20. Without an outcome only the
+  items tell the classes apart, and on a set with missing item responses
+  the starts bound for the maximum climb slowly: after 20 iterations
+  every shortlisted start was bound for a lower peak. After 30, on seven
+  simulated sets (one with missing items, one of 30,000 cases) at three
+  seeds each, every fit reached the maximum of the search that runs
+  every start to convergence. On 30,000 cases in two groups the fit went
+  from about 160 to 40 seconds at four cores. No estimate changes.
+
+- The one-step standard errors of a class regression, alone or beside an
+  outcome, difference the scores one parameter at a time; on a large
+  sample those columns now run on the fit’s workers. The matrix is the
+  same to the last digit.
+
+- The class regression’s prior is no longer recomputed over every case
+  at each EM iteration where the M-step has just computed the same class
+  probabilities, and the M-step computes them once instead of twice when
+  the covariates are continuous. No number changes.
+
+- The prior of a multiple-group fit’s items keeps the groups’ stacked
+  data and their marginals between iterations instead of rebuilding
+  them, and a staged search runs its warm start beside the shortlisted
+  starts instead of after them. Neither moves a number.
+
+- A one-step joint fit whose categorical outcome leaves a category
+  impossible in some class, with another logit of that class measured
+  from it (a flat direction that stopped inside the wall), reported no
+  standard errors for the class regression or the outcome. Such a logit
+  is now held as fixed, as a logit at the wall already was. Under
+  `missing_predictors = "fiml"` neither rule reached the outcome’s
+  logits at all, so a walled one did the same; they now apply there too.
+
+- [`print()`](https://rdrr.io/r/base/print.html) of a one-step fit whose
+  outcome has gaps while its items are complete no longer shows
+  `Missing Data : 0 / ... cells (0.0%) in 0 items — NA`. The items’ line
+  appears only when an item has a gap, and a new `Missing Outcome` line
+  counts the cases kept without an outcome value.
+  `$missing_data$structural_handled_by` no longer names a covariate rule
+  for an outcome that has no covariates. Nothing numerical changes.
+
+- A categorical outcome with covariates of its own
+  (`outcome_covariates`, `add_outcome(covariates = )`, pooled or
+  class-specific `slopes`) now carries the categorical prior
+  (`bayes_constants$categorical`) that the same outcome without
+  covariates already carried: `categorical / K` pseudo-observations per
+  class at the outcome’s observed distribution, spread evenly over the
+  distinct covariate patterns of the cases that observe the outcome. It
+  applies wherever the outcome is estimated: in one step, in two steps
+  and in step 3 under `"ML"` or `"BCH"`, and its curvature enters the
+  standard errors. Before, such an outcome alone was fitted by plain
+  maximum likelihood inside an otherwise penalised model. Under the
+  default priors its coefficients move by up to a few thousandths on
+  moderate classes and by up to 0.1-0.2 when a class is small; with
+  `categorical = 0` nothing changes.
+
+- A distal outcome fitted in one step
+  (`fit_mixture(outcome = , n_steps = 1)`) now gets standard errors from
+  the whole model’s observed information (the sandwich under
+  `se = "robust"` or a survey design) when it is categorical or has
+  covariates of its own (`outcome_covariates`, pooled or class-specific
+  `slopes`), as a lone continuous outcome already did. Before, these
+  outcomes reported the M-step’s standard errors, which treat each
+  case’s class as known: 0.60-0.97 of the correct values on simulated
+  factor mixtures with two and three classes, with and without missing
+  outcomes. Estimates do not change.
+  [`summary()`](https://rdrr.io/r/base/summary.html) names the estimator
+  (“Observed information (one step)”).
+
+- Sorting the classes by size now carries a categorical outcome’s
+  covariance with them in every block: each non-reference category of a
+  pooled outcome (before, only the first category’s class intercepts
+  were reordered), and the per-class covariances of an outcome with
+  class-specific slopes (before, not reordered, so a one-step fit could
+  print one class’s standard errors beside another class’s
+  coefficients).
+
+- A continuous outcome now carries the same weak variance prior as every
+  continuous indicator (`bayes_constants$variances`): `variances / K`
+  pseudo-cases per class at the outcome’s observed variance, taken over
+  the cases that have it, with or without covariates of its own
+  (`outcome_covariates`, `add_outcome(covariates = )`). It applies
+  wherever the outcome is estimated: in one step
+  (`fit_mixture(outcome = , n_steps = 1)`), in two steps and in step 3
+  under `"ML"` or `"BCH"`. Before, the outcome alone was fitted by plain
+  maximum likelihood inside an otherwise penalised model, so the finish,
+  the ranking of restarts and the standard errors each saw a slightly
+  different objective. Under the default priors the outcome’s variances
+  move by up to a few thousandths and the log-likelihood by about 1e-4;
+  the class means barely move. A plain maximum-likelihood fit with a
+  continuous outcome now needs `variances = 0` beside `categorical = 0`
+  and `latent = 0`.
+
+- The ML step 3 of a lone outcome (continuous or categorical) now gives
+  the class sizes it estimates the latent prior
+  (`bayes_constants$latent`) that every joint fit gives them, and its
+  standard errors are taken from the curvature of the penalised
+  objective it maximises. Step-3 estimates move by up to a few
+  thousandths under the default priors.
+
+- With every `bayes_constant` at 0 (plain maximum likelihood) nothing
+  changes.
+
+- [`fit_mixture_regression()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_regression.md)
+  now also catches a class whose binomial or count coefficients run off
+  along a direction the data cannot pin down when the fit stopped before
+  that direction became numerically singular: moving the class’s
+  coefficients along it until the linear predictor changes by 10 logits
+  must cost at least 0.5 in log-likelihood. Such coefficients get no
+  standard error and the fit warns, as before for the more extreme
+  cases. On the stress sets this flags a hazard class with no early
+  events (one direction) and a sparse binary class (two directions) that
+  were missed; fits without such a class are unchanged.
+
+- `add_covariates(confounders = )`, a treatment’s average effect on
+  class membership, now works on a multiple-group fit whose classes
+  differ in size by group, with any treatment. The group stays in step 3
+  and each group gets its own classification table. When the treatment
+  is the group itself nothing more is needed; otherwise the group also
+  enters the propensity model, the classes are regressed on the
+  treatment, the group and their product (so the effect may differ by
+  group), and the printed effect is the class shares averaged over the
+  groups’ mix in the data. Every treatment level must occur in every
+  group. Before, the call stopped.
+
+- [`print()`](https://rdrr.io/r/base/print.html) on an
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+  fit of a multiple-group model no longer fails; the by-group class
+  sizes it points to are step 1’s.
+
+- `add_outcome(mediators = )` now works on a multiple-group fit whose
+  classes differ in size by group. As with a lone outcome there, the
+  classes are regressed on the group (and any `predictors`) in the same
+  step-3 model as the mediator and the outcomes, and the correction uses
+  one classification table per group, under `"BCH"` (the default) or
+  `"ML"`.
+  [`mediation_effects()`](https://pdvalencia.github.io/mixtureEM/reference/mediation_effects.md)
+  reads the result as on any other fit. Before, the call stopped.
+
+- `add_outcome(n_steps = 2)` now works on a multiple-group fit whose
+  classes differ in size by group. Step 1’s items are held, and the
+  group’s effect on the classes is estimated together with the outcome
+  by maximising the full likelihood, so the two-step on these fits is
+  the same model as the three-step, without a classification table. The
+  standard errors come from one covariance over the class regression and
+  the outcome; under the default `se = "corrected"` they include step
+  1’s uncertainty (Bakk and Kuha, 2018). Further `predictors` join the
+  group in the same model.
+
+- The multiple-group vignette is now
+  [`vignette("multiple_group_lca")`](https://pdvalencia.github.io/mixtureEM/articles/multiple_group_lca.md),
+  titled “Multiple-Group Latent Class Analysis”, since it covers more
+  than the grade comparison; `vignette("mglca_yrbs")` is gone. Its
+  General Social Survey section now names every item’s categories. No
+  estimate changes.
+
+- `add_outcome(confounders = , causal = )`, the average effect of class
+  membership on an outcome, now works on a multiple-group fit whose
+  classes differ in size by group. The group is one more confounder: it
+  enters the propensity model beside the named confounders and appears
+  in `$balance`. The BCH weights come from one classification table per
+  group, built from every case, including those missing the outcome. All
+  three estimators are available, and the effect is averaged over the
+  whole sample. A multiple-group fit with the same class sizes in every
+  group (`group_effects = "measurement"`) is refused. Before, the call
+  went ahead and ignored the groups. On seven simulated data sets with a
+  known effect, the per-group tables recovered it more closely than one
+  pooled table in 32 of 42 set, outcome and estimator combinations, and
+  in all six at n = 30,000.
+
+- [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+  names a covariate passed as a bare vector after the variable itself
+  (`predictors_initial = d$female` gives `female`), as
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  does, rather than after the argument. Only labels change.
+
+- [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  on a
+  [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  model lists each variable’s items under its own classes, in columns
+  `variable` and `class`, with the items’ own names. It used to show the
+  empty columns and classes the model pads the smaller variable with,
+  labelled by occasion and status, and counted them as boundary
+  estimates. The estimates and standard errors themselves are unchanged.
+
+- A multiple-group model with `constraints` now also starts from each
+  group fitted alone under its own rows of the table, set side by side,
+  beside the random starts. Where the table ties nothing across groups
+  the model’s maximum is exactly those groups’ maxima together, so the
+  search finds it with far fewer starts: Dayton and Macready’s (2002)
+  M_1G (L² 3.13 on 6 df) is now reached with 50 starts, where it took
+  several hundred. Fits that already reached their maximum are
+  unchanged.
+
+### Constraints on a multiple-group model, mirrored error rates and fixed class sizes per group
+
+- `fit_mixture(constraints = )` now works together with `group` on
+  binary and nominal items. A `group` column names the group a row is
+  about (a level of the grouping variable or its number); `NA`, or no
+  `group` column, means every group, so one label shared by rows of
+  several groups holds the parameter equal across them. Partial
+  invariance is a few rows, and `group_invariant_items` combine with the
+  table. This writes Dayton and Macready’s (2002) multiple-group scaling
+  models on the bundled `stouffer_toby` data: all fifteen models of
+  their Table 2 are fitted, with intrusion and omission error rates tied
+  within or across the three versions and an unscalable class.
+- A new `mirror` column: a labelled row of a binary item with
+  `mirror = TRUE` is 1 minus the label’s value, which holds an error
+  rate equal in both directions. McCutcheon’s (2002) H4 (L² 3.66 on 10
+  df, as printed) is now one table.
+- A row `parameter = "prevalence"` with a `class`, a `group` and a
+  `value` fixes that class’s size in that group (with
+  `group_effects = "both"` or `"prevalence"`); the group’s other classes
+  share what is left. A size of 0 writes a class that cannot occur in
+  one group (Dayton and Macready’s M3, L² 22.11 on 22 df).
+- Constrained multiple-group fits estimate every group’s item parameters
+  in one table and reach the same fit as the group engine when the table
+  restricts nothing; multiple-group fits without `constraints` are
+  unchanged. [`predict()`](https://rdrr.io/r/stats/predict.html) and
+  [`absolute_fit()`](https://pdvalencia.github.io/mixtureEM/reference/absolute_fit.md)
+  handle them per group. Not yet available with continuous, ordinal or
+  count items, mixed measurement, `residual_covariances`,
+  `residual_associations`, `located`, `predictors_items`,
+  `group_invariant_params`, `start_from` or `refine_from`, nor
+  `prevalence` rows with `predictors` or `group_prevalence_equal`.
+- [`print()`](https://rdrr.io/r/base/print.html) counts a mirrored cell
+  in its label’s tie.
+
+### Fixed values on a latent transition model’s items
+
+- `fit_lta(constraints = )` takes rows with a `value` as well as rows
+  with a `label`: a status’s probability of a 1 on a binary item is then
+  fixed, at one occasion (`block`) or at every occasion (`block = NA`),
+  under any `measurement_invariance`. A fixed cell costs no parameter,
+  has no standard error or prior term, is not flagged as a boundary
+  estimate, and the statuses keep the numbers the table gives them;
+  [`print()`](https://rdrr.io/r/base/print.html) names the fixed cells.
+  This writes two classic confirmatory latent Markov models (Langeheine
+  & van de Pol, 2002) on the bundled `life_satisfaction` panel: a
+  random-response status answering at 0.5 (L² 112.8, df 21, as printed)
+  and the partially latent mover-stayer model, whose stayers are
+  statuses fixed at 1 and 0 that `forbidden_transitions` keeps in place
+  (119.2 on 24 df with stationary transitions, 11.0 on 18 df without, as
+  printed). Fits without fixed values are unchanged. Not yet available
+  on polytomous, ordinal or continuous items, on
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md),
+  or with `n_classes > 1`, `mover_stayer`, `random_intercept`,
+  `predictors_items`, `group` or `n_steps > 1`.
+
+### Two-step corrected standard errors with a step-1 parameter at the boundary
+
+- The two-step’s corrected standard errors (Bakk & Kuha, 2018) add step
+  1’s uncertainty through the cross derivative of the joint
+  log-likelihood in the step-1 and step-2 parameters. That derivative
+  was a four-point second difference of the summed log-likelihood, which
+  rounds away a cross term as small as the one of an item probability
+  estimated at 1.000000; step 1’s variance of that probability is
+  enormous, and the product of the two inflated the corrected errors 6
+  to 342 times on simulated multiple-group fits without priors, where
+  the three-step’s stayed within 1.2 to 4.8 times its own. The cross
+  derivative is now taken case by case from the posterior (exact, by
+  Fisher’s identity), and a step-1 parameter whose variance implies an
+  information below what the second difference can resolve is held fixed
+  in the correction, as the three-step already holds it. The two-step’s
+  ratios on the same fits are 1.3 to 4.2. Every other two-step fit’s
+  corrected errors move by about one part in a million.
+
+### A multiple-group fit is a three-step fit with a classification table per group
+
+- `fit_mixture(group = )` with `group_effects = "both"` (the default) or
+  `"prevalence"`, and without `n_steps = 1`, used to fit step 1 with one
+  set of class sizes for everyone and then correct step 3 with one
+  classification table pooled over the groups. When the groups’
+  measurement models differ, those tables differ too, and the pooled
+  correction left the per-group class sizes biased: on simulated
+  populations of 200,000 cases the share of a class in a group missed
+  its true value by up to .29. Step 1 now regresses the classes on the
+  group, so each group’s posteriors use its own class sizes, and step 3
+  corrects with one table per group (Vermunt & Magidson, 2021). On the
+  same populations the shares are then within .02 of the truth. Printed
+  per-group class sizes on such fits change, and step 1’s
+  log-likelihood, AIC and BIC now include the group regression’s
+  parameters; it equals the `n_steps = 1` fit’s.
+- [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+  on such a fit now adds its predictors beside the group (the same model
+  as `fit_mixture(group = , predictors = )`) instead of refusing, under
+  the ML correction, BCH (whose weights are now built group by group,
+  from each group’s own table) or the two-step. The two-step needs no
+  table: it holds the measurement model fixed and refits the class
+  regression, the group included, on the full likelihood; with the group
+  alone it returns step 1’s own regression.
+- [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  on such a fit relates a distal outcome to the classes instead of
+  refusing. The group stays a class predictor, in one joint step-3 model
+  with the outcome (and with any `predictors`), so the class sizes stay
+  each group’s own; the correction is ML or BCH with one table per
+  group, the default being the one a lone outcome takes (BCH for a
+  continuous outcome, ML for a categorical one). Its standard errors
+  carry step 1’s uncertainty, the group regression included. A distal
+  outcome through `fit_mixture(group = , outcome = )` in one call is
+  still refused, now with a message pointing to
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md).
+- `missing_predictors = "fiml"` works on such a fit, in
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md),
+  in `add_outcome(predictors = )` and in the one call
+  `fit_mixture(group = , predictors = )`: a case missing a predictor is
+  kept, and the values it could take are integrated through its own
+  group’s classification table (ML three-step) or through its item
+  likelihood (two-step). The predictors’ normal model conditions on the
+  group, so a missing predictor’s distribution may differ by group. BCH
+  still refuses it. The same holds for a step 1 whose covariate acts on
+  the items directly (`predictors_items` beside `predictors`), whose
+  step 3 corrects with a table per value of that covariate:
+  `missing_predictors = "fiml"` no longer refuses it.
+- When every item is free in every group, which class of one group pairs
+  with which class of another is fixed by the solution alone (permuting
+  one group’s classes leaves step 1’s fit unchanged), and an outcome’s
+  class means pool the classes as paired. Check the item profiles group
+  by group before reading them.
+- The standard errors of the corrected step 3 are now computed on the
+  distinct response patterns for categorical measurement models fitted
+  by group as well, which makes them several times faster on large
+  samples (30,000 cases: 135 s to 15 s). The numbers do not change
+  beyond 1e-6.
+
+### Separation in the class regression is flagged
+
+- When a value of a covariate occurs in one class only, the regression
+  of the classes on it has no finite estimate: the fit improves without
+  limit, and its standard error used to print as a small number (a large
+  one under the ML correction, almost zero under BCH). On every route
+  (`correction` ML, BCH and none, the two-step and the one-step) such a
+  coefficient now gets an `NA` standard error and one warning names its
+  covariate. The check reads whether the data still carry information
+  about the coefficient, so a large slope that does have a finite
+  estimate is left alone. Estimates do not change; only the flagged
+  standard errors do.
+
+### Standard errors: what was computed is said
+
+- Each section of [`summary()`](https://rdrr.io/r/base/summary.html) on
+  a stepwise fit now names the standard errors it shows. When `se` is
+  set explicitly on a route that cannot provide it
+  (`correction = "none"`, whose SEs treat the assigned classes as known;
+  BCH with `se = "hessian"`, which reports the sandwich; and the
+  one-step outcome, whose SEs are the M-step’s for some outcome
+  families), a short message says what was reported instead. No number
+  changes.
+
+### `logLik()`, `AIC()` and `BIC()` on a stepwise fit report step 1
+
+- On a fit estimated in two or three steps (any
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  call with `predictors`, `outcome` or `group` and no `n_steps = 1`, and
+  every
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+  or
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  result), [`logLik()`](https://rdrr.io/r/stats/logLik.html) returned
+  the structural model’s pseudo-likelihood while
+  [`print()`](https://rdrr.io/r/base/print.html) showed the measurement
+  model’s. A loop of `BIC(fit)` over numbers of classes therefore
+  compared step-3 numbers.
+  [`logLik()`](https://rdrr.io/r/stats/logLik.html),
+  [`AIC()`](https://rdrr.io/r/stats/AIC.html) and
+  [`BIC()`](https://rdrr.io/r/stats/AIC.html) now return the printed
+  step-1 values, the ones class enumeration needs;
+  `logLik(fit, step = 3)` gives the structural model’s. A three-step
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  does the same. The values
+  [`logLik()`](https://rdrr.io/r/stats/logLik.html) returns on stepwise
+  fits change; nothing else does.
+
+### Confirmatory and located latent class models: two vignettes, five classic tables
+
+- [`vignette("confirmatory_lca")`](https://pdvalencia.github.io/mixtureEM/articles/confirmatory_lca.md)
+  shows how to write a hypothesis about the classes into
+  `fit_mixture(constraints = )`: classes that always answer the same way
+  next to an intrinsically unscalable class (Goodman, 1975), items that
+  work the same way within a class or in every class (parallel
+  indicators), two items that mirror each other within a class (by
+  reversing one item), and a class that answers at random, its
+  probabilities fixed at one half.
+- [`vignette("types_or_continuum")`](https://pdvalencia.github.io/mixtureEM/articles/types_or_continuum.md)
+  asks whether the classes are kinds of people or points on one
+  dimension, with `fit_mixture(located = TRUE)` and
+  [`types_or_continuum()`](https://pdvalencia.github.io/mixtureEM/reference/types_or_continuum.md),
+  on three tables that give the three answers: a continuum, a model only
+  the located form can identify, and types.
+- Every statistic either vignette prints for a published model equals
+  the printed table.
+- Five datasets from Hagenaars and McCutcheon’s *Applied Latent Class
+  Analysis* (2002). `stouffer_toby` holds Stouffer and Toby’s (1951)
+  four role-conflict dilemmas in their three versions (216 students
+  each). `life_satisfaction` holds life satisfaction in five waves of
+  the German Socio-Economic Panel (5,147 respondents, with sex).
+  `abortion_1982` holds four reasons for a legal abortion from the 1982
+  General Social Survey (1,659 respondents), rebuilt from the survey
+  file. `back_pain` holds five symptoms of 527 people with back pain.
+  `political_action` holds five indices of political orientation from
+  the 1974 Political Action Study (1,437 respondents), four with three
+  levels and one yes/no. Each help page lists the published fits it
+  reproduces with the priors switched off.
+- [`types_or_continuum()`](https://pdvalencia.github.io/mixtureEM/reference/types_or_continuum.md)
+  could not refit a model fitted inside a function (`n_classes = k` with
+  `k` gone), and failed with “object ‘k’ not found”. It now writes the
+  number of classes in. When the call still refers to something it
+  cannot find, it says so and asks for the located fit through
+  `located`.
+- [`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+  of a located fit with `class_scores = "estimated"` labelled the scores
+  “fixed”. It now says the ends are fixed and the middle estimated. No
+  number changes.
+
+### The uncorrected step 3 honours modal assignment and sampling weights
+
+- [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+  and
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  with `correction = "none"` ignored `assignment = "modal"`: the
+  structural model was always fitted to the step-1 posterior
+  probabilities, so the classify-analyze approach ran as proportional
+  assignment. It is now fitted to each case’s modal class. **Estimates
+  and standard errors under `correction = "none", assignment = "modal"`
+  change**; under proportional assignment they do not.
+- The same uncorrected step 3 dropped the sampling weights whenever no
+  case was left out for a missing predictor, and used them when one was,
+  so one missing value could move every estimate. Every case is now
+  weighted by its sampling weight. **Weighted fits under
+  `correction = "none"` change.**
+- `add_outcome(outcome = "y", data = d)` failed with “`outcome` has 1
+  rows”. It now says to name a column of `data` with a formula,
+  `outcome = ~ y`.
+
+### A categorical outcome’s standard errors follow `se` under the ML step 3
+
+- `add_outcome(correction = "ML")` with a categorical outcome ignored
+  `se`: whatever was asked for, it reported the step-3 sandwich, the
+  estimator `se = "robust"` names. `se = "hessian"` now gives the
+  inverse observed information, and `se = "corrected"`, the default,
+  gives the sandwich plus the uncertainty carried over from step 1’s
+  estimates through the classification table (Bakk, Oberski & Vermunt,
+  2014), as a continuous outcome already did. **Default standard errors
+  grow**, little where the classes are well separated (under 1% on a
+  four-class profile model at a relative entropy of .89), and the
+  printed omnibus test and intervals move with them. Estimates and
+  `se = "robust"` do not change.
+  [`summary()`](https://rdrr.io/r/base/summary.html) now names the
+  estimator above a categorical outcome’s table, as it does for class
+  predictors.
+- A categorical outcome’s omnibus line in
+  [`summary()`](https://rdrr.io/r/base/summary.html) now names its
+  scale: “probability scale” without covariates, “log-odds scale” with
+  them. The two are different statistics for the same hypothesis, and
+  the unadjusted and adjusted lines could be read as comparable when
+  they are not. The log-odds form of the unadjusted test stays in
+  `$outcome$omnibus_logit`. No number changes.
+- With covariates of a continuous outcome,
+  [`summary()`](https://rdrr.io/r/base/summary.html) labels the class
+  intercepts as the means at covariates held at zero, as it already did
+  for a categorical outcome’s predicted probabilities.
+- [`classification_diagnostics()`](https://pdvalencia.github.io/mixtureEM/reference/classification_diagnostics.md)
+  no longer prints the class-separation matrix’s internal `attr(,"min")`
+  beneath it.
+
+### The causal effect of class membership on an outcome
+
+- `add_outcome(fit, outcome, confounders = ~ ..., causal = ...)` answers
+  “how would the outcome differ had everyone been in class t rather than
+  class 1?” instead of “do the classes differ on it?”, when variables
+  that push people into a class also move the outcome. Each case’s
+  propensity, its probability of each class given the confounders, comes
+  from an ML-corrected step 3 of class on the confounders. Three
+  estimators: `"bray"`, one generalized-propensity weight per case on
+  modal BCH weights (Bray, Dziak, Patrick & Lanza, 2019);
+  `"ps_covariate"`, the propensities, their squares and products as
+  covariates of the outcome, the effect averaged over the sample; and
+  `"class_ipw"`, a weight per case and class, whose intervals are wide
+  and which can fail with a small class (both Lê, Clouth & Vermunt,
+  2025). The weights enter after the BCH correction, never the
+  classification table. The outcome is continuous or binary; for a
+  binary outcome `"ps_covariate"` fits a logit kept off 0 and 1 by one
+  pseudo-case per class, and where BCH pushes a class’s share of the
+  outcome outside 0-1 it says so and points to
+  `outcome_type = "continuous"`. The default, when `confounders` is
+  given alone, is `"ps_covariate"`: in a simulation over 18 conditions
+  it stayed within a few percent of the true effect wherever the effect
+  is the same for people with different confounders, where `"bray"`
+  shrank it 15-30% toward zero. Its printout names the condition it
+  rests on, and `"bray"` is the check.
+- The result carries the effects with case-clustered sandwich standard
+  errors (the weights treated as known, so slightly narrow), the
+  counterfactual class means, and the two diagnostics the estimate must
+  be read with: `$overlap`, the range of each class’s propensity, and
+  `$balance`, each confounder’s standardized difference between the true
+  classes before and after weighting. The printout flags poor overlap,
+  extreme weights or confounders left unbalanced.
+- Not yet available with outcome covariates, class predictors,
+  mediators, the two-step, sampling weights, missing confounders, or
+  models other than
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)’s.
+  Nothing else
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  returns changes.
+
+### The causal effect of a treatment on class membership
+
+- `add_covariates(fit, ~ treatment, confounders = ~ ...)` answers “how
+  would the class shares differ had everyone received this treatment
+  rather than the reference one?” instead of “do the treated tend to be
+  in other classes?”, when variables that decide who is treated also
+  push people into a class (Clouth, Pauws, Mols & Vermunt, 2022). Each
+  case is weighted by one over its probability of the treatment it got
+  given the confounders, from a logit (multinomial for a treatment of
+  three or more groups) of the treatment on the confounders; the weights
+  multiply the ML step 3’s contributions only, never the classification
+  table.
+- `$treatment_effect` holds each class’s share under each treatment
+  level, the differences from the reference level with standard errors
+  (weights treated as known, so slightly narrow), and the diagnostics:
+  `$overlap`, `$balance` (each confounder’s standardized difference
+  between the treatment groups, before and after weighting) and the
+  weights. The printout gives the effects in one line each and flags
+  poor overlap, extreme weights or confounders left unbalanced.
+- Three-step ML only, on a
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  model without sampling weights, groups or `target_class`; a missing
+  treatment or confounder is refused with a message.
+- The ML step 3 of a class regression whose predictors take few distinct
+  values (a treatment, a grouping variable, a few dummies) now runs on
+  one row per predictor pattern, and its corrected standard errors on
+  one row per response-pattern-and-predictor cell, where step 1 is a
+  categorical model. Estimates and posteriors are unchanged to 1e-12,
+  standard errors to 1e-8; at n = 20,000 the step 3 takes about a sixth
+  of the time.
+
+### A treatment that also acts on the items
+
+- When a covariate changes how people answer some items beyond what
+  their class implies (`predictors_items` in
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)),
+  how often a member of one class is assigned to another depends on that
+  covariate, and one classification table for everyone biases step 3.
+  Following Vermunt and Magidson (2021) and, for a treatment, Clouth,
+  Pauws and Vermunt (2023), step 1 is now
+  `fit_mixture(..., predictors = ~ z, predictors_items = list(item = ~ z))`,
+  the covariate acting on the items and predicting the classes, and
+  `add_covariates(fit, ~ z, ...)` corrects with one classification table
+  per value of `z`. This works with or without `confounders`, with
+  proportional and modal assignment. The printout and
+  `$treatment_effect$tables` say when the tables are per group. In
+  simulations with 200,000 cases this pairing recovered a treatment’s
+  effect on the class shares within .01, while every other pairing of
+  step 1 and table missed by .03 to .40.
+- Under `se = "corrected"` the step-1 uncertainty includes step 1’s
+  class regression. The corrected standard errors of any step 3 on a
+  step 1 with direct effects now run on one row per
+  response-and-covariate cell. That changes no number beyond 1e-6 and
+  cuts the time about tenfold at n = 20,000.
+- A step 1 with direct effects but without the covariate predicting the
+  classes is still accepted, with a warning that the effect in step 3 is
+  biased, and is refused with `confounders`. A step 1 with the class
+  regression is accepted by
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+  alone. It needs the ML three-step, and works neither with
+  `missing_predictors = "fiml"` nor with `target_class`. **Before, such
+  a step 1 was refused, and a step 1 with direct effects alone ran
+  silently with one pooled table; that warning is the only change for
+  existing code.**
+
+### Growth models: a variance prior on the occasions’ covariance
+
+- A Gaussian growth model of one outcome
+  ([`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md),
+  and `fit_lcga(family = "gaussian")`, which fits through it) now
+  carries the variance prior its default `bayes_constants` promise: each
+  class gains `variances / K` pseudo-cases on its whole covariance over
+  the occasions (what the growth factors and the residuals imply
+  together), each occasion centred on its own observed variance, the
+  prior a latent profile model with residual covariances already
+  carries. Until now the growth models had none. It keeps a class’s
+  covariance from collapsing onto its few cases. **Default- prior
+  estimates of these models move slightly** (on simulated sets of 1,000
+  cases the log-likelihood by under 0.03); with
+  `bayes_constants = list(variances = 0)` the fit is plain ML and
+  unchanged. The same model fitted by
+  [`fit_mixture_regression()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_regression.md)
+  on long data centres its residual variance on the pooled variance of
+  every record, so under the default priors the two now give slightly
+  different answers, as they should for differently shaped data; without
+  priors they agree. Several outcomes, residual covariances and binary
+  outcomes are unchanged.
+
+### Profiles of profiles: higher-order latent class analysis
+
+- [`fit_higher_order()`](https://pdvalencia.github.io/mixtureEM/reference/fit_higher_order.md)
+  fits types within each of several dimensions and, above them, overall
+  profiles: which combinations of types go together. Each dimension is a
+  block of binary, ordinal or continuous items with its own number of
+  types; given the profile the dimensions are independent. Blocks of
+  different kinds mix freely in one model, and a continuous item has its
+  own mean and variance in each type. Everything is estimated in one
+  step, so the uncertainty in each person’s types is carried into the
+  profiles instead of being ignored, as it is when modal classes are
+  saved and analysed again. Cases missing single items or a whole
+  dimension stay in the fit (missing at random), and the printout counts
+  them. `n_profiles = 1` is the dimensions’ separate latent class
+  analyses, the baseline for
+  [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md).
+  The profiles need at least three dimensions, and a number of profiles
+  that the table of types cannot identify is refused.
+- With one block per wave, the same items in each, and
+  `equal_measurement = TRUE`, the same model is the latent class profile
+  model: each type means the same at every wave, and the profiles are
+  pathways through the waves. The waves may carry scores as well as
+  categories. Unlike a latent transition analysis there is no Markov
+  chain; the waves are linked only through the pathway.
+- [`profile_table()`](https://pdvalencia.github.io/mixtureEM/reference/profile_table.md)
+  gives the probability of each type given each profile, in long form,
+  with its standard error;
+  [`summary()`](https://rdrr.io/r/base/summary.html) adds the profile
+  sizes’ standard errors.
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  reports each dimension’s items by type, with standard errors (the same
+  now reach `fit_joint_classes(association = "none")`, which had none).
+- [`plot()`](https://rdrr.io/r/graphics/plot.default.html) draws what
+  each profile is made of: one panel per dimension, each profile a bar
+  as wide as the profile is large, split into its types.
+- [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  relates a distal outcome to the profiles and
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+  predicts them, three-step or two-step, with the fitted model held
+  fixed.
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+  takes the types of change of a mixture
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  the same way. Its printout,
+  [`summary()`](https://rdrr.io/r/base/summary.html),
+  [`coef()`](https://rdrr.io/r/stats/coef.html),
+  [`confint()`](https://rdrr.io/r/stats/confint.html) and
+  [`vcov()`](https://rdrr.io/r/stats/vcov.html) speak of profiles.
+- `fit_higher_order(n_steps = 3)` is the three-step estimator: each
+  dimension’s own latent class analysis, then each case’s most likely
+  type in each dimension, then the profiles fitted to those assigned
+  types with the chance of a wrong assignment held fixed (the
+  maximum-likelihood correction), so the profiles are not blurred by it.
+  The error tables are kept in `classification_error`; cases missing a
+  whole dimension have no assigned type there and stay in the fit. Its
+  log-likelihood is that of the assigned types, so `n_profiles = 1` with
+  `n_steps = 3` is the baseline for comparing three-step fits. Its
+  standard errors know the error tables were estimated: they add the
+  step-1 term of Bakk, Oberski and Vermunt (2014) to the variance with
+  the tables held fixed, which is kept in `se$threestep_V2`. The term is
+  largest where a dimension’s types are hard to tell apart (on simulated
+  data some profile logits’ standard errors were up to seven times the
+  fixed-table ones), and close to nothing where assignment is nearly
+  certain. Outcomes and predictors are still related to the profiles
+  through a one-step fit.
+- Profiles of a one-step fit are numbered by size, the largest first,
+  and each dimension’s types by prevalence, the most common first (types
+  held equal across blocks keep their fitted order). A two-step fit
+  keeps the order its search found, which its standard errors rely on.
+- Every estimator starts from one latent class analysis per dimension,
+  each with its own restarts, and the one-step search takes the two-step
+  fit built on them as one more start. A random start of the whole model
+  had to land near the best solution in every dimension at once, and
+  with several dimensions few did.
+- Half of the one-step search’s random starts now begin from those
+  per-dimension analyses with each profile given a different, randomly
+  drawn mix of types. A start that gives every profile nearly the same
+  mix lets each dimension’s types settle where that dimension’s own
+  analysis puts them, and when a dimension’s types are only weakly
+  determined by its items (three types on four yes/no items), the best
+  solution can need the profiles to move them. On the 2005 YRBS with
+  three types in every domain, the four-profile fit’s log-likelihood
+  rose by 24.5. The other half of the starts are drawn as before.
+- [`vignette("higher_order")`](https://pdvalencia.github.io/mixtureEM/articles/higher_order.md)
+  works through profiles of adolescent risk in four domains of the 2005
+  Youth Risk Behavior Survey: choosing each domain’s types (and why
+  three types on four yes/no items cannot be identified), choosing the
+  profiles, reading them, the three estimators, and predictors of the
+  profiles.
+- `yrbs2005` gains fifteen items, so that four of the questionnaire’s
+  domains (violence, sadness and suicide, substance use, sexual
+  behaviour) have four or five items each. The first seventeen columns
+  are unchanged.
+
+### Ordinal items held equal in part are estimated correctly
+
+- In a longitudinal or multiple-group model, an ordinal item held equal
+  across occasions or groups while other items stayed free had its
+  updated probabilities copied into the wrong columns, so part of it
+  kept its previous values. Fits of ordinal items with partial
+  measurement invariance, and
+  [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  fits whose two sides’ items differ in their number of categories (a
+  binary side beside an ordinal one included), can reach a different
+  (higher) maximum. Starting values of ordinal items held equal
+  everywhere are now equal across occasions too; their estimates do not
+  change.
+
+### Mixture regression on long data
+
+- [`fit_mixture_regression()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_regression.md)
+  finds latent classes of people who differ in how predictors relate to
+  an outcome (“for whom does the treatment work?”). Data are long: one
+  row per person and occasion, any number of rows per person, each row
+  with its own predictor values, so person-period data and measurements
+  at each person’s own ages fit directly. Each outcome is a named entry
+  of `outcomes` with a `family` (`"gaussian"`, `"binomial"` or
+  `"poisson"`), a `by_class` formula (effects that differ between
+  classes, class-specific intercept included) and an optional `shared`
+  formula (effects equal in every class); several outcomes can be
+  modelled on the same rows. Class membership can depend on person-level
+  `predictors`, estimated in the same model. A missing outcome value
+  drops that value only. A discrete-time survival model with latent
+  classes is a binomial outcome on the rows at risk.
+- Four more outcome families. `"nominal"` fits unordered categories,
+  each category’s log-odds against the first with its own coefficients.
+  `"ordinal"` fits ordered categories by the cumulative
+  (proportional-odds) logit, one slope per term and a threshold between
+  each pair of neighbouring categories; `"ordinal_adjacent"` fits them
+  by the adjacent-category logit, where each slope moves the log-odds of
+  every category against the one below it, in proportion to the distance
+  between their codes (`scores = "codes"`, the default: on codes 1, 2,
+  3, 5, 8 the step from 5 to 8 counts three times the step from 1 to 2),
+  or by one per step whatever the codes (`scores = "position"`); the two
+  agree on codes 1, 2, …, J. For both ordinal families the intercept
+  becomes the thresholds (or steps), class-specific when it is in
+  `by_class`. `"negbin"` fits counts whose variance exceeds their mean,
+  with the overdispersion by class or shared (`dispersion =`).
+  Categorical outcomes accept whole-number codes or a factor.
+- [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  reports every coefficient, residual variance and class-regression
+  coefficient with its standard error. When a class’s probability or
+  rate sits near 0 on most of its rows, the coefficients that have no
+  finite value are reported without a standard error, with a warning,
+  and the rest keep theirs.
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md),
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md),
+  [`class_assignments()`](https://pdvalencia.github.io/mixtureEM/reference/class_assignments.md)
+  and
+  [`class_sizes()`](https://pdvalencia.github.io/mixtureEM/reference/class_sizes.md)
+  work on the fit as on any mixture model, one row per person.
+- Asking for a model’s standard errors a second time at the same
+  estimates reuses the first computation. No number changes.
+- A continuous outcome measured several times per person is fitted from
+  each person’s sums of squares and cross-products instead of from every
+  row, which gives the same estimates, likelihood and standard errors
+  with far less work: about three times faster on 50,000 people with
+  five rows each. No number changes.
+- Nominal, ordinal and negative binomial outcomes fit three to four
+  times faster on large data, and their standard errors come from the
+  observed information in closed form rather than from differenced
+  scores. On 50,000 people with five ordinal rows each, a fit with
+  standard errors takes about a minute instead of four, and about three
+  minutes instead of twelve with the default priors. Estimates and
+  likelihoods do not change; standard errors move only in the ninth
+  digit or beyond.
+- [`predict()`](https://rdrr.io/r/stats/predict.html) on a mixture
+  regression classifies new people from their own rows
+  (`type = "modal"`, `"posterior"`, `"both"`), with every parameter held
+  fixed, or gives each class’s predicted outcome on every new row and
+  its average over the person’s posterior (`type = "response"`; category
+  probabilities for a categorical outcome). The formulas are re-applied
+  with the fit’s own spline knots and factor levels, a category the fit
+  never saw is an error, and a person with no observed outcome gets the
+  class sizes (or the class-predictor regression) as their
+  probabilities. On the estimation data the posteriors are the fit’s
+  own. [`plot()`](https://rdrr.io/r/graphics/plot.default.html) draws
+  each class’s predicted curve against one predictor, the others held at
+  their means.
+- `equal_knots(x, n)` gives `n` spline knots at equal distances across
+  the observed range, for
+  `splines::bs(age, knots = equal_knots(age, 1))`, and the printout
+  states every spline’s degree and knots.
+- [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md)
+  compares two mixture regressions that differ in whether an effect is
+  shared by every class or differs between them, with the robust
+  (scaled) form under `scaled = "yes"` or sampling weights. Two fits are
+  tested only when they modelled the same outcome values on the same
+  rows; a pair that differs in an outcome, a row or a single missing
+  value is refused, since their likelihoods do not nest.
+- `add_covariates(se = "corrected")` on a mixture regression now carries
+  step 1’s uncertainty into the class-regression standard errors, as on
+  the other models, instead of warning and falling back to the step-3
+  sandwich. When the classes are poorly separated the corrected standard
+  errors can be several times the uncorrected ones. The estimates do not
+  change.
+- [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+  tests the number of classes of a mixture regression, from `from_fit =`
+  or `fits =`. Each bootstrap sample keeps every person’s rows and
+  predictor values and draws new outcome values from the smaller model
+  in the cells the data observed, so missing values and, for
+  person-period data, each person’s rows at risk are those of the real
+  data. A fit with class `predictors` is refused: choose the number of
+  classes without them, then add them with
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md).
+- A nominal outcome with no `shared` terms no longer counts one
+  parameter too many. Its estimates and likelihood were right; its
+  parameter count, and so its BIC, AIC and the degrees of freedom of a
+  test, were one too large.
+- The default prior of a binomial, count or categorical outcome now
+  gives each distinct combination of predictor values an equal share of
+  its pseudo-cases, instead of each row. When every row has its own
+  predictor values (a continuous age, say) nothing changes. When rows
+  repeat the same values in unequal numbers, as with missing occasions
+  or a discrete-time hazard whose risk set shrinks after each event,
+  estimates move slightly (in the fifth or sixth digit on most data,
+  more on a class whose coefficients sit on a flat ridge). This is the
+  latent class growth model’s own prior, so
+  [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md)
+  and
+  [`fit_mixture_regression()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_regression.md)
+  now give the same answer for the same growth model with missing
+  occasions, as they already did with complete data or with the priors
+  off.
+- The printout of a mixture regression now counts the people with a
+  missing outcome value on any row as incomplete (“1500 (767 incomplete,
+  FIML)”) instead of calling every fit complete. No estimate changes.
+- [`vignette("mixture_regression")`](https://pdvalencia.github.io/mixtureEM/articles/mixture_regression.md)
+  rebuilds a published analysis of fertility expectations and first
+  births on simulated data: a nominal outcome and a discrete-time hazard
+  on an age spline, the class curves, and a personality score as a BCH
+  distal outcome. A second example asks “for whom does a treatment
+  work?” of a simulated randomized trial with dropout: classes whose
+  treatment effect differs, a likelihood-ratio test of a shared against
+  a class-specific effect, class predictors, and a balance check across
+  the arms.
+
+### Types or a continuum? Located latent classes
+
+- `fit_mixture(located = TRUE)` fits a located (ordered) latent class
+  model: the classes sit at fixed scores on one latent dimension
+  (equally spaced on \[-1, 1\] by default, or `class_scores =`), and
+  each indicator has one intercept and one slope on that score instead
+  of a free profile per class (McCutcheon 2002; Formann 1992; Heinen
+  1996). Binary, ordinal (adjacent categories, one slope per item),
+  categorical (one slope per category) and continuous indicators (one
+  residual variance per item) are all accepted, mixed in one model, with
+  missing values. Classes are numbered by their score, lowest first.
+  `class_scores = "estimated"` lets the data place the classes between
+  the two ends (-1 and 1), one parameter per class in between (Lindsay,
+  Clogg & Grego 1991). The `constraints` table names intercepts and
+  slopes: shared slope labels give a one-parameter (Rasch-type) model,
+  and in a two-class model with scores -1 and 1 a binary item’s
+  intercept fixed at 0 makes its two error rates equal.
+- `types_or_continuum(fit)` refits an unrestricted model as a located
+  one with the same number of classes and prints the likelihood-ratio
+  test, both BICs, where the located classes sit and one sentence of
+  verdict: types, a continuum, or mixed evidence. With two classes and
+  one slope per item the two models are the same model, and it says so.
+- [`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md),
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  (intercepts and slopes with standard errors, then the class
+  probabilities or means they imply),
+  [`absolute_fit()`](https://pdvalencia.github.io/mixtureEM/reference/absolute_fit.md),
+  [`bivariate_residuals()`](https://pdvalencia.github.io/mixtureEM/reference/bivariate_residuals.md),
+  [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md),
+  [`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md),
+  [`predict()`](https://rdrr.io/r/stats/predict.html),
+  [`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md)
+  and the three-step class predictors all take a located fit. Nothing
+  changes for any other model.
+
+### A residual covariance written as two column names is accepted
+
+- `fit_gmm(residual_covariances = c("DEP@T3", "DEP@T4"))`, the form
+  [`?fit_gmm`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+  shows, was refused with a message naming each column on its own: the
+  two names were read as two separate entries. They are now one pair,
+  the same model as `"DEP@T3 with DEP@T4"`. Every form that was accepted
+  before is read as it was.
+
+### Corrected standard errors for a continuous outcome under the ML step 3
+
+- `add_outcome(correction = "ML")` with a continuous outcome, with or
+  without covariates of its own, now gives `se = "corrected"` (the
+  default) its full meaning: the step-3 sandwich plus the uncertainty
+  carried over from step 1’s estimates through the classification table
+  (Bakk, Oberski & Vermunt, 2014), as BCH, class predictors and the
+  joint models already had. Before, this one route reported the step-3
+  sandwich alone, which treats the classes as known exactly and is too
+  narrow when they are poorly separated. **These standard errors grow**:
+  little where the classes are clearly separated (under 1% at an entropy
+  of .9, 2-3% at .8), more where they are not (16-22% on a class mean of
+  a two-class model at entropy .5-.55). Estimates and `se = "robust"` /
+  `"hessian"` do not change. On a latent transition model’s types of
+  change (relative entropy about .36) the standard error of the
+  difference between two types had been 0.42 of its sampling spread in
+  simulation; it is now 1.05, and the interval’s coverage rose from 43%
+  to 80%. The rest of the shortfall is the ML step 3’s own bias when
+  classes are this poorly separated, which the one-step model does not
+  have (see
+  [`?fit_lta`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md),
+  `distal_on`).
+
+### A continuous outcome with covariates is searched from several starts
+
+- `add_outcome(correction = "ML")` with a continuous outcome and
+  `covariates` now searches the step-3 likelihood from several starts,
+  as the same outcome without covariates already was. On an outcome far
+  from normal within the classes (a floor of zeros, a long tail) the
+  single start it used before could stop well below the maximum, with
+  two classes nearly alike: on simulated floored outcomes it fell 1 to
+  84 log-likelihood units short. **Estimates change wherever the old fit
+  had stopped short**; where it had not, nothing moves.
+
+### Equal variances and mixed item blocks in the longitudinal models
+
+- `fit_rmlca(measurement = "continuous", variances_equal = TRUE)` now
+  fits the model with each item’s variance shared by the classes; it
+  used to stop with a message that the option has no meaning for the
+  model. Held across occasions as well
+  (`measurement_invariance = "full"`), each item has one variance in all
+  classes and at every occasion. The default is unchanged
+  (class-specific variances).
+- [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  and
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
+  take a mixed block of items the way their help pages describe it, a
+  named list from each type to one occasion’s items by position or by
+  name, such as `list(binary = 1:3, continuous = 4:5)`; it used to stop
+  with an R error (“\$ operator is invalid for atomic vectors”). The
+  types are listed in the order their items come within each occasion,
+  and a list that is out of order, leaves an item out or names an item
+  twice is refused with a message saying which. The fit is identical to
+  the one the longer form
+  (`list(binary = list(model = "binary", n_columns = 3), ...)`) gives.
+
+### One name for each argument across the fitting functions
+
+- [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  and
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
+  no longer assume binary items: `measurement` is now required, as it
+  already is in
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
+  and `compare_longitudinal(model = "lta")` or `"rmlca"` asks for it
+  once before the first fit. A script that relied on the old default
+  gets an error naming the choices; add `measurement = "binary"` and the
+  fit is exactly what it was.
+- Three arguments now carry the name the rest of the package uses. The
+  old names still work and give the same fit:
+  - [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+    and
+    [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+    take `n_steps`, as every fitting function does (was `steps`);
+  - [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md)
+    and
+    [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+    take `indicators`, as
+    [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
+    [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
+    and
+    [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+    do (was `indicator`);
+  - [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md),
+    [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+    and
+    [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+    take `se` (was `standard_errors`). In
+    [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+    and
+    [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+    it takes `TRUE` (or `"hessian"`, the same thing), `"robust"` or
+    `FALSE`; in
+    [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+    `se = FALSE` joins `"corrected"` and `"hessian"`. Giving both the
+    old and the new name with different values is an error. No estimate,
+    standard error or test changes.
+- [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md),
+  [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md),
+  [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+  and
+  [`fit_mixture_regression()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_regression.md)
+  now warn about an argument nothing in the package reads, instead of
+  dropping it silently, and suggest the name that was probably meant:
+  `fit_rmlca(time_invariance = "full")` used to fit the default
+  `measurement_invariance = "none"` model without a word. It is a
+  warning rather than an error, and fits are unchanged.
+
+### An outcome on the last status of any latent transition model
+
+- [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  on a latent transition model now takes `distal_on = "last"`, the
+  status at the last wave, and it is the default for a model with one
+  chain of statuses, which
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  used to refuse. It works for a model with a random intercept too,
+  whose statuses can only be read off the whole fitted model because the
+  intercept runs through every wave: the two-step, BCH and ML all start
+  from that model’s posterior of the last status. On a mixture of
+  chains, `"last"` sums over the types of change. Covariates, groups and
+  a survey design on the transition model are not yet supported here.
+- The corrected standard errors of every stepwise outcome on a latent
+  transition model reuse the model’s own covariance matrix for step 1’s
+  share instead of recomputing it numerically: the same matrix, to about
+  six significant digits, at a fraction of the cost (on a
+  random-intercept model with 30 quadrature points, about 250 seconds
+  became under 10). With `se = "hessian"` or `"robust"`, a two-step
+  outcome no longer computes the step-1 cross terms it does not use.
+  Those standard errors are unchanged.
+- On eight simulated sets (two and three statuses, weak and strong
+  separation, a strong random intercept, a binary outcome, missing
+  answers, occasions and outcomes, 20,000 cases, and one model without a
+  random intercept), the two-step reproduces its own likelihood with
+  every transition-model parameter held at its estimate, and the BCH and
+  ML estimates equal the one-variable three-step on the last status’s
+  posterior.
+
+### Missing predictors by multiple imputation
+
+- New
+  [`pool_imputations()`](https://pdvalencia.github.io/mixtureEM/reference/pool_imputations.md)
+  combines fits made on several imputed copies of the data by Rubin’s
+  rules: the pooled estimate is the average, and its variance adds the
+  between-copy spread to the average within-copy variance. It pools
+  class regressions
+  ([`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md),
+  or a fit with `predictors`) and the class means of a continuous
+  outcome
+  ([`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)),
+  re-expresses the regressions against any reference class, and reports
+  t tests on Barnard and Rubin’s degrees of freedom with each
+  coefficient’s fraction of missing information. It stops if two fits
+  number the classes differently.
+- New
+  [`bch_weights()`](https://pdvalencia.github.io/mixtureEM/reference/bch_weights.md)
+  returns each case’s BCH weights from a fitted class model, to carry in
+  the imputation model so the imputed values keep their relation to the
+  classes.
+  [`?pool_imputations`](https://pdvalencia.github.io/mixtureEM/reference/pool_imputations.md)
+  gives both workflows: a predictor used only after the classes are
+  formed, and one that is part of the class model.
+- On six simulated sets (two and three classes, weak to strong
+  separation, missing items, 20,000 cases, 20 imputations each), the
+  pooled estimates equal the average of the separate fits and the pooled
+  variances follow the rules exactly; the 20 step-3 fits on 20,000 cases
+  and their pooling take under five seconds. Nothing else changes.
+
+### A distal outcome on a latent transition model by BCH
+
+- `fit_lta(n_steps = 3, correction = "BCH", distal = )` now fits a
+  distal outcome, which BCH used to refuse. The outcome’s means and
+  variances (or proportions, for a binary outcome) are its weighted
+  moments in each status at the last occasion, from the same weights the
+  transitions are fitted on, so adding the outcome leaves the
+  transitions exactly as they were. A case missing the outcome still
+  counts for the transitions. The standard errors are one case-clustered
+  sandwich over the transitions and the outcome together.
+- `distal_on = "path"` lets the outcome depend on the whole sequence of
+  statuses, one mean per path (`"1-2-2"` and so on), so it can tell
+  whether people who end in the same status differ by where they
+  started. It is available with the BCH three-step only.
+- When a status (or path) is so poorly separated that its weights leave
+  the outcome no positive variance, the fit is refused with the reason
+  rather than reported: the method has no estimate there. This happened
+  on simulated data with weak separation and many paths, and only for
+  `distal_on = "path"`.
+- On seven simulated sets (two and three statuses, two and three
+  occasions, weak to strong separation, a binary outcome, a covariate,
+  missing answers and missing outcomes, and 30,000 cases), every
+  estimate equals the weighted moment computed directly from the fit’s
+  own weights, and the 30,000-case fit takes about 14 seconds, step 1
+  included. Nothing else changes.
+
+### Mediation with a different spread in every class
+
+- `add_outcome(mediators = , variances = "class_specific")` lets every
+  class have its own residual variance for the mediator (with several
+  mediators, their own residual covariance matrix) and its own residual
+  covariance matrix for the outcomes, under ML or BCH, with missing
+  mediators and outcomes kept (full-information ML). The slopes shared
+  by the classes are estimated by weighting each class by its own
+  precision. The effects keep their definitions and their table;
+  `structure = "serial"` is refused, because the chain’s slopes would
+  then differ by class. Every mediator and outcome must be continuous
+  for now. The shared-variance model is this one with the classes tied,
+  so it never fits better, and the two compare by BIC. On eight
+  simulated sets (two and three classes, spreads up to ten times apart,
+  an 8% class, weak separation, two mediators, missing data, and 50,000
+  cases) every fit sits at a maximum of its likelihood, its exact
+  derivatives agree with differences of the likelihood, and the
+  50,000-case fit takes under two seconds. Models with shared variances
+  are unchanged to the last digit.
+
+### Standard errors no longer depend on a covariate’s units
+
+- Rescaling a covariate (age in days rather than years, income in
+  dollars rather than thousands) could change standard errors that have
+  nothing to do with it, and on some paths the estimates too. With age
+  multiplied by 100, the standard errors of a class regression fitted in
+  one, two or three steps, of a distal outcome with covariates
+  (continuous or categorical, BCH or ML) and of a joint step-3 model
+  moved by 5% to 100%, and a categorical distal outcome’s fit ran its
+  intercepts to the edge of the allowed range. Three things were at
+  fault, each fixed:
+  - Matrices were inverted, and judged singular, with a cutoff relative
+    to their largest entry, which a covariate in large units makes
+    enormous. Every such inversion is now taken on a unit diagonal. In a
+    joint step-3 model on one real data set this had given a 7% class’s
+    mediator slope a standard error of 0.41 where the correct value is
+    2.79, and a test that the slopes are equal across classes p \< .001
+    where the correct p is about 0.5.
+  - Numerical derivatives used steps of a fixed size in each parameter’s
+    own units, so a slope on a covariate in large units, whose standard
+    error is tiny, was differenced across a large fraction of it. A step
+    larger than a tenth of a parameter’s standard error is now resized
+    to a hundredth of one.
+  - The categorical distal outcome’s fit, and the final polishing of a
+    fit, took steps whose safeguards were fixed sizes in the slope’s
+    units. The first now works on standardised covariates and the second
+    on a unit-free scale; at a covariate times 10,000 the polishing had
+    stopped at its iteration limit short of the maximum.
+
+  Now every estimate and standard error stays put when a covariate is
+  rescaled by 0.1, 100 or 10,000, apart from that covariate’s own slopes
+  and their standard errors, which scale as they should: income in
+  dollars gives the same z statistics, standard errors and
+  log-likelihood as the same income in thousands. Where nothing was
+  dropped before (a covariate in ordinary units) the numbers are
+  unchanged.
+
+### A categorical outcome’s prior in a joint step 3
+
+- In a joint step-3 model
+  ([`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  with `predictors`, `mediators` or several outcomes), a categorical
+  outcome without covariates is fitted with its default Dirichlet prior,
+  but its standard errors left that prior’s curvature out. They now
+  include it, as a lone categorical outcome’s always did; the outcome’s
+  standard errors shrink by about 0.1%, and nothing else moves. With
+  `bayes_constants = list(categorical = 0)` nothing changes.
+
+### Growth factors with no variance left are a real maximum
+
+- A growth model whose growth factors have no within-class variance
+  left, while its residual variances stay healthy, is no longer reported
+  as collapsed. Its likelihood is bounded there: the fit is the latent
+  class growth model with the same classes, one variance heavier, and
+  its BIC compares with the other fits as usual.
+  [`compare_longitudinal()`](https://pdvalencia.github.io/mixtureEM/reference/compare_longitudinal.md)
+  and the other sweeps keep such a row as a candidate, so **the best
+  number of classes they name can change** where it was passed over
+  before. The warning now says that the fit is that model and that
+  `random_effects = "none"` fits it directly; the finding is kept in
+  `fit$growth$psi_zero` and printed as a note. A class whose whole
+  covariance is closing (a residual variance shrinking with the growth
+  factors’), or a class on one value, is still a collapse and still left
+  out of the best-K choice.
+- Smaller printout fixes: a long finding in a warning is cut at a word
+  with “…” instead of mid-word; the omnibus and slope tests print “p =
+  0.141” and “p \< .001” in running text; with covariate slopes pooled
+  across classes the class differences are described as adjusted for the
+  covariates rather than “at covariate zero” (which stays where slopes
+  are class-specific), without nested parentheses; and the note on a
+  large search that still does not replicate is shorter.
+- The warning for a growth-factor variance below zero names the model
+  that fits it: the random effects left once every factor with a
+  negative variance is dropped (`random_effects = "none"` when none is
+  left), where it always suggested `random_effects = "intercept"`, even
+  to a fit that already was one or whose intercept variance was the
+  negative one. A correlation beyond +/-1 is no longer told to be read
+  as no correlation: it says the two factors vary together, so one
+  random effect fewer may fit as well. Warning and help text only; no
+  number changes.
+
+### A latent mediator and a latent outcome: effects through `link_models()`
+
+- `mediation_effects(link, exposure = "x")` on a
+  [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+  fit of two models, with `x` in both `predictors_initial` and
+  `predictors_transition`, splits the effect of `x` on the second
+  model’s classes into the part carried by the first model’s classes
+  (`x` moves people between them, and they differ in where people end
+  up) and the direct part. It reports the same five counterfactual
+  effects (TE, PNDE, TNIE, TNDE, PNIE) for the probability of each class
+  of the second model, as differences or (`scale =`) ratios, at the
+  covariate means or averaged over the cases, with delta-method standard
+  errors from the link’s own covariance (so `se = "corrected"` carries
+  step 1’s uncertainty). Without `x` in `predictors_transition` the
+  direct effects are zero. Two linked models only;
+  [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+  now keeps the covariates it was given (`predictors`).
+- [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+  finds its step-3 maximum by BHHH steps (the curvature from the cases’
+  own scores) instead of a general quasi-Newton search, which could stop
+  short of the maximum from some starts. With covariates that keep the
+  cases from collapsing it is much faster: 40,000 cases with two
+  continuous covariates now take 16 s rather than 145 s. The maximum
+  reached, and so every estimate and standard error, is unchanged where
+  the old search reached it.
+- On eight simulated sets (binary and continuous exposures, a second
+  covariate, two to three classes in each model, a continuous second
+  model, 15% of the items missing, weak separation, a 9% class with a
+  transition that never happens, a survey design with sampling weights,
+  and 40,000 cases) the link’s log-likelihood and every effect agree
+  with a direct computation from the definitions at the same estimates,
+  as do the standard errors with the classification error held known
+  (inverse information, and the design sandwich) and with step 1’s
+  uncertainty added. In 100 simulated samples per condition (500 to
+  2,000 cases, two or three classes, weak separation with 15% of the
+  items missing), the 95% intervals covered the true effects 89-98% of
+  the time (mean 94.1%); the lowest coverage, and an indirect effect
+  about 6% too small, came with weak separation and missing items.
+  Nothing else changes numerically.
+
+### Class → mediator → outcome, with direct and indirect effects
+
+- `add_outcome(mediators = )` fits a continuous mediator between the
+  classes and one or several continuous distal outcomes in one step-3
+  model: each class has its own mean mediator, each outcome its own
+  intercept per class and a slope on the mediator
+  (`mediator_slopes = "pooled"`, or `"class_specific"` when the class
+  also changes how the mediator acts), `covariates` adjust the mediator
+  and every outcome, and several outcomes have correlated residuals. A
+  case missing the mediator or an outcome, but not all of them, is kept
+  by full-information maximum likelihood. BCH (the default) or ML, with
+  `predictors` or without;
+  [`summary()`](https://rdrr.io/r/base/summary.html) prints the
+  equations and, with class-specific slopes, tests whether they are
+  equal.
+- [`mediation_effects()`](https://pdvalencia.github.io/mixtureEM/reference/mediation_effects.md)
+  splits each class-vs-reference difference in an outcome into the part
+  carried by the mediator and the rest: the total effect and the pure
+  and total natural direct and indirect effects, with delta-method
+  standard errors from the covariance of every path at once.
+- On eight simulated sets (one and two outcomes, pooled and
+  class-specific slopes, three classes, a small class of 8%, weak
+  separation, classes from a growth mixture model, 20% of the mediator
+  and 8-10% of the outcomes missing, 50,000 cases) the log-likelihood,
+  estimates, standard errors (inverse information, sandwich, BCH
+  sandwich) and effects agree with a direct maximisation of the same
+  likelihood to 1e-5 (the 50,000-case set checked by its
+  log-likelihood); the sandwich and BCH standard errors carry a factor
+  sqrt(n/(n-1)). In 100 simulated samples per condition, with the
+  mediator and outcomes partly missing, the effects’ 95% intervals
+  covered the true values 91-98% of the time.
+- Not covered yet: categorical mediators and outcomes with more than two
+  categories, more than one mediator, class-specific residual variances,
+  and the two-step. Nothing that exists changes numerically.
+
+### Binary mediators and outcomes
+
+- `add_outcome(mediators = )` now takes a binary mediator, binary
+  outcomes, or both, each fitted by a logistic regression in place of
+  the linear one; continuous and binary outcomes can be mixed. A
+  variable with exactly two values is treated as binary (a message says
+  which); `mediator_type` and `outcome_type` override. A case missing
+  the mediator is still kept: a binary mediator is summed over its two
+  values, and a continuous one is integrated out (by 40-point
+  Gauss-Hermite quadrature when an outcome is binary).
+  [`summary()`](https://rdrr.io/r/base/summary.html) marks the rows on
+  the log-odds scale.
+- [`mediation_effects()`](https://pdvalencia.github.io/mixtureEM/reference/mediation_effects.md)
+  defines every effect as a contrast of counterfactual means, the mean
+  outcome under one class with the mediator as it is in another, so for
+  a binary outcome the effects are differences in probability.
+  `scale = "ratio"` or `"odds_ratio"` gives risk or odds ratios instead,
+  which multiply (TE = PNDE x TNIE). `covariates_at = "average"`
+  averages each case’s effect over the sample rather than evaluating it
+  at the covariate means; the two differ once anything is binary.
+- On eight simulated sets (binary mediator, binary outcome, both, a
+  continuous and a binary outcome together, three classes, an 8% class
+  with a rare outcome, weak separation, 15-20% of the mediator missing,
+  50,000 cases) the log-likelihood, estimates, standard errors and
+  effects on all three scales agree with a direct maximisation of the
+  same likelihood to 3e-5 or better; BCH standard errors carry the
+  factor sqrt(n/(n-1)). In 100 simulated samples per condition (500 and
+  2,000 cases, weak separation, the mediator and outcomes partly
+  missing), the effects’ 95% intervals covered the true values 91-100%
+  of the time (mean 95.6%).
+
+### Several mediators, parallel or serial
+
+- `add_outcome(mediators = )` now takes several continuous mediators (a
+  data frame, a matrix, or a formula naming columns of `data`). Each has
+  its own mean per class and its own covariate slopes, their residuals
+  are correlated, and every outcome has a slope on every mediator,
+  pooled or per class (`mediator_slopes`). Missing mediators and
+  outcomes are kept by full-information maximum likelihood, as with one
+  mediator. [`summary()`](https://rdrr.io/r/base/summary.html) tests,
+  per outcome, whether its slopes on all the mediators are equal across
+  classes.
+- `mediation_effects(structure = )` splits the indirect effect. Under
+  `"parallel"` (the default) there is one indirect effect per mediator;
+  under `"serial"` the mediators are a chain in the order given, each
+  regressed on the earlier ones, and there is one indirect effect per
+  path along the chain (for two mediators: through the first, through
+  the second, and through the first and then the second), with the
+  chain’s slopes printed. Correlated mediators and a chain of mediators
+  are the same model with the same fit, written two ways, so `structure`
+  changes only the split; the parts add up to TNIE either way.
+- On seven simulated sets (two and three mediators, pooled and
+  class-specific slopes, two outcomes, three classes, an 8% class, weak
+  separation, strongly correlated mediators, 9-13% of the mediators
+  missing) the log-likelihood, estimates, standard errors and every
+  effect agree with a direct maximisation of the same likelihood to
+  1.3e-6 or better (BCH standard errors carry the factor sqrt(n/(n-1))).
+  In 100 simulated samples per condition (500 to 2,000 cases, weak
+  separation, missing mediators and outcome, a strong serial path), the
+  95% intervals of the effects, the path effects and the chain’s slope
+  covered the true values 89-99% of the time (mean 94.8%).
+- Several mediators must be continuous; a binary one is refused for now
+  (binary outcomes are taken, see below). Mediators that are perfectly
+  correlated are refused with a message. Fits with one mediator do not
+  change.
+
+### Several mediators with binary outcomes
+
+- `add_outcome(mediators = )` with several continuous mediators now
+  takes binary outcomes beside continuous ones: each binary outcome is a
+  logistic regression on all the mediators (slopes pooled or per class,
+  as `mediator_slopes` says for every outcome), independent of the other
+  outcomes given the class, the mediators and the covariates. A case
+  missing some mediators is still kept: they are integrated over their
+  normal distribution given what the case has, exactly when it has no
+  binary outcome and otherwise by Gauss-Hermite quadrature (40, 15 or 8
+  points per missing mediator for one, two or three); a case missing
+  more than three mediators with a binary outcome is refused with a
+  count.
+- [`mediation_effects()`](https://pdvalencia.github.io/mixtureEM/reference/mediation_effects.md)
+  gives a binary outcome the five counterfactual effects on the
+  risk-difference, risk-ratio or odds-ratio scale (`scale`), at the
+  covariate means or averaged over the sample (`covariates_at`). Its
+  indirect effect is not split by mediator, since through the logistic
+  link the parts do not add up on any scale; a continuous outcome in the
+  same fit keeps its split (`structure`).
+- On seven simulated sets (one or two binary outcomes, a continuous and
+  a binary outcome together, three classes, an 8% class with a rare
+  outcome, weak separation, up to 16% of the mediators missing) the
+  log-likelihood, estimates, standard errors and every effect agree with
+  a direct maximisation of the same likelihood to 5e-6 or better (BCH
+  standard errors carry the factor sqrt(n/(n-1))). In 100 simulated
+  samples per condition (500 to 2,000 cases, weak separation, one or two
+  binary outcomes, missing mediators and outcome), the 95% intervals of
+  the effects on both scales covered the true values 90-99% of the time
+  (mean 95.4%).
+- Not covered yet: cases missing more than three continuous mediators
+  that have a binary outcome.
+
+### A binary mediator among several
+
+- `add_outcome(mediators = )` now takes binary mediators beside
+  continuous ones (up to four, with at least one continuous). Each
+  binary mediator is a logistic regression on the class, the covariates
+  and the binary mediators listed before it, and each continuous
+  mediator is regressed on the binary ones too, with one slope per pair
+  shared by the classes. So a binary and a continuous mediator may be
+  associated within a class, as two continuous mediators are through
+  their correlated residuals; no association is assumed away. The binary
+  mediators are taken first whatever their order. A case missing a
+  binary mediator is kept and summed over its two values; missing
+  continuous mediators are integrated out as before.
+- [`mediation_effects()`](https://pdvalencia.github.io/mixtureEM/reference/mediation_effects.md)
+  gives the five effects for continuous and binary outcomes as before. A
+  continuous outcome’s indirect effect splits by mediator
+  (`structure = "parallel"`), the binary mediator’s part being its slope
+  times the change in its probability; with one binary mediator listed
+  first, `structure = "serial"` splits it by path along the chain from
+  the binary mediator through the continuous ones. With two or more
+  binary mediators only the parallel split is given, since the paths
+  would not add up.
+- On four simulated sets (a binary outcome, three classes with an 8%
+  class and a rare binary mediator, and two sets with up to 17% of the
+  binary mediator, 10% of the continuous one and 5% of the outcome
+  missing, one of them with a binary outcome) the log-likelihood and
+  every estimate agree with a direct maximisation of the same
+  likelihood, written separately, to 1e-12 and 3e-8. In 100 simulated
+  samples per condition (500 to 2,000 cases, weak separation, missing
+  mediators and outcome, continuous and binary outcomes), the 95%
+  intervals of the effects, the paths and the ratios covered the true
+  values 92-100% of the time (mean 95.8%). 50,000 cases take about 6 s
+  under ML and 4 s under BCH. Fits without a binary mediator do not
+  change.
+
+### The class as the mediator: direct and indirect effects of a predictor
+
+- `mediation_effects(exposure = "x")` splits the effect of a predictor
+  of class membership on the distal outcomes into the part that runs
+  through the classes (x changes which class people are in, and the
+  classes differ in their outcomes) and the direct part, for a model
+  fitted with `add_outcome(predictors = x, covariates = x)`. It reports
+  the same five counterfactual effects as with a mediator (TE, PNDE,
+  TNIE, TNDE, PNIE), for continuous outcomes and for each category’s
+  probability of a categorical one (`scale = "ratio"` or `"odds_ratio"`
+  as well), at the covariate means or averaged over the sample. `values`
+  sets the two values of `x` compared; by default a binary exposure’s
+  two values, and otherwise its mean and one standard deviation above
+  it.
+- In 100 simulated samples per condition (continuous and binary
+  exposures, continuous and binary outcomes, 15% of the outcome missing,
+  weak separation, 500 to 2,000 cases), the 95% intervals covered the
+  true effects 92-98% of the time (mean 95.0%) under both ML and BCH.
+  Nothing that exists changes numerically.
+
+### The class as a mediator: class-specific effects beside class predictors
+
+- `add_outcome(predictors = , covariates = , slopes = "class_specific")`
+  now accepts a categorical outcome, so a variable named in both
+  `predictors` and `covariates` fits x → class → outcome with a direct
+  effect of x that differs by class, for a continuous or a categorical
+  outcome, under ML or BCH. With a randomised treatment and classes
+  measured before it, the class-specific slopes are the treatment’s
+  effect within each class. A new section of
+  [`?add_outcome`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md),
+  “The class as a mediator”, reads the model both ways.
+- [`summary()`](https://rdrr.io/r/base/summary.html) on a categorical
+  outcome with class-specific slopes tests, for each covariate, whether
+  its slopes are equal in every class (a Wald test over the outcome’s
+  categories), from the joint covariance of the classes’ coefficients;
+  the covariance is kept as `V_outcome`.
+- In the joint model, a continuous outcome’s class-specific slopes now
+  carry their covariate’s name (`x:Class1`, …) as they do without
+  `predictors`, so [`summary()`](https://rdrr.io/r/base/summary.html)
+  prints `x` rather than `Mod1` and `outcome_contrasts(term = "x")`
+  finds them.
+- On eight simulated sets (a randomised binary treatment, three classes
+  with unequal variances and a second, pooled covariate, binary and
+  three-category outcomes, a small class, 14% of outcomes and 5% of
+  treatments missing, weak separation, 50,000 cases) the log-likelihood,
+  estimates and standard errors (inverse information, sandwich, BCH
+  sandwich) agree with a direct evaluation of the same likelihood to
+  1e-6. No existing estimate changes.
+- The standard errors of every joint `add_outcome(predictors = )` model,
+  and of a BCH outcome, are computed block by block: each part of the
+  model is differentiated on its own and the parts are combined exactly.
+  They agree with the previous values to 3e-7 (relative), and a joint
+  fit of 50,000 cases with two outcomes now takes about 2 s rather than
+  17 s.
+
+### Missing class predictors by full-information maximum likelihood
+
+- `add_covariates(missing_predictors = "fiml")` keeps a case missing a
+  predictor and averages its class term over the values the predictor
+  could take, under a multivariate normal model for the predictors that
+  is the same in every class, estimated with the class regression. The
+  three-step with `correction = "ML"` or `"none"`, and the two-step
+  (`steps = 2`), where the class term is each case’s item likelihood at
+  step 1’s estimates; every `se` choice (the corrected standard errors
+  carry step 1’s uncertainty as before, the two-step’s by the pseudo-ML
+  formula). A case may miss up to three numeric predictors. The printout
+  reads `Step 3 n : 1000 (353 incomplete, FIML)`; the predictors’ means
+  and covariance are in `fit$sm$parameters$predictor_model`.
+- A factor or 0/1 predictor with missing values is modelled as
+  categorical: each combination of the levels of such predictors (up
+  to 24) gets a probability, a multinomial logit on the numeric
+  predictors, and a case missing one is summed over the levels it could
+  have. Its logits are in `predictor_model$categorical`. On eight
+  simulated sets (a binary or three-level predictor missing through an
+  indicator, the class or another predictor, two binaries missing
+  together, a rare level, a skewed numeric predictor, 50,000 cases) the
+  log-likelihood, estimates and standard errors agree with a direct
+  evaluation of the same likelihood to 1e-6; 50,000 cases take about 7
+  s.
+- With no predictor missing, the estimates and standard errors are the
+  listwise ones exactly. With one predictor 15-55% missing, the
+  estimates and standard errors agree with a direct numerical
+  integration of the same likelihood to 1e-5. A fit of 50,000 cases
+  takes about 20 s.
+- In simulations where missingness depends on an indicator or on the
+  class, listwise deletion biased the class-size intercepts (by up to
+  1.3 at 55% missing) and FIML did not. Where it depends on the missing
+  value itself, listwise is the unbiased rule and FIML is not; the help
+  page says so. `"listwise"` stays the default.
+- The two-step agrees with a direct evaluation of its likelihood to 1e-6
+  on the same eight sets, and its standard errors, the step-1 term
+  included, are the existing two-step formulas applied to the integrated
+  likelihood.
+- `fit_mixture(predictors = , missing_predictors = "fiml")` does the
+  same in the one-step model, where the item parameters, the class
+  regression and the predictors’ model are estimated together on the
+  integrated likelihood; `n_steps = 2` and `3` route to the stepwise
+  versions above. The standard errors are the whole model’s observed
+  information, or its sandwich under `se = "robust"`, and
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  reads the item parameters’ from the same information. With no
+  predictor missing the fit is the listwise one exactly. The predictors’
+  model is counted in the number of parameters, as its density is in the
+  log-likelihood.
+- The one-step search starts from the mean-fill fit and also from the
+  maxima of a fit to the complete cases, and takes every distinct start
+  to its maximum. On a weakly separated three-class set every mean-fill
+  start led to a lower maximum (by 2.5 log-likelihood units) than one of
+  the complete-case starts. A fit of 50,000 cases takes about 40 s.
+  [`vlmr_test()`](https://pdvalencia.github.io/mixtureEM/reference/vlmr_test.md)
+  and the scaled
+  [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md)
+  do not cover these fits yet.
+- `add_outcome(predictors = , missing_predictors = "fiml")` does the
+  same in the joint step 3, where the class regression and the distal
+  outcomes are estimated together: each class is weighted by the case’s
+  outcome density inside the average over the missing predictors.
+  Continuous outcomes (equal or class-specific variances, pooled
+  covariate slopes) and categorical ones, one or several, under
+  `correction = "ML"`; every `se` choice. A covariate of the outcome
+  must be complete (the call says how many cases miss one). On eight
+  simulated sets (a missing binary, three-level or numeric predictor,
+  three weakly separated classes, an outcome itself partly missing,
+  50,000 cases) the log-likelihood, estimates and standard errors agree
+  with a direct evaluation of the same likelihood to 1e-6; 50,000 cases
+  take about 10 s. With no predictor missing the fit is the listwise one
+  exactly.
+
+### Growth mixtures with class-specific variances fit 20 to 70 times faster
+
+- `fit_gmm(psi = "variances")` (growth-factor variances by class, their
+  covariance shared) now hands each start to the closed-form Newton
+  finish after 50 EM iterations, as `psi = "free"` already did, and
+  updates the variances and the shared covariance inside EM by Newton’s
+  method rather than a general optimiser. A three-class fit of 1,500
+  cases takes about 2 s instead of about 100 s; one of 30,000 cases 12.5
+  s instead of 234 s; one of 436 cases over five unequally spaced
+  occasions, at 100 starts, 12.5 s instead of about 15 minutes.
+- On eight simulated sets the reported maximum and estimates are
+  unchanged. On a weakly separated set of 450 cases the search now finds
+  a higher maximum than before, where a 4.5% class’s slope variance is
+  below zero; the fit warns about it, as it does for any such variance.
+  `n_replicated` is lower than before for these fits: a start is cut off
+  after 12 Newton iterations, and one cut off while still climbing to
+  the reported maximum does not count as replicating it.
+
+### The latent profile vignette runs on the real data; collapsed fits are not “best”
+
+- [`vignette("liang_park_lpa")`](https://pdvalencia.github.io/mixtureEM/articles/liang_park_lpa.md)
+  now analyses Liang and Park’s (2025) Study 2 itself: the code
+  downloads the authors’ public file and checks its checksum before
+  fitting. It reproduces the paper’s profile log-likelihoods (two to
+  five profiles), its profile means and entropy (.905), and its
+  covariate odds ratios to two decimals with `assignment = "modal"`. A
+  new section compares Masyn’s four within-profile covariance types on
+  these data, where the class-varying types collapse onto the scale’s
+  floor.
+- **`liang_park_sim` is removed.** It was simulated from the paper’s
+  published estimates; the real data replace it. Code that loaded it
+  needs the vignette’s download chunk instead.
+- [`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+  and
+  [`compare_longitudinal()`](https://pdvalencia.github.io/mixtureEM/reference/compare_longitudinal.md)
+  mark a fit with a collapsed class (the one whose warning says its BIC
+  “cannot be compared with a clean fit’s”) in a new `Collapsed` column,
+  printed as `^` after the log-likelihood with a one-line note, and **no
+  longer name it the best K**: `best_k` and the “Best model” line take
+  the lowest BIC among the other rows (among all rows when every one
+  collapsed). The type sweep’s summary follows its types.
+  [`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md)
+  says which K were set aside. No log-likelihood, BIC or estimate
+  changes; `best_k` changes only where a collapsed row had the lowest
+  BIC.
+- [`plot()`](https://rdrr.io/r/graphics/plot.default.html) of such a
+  sweep agrees with its table: a collapsed row, or one with a copied or
+  empty class, is drawn as a cross, and the larger minimum marker goes
+  to the lowest BIC among the other rows, the row the table names best.
+
+### Three classic tables as datasets
+
+- `leading_crowd` is Coleman’s (1964) two-wave panel of 3,398
+  high-school boys, the table Goodman (1974) used for latent class
+  models with one and with two latent variables. `house_building` is
+  Hagenaars’s (1988) two-wave Dutch panel of 1,185 respondents, the
+  standard example of a residual association between two items (an open
+  question and a coin task answered in the same interview).
+  `abortion_attitudes` is McCutcheon’s (1987) sample of 2,762
+  respondents to the 1978 and 1983 General Social Surveys (abortion,
+  euthanasia and premarital sex, with survey year as the group), rebuilt
+  from the survey files. It equals the printed table in every cell.
+- Each help page lists the published fits the data reproduce with the
+  priors switched off: L² 249.50 and 1.27 for Coleman’s one and two
+  latent variables, 45.37 for house building’s two, and 83.17 and 15.91
+  for McCutcheon’s two and three classes per year.
+  `vignette("mglca_yrbs")` gains a section on the McCutcheon table:
+  items with more than two categories, and an item held equal across the
+  years.
+- New
+  [`vignette("residual_associations")`](https://pdvalencia.github.io/mixtureEM/articles/residual_associations.md):
+  on Coleman’s panel, a two-class model that fails (L² 249.50 on 6 df),
+  the bivariate residual that points at the principles question asked
+  twice, and the refit that frees that pair (1.43 on 5 df with one
+  association shared by the classes, 1.27 on 4 df with one per class;
+  the likelihood-ratio test keeps the shared one). Then Hagenaars’s
+  house building, where the pair links items of two latent variables:
+  45.37 on 4 df without it, 1.93 with a symmetric link and 1.67 with a
+  directed one.
+
+### Residual associations in `fit_joint_classes()`
+
+- `fit_joint_classes(residual_associations = )` frees links between
+  items that share more than their classes explain, within one latent
+  variable or across the two. A link is symmetric (`"a with b"`, one
+  loglinear association) or, across the variables, directed (`"a -> b"`:
+  `a` depends on its own class only and `b`’s logit takes `a` as a
+  predictor; Hagenaars, 1988). The cells of the two class variables are
+  summed over exactly and missing items are summed out. Binary and
+  ordinal items, the same number of classes on both sides, one-step, no
+  covariates. The fit prints as two class variables (joint class
+  probabilities and the links), and
+  [`absolute_fit()`](https://pdvalencia.github.io/mixtureEM/reference/absolute_fit.md)
+  (complete data),
+  [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md)
+  and the information criteria apply.
+- [`absolute_fit()`](https://pdvalencia.github.io/mixtureEM/reference/absolute_fit.md)
+  now also scores
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  and
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
+  fits with residual associations, on complete data.
+
+### Mixed models hold continuous variances equal across classes by default
+
+- A
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  whose `measurement` mixes continuous items with others now holds each
+  continuous item’s variance equal across the classes unless
+  `variances_equal = FALSE`, the same default a model with only
+  continuous items has had (Day, 1969; Hathaway, 1985: with variances
+  free by class the normal likelihood has no maximum). **Mixed fits that
+  relied on the old default change**: they now estimate fewer parameters
+  and their log-likelihood, criteria and estimates move. Pass
+  `variances_equal = FALSE` to reproduce them.
+  [`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+  follows the same default.
+
+### `absolute_fit()` on multiple-group fits whose class sizes differ by group
+
+- [`absolute_fit()`](https://pdvalencia.github.io/mixtureEM/reference/absolute_fit.md)
+  used to refuse a one-step `group_effects = "both"` or `"prevalence"`
+  fit, treating the group like any covariate. When the group is all the
+  class sizes depend on, the model still implies one table per group, so
+  the statistics are now computed group by group with each group’s own
+  class sizes, on Q(W - 1) - P df. This is the fit test of Clogg and
+  Goodman’s (1985) simultaneous latent class models. On
+  McCutcheon’s (1987) table it gives L² 45.21 on 24 df with the items
+  shared across the years, and 15.91 on 6 df with everything free. A fit
+  with any other predictor is still refused.
+  [`bivariate_residuals()`](https://pdvalencia.github.io/mixtureEM/reference/bivariate_residuals.md)
+  is unchanged.
+
+### A warning when the data cannot pin down a parameter
+
+- [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  and
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  now check the categorical models they fit for parameters the data
+  cannot identify: directions in which other values give every response
+  pattern exactly the same probability. Three classes on four binary
+  items is the classic case (Goodman, 1974): it has a spare degree of
+  freedom and is still not identified, and under the default prior it
+  converges and prints estimates and standard errors as if nothing were
+  wrong, because the prior picks one of the equally good answers. One
+  warning names the items and classes (or statuses, or the transition
+  probabilities) involved; nothing is printed when the model is
+  identified. The result is stored as `$identification`, and
+  [`summary()`](https://rdrr.io/r/base/summary.html) adds one line when
+  the check fired. See
+  [`?identification`](https://pdvalencia.github.io/mixtureEM/reference/identification.md).
+- A mixture over chains observed at too few occasions is caught too: two
+  classes over two statuses at three occasions have eight status paths,
+  so seven free path probabilities, to identify eleven class, initial
+  and transition parameters. Transition models with covariates on the
+  initial status, the transitions or the items, and random-intercept
+  models, are not checked.
+- The check reads the case scores at the solution, once per distinct
+  response pattern, so it costs a fraction of one EM iteration.
+  Probabilities at 0 or 1, copied classes and a negative df keep their
+  own messages and do not raise this one. No estimate changes.
+
+### A later outcome on the type of change in a mixture transition model
+
+- `fit_lta(n_classes = 2, distal = y, distal_on = "chain")` relates a
+  distal outcome to the latent class above the chain of statuses, the
+  person’s type of change (“do people who keep moving do worse later
+  than people who stay put?”), and `mover_stayer = TRUE` with it
+  compares movers and stayers. `distal_on = "both"` lets the outcome
+  depend on the type of change and the state at the last wave together.
+  Both are fitted in one step, the outcome joining the likelihood: a
+  Gaussian outcome gets a mean and variance per class (or per class and
+  last status), a binary one a probability, and a missing value
+  contributes nothing. `distal` carries the estimates with standard
+  errors and
+  [`outcome_contrasts()`](https://pdvalencia.github.io/mixtureEM/reference/outcome_contrasts.md)
+  the class-versus-class differences. The default, `distal_on = "last"`,
+  is the three-step outcome on the last status and is unchanged.
+- The outcome’s variances and probabilities carry the items’ priors
+  (`bayes_constants$variances`, `$categorical`), centred on its own mean
+  and variance. Without them, an outcome with no real class difference
+  can make a class of a few percent of the cases whose outcome happens
+  to cluster; with them the classes stay those of the chain.
+- The reported log-likelihood equals a brute-force sum over every class
+  and status path, and the standard errors are the observed information
+  of the fitted objective (priors included).
+- [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  now takes a mixture transition model fitted without an outcome, and
+  relates the outcome to its type of change with the classes held where
+  the model put them: `add_outcome(fit, y)` for the chain class,
+  `distal_on = "both"` for the class together with the last status. BCH,
+  ML and the two-step (`steps = 2`) all apply, with proportional or
+  modal assignment, and `se = "corrected"` carries the uncertainty of
+  every parameter of the transition model. The estimates equal those of
+  the bias-adjusted three-step computed directly from the model’s
+  posteriors. [`print()`](https://rdrr.io/r/base/print.html) names the
+  classes movers and stayers on a mover-stayer model.
+  `fit_lta(distal_on = "chain"/"both", n_steps = 2 or 3)` now runs this
+  route instead of refusing.
+- Which to use: in simulation the one-step estimated the difference
+  between types of change best, while the stepwise estimates were pulled
+  towards zero whenever the items left the types of change poorly
+  separated; but with no real difference the one-step called one
+  significant 22% of the time at the 5% level, the stepwise routes 1-4%.
+  [`?fit_lta`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  (“Which to use”, under `distal_on`) gives the numbers and the check:
+  estimate in one step, confirm against
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  on the model without the outcome. Nothing changes numerically for
+  existing calls.
+
+### `prevalence_change()`: did the status shares change between occasions?
+
+- `prevalence_change(fit, from = 1, to = 3)` after
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  gives the change in each status’s share between two occasions, in
+  percentage points, with a standard error, a confidence interval and a
+  z test, and a Wald test of whether any share changed (K - 1 df).
+  `to = "all"` compares every later occasion with `from` at once, the
+  test of marginal homogeneity at the latent level ((K - 1)(T - 1) df).
+  The shares are
+  [`status_prevalences()`](https://pdvalencia.github.io/mixtureEM/reference/status_prevalences.md)’s,
+  averaged over the covariates in a model with predictors and over the
+  classes in a mixture. Their covariance comes from the fit’s own
+  covariance matrix by the delta method, so two-step and three-step fits
+  keep their step-one correction and a robust or survey covariance its
+  sandwich. `class =` follows one latent class’s chain.
+- A change in a status’s share means something only if the status is the
+  same at both occasions, so a fit with
+  `measurement_invariance = "none"` is refused, and under partial
+  invariance the printout says which items or statuses are free. A fit
+  with a different number of statuses at each occasion is refused.
+- In simulations with no change (200 samples of 500 cases, default
+  priors) the 5% test rejected 5.5% of the time and the 95% intervals
+  covered the true change 94-96% of the time; the delta-method standard
+  error was within 2% of the estimate’s sampling spread.
+
+### Mixed measurement models can hold their continuous variances equal
+
+- `fit_mixture(measurement = list(binary = ..., continuous = ...), variances_equal = TRUE)`
+  now holds each continuous item’s variance equal across the classes,
+  beside the categorical items. It used to stop with a message pointing
+  to a route that did not exist. The default for a mixed model is
+  unchanged (class-varying variances).
+  [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md),
+  the bootstrap and the absolute-fit refits carry the constraint into
+  their replicates.
+- With no continuous items at all, `variances_equal = TRUE` is refused
+  with a message that says so.
+
+### Binary growth mixtures: growth predictors and fixed variances
+
+- `fit_gmm(family = "binomial")` now takes `growth_predictors`: each
+  case’s log-odds trajectory is shifted by its own covariates,
+  `Lambda_t (alpha_k + Gamma_k x_i + b_i)`, with the regressions shared
+  by the classes or by class (`growth_predictors_equal = FALSE`). Each
+  case is integrated over its random effects about its own curve, on
+  Gauss-Hermite nodes centred on that case’s posterior
+  (`n_quadrature / 3` per random effect), which needs a fifth of the
+  work of the shared rule when the random effects are moderate. The
+  winner is rescored on the shared rule at `n_quadrature`, and where the
+  two differ by more than 0.01 (a wide random effect, whose posterior is
+  far from normal) the fit is continued on the shared rule, which then
+  gives the reported solution. The standard errors of the regressions
+  come with the rest from
+  [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md).
+  [`predict()`](https://rdrr.io/r/stats/predict.html) needs the
+  covariates in `newdata`, and
+  [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+  draws its replicates at the observed covariates.
+- `fix` holds a growth-factor variance at zero in a class (with its
+  covariances), the intercept’s variance at any value and its
+  covariances, under `psi = "equal"` or `"free"`: for example a class
+  whose slope does not vary beside one whose slope does.
+- Not available yet: growth predictors with `random_effects = "none"`
+  (the binary latent class growth model) and other fixed values with a
+  binary outcome; both are refused with a message.
+- The per-case nodes are now worked through a block of nodes at a time,
+  so a fit of 20,000 cases holds about 0.7 GB in each worker rather than
+  1.7 GB. The results are unchanged to rounding.
+- The starts are now compared on a coarser per-case rule (seven tenths
+  of the nodes, 7 per random effect at the default) and only the winner
+  is continued on the full one, then checked against the shared rule as
+  before. On 20,000 cases the search of 20 starts takes half the time;
+  on the stress sets the reported maxima are unchanged except where the
+  shared-rule check now has the last word.
+- A binary growth mixture whose class has no spread in one direction (a
+  growth-factor variance at zero, or two growth factors correlated at +1
+  or -1) is now noted in [`print()`](https://rdrr.io/r/base/print.html)
+  and [`summary()`](https://rdrr.io/r/base/summary.html), and the lines
+  are kept in `fit$growth$psi_edge`. Such a point is a valid maximum and
+  is common with answers of 0 and 1, so it is a note, not a warning;
+  [`?variance_warnings`](https://pdvalencia.github.io/mixtureEM/reference/variance_warnings.md)
+  says when a smaller model may fit as well.
+
+### Growth mixture models of several outcomes: classes may differ in spread
+
+- [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+  with several outcomes (or with `residual_covariances`) no longer holds
+  everything equal across classes. `psi = "variances"` or `"free"` lets
+  the growth-factor covariance differ by class, `residual_equal = FALSE`
+  the residual variances, and the new `covariances_equal` the residual
+  covariances (by default they follow `residual_equal`; set it to share
+  one and not the other).
+- `growth_predictors` regress every outcome’s growth factors on
+  covariates, shared by the classes or by class
+  (`growth_predictors_equal = FALSE`), and `fix` holds named
+  growth-factor variances and covariances (`"linear_DEP"`,
+  `"intercept_DEP with intercept_ANX"`) at a value in one class, for
+  example a class with no variation around its own trajectories.
+- Missing answers are handled by maximum likelihood as before, with
+  growth predictors too: each M-step fills in a case’s unobserved
+  outcomes from its observed ones and its own covariates, so its cost
+  does not grow with the number of missingness patterns.
+- The leading starts of these models are finished with Newton steps on
+  the exact curvature of the log-likelihood, now available with growth
+  covariates as well; standard errors from
+  [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
+  use the same closed form. Their search runs in two stages: every start
+  for 20 EM iterations, then the best fifth (at least four) to
+  convergence. On simulated three-outcome data (1,000 cases; one set of
+  30,000) a three-class model with everything class-specific takes 2-4
+  seconds on eight cores at `n_init = 50` (20 seconds at 30,000 cases);
+  a model with growth predictors and 10% of answers missing at random,
+  24 seconds.
+
+### Correlated residuals in latent profile transition and repeated-measures models
+
+- `fit_lta(residual_covariances = )` and
+  `fit_rmlca(residual_covariances = )` free named pairs of continuous
+  items, which then stay correlated within a status (or class) instead
+  of being forced independent. The pairs are named on the item base
+  names, as in
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  (`"y1 with y2"`, `c("y1", "y2")`, a list, or `"all"`), and freed at
+  every occasion. `covariances_equal = TRUE` shares each covariance by
+  the statuses; by default each status has its own, as it has its own
+  variances.
+- A covariance inside one occasion links no two occasions, so the
+  statuses still form a chain and the likelihood is exact, with missing
+  items handled by full-information maximum likelihood. Under
+  `measurement_invariance = "full"` a status’s means, variances and
+  covariances are held equal across occasions; under `"none"` each
+  occasion has its own.
+- The variance prior applies to each status’s covariance matrix, one
+  measurement equation per occasion, each centred on its own occasion’s
+  marginal variances.
+- [`print()`](https://rdrr.io/r/base/print.html) names the pairs;
+  [`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+  shows each occasion’s means, variances, covariances and implied
+  within-status correlations;
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  reports them with standard errors.
+- Covariates on the initial statuses and the transitions
+  (`predictors_initial`, `predictors_transition`) can be added.
+- The reported log-likelihood is the exact one: it equals a brute-force
+  sum over every status path, with and without missing items. Standard
+  errors come from the observed information of the whole model,
+  measurement included. On simulated data with up to every pair free,
+  covariances that reverse sign between statuses, a 6% status, 15%
+  missing at random and 30,000 cases, the 30,000-case model takes about
+  a minute on four cores.
+- Not yet available with it: ties by item or by status, a random
+  intercept, several classes of chains, item covariates, groups,
+  weights, survey designs, constraint tables and the two- and three-step
+  routes. Each is refused by name. Without `residual_covariances`
+  nothing changes numerically.
+
+### Residual associations between categorical items
+
+- `fit_mixture(residual_associations = )` frees named pairs of binary,
+  ordinal or nominal items, which then stay associated within a class
+  instead of being forced independent (local dependence). A binary pair
+  adds the within-class log odds ratio; an ordinal pair the log odds
+  ratio per category step (the uniform association of Goodman, 1979,
+  used for latent class models by Asparouhov & Muthen, 2015); a nominal
+  pair the full table of log odds ratios (Hagenaars, 1988).
+  `associations_equal = FALSE` lets each association differ by class.
+  Items joined through shared pairs form one joint table. The likelihood
+  stays closed form, so missing items are handled by full-information
+  maximum likelihood, and the categorical prior spreads its pseudo-cases
+  over each joint table, centred on the independence model of the cases
+  that answered all of its items.
+- [`print()`](https://rdrr.io/r/base/print.html) shows the associations
+  and their odds ratios;
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  reports them with standard errors beside each item’s within-class
+  probabilities;
+  [`plot()`](https://rdrr.io/r/graphics/plot.default.html),
+  [`predict()`](https://rdrr.io/r/stats/predict.html),
+  [`simulate()`](https://rdrr.io/r/stats/simulate.html),
+  [`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+  and
+  [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+  (given the specification) take them.
+- [`bivariate_residuals()`](https://pdvalencia.github.io/mixtureEM/reference/bivariate_residuals.md)
+  on a categorical model now names the largest pair and the
+  `residual_associations =` line that frees it, and on a fit with
+  associations computes each linked pair from its joint table and lists
+  the modelled pairs. Pairs are never freed automatically.
+- With one class the estimates are the loglinear model’s exactly (log
+  odds ratios of the observed table; the Poisson loglinear fit for an
+  ordinal pair). On simulated data with chains of linked items,
+  class-specific and reversed associations, a small class, sparse cells
+  and missing items, the estimates and standard errors are stable at n =
+  50,000 in under 30 seconds.
+- `fit_lta(residual_associations = )` does the same in a latent
+  transition model, within an occasion (`"u4 with u5"`, at every
+  occasion) and across occasions (`"u1 with u1"`, an item with itself at
+  adjacent occasions; `"across_time"` for every item), the alternative
+  to a random intercept for dependence between occasions (Asparouhov &
+  Muthen, 2015). A within pair is one coefficient over the occasions
+  when both items are held equal across them, else one per occasion; an
+  item linked with itself is one coefficient over all its steps. An item
+  linked over three or more occasions is one table whose normaliser
+  depends on the whole status path, so the model sums over every path
+  exactly (up to 1,024 paths). Missing items are summed out, standard
+  errors come from the observed information, and the prior is the
+  transition model’s own, spread over each joint table. The fit has
+  class `"lta_assoc"` with
+  [`print()`](https://rdrr.io/r/base/print.html),
+  [`summary()`](https://rdrr.io/r/base/summary.html),
+  [`logLik()`](https://rdrr.io/r/stats/logLik.html) (so
+  [`AIC()`](https://rdrr.io/r/stats/AIC.html) and
+  [`BIC()`](https://rdrr.io/r/stats/AIC.html)),
+  [`coef()`](https://rdrr.io/r/stats/coef.html),
+  [`vcov()`](https://rdrr.io/r/stats/vcov.html) and
+  [`predict()`](https://rdrr.io/r/stats/predict.html). It fits one chain
+  of statuses: classes, covariates, groups, a random intercept, survey
+  designs and `constraints` are refused for now.
+- `fit_rmlca(residual_associations = )` takes the same pairs in a
+  repeated-measures latent class model, where each case keeps one class
+  over the occasions; it returns the same `"lta_assoc"` object.
+- `constraints` takes rows on the associations
+  (`parameter = "association"`, `item = "u1 with u2"`, one cell of a
+  nominal pair as `"u1 with u2 [2:3]"`): fixed at a value, held equal
+  across classes or across pairs. A `label` on an item’s `"probability"`
+  holds its terms equal across classes; for a linked item that is its
+  distribution given its partners. Hagenaars’s (1988) local dependence
+  model with two latent variables, written as four classes with each
+  item tied across the other variable, reproduces his published
+  log-likelihood (-2905.510, 12 parameters).
+- `group` with `group_effects = "both"` or `"measurement"` gives each
+  group its own copy of the items and their associations, with
+  `group_invariant_params = c("probabilities", "associations")` or
+  `group_invariant_items` holding them equal across groups. The
+  configural model equals the groups fitted one by one, and the fully
+  invariant one equals `group_effects = "prevalence"`, to the last
+  digit. Survey weights, strata and clusters work as for any other model
+  (design-based standard errors).
+- A mixed `measurement` list may carry the pairs inside one of its
+  categorical blocks, beside continuous items.
+- [`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+  now shows such a fit’s item probabilities and associations (it printed
+  an empty table).
+- Not yet available: `predictors_items`, `factors`,
+  `residual_covariances` alongside, and `group` or `constraints` on a
+  mixed measurement model.
+- Standard errors on these fits come from each case’s exact score (the
+  design averaged over the cells a case is consistent with, less its
+  average over every cell), as for every other categorical family,
+  instead of differencing the likelihood: on 50,000 cases with three
+  pairs they take 18 seconds instead of 113, and agree with the
+  differenced ones to 3e-5. The same scores serve the quasi-Newton
+  finish and the stepwise corrections. No reported number moves beyond
+  the fit’s convergence tolerance.
+- `bivariate_residuals(n_reps = )` now calibrates such a fit: each
+  bootstrap replicate is refitted with the same pairs and scored from
+  its own joint tables, so a modelled pair stays near zero in every
+  replicate. `blrt(from_fit = )`, and `blrt(fits = )`, take such a fit
+  and refit every replicate with its pairs.
+- The bootstrap replicates of `bivariate_residuals(n_reps = )` are now
+  fitted with the fitted model’s own prior strengths
+  (`bayes_constants`), for every family. A model fitted by plain maximum
+  likelihood had its residuals referred to replicates fitted with the
+  default priors.
+- Stepwise analyses on such a fit carry step one’s uncertainty:
+  `se = "corrected"` in `n_steps = 3`,
+  [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+  and
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  (BCH, and ML with class predictors) adds the Bakk-Oberski-Vermunt
+  term, and `n_steps = 2` gives the pseudo-ML variance, instead of
+  warning and reporting the step-3 sandwich. The
+  [`vlmr_test()`](https://pdvalencia.github.io/mixtureEM/reference/vlmr_test.md)
+  of two such fits runs as well. Fits without associations are
+  untouched.
+
+### `fit_joint_classes()`: two latent profile variables
+
+- [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  takes `measurement_x = "continuous"` and
+  `measurement_y = "continuous"`: each variable measured by continuous
+  items with a mean and a variance per class, the association,
+  covariates on either variable, `association = "none"` and the two-step
+  estimator as for categorical items. With equal item counts the fit is
+  the two-occasion latent transition model with a different number of
+  statuses at each occasion
+  (`fit_lta(n_statuses = c(n_x, n_y), measurement = "continuous")`);
+  under plain maximum likelihood with no association and no covariates
+  it is the two separate latent profile analyses with class-varying
+  variances. Both identities hold exactly. Missing item values are
+  handled by full-information maximum likelihood. `predictors_items`
+  takes binary and ordinal items only.
+- A continuous side may also sit beside a binary or an ordinal one
+  (`measurement_x = "continuous", measurement_y = "binary"`, or the
+  other way round). Each side keeps its own item model: the occasion
+  model is a mixed block, a continuous sub-model for one variable’s
+  items and a binary or ordinal one for the other’s. Under plain maximum
+  likelihood with no association and no covariates the fit is the latent
+  profile analysis of one side plus the latent class analysis of the
+  other, exactly. Standard errors are the full observed-information
+  ones, every item parameter included. A binary side coded 1/2 is read
+  as 0/1.
+- The default variance prior keeps a class from collapsing onto one
+  value of an item, where the likelihood has no upper bound. On
+  simulated data with a small class or an item with a floor, every plain
+  maximum-likelihood solution found had such a collapsed variance, and
+  the default fit did not; plain maximum likelihood
+  (`bayes_constants = list(variances = 0)`) is available but should be
+  read with that in mind.
+- Nothing changes for categorical items: the starting values and the
+  prior of every existing model are as before.
+
+### `fit_lta()` with a mixed item block: three fixes
+
+- Sorting the statuses by size (`order_by_size = TRUE`, the default)
+  reordered the status sizes and the transition matrices but left a
+  mixed block’s item parameters where they were. Whenever the search
+  found the statuses in another order than their sizes, each status was
+  reported with another status’s item means, variances and
+  probabilities. On a simulated two-status example, five starts in six
+  showed the larger status (78% of the cases, whose continuous items
+  average 0.05) with an item mean of 2.9. The fitted model and its
+  log-likelihood were right; the item table was attached to the wrong
+  status labels. It is now permuted with the rest.
+- A mixed block’s sub-models took their missing-data form from the first
+  occasion only, so a continuous item complete there and missing later
+  gave every start a log-likelihood that was not a number, and the fit
+  stopped with “Every random start failed”. Every occasion is now read.
+- A mixed block of binary, ordinal and continuous items is now packed
+  and scored item by item: its standard errors are the
+  observed-information ones (they were the outer product of the case
+  scores, conditional on the measurement model) and the fit gets the
+  same finishing climb as a model with one item type. Under the default
+  priors, with the items held equal across occasions (the default), the
+  prior of a mixed block could not be priced, so EM stopped and the
+  starts were ranked on the plain log-likelihood rather than on the
+  objective EM climbs; it is priced now. On three simulated two-status
+  data sets with 5% missing values the estimates moved by at most 0.001
+  and the log-likelihood by less than 0.001.
+  [`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+  shows the overall column for a mixed block.
+
+### Faster standard errors for latent transition models under a prior
+
+- The prior’s curvature in a latent transition model’s standard errors
+  is now taken by differencing the prior’s analytic gradient (2p
+  evaluations for p parameters) instead of the log-prior itself (2p(p +
+  1)). On 50,000-case joint models with default settings the whole fit
+  took 58.8 s instead of 94.5 s (two continuous sides) and 82.0 s
+  instead of 161.1 s (continuous beside binary). The two routes agree to
+  1e-7 on every model compared (binary, ordinal, continuous and mixed
+  items, with and without covariates), the size of the old route’s own
+  differencing error, so standard errors move only in their seventh
+  significant digit or beyond. A random-intercept model keeps the old
+  route.
+
+### Latent transition models with nominal items: standard errors, and minutes become seconds
+
+- `fit_lta(measurement = "categorical")` without a random intercept now
+  reports standard errors for every parameter, item parameters included
+  ([`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)),
+  and its transition standard errors are the full observed-information
+  ones rather than conditional on the item parameters. A nominal item’s
+  category probabilities are carried as the cumulative logits of its
+  categories with a free set of thresholds per status, which describes
+  any set of category probabilities, so the model, its likelihood and
+  its estimates are unchanged: the same data fitted as `"categorical"`
+  and as `"ordinal"` give the same log-likelihood and the same item
+  standard errors.
+- The same change gives these models the finishing climb with exact
+  derivatives that the other item types already had. A 400-case model
+  with items free over occasions took 368 s and now takes 3.7 s,
+  reaching the same log-likelihood; before, the climb ran out of
+  iterations along a flat ridge and the fit was reported as not
+  converged. Estimates can move by the small amount the old climb
+  stopped short of the maximum.
+- A three-step model’s step 3 is unchanged.
+
+### Faster standard errors and finishing for cross-sectional models
+
+- [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md),
+  [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
+  and the one-step class regression and distal outcome standard errors
+  take the prior’s curvature by differencing the prior’s analytic
+  gradient (2p evaluations) instead of the log-prior itself (2p(p + 1)).
+  On 1,000-case models the standard-error step took 0.49 s instead of
+  3.65 s (a three-group binary model), 0.53 s instead of 2.16 s
+  (four-category items) and 0.24 s instead of 1.29 s (a
+  repeated-measures model). Over thirteen models of nine kinds the
+  standard errors agree with the old route to 1e-9 relative or closer;
+  the largest move, 6e-5 relative, is on a probability of 6e-6 whose
+  standard error is 4e-6 either way.
+- The step-one variance in the corrected (Bakk-Oberski-Vermunt) standard
+  errors of a three-step or two-step model is taken by differencing the
+  likelihood’s analytic gradient instead of the likelihood itself. On
+  2,000-3,000-case models a corrected covariate step three took 0.7 s
+  instead of 5.2 s (binary, continuous and nominal items together), 0.8
+  s instead of 4.9 s (nominal items), 0.5 s instead of 2.4 s (a latent
+  profile model) and 0.3 s instead of 1.0 s (counts). The corrected
+  standard errors agree with the old route to 6e-7 relative or closer.
+  The likelihood-ratio tests that use the same matrix are unchanged.
+- With ordinal items, item covariates (`predictors_items`) and the
+  default prior, the finishing climb after EM now has the prior’s
+  gradient and curvature in closed form rather than by differences. Same
+  iterations and log-likelihood; a 2,000-case model fitted in 8.5-9.2 s
+  instead of 11.4 s.
+
+### A continuous distal outcome under ML: several starts, and a warning when a class collapses
+
+- `add_outcome(correction = "ML")` on a continuous outcome (and
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)’s
+  three-step outcome under ML) now searches from several starts instead
+  of one: twenty random ones, the best two climbed to the end, and, with
+  `variances = "class_specific"`, the shared-variance model’s maximum
+  with its variances freed. From its single start the search could stop
+  well below the maximum when the outcome is far from normal within the
+  classes, a floor of zeros or a long tail. On simulated floored
+  outcomes the log-likelihood rose by 1.6 to 100 and class means moved
+  by up to 5.8; on one growth mixture with an outcome half of whose
+  values are zero it rose by 2.7 (class mean 1.62 to 1.05) and on
+  another by 14.6. Wherever the old start already reached the maximum,
+  which was every outcome near normality, nothing moves (log-likelihoods
+  within 2e-10). The starts use their own seed and leave the session’s
+  random numbers untouched, so results are reproducible. The step is
+  faster than before, because its final climb now uses the exact
+  gradient.
+- With `variances = "class_specific"` a class’s variance can shrink onto
+  a value many cases share, where the likelihood has no upper bound.
+  Such a solution is now never preferred to one without a collapsed
+  class, and when every start collapses,
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  warns that the class’s mean is not an estimate and points to
+  `correction = "BCH"` or `variances = "equal"`. Before, it reported
+  that class silently. Fits with `correction = "BCH"`, with a
+  categorical outcome, or with outcome covariates are unchanged.
+- [`?add_outcome`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  has a new section, “The outcome as a covariate of class membership”,
+  on relating classes to a distal outcome by entering the outcome as a
+  covariate (Lanza, Tan & Bray, 2013): what that approach assumes, and
+  how each such analysis maps to an
+  [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+  call.
+
+### `link_models()`: survey designs, a test of association, new cases and a methods paragraph
+
+- [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+  takes `strata` and `cluster` (and sampling weights through `weights`
+  with `weight_type = "sampling"`). With none of them given it uses the
+  design every linked model was fitted with, and refuses models fitted
+  with different ones. Under a design or sampling weights the standard
+  errors are a survey-linearized sandwich; the corrected ones add each
+  model’s step-1 uncertainty measured by that model’s own sandwich. This
+  changes the numbers of one existing call: linking models that were
+  fitted with sampling weights used to ignore those weights in step 3
+  and now applies them. Unweighted links, and links given bare `weights`
+  (still frequency counts), are unchanged.
+- `association = "none"` fits the link with no relation between the
+  occasions’ classes, and `lr_test(none, free)` tests whether the two
+  classifications are related; under a design the test carries the
+  scaling correction.
+  [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md)
+  accepts two links built from the same models and refuses a link beside
+  any other kind of fit.
+- [`predict()`](https://rdrr.io/r/stats/predict.html) classifies new
+  cases under every linked model and returns each occasion’s class
+  probabilities given all of them; the fit now carries the same
+  probabilities for its own cases in `posterior`.
+  [`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md)
+  writes the methods paragraph of a link.
+- [`print()`](https://rdrr.io/r/base/print.html) on a link now names the
+  standard errors it shows; it used to say they treated the
+  classification error as known even when they were corrected.
+- Step 3 now uses its exact gradient, so a link with a covariate fits
+  several times faster; the estimates and standard errors are the same.
+
+### Item-response probabilities with standard errors for a latent transition model
+
+- [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  now accepts a
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  model and returns its item parameters (response probabilities, or
+  means and variances) by status, each with a standard error, z
+  statistic and p-value. An item held equal over occasions is reported
+  once (`occasion = "all"`); a free one once per occasion. The three
+  estimators of the cross-sectional version are available (`"robust"` by
+  default, `"hessian"`, `"opg"`), formed from the fitted model’s own
+  information; a stepwise fit reports its step-1 measurement model.
+  Ordinal items now print with their item name and category in
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  wherever they appear. Nothing about how any model is fitted changes.
+- [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  and
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
+  with `measurement = "categorical"` now stop at once, saying the codes
+  must start at 1, when an item is coded from 0. Such data used to fail
+  every random start with a message that pointed at the search instead
+  of the coding.
+
+### A bootstrap p-value for absolute fit: `absolute_fit(fit, bootstrap = TRUE)`
+
+- [`absolute_fit()`](https://pdvalencia.github.io/mixtureEM/reference/absolute_fit.md)
+  can now simulate the reference distribution of L², X², Cressie-Read
+  and the dissimilarity index instead of trusting the chi-square one,
+  which is badly wrong on the sparse tables latent class models usually
+  have. Each of `reps` draws (default 500) is a data set of the same
+  size drawn from the fitted model and fitted with the same
+  specification; the p-value is the share of draws that fit at least as
+  badly as the data. Plain latent class models, repeated-measures and
+  multiple-group (`group_effects = "measurement"`) models and latent
+  transition models are covered. With missing data each simulated case
+  keeps the real case’s missing answers and the MAR statistic is the one
+  tested. `bootstrap_control` sets the starts per draw, the cores and a
+  seed; the result does not depend on the number of cores, and an
+  interrupt keeps the draws already made. Fits with sampling weights or
+  a survey design are refused, with the reason. Nothing changes unless
+  `bootstrap = TRUE`.
+- A sweep run with `blrt = TRUE` already refits each smaller model to
+  data drawn from it, which is one bootstrap draw of its fit statistics.
+  [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+  now keeps those statistics, and
+  `absolute_fit(x, k = , bootstrap = TRUE)` on a comparison reuses them
+  and draws only the rest of `reps` (data without missing values; the
+  printout says how many were reused). Nothing new is printed by the
+  sweep.
+- `blrt(from_fit = )` on a repeated-measures model with polytomous items
+  now passes the fitted number of categories to every draw, so a draw in
+  which no case gave an item’s top category is still fitted over all of
+  them. Draws that contain every category are fitted as before.
+- The saturated model behind the missing-data statistics
+  ([`absolute_fit()`](https://pdvalencia.github.io/mixtureEM/reference/absolute_fit.md),
+  [`mcar_test()`](https://pdvalencia.github.io/mixtureEM/reference/mcar_test.md))
+  is fitted several times faster, by an accelerated EM that also stops
+  nearer its maximum than the plain one did; every printed number is
+  unchanged.
+- With `bootstrap_control`’s default `n_init = 0`, a latent transition
+  model’s draws are continued from the fitted model alone, as every
+  other model’s are. They used to fit one random start beside it as
+  well, which doubled their cost and, over 500 draws, never reached a
+  better maximum.
+
+### A different number of statuses at each occasion: `n_statuses = c(5, 4, 5)`
+
+- [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  now takes one number of statuses per occasion, as when the enumeration
+  at each wave picks a different number of profiles. Each transition
+  table has a row per status at the earlier occasion and a column per
+  status at the later one, and every printout, accessor and plot
+  ([`transition_matrix()`](https://pdvalencia.github.io/mixtureEM/reference/transition_matrix.md),
+  [`status_prevalences()`](https://pdvalencia.github.io/mixtureEM/reference/status_prevalences.md),
+  [`class_sizes()`](https://pdvalencia.github.io/mixtureEM/reference/class_sizes.md),
+  [`class_assignments()`](https://pdvalencia.github.io/mixtureEM/reference/class_assignments.md),
+  [`transition_patterns()`](https://pdvalencia.github.io/mixtureEM/reference/transition_patterns.md),
+  [`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md),
+  [`classification_diagnostics()`](https://pdvalencia.github.io/mixtureEM/reference/classification_diagnostics.md),
+  [`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md))
+  shows each occasion’s own statuses only. Binary, ordinal and
+  continuous items, with missing data; covariates on the first
+  occasion’s status and on the transitions
+  (`transition_effects = "common"`), each pair of occasions with its own
+  destinations and origins.
+- With different numbers the item parameters are estimated at each
+  occasion by default; statuses the occasions share can be held equal
+  with `invariant_statuses` or `constraints`. Holding every status equal
+  is refused, since a status that exists at one occasion only has
+  nothing to be equal to, as is `transition_invariance` other than
+  `"none"`.
+- The search adds one start built from a separate latent class (or
+  profile) analysis of each occasion, its classes numbered so that the
+  most alike across occasions share a number, beside the random starts.
+- `compare_longitudinal(model = "lta")` compares such models:
+  `k_range = list(c(5, 5, 5), c(5, 4, 5))` fits each and labels its row
+  `"5-5-5"`, `"5-4-5"`, with the criteria,
+  [`print()`](https://rdrr.io/r/base/print.html),
+  [`plot()`](https://rdrr.io/r/graphics/plot.default.html) and
+  [`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md)
+  as for a sweep over K. When a row has different numbers at different
+  occasions, every row frees the item parameters over time unless you
+  pass `measurement_invariance`, so the rows differ in the counts alone.
+- Two occasions give exactly what
+  [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  gives, and the same number at every occasion exactly the scalar fit;
+  no existing fit changes.
+- Not yet: more than one latent class (or mover-stayer), a random
+  intercept, `predictors_items`, `group`, `target_status`, `n_steps` 2
+  and 3, `"by_origin"` transition effects, and `forbidden_transitions`
+  beside transition covariates.
+
+### Some statuses held equal over time, the others free: `invariant_statuses`
+
+- New
+  `fit_lta(measurement_invariance = "partial", invariant_statuses = )`:
+  partial measurement invariance by status rather than by item. The
+  statuses named keep the same item parameters at every occasion and the
+  others are estimated at each occasion, so a status that means the same
+  thing at every wave can sit beside one that changes (Johnson, 2021).
+  With `invariant_items` the tie covers those items only; for continuous
+  items `invariant_params = "means"` ties the means and leaves the
+  variances free at each occasion. Binary, ordinal, nominal and
+  continuous items, with missing data. The fit keeps the tied statuses’
+  numbers, and `order_by_size` sorts the tied and the free statuses each
+  among themselves.
+- New `fit_lta(constraints = )` for ties the shortcut cannot write, such
+  as a status held equal at the first two occasions only: label rows
+  naming the occasion (`block`), the item and the status. Before, a
+  `constraints` argument given to
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  was silently ignored.
+- The printout says which statuses are tied, and the transition table
+  adds that staying in a status means the same thing over time only for
+  those: a free status can be renumbered at one occasion without
+  changing the fit, so its diagonal cell is not a stability estimate.
+- Naming every status gives exactly the model `"full"` (or `"partial"`
+  on the same items) gave, and naming none the `"none"` model; every fit
+  without `invariant_statuses` or `constraints` returns the numbers it
+  returned before. Nominal items with a status tie finish by EM alone,
+  without the Newton-type step that follows EM elsewhere.
+- Not yet: a mixed measurement block.
+
+### Some classes held equal over time, the others free: `invariant_classes`
+
+- New
+  `fit_rmlca(measurement_invariance = "partial", invariant_classes = )`,
+  the same idea for the repeated-measures latent class model: the
+  classes named keep the same item parameters at every occasion, the
+  others are estimated at each occasion. `invariant_items`,
+  `invariant_params = "means"` and `constraints =` (a class held equal
+  at some occasions only) work as in
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md).
+  Binary, ordinal, nominal and continuous items, with missing data.
+- These fits get standard errors
+  ([`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md),
+  plain and robust) like any other
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
+  model: the tied cells are folded onto one parameter each before
+  anything is differentiated.
+- Naming every class gives exactly the `"full"` model and naming none
+  the `"none"` model; every fit without `invariant_classes` or
+  `constraints` returns the numbers it returned before. The classes keep
+  their numbers: `order_by_size` sorts the tied and the free classes
+  each among themselves.
+- [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+  refuses such a fit: a tie names classes, so the model with one class
+  fewer is not defined.
+
+### Latent transition models with covariates are about twice as fast
+
+- A
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  with `predictors_initial` or `predictors_transition` on a large sample
+  spends less time on the same arithmetic. Each case’s initial-status
+  and transition tables are now built once per pass as probabilities,
+  where they used to be turned into logarithms and back; the standard
+  errors reuse the tables for every step in an item parameter, which
+  cannot move them, and deal their columns evenly over the workers; and
+  `softmax_rows()` drops a row-maximum shift that its clamp already
+  makes unnecessary. On 40,000 cases with one predictor a fit continued
+  from `refine_from` went from about 8.3 s to 4.1 s on four cores, and
+  from 13.3 s to 5.3 s on one. The log-likelihood and estimates are
+  unchanged; the standard errors move by at most 3e-9.
+- A fit continued from `refine_from` no longer runs the L-BFGS polish
+  before the Newton-type finish: the finish takes the same start to the
+  maximum on its own. Where the finish does not take the fit over, the
+  polish runs after it as before. On the graded cases the estimates
+  moved by at most 1.4e-8.
+
+### One class against the rest: `target_class`
+
+- New `fit_mixture(target_class = k)` with `predictors`: a binomial
+  logistic regression of membership in class `k` against all the other
+  classes combined (Collins and Lanza, 2010, sec. 6.12). The predictors
+  move class `k`‘s odds and leave the other classes’ sizes relative to
+  each other alone; in multinomial terms every other class’s slopes are
+  fixed at 0 against a reference class that is not `k`, which saves
+  `(K - 2)` slopes per predictor, so
+  [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md)
+  against the ordinary multinomial fit tests the restriction. Name the
+  class on a fit without predictors and pass that fit as `start_from`:
+  the fit starts there and keeps its class numbering.
+  [`summary()`](https://rdrr.io/r/base/summary.html) prints the fixed
+  slopes as `(fixed)` and adds a “Class k vs the rest” line with the
+  odds ratio and its interval;
+  [`vcov()`](https://rdrr.io/r/stats/vcov.html) gives the fixed slopes
+  zero variance, and the omnibus Wald test has one degree of freedom per
+  predictor. In
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  it is a one-step fit (`n_steps = 1`, the default with `target_class`);
+  not with `group`, `predictors_items` or `constraints`. Every fit
+  without `target_class` returns exactly the numbers it returned before.
+- `add_covariates(fit, predictors, target_class = k)` fits the same
+  regression as a bias-adjusted three-step, on `fit`’s own class
+  numbering, under either correction. ML holds the fixed slopes at 0
+  through the final Newton steps and takes every standard error
+  estimator (`"hessian"`, `"robust"`, `"corrected"`) over the free
+  coefficients only; BCH reports its usual case-clustered sandwich on
+  the same free set. `steps = 2` and multiple-group fits are refused for
+  now. A three-step fit without `target_class` returns exactly the
+  numbers it returned before.
+- `fit_lta(target_status = k)` does the same for a latent transition
+  model (Collins and Lanza, 2010, sec. 8.13): `predictors_initial` moves
+  the odds of starting in status `k` against all the others, and
+  `predictors_transition` the odds of moving into it, from each origin
+  under `transition_effects = "by_origin"` or with one shift for every
+  origin under `"common"`. The other statuses’ slopes are held at 0
+  against the reference status, which is the last one, or the one before
+  it when the last is the target (the model is the same either way).
+  Intercepts and origin terms stay free. Name the status on a
+  measurement-only fit and pass that fit as `refine_from` so its
+  numbering holds.
+  [`lta_covariate_summary()`](https://pdvalencia.github.io/mixtureEM/reference/lta_covariate_summary.md)
+  prints the fixed slopes as `(fixed)` with a “Status k vs the rest”
+  odds ratio line, [`vcov()`](https://rdrr.io/r/stats/vcov.html) gives
+  them zero variance, and
+  [`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md)
+  says it. A test writes the two-occasion likelihood out by hand and
+  checks that the fit is its constrained maximum, with the last status
+  as the target. One-step fits only; `group`, mixtures (`n_classes > 1`,
+  `mover_stayer`), random intercepts, `predictors_items`,
+  `forbidden_transitions`, a per-covariate `transition_effects` and
+  `transition_invariance = "slopes"` are refused. A fit without
+  `target_status` returns exactly the numbers it returned before.
+- The standard errors of a latent transition model fitted with
+  `n_cores > 1` now run their score passes on the workers when the
+  sample is large: with 40,000 cases and a covariate they took 8 s on
+  one core and 3.3 s on four. The matrices are identical to the
+  sequential ones.
+
+### Scoring held-out data, and cross-validation
+
+- New `holdout_fit(fit, newdata)` scores cases the model was not fitted
+  to, at the fitted estimates: their summed log-likelihood and, for
+  categorical and count items, the L2, X2, Cressie-Read and
+  dissimilarity of their response-pattern table. This is Collins and
+  Lanza’s (2010, sec. 4.3.4) cross-validation: fit on half A, judge the
+  competing models on half B. Missing answers drop out of a case’s
+  likelihood as in the fit; the pattern statistics then compare each
+  group of cases with the items it answered. It covers what
+  [`predict()`](https://rdrr.io/r/stats/predict.html) covers, latent
+  transition models included. Scored on its own estimation sample, a fit
+  returns its own log-likelihood.
+- New `cross_validate(fit, folds = 5)` refits the same model on all but
+  one fold, scores the left-out fold, and sums over the folds; a
+  two-valued `folds` vector is the double cross-validation (A on B and B
+  on A). It refits what `blrt(from_fit = )` can rebuild; multiple-group
+  fits, one-step class predictors, direct effects on items, residual
+  covariances or factors, weighted or survey fits and latent transition
+  models are refused with the reason (split the data and use
+  [`holdout_fit()`](https://pdvalencia.github.io/mixtureEM/reference/holdout_fit.md)).
+- On complete data the pattern statistics are
+  [`absolute_fit()`](https://pdvalencia.github.io/mixtureEM/reference/absolute_fit.md)’s
+  formulas applied to the new cases, and a fit scored on its own sample
+  returns its own [`logLik()`](https://rdrr.io/r/stats/logLik.html). Not
+  covered: pattern statistics when class probabilities depend on a
+  predictor or a group (the log-likelihood is still returned), and
+  k-fold refits of latent transition models.
+
+### A different seed now runs a different search
+
+- Random start `i` was drawn from seed `random_state + i`, so
+  `random_state = 1` and `random_state = 2` shared all but one of their
+  starts: refitting with “another seed” to check a maximum repeated
+  almost the same search. Each start’s seed now mixes `random_state` and
+  `i` so that neighbouring seeds draw unrelated starts, and each start
+  stays reproducible on its own. This applies to every model fitted with
+  random starts
+  ([`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md),
+  [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md),
+  [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md),
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md),
+  [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)).
+  **Fits made with a `random_state` now take a different, equally
+  thorough path**: where the data have one clear maximum the results are
+  the same; where several maxima compete, a fit can land on a different
+  one of them, as it would have with another seed before. The bootstrap
+  draws of
+  [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+  are seeded as before.
+
+### `logLik()`, `AIC()` and `BIC()` work on every fit
+
+- [`logLik()`](https://rdrr.io/r/stats/logLik.html) has methods for
+  every fitted model, so
+  [`stats::AIC()`](https://rdrr.io/r/stats/AIC.html),
+  [`stats::BIC()`](https://rdrr.io/r/stats/AIC.html) and anything built
+  on them give the numbers the printout reports (with sampling weights,
+  [`BIC()`](https://rdrr.io/r/stats/AIC.html) uses the same effective
+  sample size as the fit). Before, only
+  [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+  fits had one.
+- [`coef()`](https://rdrr.io/r/stats/coef.html),
+  [`vcov()`](https://rdrr.io/r/stats/vcov.html),
+  [`confint()`](https://rdrr.io/r/stats/confint.html) and
+  [`analytical_wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/analytical_wald_test.md)
+  on a fit without class predictors say there are no class-regression
+  coefficients and name
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  (or
+  [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
+  for a growth model), instead of “No covariate model.”
+
+### Wald tests on item parameters, and the post-fit tools on more models
+
+- [`wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/wald_test.md)
+  and
+  [`derived_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/derived_estimates.md)
+  take any
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  model without class predictors and test its item parameters, the rows
+  of
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md):
+  “is item y1’s mean the same in classes 1 and 2?” is
+  `wald_test(fit, list(c("mean[y1, 1]", "mean[y1, 2]")))`, with the same
+  `se` choices. A binary item’s probability can also be named on the
+  logit scale (`"logit[y4, 1]"`) and a count’s rate on the log scale
+  (`"log_rate[y2, 3]"`), the scale such tests are usually stated on; the
+  statistic on the probability scale is a different number in a finite
+  sample. Before, both functions refused any fit without class
+  predictors.
+- [`class_sizes()`](https://pdvalencia.github.io/mixtureEM/reference/class_sizes.md)
+  works on
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  models (each status’s share, expected and modal count at each
+  occasion) and on
+  [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  models (each variable’s classes).
+- [`vcov()`](https://rdrr.io/r/stats/vcov.html) and
+  [`confint()`](https://rdrr.io/r/stats/confint.html) work on
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  models with covariates (the coefficients
+  [`lta_covariate_summary()`](https://pdvalencia.github.io/mixtureEM/reference/lta_covariate_summary.md)
+  prints, with its standard errors) and on
+  [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  models (the rows of
+  [`joint_coefficients()`](https://pdvalencia.github.io/mixtureEM/reference/joint_coefficients.md));
+  [`wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/wald_test.md)
+  takes the former under the same labels.
+- `blrt(from_fit = )` takes a latent class or profile model from
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  or
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md),
+  not only growth models: the item types, the variance setting and the
+  prior strengths are read off the fit, so the specification no longer
+  has to be typed a second time. `blrt(fits = list(small, large))` reads
+  it off the fits the same way when neither `indicators` nor
+  `measurement` is given.
+- [`vlmr_test()`](https://pdvalencia.github.io/mixtureEM/reference/vlmr_test.md)
+  given one fit says it compares two, instead of failing on a missing
+  argument.
+
+### Smaller fixes
+
+- [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  refuses an argument it does not take, naming it and the nearest
+  argument it does take (`n_statues` -\> `n_statuses`). It used to drop
+  such an argument without a word and fit the model without it.
+- A latent transition model with ordinal items estimated at each
+  occasion (`measurement_invariance = "none"`, or the free statuses
+  under `"partial"`) centres the prior on each item’s thresholds on that
+  occasion’s own category shares, as EM always did; the reported
+  log-prior, the restart ranking and the Newton-type finish used the
+  shares pooled over every occasion. Under the default priors an
+  estimate can move in the fourth decimal and the log-likelihood by
+  about 1e-4; with `bayes_constants = list(categorical = 0)`, invariant
+  items, or the random-intercept model nothing changes.
+- [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  with continuous indicators and different numbers of classes in `x` and
+  `y` prices the variance prior over each variable’s real classes in the
+  reported log-prior, the restart ranking and the Newton-type finish, as
+  EM already did. Under the default priors the log-likelihood can move
+  by about 1e-4; plain ML is unchanged.
+- A zero-inflated count model (`measurement = "zip"`) reports its items
+  under their own names in
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  and the tables built on it; they were labelled `Count_1`, `Count_2`, …
+  No estimate changes.
+- [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  refuses an argument
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  does not take, instead of ignoring it. The names from before the x/y
+  renaming (`n_ca`, `predictors_ca`, …) used to run a different model
+  without a word; they now say which name to use. `group =` is refused
+  with the advice to enter the grouping variable as a predictor (it used
+  to fail inside the fit).
+- `max_iter = 0` (scoring a donor’s estimates through `refine_from`) no
+  longer warns that EM did not converge, a warning that advised
+  refitting with `max_iter = 0`.
+- [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md)’s
+  two warnings (a negative statistic; a fit with a collapsed variance)
+  are shorter; the explanation moved to
+  [`?lr_test`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md).
+- The categorical ML step 3 with a covariate is about 5% faster: the
+  outcome model’s curvature reuses the probabilities its last Newton
+  step already computed. **Nothing changes numerically** (every
+  estimate, standard error and log-likelihood is the same to the last
+  digit).
+
+### The ML step 3 of a categorical outcome is many times faster
+
+- `add_outcome(..., correction = "ML")` with a categorical outcome takes
+  its standard errors from the exact scores and curvature of the step-3
+  likelihood instead of differencing that likelihood over every pair of
+  parameters, and the finishing step takes Newton steps on that
+  curvature from the point the step-3 EM hands it, instead of waiting
+  for EM to creep to its tolerance. Without covariates, under modal
+  assignment, the cases sharing an assigned class and an outcome
+  category are fitted as one weighted record. On 20,000 cases a
+  three-category outcome now takes 0.03 s (was 2.0 s), 0.4-0.5 s with a
+  covariate (was 2.6-3.3 s), 0.2 s under proportional assignment (was
+  2.8 s); the categorical BCH step 3 is about twice as fast. **Nothing a
+  user sees changes**: estimates agree with the previous version to 1e-8
+  and standard errors to 1e-6 (the old differences’ own error), except a
+  coefficient with no finite estimate (a category no member of a small
+  class gives), which still stops wherever the likelihood’s climb ends.
+
+### The bootstrap test spends its draws where they decide something
+
+- [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+  stops drawing once the test can no longer reach p \< .05: when 5 of
+  its 100 draws (in general, 5% of `n_reps`) reach the observed
+  statistic, and reports the p-value of the draws it ran (Besag &
+  Clifford, 1991). The conclusion is always the one all `n_reps` draws
+  would give, and a significant p-value is unchanged; a non-significant
+  pair, typically one past the number of classes the data support, costs
+  a fraction of what it did. `sequential = FALSE` (or
+  `blrt_control = list(sequential = FALSE)` in a sweep) runs every draw.
+- Both fits of every replicate are now taken to their maximum, and the
+  larger one also starts from the observed larger model’s estimates.
+  Under the null the extra class barely moves the likelihood, and EM
+  stopped at its tolerance could land a few hundredths below zero; such
+  draws were reported as a failed search when they were not one.
+  **Bootstrap p-values change by Monte Carlo error.**
+- The negative-draw warning is gone. In its place, before a significant
+  result is returned, the few draws that would have to cross the
+  observed statistic to undo it (5 at 100 draws), nearest it first, are
+  searched again with four times the restarts. The p-value counts any
+  that cross, and only then does a warning ask for a larger
+  `n_init_boot`, naming the value in use (the old one said 50 whatever
+  was set).
+- A sweep’s top-level `n_init_boot`
+  (`compare_mixtures(..., blrt = TRUE, n_init_boot = 50)`) reaches the
+  bootstrap. It used to be dropped, and the draws ran on the default 10.
+- The EM step of a binary latent class model is about 2.3 times faster,
+  and so is
+  [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+  on binary items, where nearly all the time is spent refitting the
+  larger model to each draw (on simulated sets of 300 to 30,000 cases,
+  with and without missing responses, 1.8 to 2.4 times per pair). The
+  M-step, the item likelihood and the polishing objective now do their
+  arithmetic directly instead of through
+  [`sweep()`](https://rdrr.io/r/base/sweep.html),
+  [`pmax()`](https://rdrr.io/r/base/Extremes.html) and
+  [`pmin()`](https://rdrr.io/r/base/Extremes.html). **Nothing changes
+  numerically**: every estimate, log-likelihood, standard error and
+  bootstrap draw is the same to the last digit.
+- A fit with the priors switched off in the documented form
+  (`bayes_constants = list(categorical = 0, latent = 0, variances = 0)`)
+  no longer evaluates an exact zero prior on every EM iteration. The
+  check asked for all four constants to be zero, including `poisson` on
+  a model with no counts. Same results, less work.
+- `blrt(..., n_init_boot = b, n_cores = 4)` with `b` a variable of the
+  calling script failed on every draw: the worker processes were asked
+  to look `b` up and could not. The arguments are now evaluated before
+  the draws are sent out.
+
+### Small corrections
+
+- The random starts of
+  [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md)
+  (binary and count outcomes) and of `fit_gmm(family = "binomial")` now
+  perturb every shape of the starting trajectory (level, slope,
+  curvature) by one unit on the link scale. The old perturbation was
+  drawn per occasion and then smoothed onto the trajectory, which shrank
+  the slope’s share of it to about a third of a unit on five occasions,
+  so a small class that starts high and falls quickly was out of reach
+  of every start. On a simulated 1,500-case count trajectory model with
+  a 0.5% class of that shape, none of 50 starts found it before; about
+  one in five does now, and the reported maximum is 1.5 log-likelihood
+  units higher. The number of starts is unchanged. **Fits whose search
+  had missed such a class change**; on 17 other stress sets every
+  estimate is the same to six decimals. Because the starts differ, a
+  seeded fit can report a different number of replicated starts.
+- [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+  standard errors now include the uncertainty of each linked model’s own
+  estimates (Bakk, Oberski & Vermunt, 2014), through its
+  classification-error table, by default (`se = "corrected"`). They used
+  to treat those tables as known, which is too narrow when the classes
+  are poorly separated: on a 500-case example one standard error goes
+  from 0.26 to 0.65. `se = "hessian"` gives the old ones. **Standard
+  errors of
+  [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
+  change**; estimates do not.
+- `outcome_contrasts(effect_size = TRUE)` now works for a continuous
+  outcome fitted in one step 3 with class predictors
+  (`add_outcome(predictors = )`), which used to stop. Each case has its
+  own class probabilities there, so the class sizes in LTB-omega are
+  their average over the cases analysed, and the standard errors come
+  from the joint model’s covariance, of the `se` it was fitted with.
+  Cohen’s d is the same formula as before. No existing number changes.
+- [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
+  with paired items of different category counts (a binary item beside a
+  three-category one, which the fit lays out with each variable’s items
+  at their own occasion) now applies the default prior to each item
+  once, spread over its own variable’s classes. It applied it twice, and
+  over the padded classes of the variable with fewer classes, so the
+  prior was about twice as strong as intended. **Estimates under the
+  default priors change slightly** (the log-likelihood by about 0.02 on
+  a 2,000-case example). Fits with zero priors, with items of equal
+  category counts, or with item covariates (`predictors_items`) are
+  unchanged.
+- `fit_joint_classes(association = "none", n_steps = 2)` with covariates
+  on `x` only (`predictors_x`, no `predictors_y`) now reports standard
+  errors. It returned none: the `y` side is a single prevalence vector,
+  which the two-step variance could not read. They are the two-step
+  pseudo-maximum- likelihood standard errors every other two-step joint
+  fit reports, with step 1’s uncertainty included. No estimate changes.
+- [`summary()`](https://rdrr.io/r/base/summary.html) of a categorical
+  outcome with no covariate now tests whether the classes’ outcome
+  probabilities are equal on the probability scale (delta method from
+  the same covariance), instead of on the log-odds scale. The hypothesis
+  is the same; the Wald statistic is not invariant to the scale, so
+  **the printed omnibus statistic and p-value change**. The log-odds
+  form is kept in `$outcome$omnibus_logit`.
+- **Standard errors of a categorical outcome with three or more
+  categories were read from the wrong cells** of their covariance matrix
+  under `add_outcome(correction = "ML")` and under the two-step
+  (`add_outcome(steps = 2)`): the matrix was stored column by column and
+  read row by row. A binary outcome without covariates was unaffected
+  (the two orders coincide); a three-category outcome’s printed standard
+  errors, odds-ratio intervals, omnibus test and
+  [`outcome_contrasts()`](https://pdvalencia.github.io/mixtureEM/reference/outcome_contrasts.md)
+  change. The one-step fit, BCH and the joint (`predictors =`) step 3
+  were already right.
+- The two-step (`steps = 2`) now gives an outcome **with covariates**
+  its two-step standard errors, step 1’s uncertainty included, as it
+  already did for an outcome without them. Continuous outcomes (common
+  or class-specific slopes, equal or class-specific variances) and
+  categorical ones (common or class-specific slopes) all keep their
+  estimates; their standard errors, which were the M-step’s, grow.
+- The ML step 3 of a lone outcome (`add_outcome(correction = "ML")`) is
+  now finished to the maximum. Its EM stopped on a relative change of
+  1e-10 in the log-likelihood, 1e-5 to 1e-4 short in the estimates, and
+  on a very small class it could crawl a flat stretch and stop several
+  hundredths short; it now runs on an absolute rule and a Newton-type
+  finish completes it. **Estimates and standard errors of ML step-3
+  outcomes move**, almost always in the fifth decimal.
+- A fit whose final polish held a parameter at its safety bound now
+  reports `converged = FALSE` when the likelihood would rise by moving
+  that parameter back inside: the bound was not where the maximum is. A
+  parameter genuinely at a boundary (a response probability of 0 or 1
+  the data push toward) still counts as converged. Only the flag and its
+  warning can change; no estimate does.
+- `blrt(from_fit = )` now refits the bootstrap’s models with the fitted
+  model’s own prior strengths (`bayes_constants`), so a model fitted by
+  plain maximum likelihood is bootstrapped as one. Before, the refits
+  fell back to the default priors unless the constants were passed
+  again, which moved the observed statistic. **The BLRT of a growth
+  model fitted with non-default priors changes**; a constant passed to
+  [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+  explicitly still wins.
+- Wide longitudinal data whose columns name the occasion before the item
+  (`t1_i1 t1_i2 t1_i3 t2_i1 ...`) are read as items `i1, i2, i3`.
+  Before, only the first item lost its marker, so the items were named
+  `t1, t1_i2, t1_i3` and `predictors_items` could not name them. The
+  marker is stripped only when every item carries it and the second
+  occasion’s names agree.
+- [`outcome_contrasts()`](https://pdvalencia.github.io/mixtureEM/reference/outcome_contrasts.md)
+  on a two-step fit names its covariance as the two-step
+  pseudo-maximum-likelihood one rather than a sandwich. The numbers are
+  unchanged.
+
+### One LCGA, two doors; `family` is required
+
+LCGA is a growth mixture model with no within-class variation in the
+growth factors, and the two functions now say so with one answer.
+`fit_lcga(family = "gaussian")` returns the fit of
+`fit_gmm(random_effects = "none")`: one curve per class, with one
+residual variance per occasion shared by the classes, the latent class
+growth model applied work fits. Before, it fitted one residual variance
+per class, constant over occasions, so **its numbers change**; that
+model is still available as
+`fit_gmm(random_effects = "none", residual = "constant", residual_equal = FALSE)`
+(also through `fit_lcga(family = "gaussian", ...)`, which passes those
+arguments on). The returned object is a GMM fit (class `"gmm"`), so
+[`print()`](https://rdrr.io/r/base/print.html),
+[`plot()`](https://rdrr.io/r/graphics/plot.default.html),
+[`summary()`](https://rdrr.io/r/base/summary.html) and
+[`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
+show it as one. Symmetrically,
+`fit_gmm(family = "binomial", random_effects = "none")` no longer
+refuses and returns `fit_lcga(family = "binomial")`’s fit.
+`lcga_model(family = "gaussian")` now stops with a pointer to
+[`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md).
+
+**`family` has no default** in
+[`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md)
+or
+[`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md),
+which used to assume different outcome types (`"binomial"` and
+`"gaussian"`). A call without it stops and lists the choices, and so
+does `compare_longitudinal(model = "lcga")` or `model = "gmm"`. Code
+that relied on the default needs `family = "binomial"` in
+[`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md)
+and `family = "gaussian"` in
+[`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+to keep its results.
+
+### Outcome covariates are named in `summary()`
+
+The slope tables of a distal outcome’s covariates printed them as `Z1`,
+`Z2`, … in three of four cases: a continuous outcome with pooled slopes,
+and a categorical outcome with pooled or class-specific slopes, alone or
+in a joint model with class predictors. They now carry the covariates’
+names (`age`, `sex`), in the printout and in the `term` column
+[`summary()`](https://rdrr.io/r/base/summary.html) returns. Labels only;
+no estimate changes.
+
+### Printouts say how many cases each step used
+
+[`print()`](https://rdrr.io/r/base/print.html) of every fit now has an
+`Observations` line: the number of cases analysed, and how many of them
+were kept with a missing value and handled by full-information maximum
+likelihood (`600 (40 incomplete, FIML)`), or `complete`. The cases
+removed for having no observed indicator get a short line of their own.
+A stepwise fit adds one line for the structural step:
+`Step 3 n : 540 of 600 (60 listwise)` for a class-membership regression
+that left out cases missing a predictor, `510 of 600 (90 no outcome)`
+under BCH, `600 (90 no outcome, kept)` under the ML step 3, which keeps
+those cases for the class sizes, and one line per block of a joint
+model. The same counts come from
+[`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md),
+[`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md),
+[`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
+the two-step method and `fit_lta(n_steps = 2 or 3)`; a one-step fit’s
+line counts its own listwise deletions. The ML step 3’s re-estimated
+class sizes print beside step 1’s, and the size table of a stepwise fit
+says it is step 1’s. [`summary()`](https://rdrr.io/r/base/summary.html)
+repeats the lines, and
+[`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md)
+writes them as a sentence. What each word means is on the new help page
+[`?missing_data`](https://pdvalencia.github.io/mixtureEM/reference/missing_data.md).
+The counts are stored on the fit (`missing_data$n_incomplete`,
+`step3_counts`). No estimate, standard error or p-value changes.
+
+### The bootstrap likelihood-ratio test as a column of the enumeration table
+
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+and
+[`compare_longitudinal()`](https://pdvalencia.github.io/mixtureEM/reference/compare_longitudinal.md)
+take `blrt = TRUE` (with `blrt_reps = 100` and
+`blrt_control = list(n_init_boot, random_state)`) and add a `BLRT_p`
+column: row K holds the bootstrap test of K - 1 against K classes. Each
+pair is bootstrapped by `blrt(fits = )` on the sweep’s own two fits,
+never refitted, so the observed statistic is always twice the gap in the
+`LL` column, and the pair ending at K is drawn from seed
+`random_state + K`, so one row can be reproduced on its own. The cost is
+announced before the first draw and the time left is shown as pairs
+finish; an interrupt keeps the finished pairs. A p-value no draw reached
+prints as `< 1/B` (`< 0.010` at 100 draws) rather than as a number the
+test did not measure, and a footer gives the number of draws. Pairs the
+bootstrap does not cover (latent transition and repeated-measures
+models, fits with class predictors, constraint tables, a copied or empty
+class) come back `NA` with one warning naming them, before any draw.
+`blrt(x)` adds the column to a comparison already in hand (`k =` for
+some pairs only), with the same result as the argument. Off by default;
+no other number changes.
+
+### The VLMR and BF columns sit on the larger model’s row
+
+In the tables of
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+and
+[`compare_longitudinal()`](https://pdvalencia.github.io/mixtureEM/reference/compare_longitudinal.md),
+the VLMR columns (`VLMR_LR`, `VLMR_p`, `VLMR_p_robust`) and `BF` now
+follow the row rule enumeration tables are read by: row K holds the
+comparison of K - 1 against K classes, and the first row is `NA`.
+Before, row K held K against K + 1 and the last row was `NA`, which read
+as misaligned. The VLMR statistics and p-values are unchanged and have
+moved down one row; `$vlmr` is named by the row’s K (`$vlmr$K3` is 2
+against 3). `BF` is now the Bayes factor of the row’s model against the
+one before it, so a value above 1 favours the row’s own model: each new
+value is the reciprocal of the old one on the row above. Code that
+indexes these columns by row needs to shift by one.
+
+### A fit holding a copied or an empty class is flagged
+
+A K-class fit can stop where two of its classes are copies of each other
+(no case is more likely under one than the other) or where one class
+holds no cases. Either way it is the (K-1)-class model written out with
+one class too many: its log-likelihood equals the (K-1)-class fit’s, and
+it was previously reported as an ordinary solution. Every fitting
+function now warns when it returns one (“Classes 2 and 3 are copies of
+each other …”, or “Class 3 holds less than one case’s worth of the
+sample …”), in place of the unreplicated-maximum warning, which says
+nothing useful about such a fit.
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+and
+[`compare_longitudinal()`](https://pdvalencia.github.io/mixtureEM/reference/compare_longitudinal.md)
+add a `NoGain` column and print `!` after the log-likelihood of a row
+that holds one, or whose log-likelihood is less than 0.01 above the row
+with one class fewer, with one warning naming the model.
+[`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md),
+[`vlmr_test()`](https://pdvalencia.github.io/mixtureEM/reference/vlmr_test.md)
+and `blrt(fits = )` warn when the larger fit holds one, since the
+statistic is then zero by construction.
+[`?duplicate_classes`](https://pdvalencia.github.io/mixtureEM/reference/duplicate_classes.md)
+explains what such a fit is and what to do (more starts). Under the
+default priors a copy is not stable, so the warning is mostly met with
+the priors turned off.
+
+No estimate, standard error or criterion changes.
+
+### Residual variances may be estimated below zero in growth and factor mixtures
+
+In a Gaussian
+[`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+(with or without `second_order`, with or without `residual_covariances`)
+a residual variance is no longer held above zero. The likelihood needs
+only each class’s covariance of the outcomes to be positive definite,
+and when an outcome is measured with almost no error beyond what the
+growth model explains, its maximum can put that residual variance a
+little below zero (a Heywood case). Such a fit is now estimated where
+its maximum is, with every class’s covariance kept positive definite,
+the parameter counted as usual, and a warning naming the column, its
+value and two remedies: fix it at zero (a `constraints` row with
+`value = 0`, which a second-order model now accepts) or hold it equal to
+the same outcome’s residual variance at other occasions (rows sharing a
+`label`). This is the rule the package already applied to growth-factor
+covariances.
+
+What moves: only fits whose residual variance sat at, or crawled
+towards, zero. A residual variance that stays above 1% of its column’s
+variance switches nothing, and those fits are unchanged to the last
+digit. Fits that stopped at the zero floor now reach the higher maximum
+on the other side, usually a fraction of a log-likelihood unit above (up
+to about two units in simulations with class-specific growth-factor
+variances), with the same classes, class sizes and trajectories; and
+they get there faster, since EM no longer crawls along the floor. The
+“residual variance at the estimation floor” note is no longer printed
+for these fits.
+
+Factor mixture models (`fit_mixture(factors = )`) follow the same rule:
+an item whose residual variance’s maximum is below zero is estimated
+there, with each class’s covariance of the items kept positive definite,
+the same warning (its second remedy holds the item’s residual variance
+equal to a similar item’s), and standard errors at the negative value. A
+`constraints` row may now fix an item’s residual variance at zero.
+Simulated mixture CFAs with an item measured without error stopped up to
+about two log-likelihood units short before; a factor mixture whose
+residual variances stay away from zero is unchanged to the last digit.
+Latent profile models, counts and binary outcomes keep their variances
+positive, as before.
+
+### Second-order growth mixtures no longer report a collapsed class when an admissible one exists
+
+With class-specific growth-factor variances (`psi = "variances"` or
+`"free"`), a class of a second-order growth mixture can close onto a
+pile of tied scores (a scale’s floor) and score better than any
+meaningful solution. The search already set such starts aside, but its
+first short pass ranks them first, so on data with a large floor pile
+every start it went on with, and the replacements it drew once, could
+all be spikes: the fit then reported a collapsed class with a warning
+while an admissible maximum sat further down the list of starts. The
+search now keeps drawing from that list until enough admissible starts
+have converged (a fifth of `n_init`, at least four), within the `n_init`
+starts already drawn; collapsing starts are stopped within a few dozen
+iterations, so the extra starts cost little. Because a class can also
+close slowly, a best start that is still climbing when its search ends
+(neither EM nor the final Newton-type steps converged, and the largest
+gradient component is above 1) is not reported: every start EM left
+unconverged is run on with plain EM, in parallel, until it converges or
+collapses, and the starts are ranked again. A collapsing start is set
+aside; one that settles competes where it settled. A maximum on a flat
+ridge, which ends with a gradient of hundredths, is reported as before.
+On 90% subsamples of the chapter 9 data the search had reported such a
+slowly closing class, about 50 log-likelihood units above any admissible
+maximum; it now reports a converged admissible one (-2037.990, reached
+by 7 starts, on one of them).
+
+What moves: only second-order fits with class-specific growth variances
+in which some start collapsed. On Wickrama et al.’s (2022) chapter 9
+curve of factors with class-specific variances and the last occasion’s
+anxiety residual fixed at zero, the fit goes from a collapsed class
+(-2111.87, every start set aside) to the admissible maximum, -2260.146,
+reached by 18 starts; with that residual free, three classes reach
+-2277.457 and four -2209.393, where every start had collapsed before.
+Fits where no start collapsed are unchanged to the last digit.
+
+### A factor of curves without each outcome’s own growth-factor covariance
+
+On `fit_gmm(second_order = "factor_of_curves")`, `constraints` now takes
+rows with `parameter = "factor_covariance"`, an outcome as `item` and
+`value = 0`: that outcome’s own intercept and slope then covary only
+through the shared growth factors. This is the factor-of-curves model as
+it is usually written without a pairwise covariance among each outcome’s
+growth factors (Wickrama et al., 2022, ch. 9, exercise 2), three
+parameters fewer for three outcomes. `"variance"` rows (a column’s
+residual variance) are accepted on a factor of curves too. Fits without
+such rows are unchanged.
+
+### Short variance warnings, explained in `?variance_warnings`
+
+The warnings growth and factor mixture fits give about variances (a
+class collapsed onto tied scores, a residual variance below zero, a
+growth-factor or residual covariance outside its range) now say what
+happened and what to paste in a few hundred characters, and point to the
+new help page
+[`?variance_warnings`](https://pdvalencia.github.io/mixtureEM/reference/variance_warnings.md)
+for the explanation. The collapsed-class warning used to run past R’s
+1000-character limit on condition messages, so the console cut off its
+last remedy. Long lists of findings show their first entries and say how
+many more there are and where the full list is kept. No estimate
+changes.
+
+### Second-order growth mixtures: `fit_gmm(second_order = )`
+
+When several outcomes are measured at the same occasions,
+[`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+can now describe their growth one level up.
+`second_order = "curve_of_factors"` measures a factor at each occasion
+by the outcomes (the first outcome sets its scale, with loading 1 and
+intercept 0; every other outcome’s loading and intercept are the same at
+every occasion, the invariance that makes the occasion factors
+comparable over time) and lets the classes differ in the growth of those
+factors. `second_order = "factor_of_curves"` gives each outcome its own
+growth curve and lets the classes differ in growth factors the outcomes
+share: each outcome’s intercept and slope load on the shared intercept
+and slope with one loading per outcome (1 for the first), with their own
+intercepts and residual covariances. `psi` (`"equal"`, `"variances"`,
+`"free"`) says how the shared growth factors’ covariance is held across
+classes, `random_effects = "none"` gives the latent class growth
+version, and `residual_covariances` frees residual covariances between
+the data’s columns, as for several outcomes without `second_order`.
+
+The class’s distribution stays multivariate normal in closed form, so
+missing outcomes are handled by full-information maximum likelihood.
+[`print()`](https://rdrr.io/r/base/print.html),
+[`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+and
+[`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
+report the loadings, intercepts, shared growth factor means and
+(co)variances, the first-order factors’ residual (co)variances and the
+residual variances and covariances; the standard errors come from the
+observed information in closed form, one pass over the data. A
+covariance matrix estimated outside the positive semi-definite cone is
+reported with a warning that names it.
+
+The search runs every start for 20 iterations, takes the best fifth on,
+and finishes the leaders by Newton steps on the exact curvature. These
+models have many local maxima, so the printed replication count matters:
+when the best solution was found once, refit with more starts.
+
+Half the starts, at random, place the class growth means at the pooled
+mean plus a uniform draw within two standard deviations of the cases’
+growth factors; the other half seed each class on one case’s growth
+factors, as before. A case drawn at random comes mostly from the largest
+class, so a small class whose growth lies in a tail was rarely seeded
+and its maximum rarely reached: on Wickrama et al.’s chapter 9
+factor-of-curves data the three-class model with a shared growth
+covariance stopped at -2388.831 even from 500 starts, and now reaches
+-2370.079 from 100; the four-class model reaches -2325.952 (previously
+-2370.079). Where the exact curvature at the point a start reaches is
+not negative definite (a saddle, such as two classes that have become
+nearly alike), the finish now takes the modified Newton step instead of
+discarding the curvature and rebuilding it at every iteration, which had
+cost up to ten minutes per start for no gain; at most 50 curvatures are
+built per finish. Fits whose answer did not change are also faster.
+
+With `psi = "variances"` or `"free"` a class’s growth-factor variances
+are its own and may fall below zero, so the class can cancel the shared
+variances at one outcome and occasion and close onto the cases tied
+there, typically a scale’s floor. The likelihood has no maximum in that
+direction. Such a start is set aside like any other collapsed class:
+when more than 90% of a class sits on one value of one column, and also
+when a start runs out of iterations unconverged with a class whose
+spread in some direction is below 1% of the data’s (EM approaches the
+pile slowly). The two-stage search ranks starts already collapsed after
+the first stage last and replaces each finalist set aside with the next
+start in line, once. When every start collapses, the fit warns, names
+the class and the column, and suggests `psi = "equal"` or fewer classes;
+previously it returned the collapsed start with a warning that called it
+a valid maximum. On Wickrama et al.’s chapter 9 factor-of-curves data
+the four-class model with class-specific variances now reaches the
+admissible maximum (-2152.200) instead of a collapsed class scoring 393
+units higher, and the three-class model reports that every start
+collapsed. This applies to the factor mixture and residual-covariance
+profile searches too, which share the two-stage search; their results do
+not change unless a finalist collapses.
+
+Class predictors and distal outcomes work on a second-order fit as on
+any growth mixture: `predictors` with `n_steps = 1` estimates `c ON x`
+with the growth model in one step, and
+[`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+and
+[`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+(ML or BCH, continuous or categorical) fit them in three steps from the
+fitted model. The corrected standard errors’ step-1 term now uses the
+model’s exact curvature and scores rather than differencing the whole
+likelihood, which on 900 cases with missing outcomes took 21 of a
+covariate step three’s 22 seconds and on 20,000 cases 24 of 28; the two
+agree to the differences’ own error (4e-4 relative on the step-1
+standard errors), so no reported number moves.
+
+A curve of factors now takes `constraints`: a data frame with one row
+per cell (one outcome at one occasion), naming its `intercept`, its
+`loading` or its residual `variance`, and either a `value` that fixes it
+or a `label`. A labelled cell leaves its default group, its outcome’s
+single intercept or loading or its column’s own variance, and joins the
+cells sharing the label. One row frees a single occasion’s intercept
+(partial invariance, as Wickrama et al. do for the first occasion of one
+outcome in chapter 9); three rows with one label hold three residual
+variances equal, as in their modified model. The rows name no class,
+since these parameters are shared by every class, and a regrouped
+intercept or loading is then reported at every occasion with a header
+that names the cells. A fit without `constraints` is unchanged.
+
+Two fixes on second-order fits. `refine_from`, and the warm starts
+behind the class-proportion bootstrap, copied a fitted second-order
+model’s parameters but not the loadings it keeps in its design, so the
+continued fit’s first E-step read the fresh start’s loadings beside the
+donor’s other values; the copy now rebuilds them. And the Newton finish
+stopped with an error where the closed-form curvature had no answer at a
+point (a class whose covariance of some observed pattern was not
+positive definite); it now differences the scores and the curvature
+there instead. A continued second-order fit can therefore end at a
+different maximum than before, the donor’s own rather than a neighbour
+reached from the mismatched start; fresh fits are unchanged, and the
+second fix touches only fits that used to stop with the error.
+
+### Factor mixture models: `fit_mixture(factors = )`
+
+[`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+can now fit a factor mixture model (mixture confirmatory factor
+analysis) on continuous indicators. `factors` names the indicators of
+each factor, as in
+`factors = list(F1 = c("y1", "y2", "y3"), F2 = c("y4", "y5", "y6"))`;
+within each class the indicators then follow a confirmatory factor model
+with correlated factors, so the classes no longer have to account for
+the items’ covariation on their own. Each indicator loads on one factor,
+the first indicator of each factor loads 1, and the loadings are held
+equal across classes. `intercepts_equal = TRUE` (the default) holds the
+item intercepts equal too, so the classes differ in their factor means,
+Class 1 being the reference at zero; `FALSE` gives each class its own
+intercepts with every factor mean at zero. `factor_variances_equal` says
+whether the factor variances and covariances are shared by the classes,
+and `variances_equal` whether the residual variances are. With one class
+the model is maximum-likelihood factor analysis, and it reproduces
+[`stats::factanal()`](https://rdrr.io/r/stats/factanal.html)’s
+likelihood. Missing items are handled by full-information maximum
+likelihood.
+
+The covariance prior of the residual-covariance model applies to each
+class’s implied covariance matrix;
+`bayes_constants = list(variances = 0, latent = 0)` gives plain maximum
+likelihood. [`print()`](https://rdrr.io/r/base/print.html) and
+[`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+always state what was held equal or fixed, and
+[`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md)
+writes it into the methods paragraph, since that is the detail published
+factor mixtures most often leave out.
+[`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+reports the loadings, intercepts, factor means, factor variances and
+covariances and residual variances with standard errors, from the
+observed information, whose scores agree with numerical derivatives of
+the likelihood.
+
+The search runs every start for 20 iterations and only the best fifth to
+convergence, then takes the leaders to the maximum by Newton-type steps.
+The likelihood of a factor mixture has many local maxima, so the printed
+replication count matters: when the best solution was found once, refit
+with more starts.
+
+**Groups or a continuum? The enumeration with a factor inside the
+classes.**
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+takes `factors` (and `intercepts_equal`, `factor_variances_equal`)
+through `...` and sweeps factor mixtures over the number of classes; its
+one-class row is the ordinary factor model, and the VLMR test compares
+each number of classes with the next as it does for any other sweep.
+With `covariance_types` as well, the factor mixture joins the profile
+types as one more within-class structure: the summary sets each profile
+type’s best model beside the factor model (a continuum, no classes) and
+the factor mixture’s best model with classes, says which has the lowest
+`BIC` and what that structure means (Lubke & Muthen, 2005).
+[`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+takes `factors` the same way, and with `fits =` from factor mixtures it
+fits each bootstrap replicate as that factor mixture.
+
+A collapsed class is now recognised in a factor mixture whose factor or
+residual variances are class-specific: the class’s implied covariance
+turning singular in some direction, the rule a profile model with
+residual covariances already used, so every search sets such a start
+aside.
+
+**Loadings by class.** `loadings_equal = FALSE` gives each class its own
+loadings (the first indicator of each factor still loading 1 in every
+class), for the question whether the factors mean the same thing in
+every class. With equal intercepts, which class holds its factor means
+at zero is then part of the model rather than a labelling, so the class
+the search found it in stays the reference after the classes are sorted
+by size, and [`print()`](https://rdrr.io/r/base/print.html),
+[`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+and
+[`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md)
+name it.
+[`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+reports each class’s loadings with standard errors.
+
+**Class predictors, distal outcomes and survey designs.** A factor
+mixture now takes `predictors` and `outcome` in one, two or three steps,
+and `weights`, `strata` and `cluster`, as any other
+[`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+model does;
+[`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+and
+[`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+work on it, and
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+sweeps it with class predictors or a survey design. On eight simulated
+sets (a small class at weak separation, two factors, class-varying
+intercepts or loadings, 20% missing items, 30,000 cases) the one-step,
+two-step and three-step estimates, the one-step distal means and the
+design-based standard errors equal the textbook maximum-likelihood
+values to the third decimal.
+
+**Fixed and equal loadings, and known groups.** The constraint table
+(`constraints`) now reaches a factor mixture: rows with
+`parameter = "loading"`, `"mean"` (an item’s intercept) or `"variance"`
+(a residual variance) fix a parameter at a value or hold several equal,
+including across items, which is how one item’s loading and intercept
+are held equal across the factors of several waves. A row with
+`class = NA` stands for every class, as does any row on parameters the
+classes already share. `group` fits a multiple-group factor mixture with
+`n_steps = 1`: each group has its own factor model and its own class
+sizes (configural); `group_invariant_params = "loadings"` holds the
+loadings equal across groups (metric), and `c("loadings", "intercepts")`
+the intercepts too (scalar), which frees the groups’ factor means so
+they can be compared. Partial invariance is a few rows of `constraints`
+with a `group` column. The first group’s reference class has its factor
+means at zero, and it stays the reference wherever sorting the classes
+by size puts it. On nine simulated sets (fixed, tied and parallel
+loadings; loadings and intercepts tied across two wave factors with 15%
+missing items; loadings by class with one shared; configural, metric,
+scalar and partially metric models over two and three groups, one with
+10% missing items and one of 30,000 cases) the log-likelihoods,
+estimates and standard errors (observed-information and robust) agree
+with the maximum-likelihood values to the third decimal, and with the
+default prior to the fourth. On the configural sets the maximum equals
+the sum of the groups’ maxima fitted one at a time.
+
+Not available yet together with a factor mixture:
+`residual_covariances`, `group_invariant_items`, `predictors_items`,
+`start_from` and `refine_from`; nor `group` in
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+and
+[`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md).
+Each is refused by name.
+
+[`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md) no
+longer counts a bootstrap draw a few thousandths below zero as a failed
+replicate search: a draw is counted, and warned about, when it is more
+than 0.01 below zero. Smaller shortfalls are two fits stopping just
+short of one shared maximum, which more starts cannot repair. No p-value
+changes.
+
+### Correlated residuals in latent profile models: `fit_mixture(residual_covariances = )`
+
+A latent profile model can now let pairs of continuous indicators covary
+within a class instead of holding every class’s items independent.
+`residual_covariances` takes `"all"`, one pair (`c("y1", "y2")` or
+`"y1 with y2"`) or a list of pairs, and `covariances_equal` (default:
+the value of `variances_equal`) says whether the covariances are shared
+by the classes. Together with `variances_equal` this gives the four
+within-class structures over which Masyn (2013) recommends enumerating
+the classes (Type 1, the default; Type 2, `variances_equal = FALSE`;
+Type 3, `residual_covariances = "all"`; Type 4, both class-varying) and
+the mixed ones in between, such as a single association whose sign
+differs between classes. Missing items are handled by full-information
+maximum likelihood.
+
+The variance prior that bounds the diagonal model is carried to the
+covariance matrix: alpha / K pseudo-cases per class at the items’
+observed variances and zero covariance. On a matrix with no free
+covariance it is the diagonal model’s prior exactly, so a fit asking for
+none is unchanged; with free class-varying covariances it is what keeps
+a small class from collapsing onto a flat direction of the data, where
+the plain likelihood has no maximum.
+`bayes_constants = list(variances = 0, latent = 0)` gives plain maximum
+likelihood. [`print()`](https://rdrr.io/r/base/print.html) names the
+structure,
+[`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+adds tables of within-class variances, covariances and implied
+correlations, and
+[`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+reports the covariances (`parameter = "covariance"`,
+`item = "y1 with y2"`) with standard errors.
+[`bivariate_residuals()`](https://pdvalencia.github.io/mixtureEM/reference/bivariate_residuals.md)
+on continuous items now says how to free a flagged pair.
+
+The loop closes on such a fit too.
+[`bivariate_residuals()`](https://pdvalencia.github.io/mixtureEM/reference/bivariate_residuals.md)
+gives the class-specific modification index for every pair the model
+still holds at zero, computed on the full-information likelihood, so it
+works with missing items, and lists the pairs already estimated rather
+than testing them; on the simulated sets its index tracked the
+likelihood-ratio statistic of actually freeing the pair. A class
+collapsing onto a tilted plane of the data, which no single item shows,
+now counts as a collapsed class: one whose spread along some direction
+is under a tenth of the sample’s. The search sets such starts aside as
+it does a class sitting on one value, and the warning names the
+direction in the items’ terms (“class 3 is flat along y1 - 0.63 y2”).
+[`plot()`](https://rdrr.io/r/graphics/plot.default.html) (all three
+types) draws the class means,
+[`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md)
+adds a sentence naming the freed pairs, their class equality and Masyn’s
+type, and [`simulate()`](https://rdrr.io/r/stats/simulate.html) and
+[`predict()`](https://rdrr.io/r/stats/predict.html) use each class’s
+full covariance matrix.
+
+On eight simulated sets (each of the four types, named pairs, a
+covariance that reverses sign across classes, 15% missing items, weak
+separation, a 6% class at n = 250, and 30,000 cases) the fits reach the
+penalised and the plain maximum, and the observed-information standard
+errors, of the usual definitions. Class predictors and a distal outcome
+work on such a fit as on any profile model:
+`fit_mixture(predictors = , n_steps = 1)`, the three-step default,
+[`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+and
+[`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+with BCH or ML correction. On three simulated sets (one with missing
+items, one of 30,000 cases) the one-step coefficients and standard
+errors, the three-step ones under modal assignment, and the BCH and ML
+class means of a distal outcome reproduce the usual definitions to three
+decimals. Sampling weights, strata and clusters work on such a fit as on
+any profile model, with design-based standard errors: on five simulated
+survey designs (clusters that share a class, weights that depend on it;
+one set with missing items, one of 30,000 cases) the estimates match the
+weighted maximum to four decimals and the standard errors agree with the
+linearisation estimator to three. `predictors_items`, `start_from`,
+`refine_from` and `group_prevalence_equal` are refused by name, as are
+`group` together with a mixed `measurement` and `constraints` together
+with `group` or a mixed `measurement`. Nothing changes for a fit without
+`residual_covariances`.
+
+Multiple groups work on such a fit: with `group` each group has its own
+class means and covariance matrices (the configural model), and
+`group_invariant_params = "means"`, `"covariances"` (each class’s whole
+covariance matrix) or both, or `group_invariant_items`, hold them equal
+across groups. Each group’s matrix carries 1 / G of the covariance
+prior, centred on every group’s data, so a configural fit is the groups’
+own fits side by side.
+[`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+names the group in its `block` column and
+[`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+prints each group’s tables. A mixed `measurement` frees the covariances
+inside its continuous block, beside binary, nominal or other items;
+there `variances_equal` applies to that block. On four simulated
+multiple-group sets (configural; class matrices held equal with 12%
+missing items; everything held equal; 30,000 cases) and two mixed ones
+(binary items beside a block with two pairs; a nominal item beside
+class-varying matrices, with 10% missing values), the fits reach the
+plain and the penalised maximum, every estimate and both kinds of
+standard error to three decimals, and the parameter count.
+
+The constraint table reaches such a fit: `constraints` fixes or ties
+class means, variances and freed covariances
+(`parameter = "covariance"`, `item = "y1 with y2"`), so a class can be
+told that two of its items are uncorrelated, or two classes can be made
+to share one association. A tied mean is pooled with each class’s full
+covariance matrix as its weight. A fixed cell keeps its class’s
+covariance prior, which is a term on the whole matrix. On two simulated
+sets (class-varying matrices with fixed and tied cells; a fixed variance
+and a tied mean at weak separation with 13% missing items) the fits
+reach the plain and the penalised maximum, the estimates and both kinds
+of standard error to three decimals, and the parameter count.
+
+#### Enumerating the classes under all four structures: `compare_mixtures(covariance_types = )`
+
+`compare_mixtures(..., covariance_types = 1:4)` runs the sweep over the
+number of classes once under each of Masyn’s four structures and prints
+the two phases of the enumeration applied guides describe (Johnson,
+2021): each structure’s own table, with the number of classes `BIC`
+prefers under it, then those winners side by side and the one with the
+lowest `BIC`. Each structure keeps its own `BF`, `cmP` and VLMR columns,
+which compare a number of classes with the next one under that structure
+only; the structures are compared on the information criteria.
+[`plot()`](https://rdrr.io/r/graphics/plot.default.html) draws `BIC`
+against the number of classes with one line per structure. The result is
+a `mixture_type_comparison` holding one ordinary comparison per
+structure (`types`), the side-by-side `summary` and the `best` type and
+number of classes.
+
+On five simulated sets (each true structure, 15% missing items, weak
+separation, and 30,000 cases), swept at one to four classes under all
+four structures (80 models), the number of classes chosen under each
+structure is the same as the penalised and the plain maximum-likelihood
+answers in all twenty set-by-structure sweeps, and wherever two fits
+share a maximum their log-likelihoods and VLMR p-values agree to four
+decimals. The models that stop short of their best point are ones
+several classes past the preferred number, where the maximum is found by
+few starts: at 40 starts, two plain fits and nine penalised ones; at
+400, all but three, one of them a four-class model on weakly separated
+data whose maximum very few starts reach. `n_init` raises the search.
+With class-varying variances and many classes the plain likelihood has
+no maximum, and the sweep sets the collapsed solutions aside as
+[`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+does, so there its plain-likelihood values are lower by design. The 16
+models on 30,000 cases take 82 seconds on eight cores.
+
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+and [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+now act on `residual_covariances` and `covariances_equal` passed through
+`...`. Before, both called the fitting engine directly and dropped them
+without a word, fitting the model with uncorrelated items instead;
+[`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+given fits with residual covariances now also bootstraps the model those
+fits describe.
+
+**[`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+on continuous items now holds the class variances equal by default**, as
+[`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+and
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+do, and given `fits =` it follows theirs. Before, it let the variances
+differ by class unless `variances_equal` was passed, so its p-value
+tested a different model from the one in the sweep’s row, and with
+`fits =` its replicates were refitted under a model different from the
+fits themselves. Its p-values on continuous items move; categorical and
+growth models are unchanged.
+
+**The VLMR p-value is zero, rather than a small spurious number, for a
+likelihood-ratio statistic far beyond its reference distribution.** A
+statistic of 21,849 against a reference with mean 18 was reported with p
+= 0.0014: Imhof’s integral oscillates too fast there for the numerical
+quadrature. Where a chi-square bound on the tail is below 1e-12, the
+p-value is now 0. No p-value above that bound changes.
+
+The observed information of a profile or growth mixture estimated in one
+step with class predictors is now computed in closed form, as it already
+was without them, instead of by differencing the case scores once per
+parameter. The standard errors are the same to six digits; the fit is
+faster, most on large samples (30,000 cases: 16.9 s to 9.2 s in all).
+
+### Confirmatory latent class models: `fit_mixture(constraints = )`
+
+A new argument fixes item parameters at chosen values or holds several
+of them equal. It takes a data frame, one row per constrained parameter,
+named as
+[`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+names it (`parameter`, `item`, `class`) plus a `value` to fix it at or a
+`label` shared by the rows held equal. That is enough to write Goodman’s
+all-nothing model (one class fixed at 0 on every item, another at 1), a
+class with a known profile, parallel items, or an item that does not
+separate two classes. For a continuous item the parameters are `"mean"`
+and `"variance"`: a mean can be fixed (a reference class at 0) or held
+equal across classes, in which case it is the precision-weighted pooled
+mean, and a variance can be fixed or tied once
+`variances_equal = FALSE`. For a nominal polytomous item a fixed value
+names its `category` (a class that never gives an answer), and the
+item’s other categories in that class share what is left in proportion
+to their counts; a `label` with `category = NA` holds the item’s whole
+vector of category probabilities equal across classes.
+
+A fixed parameter is not estimated: it has no standard error, no prior,
+and does not count towards the number of parameters, BIC or the degrees
+of freedom. A tie is one parameter, its members share one standard
+error, and under the default prior it pools every member’s
+pseudo-counts.
+[`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+and
+[`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
+mark the rows in a `constrained` column, and a value fixed at 0 or 1 is
+not reported as a boundary estimate. A constrained fit keeps the class
+numbers the table gives (`order_by_size` has no effect), and
+[`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+refuses it.
+
+On simulated binary, continuous and nominal sets, including one of
+50,000 cases with missing responses, the fits reach the constrained
+maximum with the observed-information and sandwich standard errors of
+the usual definitions. On small, weakly separated samples (200 cases)
+the default search can stop at a lower maximum with probabilities at the
+boundary, as unconstrained fits can.
+
+**Covered so far: binary, continuous and nominal items** on single-group
+models. Ordinal and count items, `group`, `predictors_items`, mixed
+measurement models and the longitudinal and growth wrappers are not yet;
+they are refused by name. Fits without `constraints` are unchanged.
+
+### Multiple-group models free by group: a warm start under the model’s own prior
+
+A multiple-group model whose items are free by group
+(`group_effects = "both"` or `"measurement"`) starts one of its restarts
+from each group’s own fit. Those per-group fits now carry the prior the
+group’s block carries in the joint model: the measurement constants
+divided by the number of groups, centred on the items’ marginals over
+every case. Before, each carried the whole constant centred on its own
+group, so its optimum was not the joint model’s, and the joint search
+could climb a neighbouring peak instead. Such a model separates by
+group, so with the same prior the groups’ optima side by side are the
+joint optimum.
+
+**Fits can move, upwards**: a seven-item, four-class, three-group
+continuous model at `variances = 5` reaches a log-likelihood 12.8
+higher; on simulated two-group continuous sets, two of seven move up (by
+0.2 and 4.1) and the rest are unchanged, as are simulated binary sets
+with some items invariant. Fits with `group_invariant_params`, with
+group-invariant or prevalence-only measurement, and every single-group
+fit are unchanged.
+
+### Multiple-group continuous indicators: one variance prior per item
+
+A multiple-group model whose continuous indicators are free by group
+(`group_effects = "both"` or `"measurement"`, without
+`group_invariant_params`) now gives each item’s class variances the same
+prior as categorical and count items already had. The `variances`
+constant’s `alpha / K` pseudo-cases per class are spread over the
+groups, `alpha / (K * G)` in each, and centred on the item’s observed
+variance over every case. Before, every group carried the full
+`alpha / K` at its own group’s variance, so the prior grew with the
+number of groups, and freeing a variance across groups added prior
+information as well as freedom.
+
+**Estimates move** for these models under the default prior. With a few
+hundred cases per group the change is in the third decimal of a
+variance; with small groups, many classes or many items it is larger,
+and the log-likelihood of a free-by-group fit can rise by several units
+(about 11 on a three-group, four-class, seven-item model with
+`variances = 5`), because each group’s prior is now a third as strong.
+Fits with `bayes_constants = list(variances = 0)`, with
+`group_invariant_params`, with `group_effects = "prevalence"` or
+`"none"`, and every single-group fit are unchanged.
+
+### One-step class predictors: standard errors from the observed information
+
+The standard errors of class predictors fitted in one step
+(`fit_mixture(predictors = , n_steps = 1)`, and the same option in the
+growth and repeated-measures wrappers) were the M-step’s complete-data
+curvature, which holds each case’s class membership fixed and so leaves
+out what the uncertainty about it costs. They understated: 0.60 to 0.97
+of the correct value on simulated sets.
+[`summary()`](https://rdrr.io/r/base/summary.html),
+[`confint()`](https://rdrr.io/r/stats/confint.html),
+[`vcov()`](https://rdrr.io/r/stats/vcov.html) and the Wald tests now use
+the inverse of the whole model’s observed information (item parameters,
+class sizes and coefficients together, prior included), labelled
+“Observed information (one step)”, or with `se = "robust"` the sandwich
+on it. On simulated binary sets these equal the standard errors of the
+textbook definition to 3e-4, with and without the prior and under a
+survey design. **Every one-step class-predictor standard error moves**;
+the coefficients do not.
+
+Under a survey design (sampling weights that are not all equal, strata
+or clusters) these standard errors are now the design-based sandwich
+whatever `se` says. Before, the default `se` gave the observed
+information, which treats a weighted, clustered sample as independent
+draws: on simulated designs with clustering in class, 0.67 to 1.00 of
+the design-based value.
+
+### One-step distal outcomes: standard errors from the observed information
+
+The same correction for a continuous distal outcome fitted in one step
+(`fit_mixture(outcome = , n_steps = 1)`) on a latent class, profile or
+factor mixture model: the class means’ standard errors were the
+M-step’s, which treat each case’s class as known, and understated: 0.15
+to 0.81 of the correct value on simulated sets (the smallest for a small
+class at weak separation), 0.67 to 0.81 on a latent class model of
+survey items. [`summary()`](https://rdrr.io/r/base/summary.html),
+[`outcome_contrasts()`](https://pdvalencia.github.io/mixtureEM/reference/outcome_contrasts.md)
+and the omnibus Wald test now use the whole model’s observed
+information, or the sandwich under `se = "robust"` or a survey design,
+and
+[`outcome_contrasts()`](https://pdvalencia.github.io/mixtureEM/reference/outcome_contrasts.md)
+gives effect sizes for these fits too. On simulated sets they equal the
+textbook definition to the third decimal. **Every such standard error
+moves**; the means do not. A distal outcome with covariates, beside
+class predictors, or categorical keeps the M-step’s for now, and the
+growth models are unchanged.
+
+**Faster one-step class predictors on large samples.** With a continuous
+predictor, the prior on the class sizes entered the class regression as
+extra pseudo-rows, three or four times the data; they are now folded
+into the data rows (the same objective), and the prior’s curvature
+behind the standard errors is no longer recomputed over every case for
+every pair of parameters. The survey design’s sandwich, formed at every
+iteration of a fit with sampling strata and clusters, now sums each
+cluster’s scores in one pass. On a 30,000-case factor mixture with one
+predictor the fit went from 40 to 17 seconds, and from 136 to 18 seconds
+under a survey design. The estimates do not change.
+
+### `growth_estimates()` counts the prior in the information
+
+The estimates of
+[`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+and
+[`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md)
+maximise the log-likelihood plus a prior, and their standard errors now
+come from that sum’s information, as
+[`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)’s
+have since 0.6.0. Where the likelihood alone is nearly flat, as in a
+binomial trajectory class whose probabilities sit close to 0 or 1, the
+old standard errors were up to three times too large, and on large
+samples could all come back `NA`; they are now finite and match the
+penalised-likelihood definition to 2e-4 on simulated sets. **Standard
+errors move for default-prior fits**; with `bayes_constants = 0` nothing
+changes.
+
+### Warnings from a sweep say which model they came from
+
+[`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
+and
+[`compare_longitudinal()`](https://pdvalencia.github.io/mixtureEM/reference/compare_longitudinal.md)
+fit one model per number of classes, and a warning one of those fits
+raised reached the user after the table with nothing saying which model
+it belonged to. Each warning now starts with its model (“3-class model:
+…”; “3-status model: …” for a transition model), and a message that
+several models raised word for word is given once, naming them all
+(“Models with 3, 4 and 5 classes: …”). The warnings keep their condition
+classes, so code that catches a particular warning still catches it.
+Nothing else changes.
+
+### Class predictors keep their names in a joint `add_outcome()`
+
+In `add_outcome(fit, outcome, predictors = )`, the class regression was
+printed and returned with its coefficients labelled `V1, V2, ...` (the
+intercept first) instead of `Intercept` and the predictors’ own names.
+They now carry the names, whether the predictors are given as a data
+frame, a vector or a formula with `data`, and a factor’s dummy columns
+are kept together as one term. With that,
+[`summary()`](https://rdrr.io/r/base/summary.html) now prints the
+omnibus test per predictor for these models too, which tests a factor as
+one term across its levels. No estimate, standard error or p-value
+changes.
+
+### A runaway binomial trajectory class no longer blanks every standard error
+
+Without a prior, a binomial trajectory class that answers 0 early and 1
+late can run its coefficients off without bound. Its coefficients are
+now held where they stopped, as many as its few informative occasions
+cannot identify (highest order first), so its other coefficients and
+every other class keep finite standard errors. Before, all of them were
+`NA`.
+
+### `se = "hessian"` under a survey design
+
+The model-based `"hessian"` standard errors assume simple random
+sampling. Requested on a fit with sampling weights that are not all
+equal, strata or clusters,
+[`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md),
+[`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md),
+[`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
+[`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+and
+[`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md)
+now report the design-based `"robust"` ones instead, with a message.
+Frequency weights are not a design and are unaffected.
+
+### Smaller changes
+
+- [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)
+  and
+  [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
+  form the observed information from analytic case scores wherever the
+  model has them: the same standard errors (to 1e-5) three to ten times
+  faster, about 1.4 s instead of 15 s for a binary LCA on 30,000 cases.
+- [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md),
+  [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
+  and
+  [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
+  refuse `group =` and the other multiple-group arguments, and
+  `predictors_items =`, by name with a message saying why, instead of
+  failing on an internal argument.
+
 ## mixtureEM 0.7.1
 
 A follow-up to 0.7.0: the joint model’s latent variables get names of
@@ -4497,9 +8970,7 @@ likelihood is a true likelihood rather than a pseudo one.
 
 The correction now also reaches a fit that carries a `group`/covariate
 structural model – exactly the shape a weighted multiple-group
-invariance test combines from
-[`vignette("mglca_yrbs")`](https://pdvalencia.github.io/mixtureEM/articles/mglca_yrbs.md)
-and
+invariance test combines from `vignette("mglca_yrbs")` and
 [`vignette("survey_lca")`](https://pdvalencia.github.io/mixtureEM/articles/survey_lca.md)
 – provided the class-membership regression was fit jointly with the
 measurement model (`n_steps = 1`, the way both vignettes already call
@@ -4797,10 +9268,10 @@ findings.
 walks through a full latent profile analysis on `liang_park_sim`: class
 enumeration, what happens when class-specific variances are freed and
 collapse, the three-profile solution, covariates, and distal outcomes.
-[`vignette("mglca_yrbs")`](https://pdvalencia.github.io/mixtureEM/articles/mglca_yrbs.md)
-fits a multiple-group latent class analysis on the bundled `yrbs2005`
-data grouped by grade, testing measurement invariance first and then
-whether class prevalence differs by group, class by class.
+`vignette("mglca_yrbs")` fits a multiple-group latent class analysis on
+the bundled `yrbs2005` data grouped by grade, testing measurement
+invariance first and then whether class prevalence differs by group,
+class by class.
 
 ### Added: hold a class’s prevalence equal across groups
 

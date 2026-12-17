@@ -45,7 +45,11 @@ colnames(Y) <- paste0("score_t", 1:5)
 
 ## LCGA first
 
-An LCGA with a linear curve per class:
+An LCGA with a linear curve per class. LCGA is a GMM with no
+within-class variation in the growth factors, so for a continuous
+outcome `fit_lcga(family = "gaussian")` returns exactly the fit of
+`fit_gmm(random_effects = "none")`: one curve per class, and one
+residual variance per occasion shared by the classes.
 
 ``` r
 
@@ -54,42 +58,44 @@ fit_lcga2 <- fit_lcga(Y, times = 5, n_classes = 2, family = "gaussian",
 fit_lcga2
 #> 
 #> =========================================================
-#>            LATENT CLASS GROWTH ANALYSIS
+#>              GROWTH MIXTURE MODEL
 #> =========================================================
 #> Occasions          : 5 (time scores 0, 1, 2, 3, 4)
-#> Trajectory         : linear, identity link
+#> Trajectory         : linear
+#> Random effects     : none (latent class growth analysis)
 #> 
-#> GROWTH COEFFICIENTS (link scale)
+#> GROWTH FACTOR MEANS
 #>         intercept linear
-#> Class 1     1.823  0.037
-#> Class 2     5.771 -0.593
+#> Class 1     1.861  0.036
+#> Class 2     5.840 -0.607
+#> 
+#> RESIDUAL VARIANCE (held equal across classes)
+#>             T1    T2    T3    T4    T5
+#> Variance 1.616 1.431 1.471 1.487 2.098
 #> 
 #> FITTED TRAJECTORY (mean)
 #>            T1    T2    T3    T4    T5
-#> Class 1 1.823 1.860 1.897 1.934 1.972
-#> Class 2 5.771 5.178 4.586 3.993 3.400
-#> 
-#> RESIDUAL VARIANCE (within class, constant over occasions)
-#>          Class 1 Class 2
-#> Variance   1.514   1.752
+#> Class 1 1.861 1.897 1.933 1.969 2.006
+#> Class 2 5.840 5.234 4.627 4.020 3.414
 #> =========================================================
 #>                   LATENT MIXTURE MODEL                   
 #> =========================================================
 #> Classes Estimated  : 2
 #> Estimation Method  : 1-step
-#> Converged          : TRUE (in 15 iterations)
+#> Converged          : TRUE (in 2 iterations)
+#> Observations       : 700 (complete)
 #> ---------------------------------------------------------
-#>   Log-Likelihood : -6245.41
-#>   Parameters     : 7
-#>   AIC            : 12504.82
-#>   BIC            : 12536.68
-#>   SABIC          : 12514.45
-#>   Rel. Entropy   : 0.9176
-#>   Best solution  : found by 15 of 15 starts
+#>   Log-Likelihood : -6230.76
+#>   Parameters     : 10
+#>   AIC            : 12481.52
+#>   BIC            : 12527.04
+#>   SABIC          : 12495.28
+#>   Rel. Entropy   : 0.9230
+#>   Best solution  : found by 4 of 4 starts that ran to convergence (of 15 requested)
 #> ---------------------------------------------------------
 #> Class Weights (Sizes):
-#>   Class 1: 55.65%
-#>   Class 2: 44.35%
+#>   Class 1: 57.01%
+#>   Class 2: 42.99%
 #> =========================================================
 #> Type summary(model) for structural parameters or measurement_summary(model) for item parameters.
 ```
@@ -103,7 +109,7 @@ adds random intercepts and slopes (the default,
 ``` r
 
 fit_gmm2 <- fit_gmm(Y, times = 5, n_classes = 2, n_init = 15,
-                    random_state = 5)
+                    random_state = 5, family = "gaussian")
 fit_gmm2
 #> 
 #> =========================================================
@@ -120,12 +126,12 @@ fit_gmm2
 #> 
 #> GROWTH FACTOR (CO)VARIANCE (held equal across classes)
 #>           intercept linear
-#> intercept     0.765  0.009
-#> linear        0.009  0.056
+#> intercept     0.765  0.008
+#> linear        0.008  0.056
 #> 
 #> RESIDUAL VARIANCE (held equal across classes)
-#>             T1    T2    T3    T4    T5
-#> Variance 0.677 0.655 0.653 0.579 0.655
+#>             T1   T2    T3    T4    T5
+#> Variance 0.684 0.66 0.657 0.582 0.658
 #> 
 #> FITTED TRAJECTORY (mean)
 #>            T1    T2    T3    T4    T5
@@ -136,14 +142,15 @@ fit_gmm2
 #> =========================================================
 #> Classes Estimated  : 2
 #> Estimation Method  : 1-step
-#> Converged          : TRUE (in 3 iterations)
+#> Converged          : TRUE (in 60 iterations)
+#> Observations       : 700 (complete)
 #> ---------------------------------------------------------
-#>   Log-Likelihood : -5570.91
+#>   Log-Likelihood : -5570.94
 #>   Parameters     : 13
-#>   AIC            : 11167.82
-#>   BIC            : 11226.98
-#>   SABIC          : 11185.71
-#>   Rel. Entropy   : 0.9114
+#>   AIC            : 11167.87
+#>   BIC            : 11227.04
+#>   SABIC          : 11185.76
+#>   Rel. Entropy   : 0.9108
 #>   Best solution  : found by 4 of 4 starts that ran to convergence (of 15 requested)
 #> ---------------------------------------------------------
 #> Class Weights (Sizes):
@@ -165,8 +172,8 @@ data.frame(
   bic   = c(fit_lcga2$metrics$bic, fit_gmm2$metrics$bic)
 )
 #>              model        ll      bic
-#> 1 LCGA (2 classes) -6245.409 12536.68
-#> 2  GMM (2 classes) -5570.910 11226.98
+#> 1 LCGA (2 classes) -6230.762 12527.04
+#> 2  GMM (2 classes) -5570.937 11227.04
 ```
 
 [`plot()`](https://rdrr.io/r/graphics/plot.default.html) overlays the
@@ -194,15 +201,15 @@ normal; `se = "hessian"` gives the model-based one:
 est <- growth_estimates(fit_gmm2)
 est[est$parameter %in% c("growth_mean", "growth_variance"),
     c("parameter", "item", "class", "estimate", "se")]
-#>         parameter      item class    estimate         se
-#> 1     growth_mean intercept     1  1.89764005 0.05809981
-#> 2     growth_mean intercept     2  6.01585549 0.07190585
-#> 3     growth_mean    linear     1  0.08906937 0.01751858
-#> 4     growth_mean    linear     2 -0.72402202 0.02223488
-#> 5 growth_variance intercept     1  0.76543604 0.07524666
-#> 6 growth_variance intercept     2  0.76543604 0.07524666
-#> 7 growth_variance    linear     1  0.05595402 0.00776034
-#> 8 growth_variance    linear     2  0.05595402 0.00776034
+#>         parameter      item class    estimate          se
+#> 1     growth_mean intercept     1  1.89774954 0.058116252
+#> 2     growth_mean intercept     2  6.01567209 0.071931272
+#> 3     growth_mean    linear     1  0.08897174 0.017521338
+#> 4     growth_mean    linear     2 -0.72389944 0.022243458
+#> 5 growth_variance intercept     1  0.76485840 0.075379059
+#> 6 growth_variance intercept     2  0.76485840 0.075379059
+#> 7 growth_variance    linear     1  0.05595112 0.007768709
+#> 8 growth_variance    linear     2  0.05595112 0.007768709
 ```
 
 The growth-factor variances are the same in both classes because the
@@ -223,7 +230,7 @@ wald_test(fit_gmm2, list(c("growth_mean[linear, 1]",
 #> =========================================================
 #>   Method    : Sandwich (robust)
 #> ---------------------------------------------------------
-#>   Wald χ²(1) = 873.702,  p < .001
+#>   Wald χ²(1) = 871.935,  p < .001
 #> =========================================================
 ```
 
@@ -245,6 +252,9 @@ results  <- summary(fit_cov)
 #>              STRUCTURAL MODEL SUMMARY                    
 #> =========================================================
 #>   Best solution  : found by 4 of 4 starts that ran to convergence (of 15 requested)
+#> Step 1 n           : 700 (complete)
+#> Step 3 n           : 700 (complete)
+#> (What these counts mean: ?missing_data)
 #> 
 #> CATEGORICAL LATENT VARIABLE REGRESSION (CLASS PREDICTORS)
 #> Reference Class: 1
@@ -253,8 +263,8 @@ results  <- summary(fit_cov)
 #>                               OR         [95% CI]         P-Value
 #> 
 #> Class 2 ON
-#>   Intercept                0.590  [    0.495,     0.703]    < .001
-#>   x_member                 1.696  [    1.454,     1.978]    < .001
+#>   Intercept                0.547  [    0.456,     0.657]    < .001
+#>   x_member                 2.172  [    1.794,     2.628]    < .001
 #> =========================================================
 ```
 
@@ -275,7 +285,7 @@ when the classes overlap. See
 x_growth <- rnorm(n)
 fit_gp   <- fit_gmm(Y, times = 5, n_classes = 2,
                     growth_predictors = x_growth,
-                    n_init = 15, random_state = 5)
+                    n_init = 15, random_state = 5, family = "gaussian")
 print(fit_gp)
 #> 
 #> =========================================================
@@ -287,45 +297,46 @@ print(fit_gp)
 #> 
 #> GROWTH FACTOR INTERCEPTS
 #>         intercept linear
-#> Class 1     1.898  0.089
-#> Class 2     6.016 -0.724
+#> Class 1     1.896  0.089
+#> Class 2     6.013 -0.723
 #> 
 #> GROWTH FACTORS ON COVARIATES (held equal across classes)
 #>           x_growth
-#> intercept    0.021
-#> linear       0.003
+#> intercept   -0.043
+#> linear       0.009
 #> 
 #> GROWTH FACTOR (CO)VARIANCE (held equal across classes)
 #>           intercept linear
-#> intercept     0.765  0.008
-#> linear        0.008  0.056
+#> intercept     0.761  0.009
+#> linear        0.009  0.056
 #> 
 #> RESIDUAL VARIANCE (held equal across classes)
 #>             T1    T2    T3    T4    T5
-#> Variance 0.676 0.655 0.653 0.579 0.656
+#> Variance 0.684 0.661 0.657 0.582 0.657
 #> 
 #> FITTED TRAJECTORY (at the mean of the covariates)
 #>            T1    T2    T3    T4    T5
-#> Class 1 1.898 1.987 2.076 2.165 2.254
-#> Class 2 6.016 5.292 4.568 3.844 3.120
+#> Class 1 1.895 1.985 2.074 2.163 2.252
+#> Class 2 6.013 5.290 4.567 3.844 3.121
 #> =========================================================
 #>                   LATENT MIXTURE MODEL                   
 #> =========================================================
 #> Classes Estimated  : 2
 #> Estimation Method  : 1-step
-#> Converged          : TRUE (in 50 iterations)
+#> Converged          : TRUE (in 31 iterations)
+#> Observations       : 700 (complete)
 #> ---------------------------------------------------------
-#>   Log-Likelihood : -5570.69
+#>   Log-Likelihood : -5570.49
 #>   Parameters     : 15
-#>   AIC            : 11171.39
-#>   BIC            : 11239.66
-#>   SABIC          : 11192.03
-#>   Rel. Entropy   : 0.9115
+#>   AIC            : 11170.98
+#>   BIC            : 11239.25
+#>   SABIC          : 11191.62
+#>   Rel. Entropy   : 0.9117
 #>   Best solution  : found by 4 of 4 starts that ran to convergence (of 15 requested)
 #> ---------------------------------------------------------
 #> Class Weights (Sizes):
-#>   Class 1: 59.29%
-#>   Class 2: 40.71%
+#>   Class 1: 59.23%
+#>   Class 2: 40.77%
 #> =========================================================
 #> Type summary(model) for structural parameters or measurement_summary(model) for item parameters.
 ```
@@ -360,16 +371,16 @@ params <- measurement_summary(fit_gmm2)
 #> GROWTH FACTOR COVARIANCES (held equal across classes)
 #> Parameter             | Class 1 | Class 2
 #> ----------------------------------------- 
-#> intercept with linear |   0.009 |   0.009
+#> intercept with linear |   0.008 |   0.008
 #> 
 #> RESIDUAL VARIANCE (held equal across classes)
 #> Parameter            | Class 1 | Class 2
 #> ---------------------------------------- 
-#> T1                   |   0.677 |   0.677
-#> T2                   |   0.655 |   0.655
-#> T3                   |   0.653 |   0.653
-#> T4                   |   0.579 |   0.579
-#> T5                   |   0.655 |   0.655
+#> T1                   |   0.684 |   0.684
+#> T2                   |   0.660 |   0.660
+#> T3                   |   0.657 |   0.657
+#> T4                   |   0.582 |   0.582
+#> T5                   |   0.658 |   0.658
 #> 
 #> FITTED TRAJECTORY
 #> Parameter            | Class 1 | Class 2
@@ -382,10 +393,10 @@ params <- measurement_summary(fit_gmm2)
 #> =========================================================
 head(params[params$parameter == "growth_mean", ])
 #>   block   parameter      item category class    estimate overall
-#> 1  <NA> growth_mean intercept       NA     1  1.89764005      NA
-#> 2  <NA> growth_mean intercept       NA     2  6.01585549      NA
-#> 3  <NA> growth_mean    linear       NA     1  0.08906937      NA
-#> 4  <NA> growth_mean    linear       NA     2 -0.72402202      NA
+#> 1  <NA> growth_mean intercept       NA     1  1.89774954      NA
+#> 2  <NA> growth_mean intercept       NA     2  6.01567209      NA
+#> 3  <NA> growth_mean    linear       NA     1  0.08897174      NA
+#> 4  <NA> growth_mean    linear       NA     2 -0.72389944      NA
 ```
 
 Class enumeration has its own two functions.
@@ -398,7 +409,7 @@ solutions have to beat:
 ``` r
 
 compare_longitudinal(Y, model = "gmm", times = 5, k_range = 1:3,
-                     n_init = 15, random_state = 5)
+                     n_init = 15, random_state = 5, family = "gaussian")
 ```
 
 [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
@@ -414,18 +425,19 @@ blrt(k_small = 2, k_large = 3, from_fit = fit_gmm2, n_reps = 100)
 ## Practical cautions
 
 - A GMM whose data cannot support its covariance structure does not fail
-  loudly — it drives a variance towards zero. mixtureEM warns when a
-  residual variance or a class’s growth-factor variation has collapsed
-  relative to the observed variance of the outcome; treat that as a sign
-  to simplify (`psi = "equal"`, `random_effects = "intercept"`, fewer
-  classes, or LCGA). Two things about that warning are worth taking
-  literally. The collapsed solution is usually the one with the *best*
-  BIC, because a variance heading for zero inflates the likelihood
-  without bound, so BIC cannot be used to choose between it and a clean
-  fit. And it is not a convergence failure, so raising `n_init` will not
-  fix it: more starts means more chances of finding the spike, and a
-  solution that only one start in fifty reaches is evidence about the
-  specification rather than about the search (Hipp & Bauer, 2006).
+  loudly. Two defaults guard against the worst case, a class whose
+  variance shrinks onto a handful of cases with the same score: a light
+  prior on the variances
+  ([`?fit_gmm`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md),
+  “The variance prior”), and a search that sets aside any start ending
+  that way (“Starts set aside”). What can still happen is a residual
+  variance pinned at its lower limit, or a class left with no
+  growth-factor variation at all. mixtureEM warns when it does; treat
+  that as a sign to simplify (`psi = "equal"`,
+  `random_effects = "intercept"`, fewer classes, or LCGA). Such a fit’s
+  BIC cannot be compared with a clean fit’s, and raising `n_init` will
+  not fix it: the warning is about the specification, not the search
+  (Hipp & Bauer, 2006).
 - **An impossible variance is a message about the model, not a failed
   fit.** The residual variances are kept positive, and each class’s
   covariance of the repeated measures must stay positive definite, but
@@ -444,20 +456,13 @@ c2 <- rbinom(m, 1, 0.4)
 Z  <- outer(ifelse(c2 == 1, 6, 2) + rnorm(m, 0, 0.9), rep(1, 5)) +
   outer(ifelse(c2 == 1, -0.7, 0.05), waves) +
   matrix(rnorm(m * 5, 0, 0.8), m, 5)
-fit_neg <- fit_gmm(Z, times = 5, n_classes = 2, n_init = 10,
-                   random_state = 1)
+fit_neg <- fit_gmm(Z, times = 5, n_classes = 2, n_init = 20,
+                   random_state = 1, family = "gaussian")
 #> Warning: The growth-factor covariance is outside its usual range: the linear
-#> variance is -0.003537. This is not an estimation failure. Every class's
-#> covariance of the repeated measures is positive definite, so the
-#> log-likelihood, BIC and the other estimates are a valid maximum and are
-#> reported as estimated, with no bound applied and no parameter dropped from the
-#> count. The impossible value itself should not be interpreted as a variance or a
-#> correlation: a negative variance is consistent with one that is truly zero, and
-#> the model without that random effect is the matching one (random_effects =
-#> "intercept" keeps only the intercept's; with no growth-factor variance left,
-#> fit_lcga()); under a covariance held equal across classes it can also mean the
-#> classes' covariances differ and the constraint forces one value on them; psi =
-#> "free" estimates them by class. Compare the fits on BIC.
+#> variance is -0.00288. The fit is a valid maximum, but this value cannot be read
+#> as it stands. A negative variance reads as zero: try random_effects =
+#> "intercept". Classes may differ in it: try psi = "free". See
+#> ?variance_warnings.
 ```
 
 The log-likelihood and BIC of such a fit are a valid maximum, but the
@@ -508,19 +513,9 @@ Liu, M. (2011). *Class enumeration and parameter estimation for the
 growth mixture model and the growth mixture item response theory model*
 (Doctoral dissertation). University of Maryland.
 
-Lee, T. K., Wickrama, K. A. S., & O’Neal, C. W. (2023). An introduction
-to growth mixture models (GMM). In *International Encyclopedia of
-Education* (4th ed., Vol. 14, pp. 646–655). Elsevier.
-<https://doi.org/10.1016/B978-0-12-818630-5.10076-4>
-
 Muthén, B., & Shedden, K. (1999). Finite mixture modeling with mixture
 outcomes using the EM algorithm. *Biometrics*, *55*(2), 463–469.
 <https://doi.org/10.1111/j.0006-341X.1999.00463.x>
-
-Ram, N., & Grimm, K. J. (2009). Growth mixture modeling: A method for
-identifying differences in longitudinal change among unobserved groups.
-*International Journal of Behavioral Development*, *33*(6), 565–576.
-<https://doi.org/10.1177/0165025409343765>
 
 Nylund, K. L., Asparouhov, T., & Muthén, B. O. (2007). Deciding on the
 number of classes in latent class analysis and growth mixture modeling:

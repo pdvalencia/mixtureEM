@@ -96,31 +96,30 @@ grolts_report(fit)
 #>     No values were missing on the 4 occasions.
 #> 
 #> 5. Is the software mentioned?
-#>     R package mixtureEM 0.7.1, R 4.6.2.
+#>     R package mixtureEM 0.7.1.9000, R 4.6.2.
 #> 
 #> 9. Is information reported about the number of random start values and
 #>     final iterations included?
 #>     The search used 3 random starts; the best log-likelihood was
-#>     reached by 3 of them. The algorithm converged in 87 iterations.
+#>     reached by 3 of them. The algorithm converged in 552 iterations.
 #> 
 #> 12. Are the number of cases per class reported for each model?
-#>     Final model only: 75.9%, 24.1%. Pass the comparison for every
-#>     model.
+#>     Final model only: 96.5%, 3.5%. Pass the comparison for every model.
 #> 
 #> 13. If classification of cases in a trajectory is the goal, is entropy
 #>     reported?
-#>     Relative entropy 0.353.
+#>     Relative entropy 0.938.
 #> 
 #> 15. Are characteristics of the final class solution numerically
 #>     described?
 #>     Growth-factor means by class are in summary(fit); class shares
-#>     75.9%, 24.1%.
+#>     96.5%, 3.5%.
 #> 
 #> 16. Are the syntax files available?
-#>     Models were estimated with the R package mixtureEM (version 0.7.1)
-#>     in R 4.6.2. Random starts were drawn with random_state = 1. The
-#>     model is refitted by: fit_lcga(indicator = y, n_classes = 2, times
-#>     = 4, family = "gaussian", n_init = 3, random_state = 1)
+#>     Models were estimated with the R package mixtureEM (version
+#>     0.7.1.9000) in R 4.6.2. Random starts were drawn with random_state
+#>     = 1. The model is refitted by: fit_lcga(indicators = y, n_classes =
+#>     2, times = 4, family = "gaussian", n_init = 3, random_state = 1)
 #> 
 #> 
 #> You must supply
@@ -153,7 +152,7 @@ grolts_report(fit)
 #>     variance-covariance matrix structure considered and clearly
 #>     documented?
 #>     This fit has no growth-factor covariance; its residual variances
-#>     are free across classes. Report which other structures were
+#>     are equal across classes. Report which other structures were
 #>     considered.
 #> 
 #> 7. Are alternative shape/functional forms of the trajectories

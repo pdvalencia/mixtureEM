@@ -1,183 +1,190 @@
-# Standard Errors for Covariate Effects in Three-Step Models
+# Standard Errors for Covariate Effects in Stepwise Models
 
-Relating latent class membership to covariates in two or three steps
-makes the third step's "data" — the posterior class assignments, and
-under the ML adjustment the classification table built from them —
-estimates rather than observations. Ignoring that gives confidence
-intervals which are too narrow. The `se` argument of
-[`fit_mixture`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
-selects among three estimators of the covariate covariance matrix.
+How sure can you be of a predictor's effect on class membership when the
+classes were estimated first? This page explains the three choices of
+the `se` argument of
+[`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
+[`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
+and
+[`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md),
+and which one to report.
 
-## Details
+In a stepwise analysis the classes come from step 1 and the predictor
+(or outcome) model is fitted afterwards, with the classes held still.
+Those classes are estimates, not observed facts. Standard errors that
+treat them as known are too small, and the confidence intervals too
+narrow. The default, `se = "corrected"`, adds the uncertainty carried
+over from step 1.
+
+## Which setting to use
 
 - `"corrected"` (default):
 
-  The first-order corrected estimator of Bakk et al. (2014, eq. 17),
-  \\D_3^\* = D_3 + J D_1 J'\\, where \\D_3\\ is the step-3 sandwich
-  below, \\D_1\\ the sampling variance of the step-1 measurement model,
-  and \\J = (-H_3)^{-1} \partial^2 L_3 / \partial\theta_3
-  \partial\theta_1'\\ the implicit derivative of the step-3 estimates
-  with respect to the step-1 parameters. This is the estimator their
-  simulation recommends; the second-order form of their eq. 18 adds a
-  term that vanishes asymptotically. \\D_1\\ needs the step-1 model in
-  an unconstrained parameterisation, which exists for binary,
-  categorical, count and continuous indicators, alone, mixed, in time
-  blocks, by group, or with item DIF, and for a growth mixture model or
-  an LCGA as step 1. A growth step 1 is put on the scale its estimation
-  works on (growth-factor means, covariance elements, log residual
-  standard deviations); the corrected variance does not depend on that
-  choice, because \\J\\ and \\D_1\\ change by the same Jacobian.
+  Sampling variability of the last step plus the uncertainty carried
+  over from step 1 (Bakk, Oberski & Vermunt, 2014; Bakk & Kuha, 2018).
+  Report this one.
 
 - `"robust"`:
 
-  The step-3 sandwich only, \\D_3 = (-H_3)^{-1} (M - H_p) (-H_3)^{-1}\\,
-  with \\H_3\\ the Hessian of the penalised step-3 log-likelihood,
-  \\H_p\\ the prior's share of it (see below), and \\M\\ the outer
-  product of the case-level scores (PSU-level within strata when a
-  survey design is attached). Proportional assignment gives each case
-  \\K\\ weighted records, so this sandwich is needed even before any
-  step-1 uncertainty is considered.
+  The last step's sandwich only: the analysis treats the classes from
+  step 1 as given. Use it when that is the analysis being reported. Its
+  intervals are narrower because it leaves out step 1's uncertainty, not
+  because it is more precise.
 
 - `"hessian"`:
 
-  \\(-H_3)^{-1}\\ alone. Provided for completeness; it ignores the
-  record duplication and is not recommended.
-
-**The priors.** The class regression is fitted with the Dirichlet prior
-`bayes_constants$latent` (\\\alpha / K\\ pseudo-cases per class, spread
-over the unique covariate patterns), and step 1 with its own priors, so
-both estimates maximise a penalised log-likelihood, and every variance
-above is that objective's: \\H_3\\, the derivative in \\J\\ and the
-step-1 information behind \\D_1\\ all include the prior's curvature, and
-\\H_p\\ is subtracted once from the middle of the sandwich. When the
-model holds, \\M\\ estimates \\-H_3 + H_p\\, so `"robust"` and
-`"hessian"` agree. The prior's share is \\O(1/n)\\: in a simulation from
-a fitted three-class model it changed no coverage at n = 300 or more,
-and at n = 150 brought the standard errors closer to the empirical
-spread of the estimates. With `bayes_constants = list(latent = 0)` the
-step-3 variances are those of the plain likelihood.
-
-None of these is the Hessian the package reported previously, which came
-from the M-step and measured the curvature of the *Q function* rather
-than of the step-3 log-likelihood, and so was smaller still.
-
-`"corrected"` is the statistically right answer and is the default for
-that reason. `"robust"` is the step-3 sandwich alone, the estimator of
-an analysis that treats the assigned classes as given; use
-`se = "robust"` when that is the analysis being reported. Under the
-default the intervals are wider, and the difference is a difference in
-estimator — the corrected form carries step-1 uncertainty that the
-sandwich alone omits.
-
-Under `correction = "BCH"` there is no classification table: step 3 is
-fitted to the BCH-weighted log-likelihood, and `"corrected"` is its
-sandwich clustered on the case plus \\J D_1 J'\\, with step 1 reaching
-step 3 through the BCH weights rebuilt from the moved posteriors. The
-other two settings report the case-clustered sandwich alone: the Hessian
-of the weighted fit counts each case fully in every class and is too
-narrow.
-
-How much this matters depends almost entirely on how well separated the
-classes are. A 250-replication coverage study on the design of Bakk et
-al. (`data-raw/covariate_se_simulation.R` in the package sources) gives,
-for a nominal 95 percent interval, ranged over six covariate
-coefficients:
-
-|                     |                |               |            |               |
-|---------------------|----------------|---------------|------------|---------------|
-| **design**          | **entropy R2** | **Q Hessian** | **robust** | **corrected** |
-| n = 500, rho = .80  | .64            | .54 - .88     | .83 - .98  | .92 - .98     |
-| n = 500, rho = .90  | .88            | .87 - .94     | .94 - .98  | .94 - .98     |
-| n = 2000, rho = .90 | .88            | .87 - .95     | .94 - .97  | .94 - .97     |
-
-where the first column is the estimator this package reported before the
-three above existed. With poorly separated classes the correction is the
-difference between an interval that covers and one that does not, and it
-bites hardest on the largest effects. Once entropy R-squared reaches
-about .90 the corrected and robust estimators agree to the third
-decimal, which matches Bakk et al.'s finding that above n = 2000 with
-entropy over .90 no correction is needed.
-
-A caveat the same study makes visible: at low separation the three-step
-*point* estimates are themselves biased (Bakk et al., discussion),
-because step 1 underestimates the classification error. No variance
-estimator repairs that. A covariate coefficient from a model with
-entropy below about .60 should be treated with suspicion however wide
-its interval.
+  The last step's observed information alone. Not recommended for a
+  three-step fit: proportional assignment gives each case one weighted
+  record per class (Vermunt, 2010), and only a sandwich accounts for
+  that. On a fit with a survey design it is replaced by `"robust"`, with
+  a message.
 
 [`summary()`](https://rdrr.io/r/base/summary.html),
-[`confint.mixture_model`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md)
+[`confint.mixture_model()`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md)
 and
-[`analytical_wald_test`](https://pdvalencia.github.io/mixtureEM/reference/analytical_wald_test.md)
-all print the name of the estimator that produced the numbers they show.
+[`analytical_wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/analytical_wald_test.md)
+all print the name of the estimator behind the numbers they show.
 
-## The two-step estimator
+## How much it matters
 
-A two-step fit (`n_steps = 2`, or `steps = 2` in
-[`add_covariates`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md))
-has no assigned classes and no classification table: the
-class-prediction coefficients maximise the joint log-likelihood with the
-measurement parameters held at their step-1 estimate. The same three
-`se` values select among the pseudo-maximum-likelihood estimators of
-Gong and Samaniego (1981) as written for this case by Bakk and Kuha
-(2018, eq. 5):
+Almost everything depends on how well separated the classes are. A
+250-replication coverage study on the design of Bakk et al. (2014)
+(`data-raw/covariate_se_simulation.R` in the package sources) gives the
+coverage of a nominal 95 percent interval, ranged over six covariate
+coefficients:
 
-- `"corrected"` (default):
+|                     |                |           |            |               |
+|---------------------|----------------|-----------|------------|---------------|
+| **design**          | **entropy R2** | **naive** | **robust** | **corrected** |
+| n = 500, rho = .80  | .64            | .54 - .88 | .83 - .98  | .92 - .98     |
+| n = 500, rho = .90  | .88            | .87 - .94 | .94 - .98  | .94 - .98     |
+| n = 2000, rho = .90 | .88            | .87 - .95 | .94 - .97  | .94 - .97     |
 
-  \\V = V_2 + V_1\\, where \\V_2 = I\_{22}^{-1}\\ is the inverse
-  observed information of the joint log-likelihood in the structural
-  parameters (with the latent prior's curvature, as above), and \\V_1 =
-  I\_{22}^{-1} I\_{12}' \Sigma\_{11} I\_{12} I\_{22}^{-1}\\ carries the
-  sampling variance \\\Sigma\_{11}\\ of the step-1 measurement
-  parameters through the cross-information \\I\_{12}\\. Both blocks of
-  the information matrix are differenced numerically from the joint
-  log-likelihood; \\\Sigma\_{11}\\ is the step-1 observed information
-  inverted, or the outer product of the step-1 scores above 100
-  measurement parameters.
+The naive column treats each case's class as known (the curvature of the
+complete-data likelihood), the mistake the other two avoid. With poorly
+separated classes the correction is the difference between an interval
+that covers and one that does not, and it matters most for the largest
+effects. Once entropy R-squared reaches about .90, the corrected and
+robust intervals agree to the third decimal, in line with Bakk et al.'s
+finding that with n above 2000 and entropy over .90 no correction is
+needed.
+
+One caveat no standard error can fix: at low separation the three-step
+*point* estimates are themselves biased, because step 1 underestimates
+the classification error (Bakk et al., 2014, discussion). Treat a
+covariate coefficient from a model with entropy below about .60 with
+suspicion, however wide its interval.
+
+## Three-step formulas
+
+Write \\H_3\\ for the Hessian of the step-3 log-likelihood, \\M\\ for
+the outer product of the case-level scores (summed within primary
+sampling units and strata when a survey design is attached), and \\H_p\\
+for the prior's share of \\H_3\\ (see "The priors" below).
+
+- `"corrected"`:
+
+  The first-order corrected estimator of Bakk et al. (2014, eq. 17),
+  \\D_3^\* = D_3 + J D_1 J'\\. \\D_3\\ is the sandwich below, \\D_1\\
+  the sampling variance of the step-1 estimates, and \\J = (-H_3)^{-1}
+  \partial^2 L_3 / \partial\theta_3 \partial\theta_1'\\ how the step-3
+  estimates move when the step-1 estimates move. This is the estimator
+  their simulation recommends; the second-order form of their eq. 18
+  adds a term that vanishes in large samples.
 
 - `"robust"`:
 
-  The sandwich \\V_2 (M - H_p) V_2\\ with \\M\\ the outer product of the
-  case-level scores of the joint log-likelihood (PSU-level within strata
-  under a survey design), without the step-1 term.
+  \\D_3 = (-H_3)^{-1} (M - H_p) (-H_3)^{-1}\\.
+
+- `"hessian"`:
+
+  \\(-H_3)^{-1}\\.
+
+Under a survey design or sampling weights, step 1 is a pseudo-likelihood
+fit just as step 3 is, so \\D_1\\ is step 1's own design sandwich rather
+than its inverse information, which would treat every case as an
+independent draw.
+
+With `correction = "BCH"` there is no classification table: step 3 is
+fitted to the BCH-weighted log-likelihood. `"corrected"` is then that
+fit's sandwich, clustered on the case, plus \\J D_1 J'\\, with step 1
+reaching step 3 through the BCH weights. `"robust"` and `"hessian"` both
+report the case-clustered sandwich alone, because the Hessian of the
+weighted fit counts each case fully in every class and is too narrow.
+BCH is not recommended for covariates.
+
+Under modal assignment the derivative in \\J\\ holds each case's
+assigned class fixed and moves only the classification table built from
+it.
+
+## Two-step formulas
+
+A two-step fit (`n_steps = 2`) has no assigned classes and no
+classification table: the structural parameters maximise the full
+log-likelihood with the measurement parameters held at their step-1
+estimate. The three `se` settings select among the
+pseudo-maximum-likelihood estimators of Gong and Samaniego (1981), as
+written for this case by Bakk and Kuha (2018, eq. 5):
+
+- `"corrected"`:
+
+  \\V = V_2 + V_1\\, where \\V_2 = I\_{22}^{-1}\\ is the inverse
+  observed information in the structural parameters and \\V_1 =
+  I\_{22}^{-1} I\_{12}' \Sigma\_{11} I\_{12} I\_{22}^{-1}\\ carries the
+  sampling variance \\\Sigma\_{11}\\ of the step-1 estimates through the
+  cross-information \\I\_{12}\\.
+
+- `"robust"`:
+
+  The sandwich \\V_2 (M - H_p) V_2\\, without the step-1 term.
 
 - `"hessian"`:
 
   \\V_2\\ alone: what an analysis that treats the step-1 estimate as
   known would report.
 
+The same three settings apply to a class regression and to a distal
+outcome. With a distal outcome the step-1 class sizes are not
+re-estimated, so their uncertainty is carried over along with that of
+the item parameters. Under a survey design or sampling weights,
+`"corrected"` measures each step by its own design sandwich.
+
 The step-1 term is not small when the classes are poorly separated. Bakk
 and Kuha (2018, Table 2) put the step-2-only standard error at 40 to 60
 percent of the whole at entropy R-squared near 0.36, 73 to 88 percent
-near 0.65 and 98 to 99 percent near 0.90, with the 95 percent intervals
-of the step-2-only estimator covering 77 to 86 percent at the lowest
-separation. Under a survey design `"corrected"` uses the model-based
-\\V_2\\, not the linearised one; `"robust"` is the design-based choice
-there.
+near 0.65 and 98 to 99 percent near 0.90, with the step-2-only 95
+percent intervals covering 77 to 86 percent at the lowest separation.
 
-## Scope
+## The priors
 
-The corrected and robust estimators cover a covariate (class-prediction)
-structural model estimated with `n_steps = 3` and `correction = "none"`
-or `"ML"`, and with `n_steps = 2`. Class predictors fitted together with
-distal outcomes (`add_outcome(predictors = )`, `correction = "ML"`) are
-covered too: the step-1 term is taken over the whole joint parameter
-vector, so the outcome parameters carry it as well. Under modal
-assignment the derivative holds each case's assigned class fixed and
-moves only the classification table built from it. `correction = "BCH"`
-(not recommended for covariates) reports the case-clustered sandwich of
-its weighted fit, with the step-1 term added under `"corrected"`. Two
-cases fall back to the uncorrected Hessian, and say so in the printed
-output: `n_steps = 1`, where measurement and structural parameters are
-estimated jointly and no carry-over correction applies; and a two-step
-fit whose structural model is a distal outcome rather than class
-predictors. The step-1 term additionally requires a measurement model
-whose parameters this package can put on an unconstrained scale —
-binary, polytomous, Gaussian, count, mixed, and repeated-measures models
-qualify, and growth models
-([`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md),
-[`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md))
-qualify for both the three-step and the two-step term.
+The class regression is fitted with the Dirichlet prior
+`bayes_constants$latent` (\\\alpha / K\\ pseudo-cases per class, spread
+over the covariate patterns), and step 1 with its own priors. Every
+variance on this page is that penalised objective's: the prior's
+curvature enters \\H_3\\, \\J\\ and \\D_1\\, and is taken out of the
+sandwich's middle once as \\H_p\\. The prior's share shrinks like
+\\1/n\\: in a simulation from a fitted three-class model it changed no
+coverage at n = 300 or more, and at n = 150 it brought the standard
+errors closer to the actual spread of the estimates. With
+`bayes_constants = list(latent = 0)` the variances are those of the
+plain likelihood.
+
+## When the step-1 term is not available
+
+- With `n_steps = 1` nothing is held fixed: the measurement and
+  structural parameters are estimated together, and their standard
+  errors come from the whole model's observed information (a sandwich
+  under `se = "robust"` or a survey design). There is no step-1 term to
+  add.
+
+- The step-1 term needs a measurement model this package can put on an
+  unconstrained scale. Binary, polytomous, continuous, count and mixed
+  indicators qualify, alone, in time blocks, by group or with item DIF,
+  and so do growth models
+  ([`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md),
+  [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md)).
+  Where it is not available, `"corrected"` reports the uncorrected
+  variance with a warning, and the printed estimator name says so.
 
 ## References
 
@@ -200,7 +207,9 @@ latent classes and external variables. *Psychometrika*, *83*(4),
 
 ## See also
 
-[`fit_mixture`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
-[`bootstrap_covariates`](https://pdvalencia.github.io/mixtureEM/reference/bootstrap_covariates.md),
-[`confint.mixture_model`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md),
-[`analytical_wald_test`](https://pdvalencia.github.io/mixtureEM/reference/analytical_wald_test.md)
+[`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md),
+[`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md),
+[`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md),
+[`bootstrap_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/bootstrap_covariates.md),
+[`confint.mixture_model()`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md),
+[`analytical_wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/analytical_wald_test.md)

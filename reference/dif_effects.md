@@ -33,7 +33,7 @@ dif_effects(fit, se = TRUE)
 - se:
 
   Logical; compute standard errors (costs one numerical Hessian of the
-  full parameter vector).
+  full parameter vector). Default `TRUE`.
 
 ## Value
 

@@ -111,7 +111,10 @@ summary(fit_cov)
 #> =========================================================
 #>              STRUCTURAL MODEL SUMMARY                    
 #> =========================================================
-#>   Best solution  : found by 20 of 20 starts
+#>   Best solution  : found by 18 of 20 starts
+#> Step 1 n           : 400 (complete)
+#> Step 3 n           : 400 (complete)
+#> (What these counts mean: ?missing_data)
 #> 
 #> CATEGORICAL LATENT VARIABLE REGRESSION (CLASS PREDICTORS)
 #> Reference Class: 1
@@ -158,8 +161,11 @@ summary(fit_cov)
 |----|----|----|
 | Latent class analysis (binary / categorical / count items) | [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md) | [`ventura_leon`](https://pdvalencia.github.io/mixtureEM/articles/ventura_leon.html) |
 | Latent profile analysis (continuous items), class enumeration, covariates and distal outcomes | [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md) | [`liang_park_lpa`](https://pdvalencia.github.io/mixtureEM/articles/liang_park_lpa.html) |
-| Multiple-group LCA: do the classes mean the same thing in every group before comparing their prevalences? | `fit_mixture(group = )` | [`mglca_yrbs`](https://pdvalencia.github.io/mixtureEM/articles/mglca_yrbs.html) |
+| Multiple-group LCA: do the classes mean the same thing in every group before comparing their prevalences? | `fit_mixture(group = )` | [`multiple_group_lca`](https://pdvalencia.github.io/mixtureEM/articles/multiple_group_lca.html) |
 | Choosing the number of classes (ICs, BLRT, fit diagnostics) | [`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md), [`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md) | [`class_enumeration`](https://pdvalencia.github.io/mixtureEM/articles/class_enumeration.html) |
+| Writing a hypothesis into the model: fixed values, equal parameters and mirrored error rates, tested against the unrestricted model | `fit_mixture(constraints = )`, [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md) | [`confirmatory_lca`](https://pdvalencia.github.io/mixtureEM/articles/confirmatory_lca.html) |
+| Types or a continuum? Located classes that sit on one dimension, against classes free to differ in kind | `fit_mixture(located = TRUE)` | [`types_or_continuum`](https://pdvalencia.github.io/mixtureEM/articles/types_or_continuum.html) |
+| When two items agree more than their class explains: finding residual associations and modelling them | [`bivariate_residuals()`](https://pdvalencia.github.io/mixtureEM/reference/bivariate_residuals.md), `fit_mixture(residual_associations = )` | [`residual_associations`](https://pdvalencia.github.io/mixtureEM/articles/residual_associations.html) |
 | Predictors of class membership (3-step ML) | [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md) | [`ventura_leon`](https://pdvalencia.github.io/mixtureEM/articles/ventura_leon.html) |
 | Distal outcomes (BCH / ML), alone or together with class predictors; class-specific slopes and which classes differ | [`add_outcome()`](https://pdvalencia.github.io/mixtureEM/reference/add_outcome.md), [`outcome_contrasts()`](https://pdvalencia.github.io/mixtureEM/reference/outcome_contrasts.md) | [`liang_park_lpa`](https://pdvalencia.github.io/mixtureEM/articles/liang_park_lpa.html) |
 | Items that work differently for different people (DIF): a covariate acting on the items as well as on the classes | `fit_mixture(predictors_items = )` | [`?fit_mixture`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md) |
@@ -170,10 +176,13 @@ summary(fit_cov)
 | Latent class growth analysis, growth mixture models, for a continuous or binary outcome or for several outcomes at once | [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md), [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md) | [`growth_mixture`](https://pdvalencia.github.io/mixtureEM/articles/growth_mixture.html) |
 | Trajectory classes of a count outcome: Poisson, zero-inflated Poisson or negative binomial, and how to choose among them | `fit_lcga(family = )` | [`count_trajectories`](https://pdvalencia.github.io/mixtureEM/articles/count_trajectories.html) |
 | Two latent class variables in one model: are two typologies linked, and does a covariate change the link? One step or two | [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md) | [`joint_classes`](https://pdvalencia.github.io/mixtureEM/articles/joint_classes.html) |
+| Profiles of profiles: types found in several domains, then grouped into overall profiles | [`fit_higher_order()`](https://pdvalencia.github.io/mixtureEM/reference/fit_higher_order.md) | [`higher_order`](https://pdvalencia.github.io/mixtureEM/articles/higher_order.html) |
+| Mixture regression on long data: classes that differ in how an outcome depends on its predictors, for expectations, events and distal outcomes | [`fit_mixture_regression()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_regression.md) | [`mixture_regression`](https://pdvalencia.github.io/mixtureEM/articles/mixture_regression.html) |
 | Linking two different mixture models by the three-step, e.g. early classes predicting later growth classes | [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md) | [`?link_models`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md) |
 | Complex survey designs (weights, strata, clusters) | every model | [`survey_lca`](https://pdvalencia.github.io/mixtureEM/articles/survey_lca.html) |
 | Growth-model standard errors and tests of equality constraints | [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md), [`wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/wald_test.md) | [`growth_mixture`](https://pdvalencia.github.io/mixtureEM/articles/growth_mixture.html) |
 | After the fit: classifying new cases, simulating from the model, merging classes into clusters, class separation | [`predict()`](https://rdrr.io/r/stats/predict.html), [`simulate()`](https://rdrr.io/r/stats/simulate.html), [`merge_classes()`](https://pdvalencia.github.io/mixtureEM/reference/merge_classes.md), [`classification_diagnostics()`](https://pdvalencia.github.io/mixtureEM/reference/classification_diagnostics.md) | [`?predict.mixture_model`](https://pdvalencia.github.io/mixtureEM/reference/predict.mixture_model.md) |
+| What the package estimates and why: several maxima and the restarts, the default priors, when it warns, missing data | every model | [`estimation`](https://pdvalencia.github.io/mixtureEM/articles/estimation.html) |
 | Writing it up: a methods paragraph, the GRoLTS checklist, measurement standard errors | [`report_methods()`](https://pdvalencia.github.io/mixtureEM/reference/report_methods.md), [`grolts_report()`](https://pdvalencia.github.io/mixtureEM/reference/grolts_report.md), [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md) | [`reporting`](https://pdvalencia.github.io/mixtureEM/articles/reporting.html) |
 
 Also included: mixed measurement models (binary + continuous + count
@@ -218,7 +227,7 @@ classes being estimated rather than observed
 If you use mixtureEM in published research, please cite it as:
 
 > Valencia, P. D. (2026). mixtureEM: Latent class and profile analysis
-> via mixture modelling (Version 0.7.1) \[R package\].
+> via mixture modelling (Version 0.7.1.9000) \[R package\].
 > <https://github.com/pdvalencia/mixtureEM>
 
 `citation("mixtureEM")` gives the same reference, and a BibTeX entry.
@@ -256,6 +265,11 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
 
 ## All functions
 
+- [`abortion_1982`](https://pdvalencia.github.io/mixtureEM/reference/abortion_1982.md)
+  : Four reasons for a legal abortion: General Social Survey 1982
+- [`abortion_attitudes`](https://pdvalencia.github.io/mixtureEM/reference/abortion_attitudes.md)
+  : Abortion, euthanasia and premarital sex: General Social Survey 1978
+  and 1983
 - [`absolute_fit()`](https://pdvalencia.github.io/mixtureEM/reference/absolute_fit.md)
   : Absolute Fit of a Categorical Mixture Model
 - [`add_covariates()`](https://pdvalencia.github.io/mixtureEM/reference/add_covariates.md)
@@ -264,6 +278,10 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
   : Examine a Distal Outcome on a Fitted Model
 - [`analytical_wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/analytical_wald_test.md)
   : Analytical Wald Test for a Single Covariate
+- [`back_pain`](https://pdvalencia.github.io/mixtureEM/reference/back_pain.md)
+  : Graded back pain: five symptoms in a German population survey
+- [`bch_weights()`](https://pdvalencia.github.io/mixtureEM/reference/bch_weights.md)
+  : BCH Weights of a Fitted Class Model
 - [`binary_growth_model()`](https://pdvalencia.github.io/mixtureEM/reference/binary_growth_model.md)
   : Constructor for binary growth mixture models
 - [`bivariate_residuals()`](https://pdvalencia.github.io/mixtureEM/reference/bivariate_residuals.md)
@@ -280,7 +298,7 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
 - [`class_sizes()`](https://pdvalencia.github.io/mixtureEM/reference/class_sizes.md)
   : Class Sizes of a Fitted Mixture Model
 - [`classification_diagnostics()`](https://pdvalencia.github.io/mixtureEM/reference/classification_diagnostics.md)
-  : Print Classification Diagnostics
+  : Classification Diagnostics
 - [`classification_table()`](https://pdvalencia.github.io/mixtureEM/reference/classification_table.md)
   : Classification Table and Classification Error
 - [`coef(`*`<mixture_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/coef.mixture_model.md)
@@ -290,17 +308,27 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
 - [`compare_mixtures()`](https://pdvalencia.github.io/mixtureEM/reference/compare_mixtures.md)
   : Compare Mixture Models Across a Range of Class Numbers
 - [`confint(`*`<mixture_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md)
+  [`confint(`*`<joint_classes>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md)
+  [`confint(`*`<lta_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/confint.mixture_model.md)
   : Confidence Intervals for Odds Ratios in a Mixture Model
 - [`covariate_se`](https://pdvalencia.github.io/mixtureEM/reference/covariate_se.md)
-  : Standard Errors for Covariate Effects in Three-Step Models
+  : Standard Errors for Covariate Effects in Stepwise Models
+- [`cross_validate()`](https://pdvalencia.github.io/mixtureEM/reference/cross_validate.md)
+  : Cross-validate a fitted model by refitting it on folds of its data
 - [`derived_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/derived_estimates.md)
   : Derived Parameters with Standard Errors and Intervals
 - [`dif_effects()`](https://pdvalencia.github.io/mixtureEM/reference/dif_effects.md)
   : Direct covariate effects on the indicators
+- [`duplicate_classes`](https://pdvalencia.github.io/mixtureEM/reference/duplicate_classes.md)
+  : Copied and empty classes
 - [`ecls_reading`](https://pdvalencia.github.io/mixtureEM/reference/ecls_reading.md)
   : Reading proficiency from kindergarten to first grade (ECLS-K)
+- [`equal_knots()`](https://pdvalencia.github.io/mixtureEM/reference/equal_knots.md)
+  : Equally Spaced Spline Knots
 - [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)
   : Growth Mixture Modeling
+- [`fit_higher_order()`](https://pdvalencia.github.io/mixtureEM/reference/fit_higher_order.md)
+  : Fit a higher-order latent class model (profiles of profiles)
 - [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
   : Fit a model with two associated latent class variables
 - [`fit_lcga()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lcga.md)
@@ -311,6 +339,8 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
   : Fit a Latent Class or Latent Profile Mixture Model
 - [`fit_mixture_internal()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_internal.md)
   : Fit a Latent Mixture Model (LCA / LPA)
+- [`fit_mixture_regression()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture_regression.md)
+  : Fit a Mixture Regression Model on Long Data
 - [`fit_rmlca()`](https://pdvalencia.github.io/mixtureEM/reference/fit_rmlca.md)
   : Repeated-Measures Latent Class Analysis
 - [`gaussian_model()`](https://pdvalencia.github.io/mixtureEM/reference/gaussian_model.md)
@@ -319,21 +349,41 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
   : Answer the GRoLTS Reporting Checklist for a Trajectory Model
 - [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
   : Growth Mixture Parameter Estimates with Standard Errors
+- [`holdout_fit()`](https://pdvalencia.github.io/mixtureEM/reference/holdout_fit.md)
+  : Score new cases at a fitted model's estimates
+- [`house_building`](https://pdvalencia.github.io/mixtureEM/reference/house_building.md)
+  : House building as a political problem: a two-wave Dutch panel
+- [`identification`](https://pdvalencia.github.io/mixtureEM/reference/identification.md)
+  : Can the Data Pin Down Every Parameter?
 - [`joint_coefficients()`](https://pdvalencia.github.io/mixtureEM/reference/joint_coefficients.md)
   : Association coefficients of a two-latent-variable model
 - [`joint_probabilities()`](https://pdvalencia.github.io/mixtureEM/reference/joint_probabilities.md)
   : Conditional Class Probabilities of a Two-Latent-Variable Model
 - [`lcga_model()`](https://pdvalencia.github.io/mixtureEM/reference/lcga_model.md)
   : Constructor for latent class growth models
-- [`liang_park_sim`](https://pdvalencia.github.io/mixtureEM/reference/liang_park_sim.md)
-  : Simulated bystander intervention data (Liang & Park, Study 2
-  analogue)
+- [`leading_crowd`](https://pdvalencia.github.io/mixtureEM/reference/leading_crowd.md)
+  : Coleman's "leading crowd" panel: high-school boys asked twice
+- [`life_satisfaction`](https://pdvalencia.github.io/mixtureEM/reference/life_satisfaction.md)
+  : General life satisfaction in five waves of the German Socio-Economic
+  Panel
 - [`link_models()`](https://pdvalencia.github.io/mixtureEM/reference/link_models.md)
   : Link separately fitted mixture models by the three-step
+- [`logLik(`*`<mixture_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/logLik.mixture_model.md)
+  [`logLik(`*`<lta_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/logLik.mixture_model.md)
+  : Log-likelihood of a fitted model
 - [`longitudinal_lrt()`](https://pdvalencia.github.io/mixtureEM/reference/longitudinal_lrt.md)
   : Likelihood-Ratio Test for Two Nested Models (deprecated name)
 - [`lr_test()`](https://pdvalencia.github.io/mixtureEM/reference/lr_test.md)
   : Likelihood-Ratio Test for Two Nested Models
+- [`print(`*`<joint_assoc>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/lta_assoc-methods.md)
+  [`summary(`*`<joint_assoc>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/lta_assoc-methods.md)
+  [`print(`*`<lta_assoc>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/lta_assoc-methods.md)
+  [`summary(`*`<lta_assoc>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/lta_assoc-methods.md)
+  [`logLik(`*`<lta_assoc>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/lta_assoc-methods.md)
+  [`vcov(`*`<lta_assoc>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/lta_assoc-methods.md)
+  [`coef(`*`<lta_assoc>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/lta_assoc-methods.md)
+  [`predict(`*`<lta_assoc>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/lta_assoc-methods.md)
+  : Methods for latent transition models with residual associations
 - [`lta_covariate_summary()`](https://pdvalencia.github.io/mixtureEM/reference/lta_covariate_summary.md)
   : Covariate Effects in a Latent Transition Model
 - [`lta_g2()`](https://pdvalencia.github.io/mixtureEM/reference/lta_g2.md)
@@ -344,8 +394,12 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
   : Measurement Parameter Estimates with Standard Errors
 - [`measurement_summary()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_summary.md)
   : Print Measurement Model Parameters
+- [`mediation_effects()`](https://pdvalencia.github.io/mixtureEM/reference/mediation_effects.md)
+  : Direct and Indirect Effects of the Classes Through a Mediator
 - [`merge_classes()`](https://pdvalencia.github.io/mixtureEM/reference/merge_classes.md)
   : Merge fitted classes into clusters
+- [`missing_data`](https://pdvalencia.github.io/mixtureEM/reference/missing_data.md)
+  : Missing data, and how many cases each step used
 - [`ordinal_model()`](https://pdvalencia.github.io/mixtureEM/reference/ordinal_model.md)
   : Constructor for the ordinal emission model
 - [`outcome_contrasts()`](https://pdvalencia.github.io/mixtureEM/reference/outcome_contrasts.md)
@@ -354,6 +408,8 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
   : Plot Bivariate Residuals as a Heat Table
 - [`plot(`*`<gmm>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/plot.gmm.md)
   : Trajectory Plot for a Growth Mixture Model
+- [`plot(`*`<higher_order>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/plot.higher_order.md)
+  : Plot what each profile of a higher-order model is made of
 - [`plot(`*`<lcga>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/plot.lcga.md)
   : Trajectory Plot for a Latent Class Growth Model
 - [`plot(`*`<lta_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/plot.lta_model.md)
@@ -362,13 +418,27 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
   : Elbow Plot for a Model-Selection Sweep
 - [`plot(`*`<mixture_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/plot.mixture_model.md)
   : Profile Plot for a Fitted Mixture Model
+- [`plot(`*`<mixture_regression>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/plot.mixture_regression.md)
+  : Plot a Mixture Regression's Class Curves
+- [`plot(`*`<mixture_type_comparison>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/plot.mixture_type_comparison.md)
+  : Plot an Enumeration Across Covariance Structures
 - [`plot(`*`<rmlca>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/plot.rmlca.md)
   : Trajectory Plot for a Repeated-Measures Latent Class Model
 - [`poisson_model()`](https://pdvalencia.github.io/mixtureEM/reference/poisson_model.md)
   : Constructor for Poisson (count) models
+- [`political_action`](https://pdvalencia.github.io/mixtureEM/reference/political_action.md)
+  : Political orientations: five indices from the Political Action Study
+- [`pool_imputations()`](https://pdvalencia.github.io/mixtureEM/reference/pool_imputations.md)
+  : Pool Analyses of Multiply Imputed Data
+- [`predict(`*`<linked_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/predict.linked_model.md)
+  : Classify new cases under a three-step link
 - [`predict(`*`<mixture_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/predict.mixture_model.md)
   [`predict(`*`<lta_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/predict.mixture_model.md)
   : Classify new cases from a fitted model
+- [`predict(`*`<mixture_regression>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/predict.mixture_regression.md)
+  : Predict from a Mixture Regression on New Long Data
+- [`prevalence_change()`](https://pdvalencia.github.io/mixtureEM/reference/prevalence_change.md)
+  : Test Whether Latent Status Shares Change Between Occasions
 - [`print(`*`<gmm>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/print.gmm.md)
   : Print a Fitted Growth Mixture Model
 - [`print(`*`<lcga>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/print.lcga.md)
@@ -377,8 +447,12 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
   : Print a Model-Comparison Table
 - [`print(`*`<mixture_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/print.mixture_model.md)
   : Print a Brief Summary of a Fitted Mixture Model
+- [`print(`*`<mixture_type_comparison>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/print.mixture_type_comparison.md)
+  : Print an Enumeration Across Covariance Structures
 - [`print(`*`<rmlca>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/print.rmlca.md)
   : Print a Fitted Repeated-Measures Latent Class Model
+- [`profile_table()`](https://pdvalencia.github.io/mixtureEM/reference/profile_table.md)
+  : Profile-of-profiles table of a higher-order latent class model
 - [`random_intercept_loadings()`](https://pdvalencia.github.io/mixtureEM/reference/random_intercept_loadings.md)
   : Random-intercept loadings
 - [`random_intercept_scores()`](https://pdvalencia.github.io/mixtureEM/reference/random_intercept_scores.md)
@@ -391,6 +465,8 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
   : Skewness and Kurtosis Tests of Model Fit
 - [`status_prevalences()`](https://pdvalencia.github.io/mixtureEM/reference/status_prevalences.md)
   : Latent Status Prevalences by Occasion
+- [`stouffer_toby`](https://pdvalencia.github.io/mixtureEM/reference/stouffer_toby.md)
+  : Role conflict: Stouffer and Toby's four dilemmas, in three versions
 - [`structured_normal_model()`](https://pdvalencia.github.io/mixtureEM/reference/structured_normal_model.md)
   : Constructor for structured multivariate-normal emissions
 - [`summary(`*`<lta_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/summary.lta_model.md)
@@ -401,7 +477,13 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
   : Transition Probability Matrices
 - [`transition_patterns()`](https://pdvalencia.github.io/mixtureEM/reference/transition_patterns.md)
   : Joint Latent-Status Pattern Table
+- [`types_or_continuum()`](https://pdvalencia.github.io/mixtureEM/reference/types_or_continuum.md)
+  : Types or a continuum? Unrestricted against located classes
+- [`variance_warnings`](https://pdvalencia.github.io/mixtureEM/reference/variance_warnings.md)
+  : Warnings about variances in growth and factor mixture models
 - [`vcov(`*`<mixture_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/vcov.mixture_model.md)
+  [`vcov(`*`<joint_classes>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/vcov.mixture_model.md)
+  [`vcov(`*`<lta_model>`*`)`](https://pdvalencia.github.io/mixtureEM/reference/vcov.mixture_model.md)
   : Covariance Matrix of the Class-Membership Coefficients
 - [`ventura_leon`](https://pdvalencia.github.io/mixtureEM/reference/ventura_leon.md)
   : Infidelity behavior patterns in Peruvian young adults
@@ -432,14 +514,24 @@ improved three-step approaches. *Political Analysis*, *18*(4), 450–469.
   Transitions](https://pdvalencia.github.io/mixtureEM/articles/rilta.md):
 - [Two Latent Class Variables: Association, Covariates and
   Moderation](https://pdvalencia.github.io/mixtureEM/articles/joint_classes.md):
+- [When Two Items Agree Too Much: Residual
+  Associations](https://pdvalencia.github.io/mixtureEM/articles/residual_associations.md):
+- [Writing a Hypothesis Into the Model: Fixed and Equal
+  Parameters](https://pdvalencia.github.io/mixtureEM/articles/confirmatory_lca.md):
+- [Types or a Continuum? Located Latent
+  Classes](https://pdvalencia.github.io/mixtureEM/articles/types_or_continuum.md):
 - [Trajectory Classes: LCGA and Growth Mixture
   Models](https://pdvalencia.github.io/mixtureEM/articles/growth_mixture.md):
 - [Count Trajectories: Poisson, Zero-Inflated and Negative Binomial
   LCGA](https://pdvalencia.github.io/mixtureEM/articles/count_trajectories.md):
+- [Profiles of Profiles: Higher-Order Latent Class
+  Analysis](https://pdvalencia.github.io/mixtureEM/articles/higher_order.md):
+- [Mixture Regression on Long Data: Expectations, Events and Distal
+  Outcomes](https://pdvalencia.github.io/mixtureEM/articles/mixture_regression.md):
 - [LCA with Complex Survey
   Data](https://pdvalencia.github.io/mixtureEM/articles/survey_lca.md):
-- [Multiple-Group LCA: Do the Classes Differ by
-  Grade?](https://pdvalencia.github.io/mixtureEM/articles/mglca_yrbs.md):
+- [Multiple-Group Latent Class
+  Analysis](https://pdvalencia.github.io/mixtureEM/articles/multiple_group_lca.md):
 
 ### Reference
 

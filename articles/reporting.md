@@ -76,8 +76,8 @@ report_methods(cmp)
 #> that keep estimates off the boundary of the parameter space (Galindo
 #> Garre & Vermunt, 2006): 1 pseudo-observation for the class proportions
 #> and 1 pseudo-observation for the item-response probabilities. The
-#> search used 20 random starts; the best log-likelihood was reached by 20
-#> of them. The algorithm converged in 58 iterations.
+#> search used 20 random starts; the best log-likelihood was reached by 18
+#> of them. The algorithm converged in 53 iterations.
 #> 
 #> Models with 1 to 4 classes were compared, including the one-class
 #> model. The comparison reported the log-likelihood, AIC, BIC,
@@ -95,10 +95,10 @@ report_methods(cmp)
 #> cleanly cases are classified; they are not criteria for the number of
 #> classes (Masyn, 2013).
 #> 
-#> Models were estimated with the R package mixtureEM (version 0.7.1) in R
-#> 4.6.2. Random starts were drawn with random_state = 1. The models are
-#> refitted by: compare_mixtures(X = items, k_range = 1:4, measurement =
-#> "binary", n_init = 20, random_state = 1)
+#> Models were estimated with the R package mixtureEM (version 0.7.1.9000)
+#> in R 4.6.2. Random starts were drawn with random_state = 1. The models
+#> are refitted by: compare_mixtures(X = items, k_range = 1:4, measurement
+#> = "binary", n_init = 20, random_state = 1)
 #> 
 #> References
 #> Dempster, A. P., Laird, N. M., & Rubin, D. B. (1977). Maximum
@@ -209,12 +209,13 @@ grolts_report(traj)
 #>     No values were missing on the 4 occasions.
 #> 
 #> 5. Is the software mentioned?
-#>     R package mixtureEM 0.7.1, R 4.6.2.
+#>     R package mixtureEM 0.7.1.9000, R 4.6.2.
 #> 
 #> 9. Is information reported about the number of random start values and
 #>     final iterations included?
-#>     The search used 5 random starts; the best log-likelihood was
-#>     reached by 5 of them. The algorithm converged in 9 iterations.
+#>     The search requested 5 random starts and carried 4 to convergence;
+#>     the best log-likelihood was reached by 4 of them. The algorithm
+#>     converged in 2 iterations.
 #> 
 #> 10. Are the model comparison (and selection) tools described from a
 #>     statistical perspective?
@@ -231,23 +232,23 @@ grolts_report(traj)
 #>     included.
 #> 
 #> 12. Are the number of cases per class reported for each model?
-#>     K = 1: 100.0%; K = 2: 50.6%, 49.4%; K = 3: 50.4%, 34.3%, 15.2%
+#>     K = 1: 100.0%; K = 2: 50.7%, 49.3%; K = 3: 50.4%, 33.5%, 16.1%
 #> 
 #> 13. If classification of cases in a trajectory is the goal, is entropy
 #>     reported?
-#>     Relative entropy 0.980.
+#>     Relative entropy 0.977.
 #> 
 #> 15. Are characteristics of the final class solution numerically
 #>     described?
 #>     Growth-factor means by class are in summary(fit); class shares
-#>     50.6%, 49.4%.
+#>     50.7%, 49.3%.
 #> 
 #> 16. Are the syntax files available?
-#>     Models were estimated with the R package mixtureEM (version 0.7.1)
-#>     in R 4.6.2. Random starts were drawn with random_state = 1. The
-#>     models are refitted by: compare_longitudinal(indicators = y,
-#>     k_range = 1:3, model = "lcga", times = 4, verbose = FALSE, family =
-#>     "gaussian", n_init = 5, random_state = 1)
+#>     Models were estimated with the R package mixtureEM (version
+#>     0.7.1.9000) in R 4.6.2. Random starts were drawn with random_state
+#>     = 1. The models are refitted by: compare_longitudinal(indicators =
+#>     y, k_range = 1:3, model = "lcga", times = 4, verbose = FALSE,
+#>     family = "gaussian", n_init = 5, random_state = 1)
 #> 
 #> 
 #> You must supply
@@ -280,7 +281,7 @@ grolts_report(traj)
 #>     variance-covariance matrix structure considered and clearly
 #>     documented?
 #>     This fit has no growth-factor covariance; its residual variances
-#>     are free across classes. Report which other structures were
+#>     are equal across classes. Report which other structures were
 #>     considered.
 #> 
 #> 7. Are alternative shape/functional forms of the trajectories

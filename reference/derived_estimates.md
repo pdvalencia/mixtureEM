@@ -31,7 +31,8 @@ derived_estimates(fit, ..., level = 0.95, se = c("robust", "hessian", "opg"))
 
 - se:
 
-  For growth models, which covariance estimator to use, as in
+  For growth models and item parameters, which covariance estimator to
+  use, as in
   [`wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/wald_test.md).
   Ignored otherwise.
 
@@ -102,8 +103,8 @@ derived_estimates(fit,
   assoc_w1 = c("Y#1 ON X#1" = 1, "Y#1 ON w | X#1" = 1),
   p_w1 = function(p) plogis(p[["Y#1 Intercept"]] + p[["Y#1 ON X#1"]] +
                             p[["Y#1 ON w"]] + p[["Y#1 ON w | X#1"]]))
-#>   parameter  estimate        se         z            p     lower    upper
-#> 1  assoc_w1 2.9233534 0.3441608  8.494149 1.993885e-17 2.2488106 3.597896
-#> 2      p_w1 0.6976749 0.0393972 17.708741 3.590148e-70 0.6204578 0.774892
+#>   parameter  estimate         se         z             p     lower     upper
+#> 1  assoc_w1 2.9233534 0.34416084  8.494149  1.993885e-17 2.2488106 3.5978963
+#> 2      p_w1 0.8896434 0.02845141 31.268865 1.237162e-214 0.8338796 0.9454071
 # }
 ```

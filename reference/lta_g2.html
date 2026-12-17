@@ -5,29 +5,31 @@ implies, together with its degrees of freedom
 \(df = W - P - 1\), where \(W\) is the number of cells in the contingency
 table formed by crossing every item at every occasion and \(P\) the number
 of free parameters (Collins &amp;amp; Lanza, 2010, sec. 4.3.2 and 7.6).
-The statistic is defined only for fully categorical indicators observed
-without missingness. Even then it should be read with care: the table has
+The statistic is defined only for fully categorical indicators. With
+missing values it is the missing-at-random version that absolute_fit()
+describes. Either way it should be read with care: the table has
 \(W\) cells and is usually extremely sparse, so the chi-square reference
 distribution is unreliable and the value is best used to compare models rather
 than to test one in isolation.
 This is the longitudinal-facing name for absolute_fit(), which computes
 the same \(G^2\) for any categorical mixture model and reports the Pearson
-\(X^2\) and Cressie-Read statistics alongside it. The two are
-interchangeable; this one returns a plain list for backward compatibility."><meta property="og:description" content="Computes the likelihood-ratio chi-square \(G^2\) (also written \(L^2\))
+\(X^2\) and Cressie-Read statistics alongside it. The two give the same
+\(G^2\); this one returns only that statistic, as a plain list."><meta property="og:description" content="Computes the likelihood-ratio chi-square \(G^2\) (also written \(L^2\))
 comparing the observed response-pattern frequencies with those the model
 implies, together with its degrees of freedom
 \(df = W - P - 1\), where \(W\) is the number of cells in the contingency
 table formed by crossing every item at every occasion and \(P\) the number
 of free parameters (Collins &amp;amp; Lanza, 2010, sec. 4.3.2 and 7.6).
-The statistic is defined only for fully categorical indicators observed
-without missingness. Even then it should be read with care: the table has
+The statistic is defined only for fully categorical indicators. With
+missing values it is the missing-at-random version that absolute_fit()
+describes. Either way it should be read with care: the table has
 \(W\) cells and is usually extremely sparse, so the chi-square reference
 distribution is unreliable and the value is best used to compare models rather
 than to test one in isolation.
 This is the longitudinal-facing name for absolute_fit(), which computes
 the same \(G^2\) for any categorical mixture model and reports the Pearson
-\(X^2\) and Cressie-Read statistics alongside it. The two are
-interchangeable; this one returns a plain list for backward compatibility."></head><body>
+\(X^2\) and Cressie-Read statistics alongside it. The two give the same
+\(G^2\); this one returns only that statistic, as a plain list."></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -35,7 +37,7 @@ interchangeable; this one returns a plain list for backward compatibility."></he
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -53,10 +55,15 @@ interchangeable; this one returns a plain list for backward compatibility."></he
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul></li>
@@ -84,15 +91,16 @@ implies, together with its degrees of freedom
 \(df = W - P - 1\), where \(W\) is the number of cells in the contingency
 table formed by crossing every item at every occasion and \(P\) the number
 of free parameters (Collins &amp; Lanza, 2010, sec. 4.3.2 and 7.6).</p>
-<p>The statistic is defined only for fully categorical indicators observed
-without missingness. Even then it should be read with care: the table has
+<p>The statistic is defined only for fully categorical indicators. With
+missing values it is the missing-at-random version that <code><a href="absolute_fit.html">absolute_fit()</a></code>
+describes. Either way it should be read with care: the table has
 \(W\) cells and is usually extremely sparse, so the chi-square reference
 distribution is unreliable and the value is best used to compare models rather
 than to test one in isolation.</p>
 <p>This is the longitudinal-facing name for <code><a href="absolute_fit.html">absolute_fit()</a></code>, which computes
 the same \(G^2\) for any categorical mixture model and reports the Pearson
-\(X^2\) and Cressie-Read statistics alongside it. The two are
-interchangeable; this one returns a plain list for backward compatibility.</p>
+\(X^2\) and Cressie-Read statistics alongside it. The two give the same
+\(G^2\); this one returns only that statistic, as a plain list.</p>
     </div>
 
     <div class="section level2">

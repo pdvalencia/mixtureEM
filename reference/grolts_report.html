@@ -15,7 +15,7 @@ this model."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -33,10 +33,15 @@ this model."></head><body>
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul></li>
@@ -146,31 +151,30 @@ trajectory studies. <em>Structural Equation Modeling</em>, <em>24</em>(3),
 <span class="r-out co"><span class="r-pr">#&gt;</span>     No values were missing on the 4 occasions.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 5. Is the software mentioned?</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     R package mixtureEM 0.7.1, R 4.6.2.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     R package mixtureEM 0.7.1.9000, R 4.6.2.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 9. Is information reported about the number of random start values and</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     final iterations included?</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     The search used 3 random starts; the best log-likelihood was</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     reached by 3 of them. The algorithm converged in 87 iterations.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     reached by 3 of them. The algorithm converged in 552 iterations.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 12. Are the number of cases per class reported for each model?</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     Final model only: 75.9%, 24.1%. Pass the comparison for every</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     model.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     Final model only: 96.5%, 3.5%. Pass the comparison for every model.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 13. If classification of cases in a trajectory is the goal, is entropy</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     reported?</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     Relative entropy 0.353.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     Relative entropy 0.938.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 15. Are characteristics of the final class solution numerically</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     described?</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     Growth-factor means by class are in summary(fit); class shares</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     75.9%, 24.1%.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     96.5%, 3.5%.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 16. Are the syntax files available?</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     Models were estimated with the R package mixtureEM (version 0.7.1)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     in R 4.6.2. Random starts were drawn with random_state = 1. The</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     model is refitted by: fit_lcga(indicator = y, n_classes = 2, times</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     = 4, family = "gaussian", n_init = 3, random_state = 1)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     Models were estimated with the R package mixtureEM (version</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     0.7.1.9000) in R 4.6.2. Random starts were drawn with random_state</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     = 1. The model is refitted by: fit_lcga(indicators = y, n_classes =</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     2, times = 4, family = "gaussian", n_init = 3, random_state = 1)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> You must supply</span>
@@ -203,7 +207,7 @@ trajectory studies. <em>Structural Equation Modeling</em>, <em>24</em>(3),
 <span class="r-out co"><span class="r-pr">#&gt;</span>     variance-covariance matrix structure considered and clearly</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     documented?</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     This fit has no growth-factor covariance; its residual variances</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     are free across classes. Report which other structures were</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     are equal across classes. Report which other structures were</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     considered.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 7. Are alternative shape/functional forms of the trajectories</span>

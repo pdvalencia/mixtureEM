@@ -7,7 +7,7 @@ The constraints name parameters by label; the labels are those of
 [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
 for a growth model and those of
 [`vcov()`](https://pdvalencia.github.io/mixtureEM/reference/vcov.mixture_model.md)
-for a covariate model (see Details).
+for a model with class predictors (see Details).
 
 ## Usage
 
@@ -26,7 +26,12 @@ wald_test(fit, constraints, rhs = 0, se = c("robust", "hessian", "opg"))
   [`fit_joint_classes()`](https://pdvalencia.github.io/mixtureEM/reference/fit_joint_classes.md)
   (labels as in
   [`joint_coefficients()`](https://pdvalencia.github.io/mixtureEM/reference/joint_coefficients.md)),
-  or a `mixture_model` with a covariate structural model.
+  a
+  [`fit_lta()`](https://pdvalencia.github.io/mixtureEM/reference/fit_lta.md)
+  model with covariates, or a
+  [`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+  model (its class-regression coefficients when it has class predictors,
+  its item parameters otherwise).
 
 - constraints:
 
@@ -39,11 +44,13 @@ wald_test(fit, constraints, rhs = 0, se = c("robust", "hessian", "opg"))
 
 - se:
 
-  For growth models, which covariance estimator to use: `"robust"`
-  (default), `"hessian"` or `"opg"`, as in
-  [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md).
-  Ignored for covariate models, whose covariance is the one the model
-  was fitted with (see
+  For growth models and item parameters, which covariance estimator to
+  use: `"robust"` (default), `"hessian"` or `"opg"`, as in
+  [`growth_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/growth_estimates.md)
+  and
+  [`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md).
+  Ignored for models with class predictors, whose covariance is the one
+  the model was fitted with (see
   [`vcov()`](https://pdvalencia.github.io/mixtureEM/reference/vcov.mixture_model.md)).
 
 ## Value
@@ -69,10 +76,37 @@ fit, every row of `growth_estimates(fit)` is one parameter, labelled
 `"growth_variance[linear, 2]"`, `"residual_variance[t1, 1]"`, and so on.
 A parameter constrained equal across classes appears once per class with
 the same value, and equating two of its copies is not a constraint at
-all. For a mixture model with a covariate structural model the labels
-are the names of `vcov(fit)`, `"Class k:predictor"`, which are the
-multinomial-logit coefficients relative to the class reported in its
-`ref_class` attribute.
+all. For a mixture model with class predictors the labels are the names
+of `vcov(fit)`, `"Class k:predictor"`, which are the multinomial-logit
+coefficients relative to the class reported in its `ref_class`
+attribute. For a latent transition model with covariates they are the
+names of
+[`vcov()`](https://pdvalencia.github.io/mixtureEM/reference/vcov.mixture_model.md)
+too (`"Initial Status k:term"`, `"Transition to Status k:term"`, ...).
+
+For any other
+[`fit_mixture()`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)
+model – a latent class or latent profile model, mixed items, no class
+predictors – the parameters are the item parameters of
+[`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md),
+on the scale it reports them (a probability, a mean, a variance, a
+rate), labelled `"<parameter>[<item>, <class>]"`: `"mean[y1, 2]"`,
+`"probability[y4, 1]"`, `"rate[y2, 3]"`, with the category before the
+class for a polytomous item (`"probability[y3, 2, 1]"`). So "is item
+y1's mean the same in classes 1 and 2?" is
+`wald_test(fit, list(c("mean[y1, 1]", "mean[y1, 2]")))`. A binary item's
+probability and a count's rate are offered on a second scale as well,
+the one the model is linear in: `"logit[y4, 1]"` and
+`"log_rate[y2, 3]"`. Equality of two probabilities is the same
+hypothesis as equality of their logits, but the Wald statistic is not
+invariant to the scale, so in a finite sample the two differ; the logit
+and log-rate scales are where such tests are usually stated (and where
+the estimates are closer to normal), the probability scale is where a
+difference in probabilities is read. For a mean or a variance there is
+one scale. A parameter at the edge of its range – a probability at 0 or
+1 – has no standard error (see
+[`measurement_estimates()`](https://pdvalencia.github.io/mixtureEM/reference/measurement_estimates.md)),
+and a constraint involving one is refused.
 
 **Constraints.** Either a list, each element one constraint:
 
@@ -92,8 +126,8 @@ refused as redundant.
 [`analytical_wald_test()`](https://pdvalencia.github.io/mixtureEM/reference/analytical_wald_test.md)
 answers the narrower and common question "does this covariate affect
 class membership at all?", and needs only the covariate's name; on a
-covariate model it is the same statistic as `wald_test()` with every one
-of that covariate's coefficients set to zero.
+model with class predictors it is the same statistic as `wald_test()`
+with every one of that covariate's coefficients set to zero.
 [`wald_omnibus_test()`](https://pdvalencia.github.io/mixtureEM/reference/wald_omnibus_test.md)
 answers the same question from bootstrapped standard errors, for samples
 too small to trust the analytical ones.
@@ -127,7 +161,8 @@ cls <- rbinom(n, 1, 0.5)
 icept <- ifelse(cls == 1, 3, 1) + rnorm(n, 0, 1)
 slope <- ifelse(cls == 1, 1.0, 0.2) + rnorm(n, 0, 0.4)
 y <- outer(icept, rep(1, 4)) + outer(slope, 0:3) + matrix(rnorm(n * 4, 0, 0.7), n, 4)
-fit <- fit_gmm(y, times = 4, n_classes = 2, n_init = 10, random_state = 1)
+fit <- fit_gmm(y, times = 4, n_classes = 2, family = "gaussian",
+               n_init = 10, random_state = 1)
 # Do the two classes share their mean slope?
 wald_test(fit, list(c("growth_mean[linear, 1]", "growth_mean[linear, 2]")))
 #> =========================================================
@@ -135,7 +170,7 @@ wald_test(fit, list(c("growth_mean[linear, 1]", "growth_mean[linear, 2]")))
 #> =========================================================
 #>   Method    : Sandwich (robust)
 #> ---------------------------------------------------------
-#>   Wald χ²(1) = 109.370,  p < .001
+#>   Wald χ²(1) = 109.120,  p < .001
 #> =========================================================
 # }
 ```

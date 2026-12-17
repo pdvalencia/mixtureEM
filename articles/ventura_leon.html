@@ -19,7 +19,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,10 +39,15 @@
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul>
@@ -166,6 +171,7 @@ recovers a very clean, well-separated typology (see below).</p>
 <span><span class="co">#&gt; Classes Estimated  : 4</span></span>
 <span><span class="co">#&gt; Estimation Method  : 1-step</span></span>
 <span><span class="co">#&gt; Converged          : TRUE (in 50 iterations)</span></span>
+<span><span class="co">#&gt; Observations       : 400 (complete)</span></span>
 <span><span class="co">#&gt; ---------------------------------------------------------</span></span>
 <span><span class="co">#&gt;   Log-Likelihood : -2531.14</span></span>
 <span><span class="co">#&gt;   Parameters     : 67</span></span>
@@ -282,6 +288,9 @@ re-estimated, so the classes cannot shift under our feet:</p>
 <span><span class="co">#&gt;              STRUCTURAL MODEL SUMMARY                    </span></span>
 <span><span class="co">#&gt; =========================================================</span></span>
 <span><span class="co">#&gt;   Best solution  : found by 26 of 30 starts</span></span>
+<span><span class="co">#&gt; Step 1 n           : 400 (complete)</span></span>
+<span><span class="co">#&gt; Step 3 n           : 400 (complete)</span></span>
+<span><span class="co">#&gt; (What these counts mean: ?missing_data)</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; CATEGORICAL LATENT VARIABLE REGRESSION (CLASS PREDICTORS)</span></span>
 <span><span class="co">#&gt; Reference Class: 1</span></span>
@@ -333,18 +342,18 @@ ratios are available as a data frame:</p>
 <div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">results</span><span class="op">$</span><span class="va">coefficients</span><span class="op">)</span></span>
 <span><span class="co">#&gt;   class                                term    estimate         se          z</span></span>
-<span><span class="co">#&gt; 1     2                           Intercept  0.33366232 0.89259131  0.3738131</span></span>
+<span><span class="co">#&gt; 1     2                           Intercept  0.33366232 0.89259130  0.3738131</span></span>
 <span><span class="co">#&gt; 2     2                          sex.Female  1.01254307 0.45777205  2.2118936</span></span>
 <span><span class="co">#&gt; 3     2                                 age -0.06928884 0.03690716 -1.8773822</span></span>
 <span><span class="co">#&gt; 4     2 sexual_orientation.Not heterosexual -0.11389010 0.45895526 -0.2481508</span></span>
-<span><span class="co">#&gt; 5     2          relationship_duration.Long  0.13361840 0.38978192  0.3428030</span></span>
+<span><span class="co">#&gt; 5     2          relationship_duration.Long  0.13361840 0.38978193  0.3428030</span></span>
 <span><span class="co">#&gt; 6     3                           Intercept -1.42973254 0.60311803 -2.3705684</span></span>
 <span><span class="co">#&gt;            p        OR   OR_lower  OR_upper</span></span>
-<span><span class="co">#&gt; 1 0.70854338 1.3960716 0.24272731 8.0296527</span></span>
+<span><span class="co">#&gt; 1 0.70854337 1.3960716 0.24272731 8.0296526</span></span>
 <span><span class="co">#&gt; 2 0.02697402 2.7525921 1.12222110 6.7515782</span></span>
-<span><span class="co">#&gt; 3 0.06046573 0.9330571 0.86794505 1.0030538</span></span>
-<span><span class="co">#&gt; 4 0.80401775 0.8923560 0.36296734 2.1938592</span></span>
-<span><span class="co">#&gt; 5 0.73174670 1.1429566 0.53240321 2.4536850</span></span>
+<span><span class="co">#&gt; 3 0.06046572 0.9330571 0.86794505 1.0030538</span></span>
+<span><span class="co">#&gt; 4 0.80401775 0.8923560 0.36296734 2.1938593</span></span>
+<span><span class="co">#&gt; 5 0.73174670 1.1429566 0.53240320 2.4536850</span></span>
 <span><span class="co">#&gt; 6 0.01776076 0.2393729 0.07339908 0.7806556</span></span></code></pre></div>
 <p>Reference class 1 is Fidelity (the largest class). Reading the odds
 ratios against that reference:</p>
@@ -363,10 +372,10 @@ was significantly related to class membership.</li>
 <strong>Sexual orientation.</strong> One row looks like a discovery
 the paper’s classify-and-analyze approach missed: non-heterosexual
 respondents have higher odds of Sexual desire relative to Fidelity (OR =
-2.74, p = .022). But the omnibus test for sexual orientation — the one
+2.67, p = .020). But the omnibus test for sexual orientation — the one
 built to ask whether the covariate distinguishes <em>any</em> pair of
-classes at all — is not significant here either (Wald chi-square = 6.40,
-df = 3, p = .094), matching the paper’s own null result. With three
+classes at all — is not significant here either (Wald chi-square = 6.90,
+df = 3, p = .075), matching the paper’s own null result. With three
 pairwise contrasts tested, a single row below .05 is not strong evidence
 on its own; read the omnibus row first, and treat an isolated
 significant contrast beside a non-significant omnibus test as a

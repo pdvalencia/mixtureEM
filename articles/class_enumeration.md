@@ -93,13 +93,12 @@ record; `print(selection, columns = "all")` adds AIC, CAIC, AWE, ICL and
 the approximate Bayes factor and correct-model probability, and
 `selection$fit_table` holds every column at full precision.
 
-The short view is a judgement backed by a study, not a matter of taste.
-Arch and Nylund-Gibson (2026) found BIC and CAIC the most reliable
-indices across a large simulation, AWE the worst, and VLMR unreliable on
-its own. The correct-model probability turned out to repeat what BIC
-already says rather than add to it, so printing both can make one vote
-look like two. Their simulated classes were all well separated (entropy
-about .84 to .88), so the ranking is firmest there.
+The short view follows Arch and Nylund-Gibson (2026), who found BIC and
+CAIC the most reliable indices across a large simulation, AWE the worst,
+and VLMR unreliable on its own; the correct-model probability repeated
+what BIC said rather than adding to it. Their simulated classes were all
+well separated (entropy about .84 to .88), so the ranking is firmest
+there.
 
 Count the classes before adding any covariate. The same study found that
 enumerating with no covariates held up even when items behaved
@@ -156,9 +155,9 @@ blrt_34
 #>   Comparison       : 3 vs 4 classes
 #>   Log-Likelihoods  : -294.93 (3-class) -> -290.74 (4-class)
 #>   LR statistic     : 8.39
-#>   Bootstrap draws  : 50
+#>   Bootstrap draws  : 8 of 50 (stopped: p >= .05 settled)
 #> ---------------------------------------------------------
-#>   Bootstrap p      : p = 0.137
+#>   Bootstrap p      : p = 0.375
 #>   Conclusion       : no significant improvement over the 3-class model.
 #> =========================================================
 ```
@@ -166,21 +165,49 @@ blrt_34
 The 2-vs-3 test rejects (a third class is needed); the 3-vs-4 test does
 not, agreeing with BIC.
 
+The same tests can sit in the enumeration table itself, one per row,
+each row testing its own number of classes against one fewer.
+[`blrt()`](https://pdvalencia.github.io/mixtureEM/reference/blrt.md)
+adds the column to a sweep already in hand, bootstrapping the sweep’s
+own fits rather than fitting them again
+(`compare_mixtures(..., blrt = TRUE)` does it in one call):
+
+``` r
+
+selection <- blrt(selection, k = 2:4, n_reps = 50, verbose = FALSE)
+selection
+#> 
+#> === Model Selection Summary ===
+#>  Classes        LL Params      BIC    SABIC     AIC3 Entropy  BLRT_p
+#>        1 -524.465       7 1082.324 1060.196 1069.930   1.000        
+#>        2 -318.159      15  707.879  660.460  681.318   0.963 < 0.020
+#>        3 -294.935      23  699.595  626.886  658.869   0.915 < 0.020
+#>        4 -290.739      31  729.369  631.370  674.478   0.852   0.231
+#>        5 -288.513      39  763.083  639.794  694.026   0.862        
+#> 
+#> BLRT p from up to 50 bootstrap draws per comparison, fewer once p >= .05 is settled.
+#> 
+#> -> Best model according to BIC: 3 classes
+#>    print(x, columns = "all") adds AIC, CAIC, AWE, ICL, BF and cmP.
+```
+
+A p-value that no bootstrap draw reached prints as `< 0.020`: with 50
+draws that is as small as the test can measure.
+
 ### Enumerate with the loosest within-class model you can afford
 
-A rigid within-class model does not just fit worse when it is wrong — it
-can buy the difference with extra classes, reporting a class count that
-is really correcting for unmodelled structure inside a class rather than
-a real subgroup. Liu (2011) recommends fitting the least restrictive
-model available first and imposing structure only after the class count
-is settled; Stafford (2019) and Peugh and Fan (2013) report the same
-pattern for the cross-sectional case. In this package that means
-comparing `measurement = "gaussian"` against `"gaussian_diag"` before
-trusting either one’s enumeration, since the diagonal model is the more
-restrictive of the two. It does not mean the comparison is complete: the
-fully flexible within-class model for cross-sectional data is a factor
-mixture, which mixtureEM does not yet fit, so an enumeration run this
-way is a partial check rather than a guarantee.
+A rigid within-class model does not just fit worse when it is wrong: it
+can buy the difference with extra classes, so the class count makes up
+for structure inside a class rather than describing a real subgroup. Liu
+(2011) recommends fitting the least restrictive model first and
+restricting it only after the class count is settled; Stafford (2019)
+and Peugh and Fan (2013) report the same pattern for cross-sectional
+data. For continuous items, `compare_mixtures(covariance_types = 1:4)`
+enumerates under four within-class structures at once
+([`vignette("liang_park_lpa")`](https://pdvalencia.github.io/mixtureEM/articles/liang_park_lpa.md)),
+and `fit_mixture(factors = )` fits a factor mixture, in which a factor
+inside each class carries what the items share
+([`?fit_mixture`](https://pdvalencia.github.io/mixtureEM/reference/fit_mixture.md)).
 
 ## Classification quality and fit of the chosen model
 
@@ -188,6 +215,9 @@ way is a partial check rather than a guarantee.
 
 set.seed(4)
 fit <- fit_mixture(ratings, n_classes = 3, measurement = "binary", n_init = 30)
+#> Warning: The data cannot pin down the values of items C, D and F in class 2:
+#> other values fit exactly as well, and the default prior chose these. Fewer
+#> classes or more items usually fixes this. See ?identification.
 fit
 #> =========================================================
 #>                   LATENT MIXTURE MODEL                   
@@ -195,6 +225,7 @@ fit
 #> Classes Estimated  : 3
 #> Estimation Method  : 1-step
 #> Converged          : TRUE (in 21 iterations)
+#> Observations       : 118 (complete)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -294.93
 #>   Parameters     : 23
@@ -252,15 +283,13 @@ classification_diagnostics(fit)
 
 ### Which entropy is being reported
 
-Relative entropy is an absolute entropy expressed on a 0-1 scale, and
-there is more than one convention for the denominator that puts it
-there. mixtureEM divides by $`n \log K`$, the entropy of a uniform
-distribution over the $`K`$ classes — the largest value the absolute
-entropy could take. Some other implementations divide instead by
-$`n H(\hat\pi)`$, the entropy of the *estimated* class sizes. Both
-appear in the literature and neither is wrong, but they do not give the
-same number, so an entropy quoted from elsewhere is not always
-comparable with the one printed here.
+Relative entropy puts an absolute entropy on a 0-1 scale, and the
+literature uses two denominators to do it. mixtureEM divides by
+$`n \log K`$, the entropy of $`K`$ equal classes, which is the largest
+value the absolute entropy could take. The other convention divides by
+$`n H(\hat\pi)`$, the entropy of the *estimated* class sizes. Neither is
+wrong, but they give different numbers, so check which one a published
+entropy used before comparing it with the one printed here.
 
 Because $`H(\hat\pi) \le \log K`$ always, with equality only when the
 classes come out exactly equal in size, the figure reported here is
@@ -296,9 +325,9 @@ absolute_fit(fit)
 #> Cressie-Read          18.5899     1.0000
 #> Dissimilarity          0.1170           
 #> =========================================================
-#> Note: the table is sparse, so the chi-square reference
-#>  distribution is unreliable. Prefer these statistics for
-#>  comparing models over testing one in isolation.
+#> Note: the table is sparse, so the chi-square p-values are
+#>  unreliable. absolute_fit(fit, bootstrap = TRUE) gives
+#>  p-values that do not rely on them.
 bivariate_residuals(fit)
 #> =========================================================
 #>                BIVARIATE RESIDUALS                       
@@ -319,6 +348,8 @@ bivariate_residuals(fit)
 #> 
 #> Largest: F x D = 4.6880
 #> Total BVR: 10.4328
+#> To model the largest, refit with
+#>   residual_associations = c("D", "F")
 #> =========================================================
 ```
 

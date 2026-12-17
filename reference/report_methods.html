@@ -15,7 +15,7 @@ true of the fit it was written from and of no other."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -33,10 +33,15 @@ true of the fit it was written from and of no other."></head><body>
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul></li>
@@ -75,6 +80,9 @@ true of the fit it was written from and of no other.</p>
 <span><span class="co"># S3 method for class 'lta_model'</span></span>
 <span><span class="fu">report_methods</span><span class="op">(</span><span class="va">object</span>, <span class="va">...</span><span class="op">)</span></span>
 <span></span>
+<span><span class="co"># S3 method for class 'linked_model'</span></span>
+<span><span class="fu">report_methods</span><span class="op">(</span><span class="va">object</span>, <span class="va">...</span><span class="op">)</span></span>
+<span></span>
 <span><span class="co"># S3 method for class 'mixture_comparison'</span></span>
 <span><span class="fu">report_methods</span><span class="op">(</span><span class="va">object</span>, k <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -85,7 +93,8 @@ true of the fit it was written from and of no other.</p>
 
 <dl><dt id="arg-object">object<a class="anchor" aria-label="anchor" href="#arg-object"></a></dt>
 <dd><p>A fitted model (<code><a href="fit_mixture.html">fit_mixture()</a></code>, <code><a href="fit_gmm.html">fit_gmm()</a></code>, <code><a href="fit_lcga.html">fit_lcga()</a></code>,
-<code><a href="fit_rmlca.html">fit_rmlca()</a></code>, <code><a href="fit_lta.html">fit_lta()</a></code>) or a comparison from <code><a href="compare_mixtures.html">compare_mixtures()</a></code> or
+<code><a href="fit_rmlca.html">fit_rmlca()</a></code>, <code><a href="fit_lta.html">fit_lta()</a></code>), a link from <code><a href="link_models.html">link_models()</a></code>, or a comparison
+from <code><a href="compare_mixtures.html">compare_mixtures()</a></code> or
 <code><a href="compare_longitudinal.html">compare_longitudinal()</a></code>.</p></dd>
 
 
@@ -163,7 +172,7 @@ Science</em>, <em>4</em>(4), 440-461. <a href="https://doi.org/10.1037/tps000017
 <span class="r-out co"><span class="r-pr">#&gt;</span> Garre &amp; Vermunt, 2006): 1 pseudo-observation for the class proportions</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> and 1 pseudo-observation for the item-response probabilities. The</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> search used 5 random starts; the best log-likelihood was reached by 5</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> of them. The algorithm converged in 180 iterations.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> of them. The algorithm converged in 178 iterations.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> The model's log-likelihood was -405.31 with 13 free parameters (AIC =</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 836.62, BIC = 870.49, sample-size-adjusted BIC = 829.43).</span>
@@ -174,10 +183,10 @@ Science</em>, <em>4</em>(4), 440-461. <a href="https://doi.org/10.1037/tps000017
 <span class="r-out co"><span class="r-pr">#&gt;</span> cleanly cases are classified; they are not criteria for the number of</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> classes (Masyn, 2013).</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Models were estimated with the R package mixtureEM (version 0.7.1) in R</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4.6.2. Random starts were drawn with random_state = 1. The model is</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> refitted by: fit_mixture(indicators = X, n_classes = 2, measurement =</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> "binary", n_init = 5, random_state = 1)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Models were estimated with the R package mixtureEM (version 0.7.1.9000)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> in R 4.6.2. Random starts were drawn with random_state = 1. The model</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> is refitted by: fit_mixture(indicators = X, n_classes = 2, measurement</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> = "binary", n_init = 5, random_state = 1)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> References</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Dempster, A. P., Laird, N. M., &amp; Rubin, D. B. (1977). Maximum</span>

@@ -17,6 +17,9 @@ binary_growth_model(
   adaptive = FALSE,
   principal = TRUE,
   start_pool = NULL,
+  growth_covariates = NULL,
+  growth_covariates_equal = TRUE,
+  psi_fixed = NULL,
   ...
 )
 ```
@@ -67,6 +70,27 @@ binary_growth_model(
   Optional list of `n_components` x `ncol(design)` trajectory matrices
   that half the random starts are drawn around; `NULL` draws every start
   from the pooled trajectory and the observed response patterns.
+
+- growth_covariates:
+
+  Optional numeric matrix of case-level covariates, one row per case, on
+  which every growth factor is regressed within each class: a case's
+  log-odds at occasion t become \\\Lambda_t (\alpha_k + \Gamma_k x_i) +
+  \Lambda\_{r,t} L_k z_i\\.
+
+- growth_covariates_equal:
+
+  Logical. Hold \\\Gamma_k\\ equal across classes (`TRUE`, the default)
+  or estimate one per class.
+
+- psi_fixed:
+
+  Optional list of one q x q matrix per class holding the growth-factor
+  variances and covariances fixed at a value (`NA` where free), as
+  [`fit_gmm()`](https://pdvalencia.github.io/mixtureEM/reference/fit_gmm.md)'s
+  `fix` builds it. With a binary outcome a variance can be fixed at
+  zero, the first random effect's variance at any value, and its
+  covariances with the others.
 
 - ...:
 

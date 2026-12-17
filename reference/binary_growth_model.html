@@ -13,7 +13,7 @@ are integrated out by Gauss-Hermite quadrature."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">mixtureEM</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -31,10 +31,15 @@ are integrated out by Gauss-Hermite quadrature."></head><body>
     <li><a class="dropdown-item" href="../articles/lta.html">Latent Transition Analysis: Movement Between Statuses</a></li>
     <li><a class="dropdown-item" href="../articles/rilta.html">Random-Intercept LTA: Separating Traits from Transitions</a></li>
     <li><a class="dropdown-item" href="../articles/joint_classes.html">Two Latent Class Variables: Association, Covariates and Moderation</a></li>
+    <li><a class="dropdown-item" href="../articles/residual_associations.html">When Two Items Agree Too Much: Residual Associations</a></li>
+    <li><a class="dropdown-item" href="../articles/confirmatory_lca.html">Writing a Hypothesis Into the Model: Fixed and Equal Parameters</a></li>
+    <li><a class="dropdown-item" href="../articles/types_or_continuum.html">Types or a Continuum? Located Latent Classes</a></li>
     <li><a class="dropdown-item" href="../articles/growth_mixture.html">Trajectory Classes: LCGA and Growth Mixture Models</a></li>
     <li><a class="dropdown-item" href="../articles/count_trajectories.html">Count Trajectories: Poisson, Zero-Inflated and Negative Binomial LCGA</a></li>
+    <li><a class="dropdown-item" href="../articles/higher_order.html">Profiles of Profiles: Higher-Order Latent Class Analysis</a></li>
+    <li><a class="dropdown-item" href="../articles/mixture_regression.html">Mixture Regression on Long Data: Expectations, Events and Distal Outcomes</a></li>
     <li><a class="dropdown-item" href="../articles/survey_lca.html">LCA with Complex Survey Data</a></li>
-    <li><a class="dropdown-item" href="../articles/mglca_yrbs.html">Multiple-Group LCA: Do the Classes Differ by Grade?</a></li>
+    <li><a class="dropdown-item" href="../articles/multiple_group_lca.html">Multiple-Group Latent Class Analysis</a></li>
     <li><a class="dropdown-item" href="../articles/estimation.html">What mixtureEM Estimates, and Why</a></li>
     <li><a class="dropdown-item" href="../articles/reporting.html">Reporting a Mixture Model</a></li>
   </ul></li>
@@ -73,6 +78,9 @@ are integrated out by Gauss-Hermite quadrature.</p>
 <span>  adaptive <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  principal <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  start_pool <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  growth_covariates <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  growth_covariates_equal <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  psi_fixed <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -125,6 +133,26 @@ each standardised random effect.</p></dd>
 trajectory matrices that half the random starts are drawn around;
 <code>NULL</code> draws every start from the pooled trajectory and the observed
 response patterns.</p></dd>
+
+
+<dt id="arg-growth-covariates">growth_covariates<a class="anchor" aria-label="anchor" href="#arg-growth-covariates"></a></dt>
+<dd><p>Optional numeric matrix of case-level covariates,
+one row per case, on which every growth factor is regressed within each
+class: a case's log-odds at occasion t become
+\(\Lambda_t (\alpha_k + \Gamma_k x_i) + \Lambda_{r,t} L_k z_i\).</p></dd>
+
+
+<dt id="arg-growth-covariates-equal">growth_covariates_equal<a class="anchor" aria-label="anchor" href="#arg-growth-covariates-equal"></a></dt>
+<dd><p>Logical. Hold \(\Gamma_k\) equal across
+classes (<code>TRUE</code>, the default) or estimate one per class.</p></dd>
+
+
+<dt id="arg-psi-fixed">psi_fixed<a class="anchor" aria-label="anchor" href="#arg-psi-fixed"></a></dt>
+<dd><p>Optional list of one q x q matrix per class holding the
+growth-factor variances and covariances fixed at a value (<code>NA</code> where
+free), as <code><a href="fit_gmm.html">fit_gmm()</a></code>'s <code>fix</code> builds it. With a binary outcome a
+variance can be fixed at zero, the first random effect's variance at any
+value, and its covariances with the others.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>

@@ -321,7 +321,7 @@ one <- lapply(list(m0 = "none", m1 = "common", m2 = "by_x"), function(s)
                     predictors_x = fem, predictors_y = fem,
                     association = if (s == "none") "none" else "free",
                     y_effects = if (s == "by_x") c(female = "by_x") else "common",
-                    n_init = 20, random_state = 1, standard_errors = FALSE,
+                    n_init = 20, random_state = 1, se = FALSE,
                     smoothing = ml$smoothing,
                     bayes_constants = ml$bayes_constants))
 lr_test(one$m0, one$m1)

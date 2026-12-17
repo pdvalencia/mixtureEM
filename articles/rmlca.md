@@ -56,16 +56,12 @@ of one item) and prints the information criteria side by side:
 ``` r
 
 selection <- compare_longitudinal(drink, k_range = 2:4, model = "rmlca",
-                                  times = 4, n_init = 10)
+                                  times = 4, measurement = "binary",
+                                  n_init = 10)
 #> Comparing RMLCA models across K = 2 to 4 ...
 #>   Fitting 2-class model...
 #>   Fitting 3-class model...
 #>   Fitting 4-class model...
-#> Warning: This model has 19 free parameters, but the table of response patterns
-#> has only 15 free cells (df = -4), so the parameters cannot all be recovered
-#> from the data (Goodman, 1974). The estimates returned are determined by the
-#> priors where the data are silent. Fit fewer classes, or restrict parameters to
-#> be equal.
 #> 
 #> === Model Selection Summary ===
 #>  Classes         LL Params      BIC    SABIC     AIC3 Entropy
@@ -75,6 +71,11 @@ selection <- compare_longitudinal(drink, k_range = 2:4, model = "rmlca",
 #> 
 #> -> Best model according to BIC: 3 classes
 #>    print(x, columns = "all") adds AIC, CAIC, AWE, ICL, BF and cmP.
+#> Warning: 4-class model: This model has 19 free parameters, but the table of
+#> response patterns has only 15 free cells (df = -4), so the parameters cannot
+#> all be recovered from the data (Goodman, 1974). The estimates returned are
+#> determined by the priors where the data are silent. Fit fewer classes, or
+#> restrict parameters to be equal.
 ```
 
 BIC correctly picks the three classes we generated.
@@ -94,8 +95,8 @@ guarantee, so a model that passes it can still be weakly identified.
 
 ``` r
 
-fit <- fit_rmlca(drink, n_classes = 3, times = 4, n_init = 20,
-                 random_state = 7)
+fit <- fit_rmlca(drink, n_classes = 3, times = 4, measurement = "binary",
+                 n_init = 20, random_state = 7)
 fit
 #> 
 #> =========================================================
@@ -108,7 +109,8 @@ fit
 #> =========================================================
 #> Classes Estimated  : 3
 #> Estimation Method  : 1-step
-#> Converged          : TRUE (in 319 iterations)
+#> Converged          : TRUE (in 331 iterations)
+#> Observations       : 900 (complete)
 #> ---------------------------------------------------------
 #>   Log-Likelihood : -1981.32
 #>   Parameters     : 14
@@ -190,6 +192,9 @@ results <- summary(fit_cov)
 #>              STRUCTURAL MODEL SUMMARY                    
 #> =========================================================
 #>   Best solution  : found by 20 of 20 starts
+#> Step 1 n           : 900 (complete)
+#> Step 3 n           : 900 (complete)
+#> (What these counts mean: ?missing_data)
 #> 
 #> CATEGORICAL LATENT VARIABLE REGRESSION (CLASS PREDICTORS)
 #> Reference Class: 1
@@ -198,17 +203,17 @@ results <- summary(fit_cov)
 #>                               OR         [95% CI]         P-Value
 #> 
 #> Class 2 ON
-#>   Intercept                0.606  [    0.294,     1.249]     0.174
-#>   risk                     1.891  [    1.414,     2.529]    < .001
+#>   Intercept                0.618  [    0.298,     1.284]     0.197
+#>   risk                     1.780  [    1.332,     2.379]    < .001
 #> 
 #> Class 3 ON
-#>   Intercept                0.409  [    0.204,     0.823]     0.012
-#>   risk                     0.982  [    0.726,     1.328]     0.905
+#>   Intercept                0.405  [    0.206,     0.795]     0.009
+#>   risk                     1.081  [    0.796,     1.467]     0.619
 #> 
 #> OMNIBUS TEST PER COVARIATE (effect across all classes)
 #> ---------------------------------------------------------
 #>                          Wald Chi2   df  P-Value
-#>   risk                      21.540    2    < .001
+#>   risk                      15.609    2    < .001
 #>   Note: a non-significant test beside large coefficients can be the
 #>         Hauck-Donner effect; confirm with wald_omnibus_test().
 #> =========================================================

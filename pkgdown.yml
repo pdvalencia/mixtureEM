@@ -3,19 +3,24 @@ pkgdown: 2.2.1
 pkgdown_sha: ~
 articles:
   class_enumeration: class_enumeration.html
+  confirmatory_lca: confirmatory_lca.html
   count_trajectories: count_trajectories.html
   estimation: estimation.html
   growth_mixture: growth_mixture.html
+  higher_order: higher_order.html
   joint_classes: joint_classes.html
   liang_park_lpa: liang_park_lpa.html
   lta: lta.html
-  mglca_yrbs: mglca_yrbs.html
+  mixture_regression: mixture_regression.html
+  multiple_group_lca: multiple_group_lca.html
   reporting: reporting.html
+  residual_associations: residual_associations.html
   rilta: rilta.html
   rmlca: rmlca.html
   survey_lca: survey_lca.html
+  types_or_continuum: types_or_continuum.html
   ventura_leon: ventura_leon.html
-last_built: 2026-11-01T19:09Z
+last_built: 2026-12-17T07:59Z
 urls:
   reference: https://pdvalencia.github.io/mixtureEM/reference
   article: https://pdvalencia.github.io/mixtureEM/articles

@@ -27,7 +27,7 @@ simulate(object, nsim = 1, seed = NULL, n = NULL, ...)
 
 - nsim:
 
-  Number of data sets.
+  Number of data sets. Default `1`.
 
 - seed:
 
