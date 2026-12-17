@@ -50,7 +50,7 @@
 #'
 #' @param fit A model with continuous outcomes from [`fit_gmm()`],
 #'   [`fit_lcga()`] or [`fit_mixture()`], fitted to complete data.
-#' @param nsim Number of simulated data sets.
+#' @param nsim Number of simulated data sets. Default `100`.
 #' @param seed `NULL`, or an integer for the simulation; a supplied seed
 #'   leaves the caller's random number state as it was.
 #'

@@ -24,8 +24,9 @@ parameter count, \code{BIC} (the best-supported information criterion in the
 simulations of Nylund, Asparouhov & Muthen, 2007), \code{SABIC} (better than BIC
 for categorical indicators at smaller samples, same source), \code{AIC3} (strong
 for latent class models with categorical indicators; Dias, 2006), \code{Entropy}
-(classification quality, not a criterion for K; Masyn, 2013) and the VLMR
-p-values when they were requested. \code{columns = "all"} adds \code{AIC}, \code{CAIC},
+(classification quality, not a criterion for K; Masyn, 2013), \code{Separation}
+when every indicator is continuous, and the VLMR and BLRT p-values when
+they were requested. \code{columns = "all"} adds \code{AIC}, \code{CAIC},
 \code{AWE}, \code{ICL}, \code{BF} and \code{cmP}, the full table of Masyn (2013). Nothing is
 dropped from \code{x$fit_table}, which keeps every column at full precision.
 }

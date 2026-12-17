@@ -10,7 +10,7 @@ skew_kurtosis_test(fit, nsim = 100, seed = NULL)
 \item{fit}{A model with continuous outcomes from \code{\link[=fit_gmm]{fit_gmm()}},
 \code{\link[=fit_lcga]{fit_lcga()}} or \code{\link[=fit_mixture]{fit_mixture()}}, fitted to complete data.}
 
-\item{nsim}{Number of simulated data sets.}
+\item{nsim}{Number of simulated data sets. Default \code{100}.}
 
 \item{seed}{\code{NULL}, or an integer for the simulation; a supplied seed
 leaves the caller's random number state as it was.}
