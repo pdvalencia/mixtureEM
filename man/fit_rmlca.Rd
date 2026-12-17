@@ -25,123 +25,165 @@ fit_rmlca(
 )
 }
 \arguments{
-\item{indicators}{The repeated indicators. Either a wide matrix or data frame
-with \eqn{J \times T} columns (see \code{layout}), a three-dimensional array with
-dimensions n by items by times, or a long data frame together with \code{id} and
-\code{time}.}
+\item{indicators}{The repeated indicators: a wide matrix or data frame
+with one column per item and occasion (see \code{layout}), a
+three-dimensional array (cases by items by occasions), or a long data
+frame with \code{id} and \code{time}.}
 
-\item{n_classes}{Integer. Number of latent classes.}
+\item{n_classes}{Number of latent classes.}
 
-\item{times}{Integer. Number of occasions. Required for wide input; inferred
-otherwise.}
+\item{times}{Number of occasions. Required for wide input; read from the
+data otherwise.}
 
-\item{measurement}{Measurement model for a single occasion's items:
+\item{measurement}{Measurement model for one occasion's items:
 \code{"binary"}, \code{"categorical"}, \code{"continuous"}, or a named list for a mixed
-block, mapping each type to one occasion's items by position or by name
-(\code{list(binary = 1:3, continuous = 4:5)}), the types listed in the order
-their items come within each occasion.}
+block, mapping each type to one occasion's items by position or name
+(\code{list(binary = 1:3, continuous = 4:5)}), in the order the items come
+within each occasion.}
 
 \item{measurement_invariance}{Whether the item parameters are held equal
-across occasions. \code{"none"} (the default) estimates them separately at every
-occasion, which is usually what you want here: the classes are patterns of
-change, so forcing the items to behave identically over time can erase the
-very differences being modelled. \code{"full"} holds every item equal, and
-\code{"partial"} holds only the items named in \code{invariant_items}, or only the
-classes named in \code{invariant_classes}.}
+across occasions: \code{"none"} (the default) estimates them at every
+occasion, \code{"full"} holds every item equal, and \code{"partial"} holds the
+items in \code{invariant_items}, the classes in \code{invariant_classes}, or the
+cells in \code{constraints}. See "Holding items equal across occasions".}
 
-\item{invariant_items}{Item indices or names held equal across occasions.
-Used only when \code{measurement_invariance = "partial"}.}
+\item{invariant_items}{Items (indices or names) held equal across
+occasions, with \code{measurement_invariance = "partial"}.}
 
-\item{invariant_classes}{Class numbers whose item parameters are held equal
-across occasions, with \code{measurement_invariance = "partial"}; the other
-classes' parameters are free at every occasion. A class that means the
-same thing at every wave can sit beside one whose answers drift. With
-\code{invariant_items} too, only those items are tied for those classes. The
-tie names classes by number, so classes are sorted by size only within
-the tied set and within the free set, never across. Holding every class
-equal is \code{"full"} (or \code{"partial"} with those items), exactly.}
+\item{invariant_classes}{Classes (by number) whose item parameters are
+held equal across occasions, with \code{measurement_invariance = "partial"}.
+With \code{invariant_items} too, only those items are tied for those classes.}
 
-\item{invariant_params}{For continuous items with \code{invariant_classes}, which
-parameters are tied: \code{"means"} alone leaves each occasion its own
-variance, \code{c("means", "covariances")} (the default) ties both.}
+\item{invariant_params}{For continuous items with \code{invariant_classes},
+which parameters are tied: \code{c("means", "covariances")} (the default) or
+\code{"means"} alone.}
 
-\item{constraints}{A table of equalities across occasions, for ties that
-are not the same for every class or every occasion: a data frame with
-columns \code{block} (the occasion, by number or label), \code{item}, \code{class} and
-\code{label}, plus optionally \code{parameter} (\code{"mean"}, \code{"variance"} or \code{"both"}
-for continuous items). Rows sharing a label hold that item's parameters
-for that class equal across the occasions they name, e.g. class 1 equal
-at occasions 1 and 2 but free at occasion 3. Used with
-\code{measurement_invariance = "partial"} and none of the three arguments
-above.}
+\item{constraints}{A table of ties across occasions that differ by class
+or by occasion, such as class 1 equal at occasions 1 and 2 but free at
+occasion 3. See "Holding items equal across occasions".}
 
-\item{layout}{For wide input, whether columns run \code{"time_major"}
-(all items of occasion 1, then all items of occasion 2, ...) or
-\code{"item_major"} (all occasions of item 1, then all occasions of item 2, ...).}
+\item{layout}{For wide input, whether the columns run \code{"time_major"} (all
+items at occasion 1, then all at occasion 2, ...) or \code{"item_major"} (all
+occasions of item 1, then of item 2, ...).}
 
-\item{id, time}{For long input, the case and occasion identifiers, given
-either as column names or as vectors.}
+\item{id, time}{For long input, the case and occasion identifiers, as
+column names or vectors.}
 
 \item{items}{For long input, the columns to treat as indicators.}
 
 \item{item_names, time_labels}{Optional display labels.}
 
 \item{predictors}{Optional predictors of class membership. A grouping
-variable (Collins and Lanza, sec. 7.2.1) is entered this way: a
-multiple-group model and a model with the group as a dummy predictor are
-equivalent when measurement is invariant across groups (their sec. 6.10.2).}
+variable (Collins and Lanza, sec. 7.2.1) goes here: when measurement is
+the same in every group, a multiple-group model and a model with the
+group as a dummy predictor are the same model (their sec. 6.10.2).}
 
-\item{...}{Further arguments passed to \code{\link[=fit_mixture]{fit_mixture()}}, such as \code{outcome},
-\code{n_init}, \code{random_state}, \code{weights}, \code{strata} or \code{cluster}. The EM
-convergence rule is \code{\link[=fit_mixture]{fit_mixture()}}'s fixed one, since this function
-estimates through it; there is no \code{tol}-style argument to pass here.
-\code{residual_associations} links categorical items beyond what the class
-explains, as in \code{\link[=fit_lta]{fit_lta()}}: \code{"u4 with u5"} at every occasion,
-\code{"u1 with u1"} an item with itself at adjacent occasions, \code{"across_time"}
-every item. That fit sums over the classes exactly and returns an
-\code{"lta_assoc"} object (\link{lta_assoc-methods}); it takes \code{n_init},
-\code{random_state}, \code{max_iter}, \code{bayes_constants} and \code{order_by_size}, and no
-predictors, weights or class-specific ties yet.
-\code{residual_covariances} frees within-class covariances between continuous
-items at every occasion, as in \code{\link[=fit_lta]{fit_lta()}} (\code{covariances_equal} shares
-them by the classes; the default gives each class its own). Every item
-is then held equal across occasions or none is, and predictors, weights,
-survey designs, constraints and class-specific ties are not available
-with it yet.}
+\item{...}{Further arguments passed to \code{\link[=fit_mixture]{fit_mixture()}}, such as
+\code{outcome}, \code{n_init}, \code{random_state}, \code{weights}, \code{strata} or \code{cluster}.
+Also \code{residual_associations} and \code{residual_covariances}; see "Residual
+associations and covariances".}
 }
 \value{
-An object of class \code{c("rmlca", "mixture_model")}. In addition to the
-usual fields it carries \verb{$longitudinal}, holding the item and occasion
-labels, the invariance specification and the wave-missingness pattern.
+An object of class \code{c("rmlca", "mixture_model")}, so every
+function that reads a \code{\link[=fit_mixture]{fit_mixture()}} fit reads this one. It also
+carries \verb{$longitudinal}: the item and occasion labels, the invariance
+specification and which occasions each case is missing.
 }
 \description{
-Fits a repeated-measures latent class model to data in which the same
-indicators are observed at several occasions. Each person belongs to one
-latent class for the whole study, so the classes describe \emph{trajectories}:
-patterns of response that span the occasions rather than a snapshot at one of
-them. This is Collins and Lanza's RMLCA (2010, sec. 7.2); with continuous
-indicators the same model is Wang and Wang's longitudinal latent profile
-analysis (2020, sec. 6.3.1), and it is obtained here simply by setting
-\code{measurement = "continuous"}.
+Finds groups of people who follow the same path over time, when the same
+indicators are measured at several occasions. Each person belongs to one
+latent class for the whole study, so a class describes a \emph{trajectory}: a
+pattern of answers that spans the occasions rather than a snapshot at one
+of them. This is the repeated-measures latent class analysis (RMLCA) of
+Collins and Lanza (2010, sec. 7.2); with \code{measurement = "continuous"} it is
+the longitudinal latent profile analysis of Wang and Wang (2020, sec.
+6.3.1).
 
-The likelihood is that of an ordinary latent class model applied to the
-\eqn{J \times T} stacked indicators,
-\deqn{P(y_i) = \sum_k \gamma_k \prod_t \prod_j \rho_{jtk}(y_{ijt}),}
-so everything the package already offers — model selection, the bootstrap
-likelihood-ratio test, predictors of class membership, distal outcomes,
-survey designs and FIML for missing data — applies unchanged.
+Use it when people are expected to stay on one path. When they can move
+between states from one occasion to the next, use \code{\link[=fit_lta]{fit_lta()}} instead.
+}
+\section{How the model works}{
 
-\code{measurement_invariance} controls whether the item-response parameters
-\eqn{\rho_{jtk}} are held equal across occasions. Constraining them makes a
-class label mean the same thing at every occasion and sharply reduces the
-number of free parameters; leaving them free lets an item behave differently
-over time. The two models are nested, so \code{\link[=lr_test]{lr_test()}} tests the
-restriction directly.
+The model is an ordinary latent class model on all the items at all the
+occasions together,
+\deqn{P(y_i) = \sum_k \gamma_k \prod_t \prod_j \rho_{jtk}(y_{ijt}),}{P(y_i) = sum_k gamma_k prod_t prod_j rho_jtk(y_ijt),}
+where \eqn{\gamma_k}{gamma_k} is the size of class \eqn{k}{k} and
+\eqn{\rho_{jtk}}{rho_jtk} the response probabilities (or means) of item
+\eqn{j}{j} at occasion \eqn{t}{t} in that class. Everything the package
+offers for a latent class model therefore applies unchanged: model
+selection, the bootstrap likelihood-ratio test, predictors of class
+membership, distal outcomes, survey designs and full-information
+estimation with missing occasions.
+}
+
+\section{Holding items equal across occasions}{
+
+Holding the item parameters equal across occasions makes a class mean the
+same thing at every occasion and cuts the number of parameters sharply.
+Leaving them free (the default) lets an item behave differently over time,
+which is usually the point here: the classes are patterns of change, and
+forcing every item to behave the same at every occasion can erase the
+differences being modelled. The two models are nested, so \code{\link[=lr_test]{lr_test()}}
+tests the restriction.
+
+Between the two, \code{"partial"} ties only some items (\code{invariant_items}),
+only some classes (\code{invariant_classes}), or both. A class that means the
+same thing at every occasion can then sit beside one whose answers drift.
+Because the tie names classes by number, classes are sorted by size only
+within the tied set and within the free set, never across them. Tying
+every class is the same model as \code{"full"}.
+
+\code{constraints} covers ties that are not the same for every class or every
+occasion. It is a data frame with columns \code{block} (the occasion, by number
+or label), \code{item}, \code{class} and \code{label}, and optionally \code{parameter}
+(\code{"mean"}, \code{"variance"} or \code{"both"} for continuous items). Rows that share
+a label hold that item's parameters for that class equal across the
+occasions they name. Use it with \code{measurement_invariance = "partial"} and
+without \code{invariant_items}, \code{invariant_classes} or \code{invariant_params}.
+}
+
+\section{Residual associations and covariances}{
+
+\code{residual_associations} links categorical items beyond what the class
+explains, as in \code{\link[=fit_lta]{fit_lta()}}: \code{"u4 with u5"} links two items at every
+occasion, \code{"u1 with u1"} links an item with itself at adjacent occasions,
+and \code{"across_time"} does that for every item. The fit returns an
+\code{"lta_assoc"} object (\link{lta_assoc-methods}). Of the extra arguments it
+takes only \code{n_init},
+\code{random_state}, \code{max_iter}, \code{bayes_constants}, \code{order_by_size} and
+\code{n_cores}, and one categorical type (\code{"binary"}, \code{"categorical"} or
+\code{"ordinal"}). Not supported with it: \code{predictors}, \code{weights},
+\code{constraints} and class-specific ties.
+
+\code{residual_covariances} frees within-class covariances between continuous
+items at every occasion, as in \code{\link[=fit_lta]{fit_lta()}}. \code{covariances_equal = TRUE}
+shares each covariance by the classes; the default gives each class its
+own. Every item is then held equal across occasions or none is. Not
+supported with it: \code{predictors}, \code{weights}, \code{strata}, \code{cluster},
+\code{constraints}, class-specific ties and \code{variances_equal}.
+}
+
+\examples{
+# Five reading skills (mastered or not) at four occasions. A class is a
+# path a child follows through all four. 300 children keep it quick.
+items <- ecls_reading[1:300, -1]   # column 1 is `poverty`, not an item
+fit <- fit_rmlca(items, n_classes = 3, times = 4, measurement = "binary",
+                 n_init = 3, random_state = 1)
+fit
+
+# Do the items behave the same at every occasion? Hold them equal and
+# test. Children learn between occasions, so the restriction is rejected.
+fit_eq <- fit_rmlca(items, n_classes = 3, times = 4,
+                    measurement = "binary",
+                    measurement_invariance = "full",
+                    n_init = 3, random_state = 1)
+lr_test(fit_eq, fit)
+
 }
 \references{
 Collins, L. M., & Lanza, S. T. (2010). \emph{Latent Class and Latent
 Transition Analysis: With Applications in the Social, Behavioral, and Health
-Sciences}. Wiley (sec. 6.10).
+Sciences}. Wiley (chapters 6-7).
 }
 \seealso{
 \code{\link[=fit_lta]{fit_lta()}} for a model in which class membership may change
