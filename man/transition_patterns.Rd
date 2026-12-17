@@ -13,23 +13,10 @@ transition_patterns(
 \arguments{
 \item{object}{An object returned by \code{\link[=fit_lta]{fit_lta()}}.}
 
-\item{type}{\code{"model"} (default) propagates \eqn{\delta} through the
-transition matrices. With \code{n_classes} >
-1 the classes are summed, weighted by \code{class_weights}, unless \code{class}
-selects one. \code{"posterior"} sums each case's actual posterior probability
-over every possible path; it is exact but there is no shortcut for it --
-the path posterior does not factorise, so every path is enumerated
-directly -- and it is additionally refused
-for a model with more than one latent class, where \code{"modal"} is the
-alternative. \code{"modal"} cross-tabulates the joint-MAP
-(Viterbi) path from \code{class_assignments(object, "viterbi")}. That is a
-different thing from a cross-tabulation of the per-occasion modal
-statuses, which can put mass on a pattern the model itself gives zero
-probability; see \code{class_assignments()}'s own documentation of the
-distinction. A per-occasion modal classification table is the more
-common summary of a latent transition model, not this joint decode --
-get it with
-\code{table(class_assignments(object, "modal"))} rather than \code{type = "modal"} if that is the number being matched against.}
+\item{type}{Where the counts come from. \code{"model"} (the default) gives the
+shares the fitted model implies. \code{"posterior"} adds up each case's
+posterior probability of every path. \code{"modal"} counts each case's
+single most likely path. See "Which type".}
 
 \item{class}{Optional latent class, for a model fitted with \code{n_classes} > 1.
 Applies only to \code{type = "model"}; ignored otherwise.}
@@ -39,22 +26,46 @@ A data frame with one integer column per occasion, named from the
 model's time labels, then \code{count} and \code{proportion}.
 }
 \description{
-The joint distribution of latent status across every occasion at once: one
-row per possible sequence of statuses, with the count and proportion of
-cases following it. This is one of the standard LTA reports and is not
-derivable from \code{\link[=transition_matrix]{transition_matrix()}} or \code{\link[=status_prevalences]{status_prevalences()}}, which
-each describe only one or two occasions at a time.
+Which whole sequences of statuses are common: one row per possible
+sequence across every occasion, with the count and proportion of cases
+following it. \code{\link[=transition_matrix]{transition_matrix()}} and \code{\link[=status_prevalences]{status_prevalences()}} look
+at one or two occasions at a time; this table shows the full paths, such
+as how many people move up once and stay there.
 }
-\details{
-The table has one row per possible status sequence, so it has \eqn{K^T}
-rows whatever \code{type} is asked for, and every \code{type} is refused above
-\eqn{K^T > 10000}. No \code{type} escapes that: the enumeration is the shape of
-the answer, not a way of computing it. To describe a model with more
-occasions than that allows, use \code{\link[=transition_matrix]{transition_matrix()}} or
-\code{\link[=status_prevalences]{status_prevalences()}}, which look at one or two occasions at a time, or
-decode each case's own path with \code{class_assignments(object, "viterbi")},
-which returns one row per \emph{case} and so is bounded by the sample rather
-than by \eqn{K^T}.
+\section{Which type}{
+
+\code{"model"} carries the first-occasion prevalences forward through the
+transition tables. With \code{n_classes} > 1 it sums over the classes,
+weighted by their sizes, unless \code{class} picks one.
+
+\code{"posterior"} is exact, but it has to list every path for every case, so
+it is slower. It is not available with \code{n_classes} > 1; use \code{"modal"}
+there.
+
+\code{"modal"} counts the most likely whole path of each case, from
+\code{class_assignments(object, "viterbi")}. That is not the same as counting
+each occasion's most likely status separately: the separate counts can
+put cases on a path the model itself gives zero probability (see
+\code{\link[=class_assignments]{class_assignments()}}). For the more usual per-occasion table, use
+\code{table(class_assignments(object, "modal"))}.
+}
+
+\section{Size limit}{
+
+The table has one row for each of the \eqn{K^T}{K^T} possible sequences
+(\code{K} statuses, \code{T} occasions), whatever \code{type} is asked for, and it is
+refused above 10,000 rows. For a larger model, use
+\code{\link[=transition_matrix]{transition_matrix()}} or \code{\link[=status_prevalences]{status_prevalences()}}, or decode each
+case's own path with \code{class_assignments(object, "viterbi")}, which has
+one row per case.
+}
+
+\examples{
+items <- ecls_reading[1:300, -1]   # five reading skills at four occasions
+fit <- fit_lta(items, n_statuses = 3, times = 4, measurement = "binary",
+               n_init = 3, random_state = 1)
+pat <- transition_patterns(fit)
+head(pat[order(-pat$proportion), ])   # the most common paths
 }
 \seealso{
 \code{\link[=transition_matrix]{transition_matrix()}}, \code{\link[=status_prevalences]{status_prevalences()}}.
