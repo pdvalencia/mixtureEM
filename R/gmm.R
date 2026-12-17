@@ -339,6 +339,9 @@
 #' class's likelihood is computed by Gauss-Hermite quadrature (see
 #' `n_quadrature`) and maximised by EM (Bock & Aitkin, 1981). With
 #' `random_effects = "none"` use [`fit_lcga()`]`(family = "binomial")`.
+#' A binary model takes one outcome and a `random_effects` keyword;
+#' `residual` and `residual_equal` do not apply, and `psi = "variances"`
+#' allows at most two random effects.
 #'
 #' The reported trajectory is the probability averaged over the random
 #' effects: the share of the class expected to answer 1 at each occasion,
@@ -361,6 +364,133 @@
 #' jump sharply: with time scores 0 to 6 and the jump right after the first
 #' occasion, its probability one occasion later stops near .985 where the
 #' data say 1. That is a boundary of the model, not a failure to converge.
+#'
+#' **Quadrature accuracy.** With one random effect `n_quadrature` is the
+#' number of nodes. With two or more, the nodes are laid along each class's
+#' principal axes of the random effects, each axis getting
+#' `2 * n_quadrature / 3` nodes per unit of the log-odds standard deviation
+#' it carries (at least `n_quadrature / 10`), within `n_quadrature^q` nodes
+#' in all for q random effects. The default, 30, puts the log-likelihood
+#' within about 0.003 of its limit at growth-factor variances up to 6 on
+#' the logit scale, and usually within 0.0005. Every fit is rescored at
+#' `n_quadrature + 10` (`fit$growth$quadrature_check`), and a warning says
+#' so when the two differ by more than 0.01; refit with a larger
+#' `n_quadrature` then.
+#'
+#' @section Equal or class-specific covariances:
+#' `psi = "equal"` holds the growth-factor covariance equal across classes,
+#' `"free"` estimates it in each class, and `"variances"` sits between them,
+#' with class-specific variances and shared covariances. With a single
+#' random effect, `"variances"` is the same model as `"free"`.
+#'
+#' Equality is the better default in practice as well as by convention: it
+#' is what BIC typically selects, and a class-specific \eqn{\Psi}{Psi} is
+#' where growth mixture models most often produce a negative variance. It
+#' has a cost, though: simulation work reported by Lee et al. (2023,
+#' p. 651) finds that equality restrictions on the growth-factor variances
+#' and covariances "could result in the over-extraction of latent classes
+#' and biased parameter estimates". The within-class variation the
+#' constraint will not let differ between classes has to go somewhere, and
+#' an extra class is where it goes. Where the number of classes is itself
+#' the finding, fit both and report which was used. A collapsed class
+#' (see "Starts set aside") is more likely under `"free"`: the two are sides
+#' of one trade-off between a realistic model and an estimable one.
+#'
+#' \eqn{\Psi}{Psi} is estimated without bounds. The likelihood depends on it
+#' only through each class's covariance of the repeated measures,
+#' \eqn{\Sigma_k = \Lambda \Psi_k \Lambda' + \Theta_k}{Sigma_k = Lambda Psi_k Lambda' + Theta_k},
+#' so the maximum can lie at a negative variance or a correlation beyond
+#' \eqn{\pm 1}{+/-1} while every \eqn{\Sigma_k}{Sigma_k} stays valid. Such a
+#' fit is reported as estimated, with a warning naming the class and the
+#' value; its log-likelihood and BIC are valid, but the value is not a
+#' variance or a correlation. Under `"equal"` or `"variances"` it usually
+#' means the classes' covariances differ (try `"free"`); under `"free"`,
+#' that a variance is truly zero.
+#'
+#' @section The variance prior:
+#' Under the default priors (`bayes_constants`, see [`fit_mixture()`]) a
+#' single outcome's covariance over the occasions carries a variance prior:
+#' each class gains `variances / K` pseudo-cases, each occasion centred on
+#' its own observed variance (the penalty of Chen, Tan and Zhang, 2008,
+#' applied to the whole covariance the growth factors and residuals imply).
+#' It keeps a class's covariance from collapsing onto a few cases. With
+#' `bayes_constants = list(variances = 0)` the fit is plain maximum
+#' likelihood.
+#'
+#' @section Fixing and tying parameters:
+#' `fix` is a data frame with columns `parameter`, `item`, `class`, and
+#' `value` or `label`, one row per parameter, named as
+#' [`growth_estimates()`] prints them. A row with `class` missing (or no
+#' `class` column) stands for every class.
+#'
+#' `"growth_mean"` rows name a growth factor (`item = "linear"`) in a class;
+#' `"residual_variance"` rows name an occasion as printed (`"T3"`, or the
+#' column with several outcomes). Either takes a `value` (fixed there) or a
+#' `label`: rows sharing a label are one parameter, so two rows labelled
+#' `"s"` for classes 1 and 2 give those classes one slope mean, and residual
+#' variances labelled alike are equal across those occasions. While the
+#' residual variances are shared by the classes (`residual_equal = TRUE`)
+#' their rows name no class. With these rows the classes keep the numbering
+#' the table gives them rather than being ordered by size. They need
+#' `residual = "occasion"` for residual variances and are not available
+#' with `growth_predictors` or `family = "binomial"`.
+#'
+#' `"growth_variance"` and `"growth_covariance"` rows (a growth factor, or a
+#' pair such as `"intercept with linear"`) take a `value` in a class. Fixing
+#' every variance of one class at zero gives a class with no variation
+#' around its own trajectory beside classes that have some (a partially
+#' constrained growth mixture); a variance fixed at zero needs its
+#' covariances fixed at zero too. Elements not fixed follow `psi`. Classes
+#' are numbered by size after fitting and the fixed values move with their
+#' class; `fit$growth$fix` shows where they ended. Fixed values have no
+#' standard error, and [`blrt()`] refuses such a fit. With a binary outcome
+#' these rows need random effects and `psi = "equal"` or `"free"`.
+#'
+#' @section Second-order growth:
+#' With several outcomes measured at the same occasions, `second_order`
+#' fits a second-order growth mixture (Hancock, Kuo & Lawrence, 2001;
+#' Wickrama, Lee, O'Neal & Lorenz, 2022, ch. 9):
+#' * `"curve_of_factors"`: a factor at each occasion, measured by the
+#'   outcomes, and the classes' growth in those factors. The first outcome
+#'   sets the factor's scale (loading 1, intercept 0); every other outcome's
+#'   loading and intercept are the same at every occasion, so the factor
+#'   means the same thing at each one. Each occasion factor has its own
+#'   residual variance.
+#' * `"factor_of_curves"`: a growth curve for each outcome, and growth
+#'   factors the outcomes share. Each outcome's intercept and slope load on
+#'   the shared intercept and slope with one loading per outcome (1 for the
+#'   first), have their own intercepts (0 for the first outcome) and covary
+#'   with each other within the outcome.
+#'
+#' The shared growth factors' means differ by class; `psi` says how their
+#' covariance is held across classes, and `random_effects` (a keyword) which
+#' of them vary within a class (`"none"` gives the latent class growth
+#' version). Everything else is shared by the classes.
+#' `residual_covariances` frees residual covariances between the data's
+#' columns as usual. Class predictors work as for any growth mixture:
+#' `predictors` with `n_steps = 1` in one step, or [`add_covariates()`] and
+#' [`add_outcome()`] on the fitted model in three.
+#'
+#' With `"curve_of_factors"`, `constraints` (passed through `...`) regroups
+#' single cells: a data frame with one row per cell, columns `parameter`
+#' (`"intercept"`, `"loading"` or `"variance"`, the residual variance),
+#' `item` (a column of the data, such as `"ANX@T1"`), and either `value`
+#' (the cell is fixed there) or `label`. A labelled cell leaves its default
+#' group (its outcome's one intercept or loading, or its column's own
+#' variance) and joins the cells with the same label: one labelled row frees
+#' a single occasion's intercept (partial invariance), three rows with one
+#' label hold three residual variances equal. The rows name no class, since
+#' these parameters are shared by every class.
+#'
+#' With `"factor_of_curves"`, `constraints` takes `"variance"` rows as
+#' above, and `"factor_covariance"` rows naming an outcome (such as
+#' `item = "ANX"`) with `value = 0`: that outcome's own intercept and slope
+#' then covary only through the shared growth factors.
+#'
+#' Not supported with `second_order`: `growth_predictors`, `fix`,
+#' `covariances_equal`, random effects named one by one,
+#' `residual_equal = FALSE`, `residual = "constant"` and
+#' `family = "binomial"`.
 #'
 #' @section Starts set aside:
 #' A class with its own variances (`psi` or the residual variances free by
@@ -386,234 +516,93 @@
 #' membership relates to other measured variables in the ways theory
 #' predicts.
 #'
-#' @param indicators The repeated outcome. Either a wide matrix or data frame
-#'   with one column per occasion, a three-dimensional array with dimensions n
-#'   by 1 by times, or a long data frame together with `id` and `time`. For
-#'   several outcomes (see Details), a wide matrix with one column per outcome
-#'   and occasion, ordered as `layout` says (`"time_major"`: every outcome at
-#'   the first occasion, then every outcome at the second, ...), named like
-#'   `"dep_1"`, `"anx_1"`, ... so the outcomes are named `"dep"` and `"anx"`;
-#'   an n by outcomes by times array; or a long data frame with one column per
-#'   outcome.
-#' @param n_classes Integer. Number of trajectory classes.
-#' @param times Integer. Number of occasions. Required for wide input; inferred
-#'   otherwise.
-#' @param degree Degree of the polynomial in time: `1` for a linear trajectory
+#' @param indicators The repeated outcome: a wide matrix or data frame with
+#'   one column per occasion, an n by 1 by times array, or a long data frame
+#'   with `id` and `time`. For several outcomes, a wide matrix with one
+#'   column per outcome and occasion in the order `layout` gives, named like
+#'   `"dep_1"`, `"anx_1"`, ... so the outcomes are called `"dep"` and
+#'   `"anx"`; an n by outcomes by times array; or a long data frame with one
+#'   column per outcome.
+#' @param n_classes Number of trajectory classes.
+#' @param times Number of occasions. Required for wide input; read from the
+#'   data otherwise.
+#' @param degree Degree of the polynomial in time: `1` for a straight line
 #'   (intercept and slope), `2` for a quadratic, and so on. Each degree needs
-#'   occasions to identify it — with three time points a linear pattern can be
-#'   modelled, with four a quadratic as well, and with five a cubic (Berlin et
-#'   al., 2014, p. 191). Asking for more than the occasions support is an error
-#'   rather than a warning.
+#'   one more occasion: three for a line, four for a quadratic, five for a
+#'   cubic (Berlin et al., 2014, p. 191).
 #' @param random_effects Which growth factors vary within a class:
-#'   * `"intercept_slope"` (default) — both the intercept and the linear slope,
-#'     the standard growth mixture model. Cases in a class differ both in where
-#'     they start and in how fast they change.
-#'   * `"intercept"` — the intercept only. Cases in a class start at different
-#'     levels but change in parallel.
-#'   * `"none"` — no random effects, which is latent class growth analysis
-#'     (LCGA): LCGA is a GMM with no within-class variation in the growth
-#'     factors. `fit_lcga(family = "gaussian")` returns this fit, and with
-#'     `family = "binomial"` this returns `fit_lcga(family = "binomial")`'s.
-#'   * `"all"` — every growth factor, including a quadratic or higher term.
+#'   * `"intercept_slope"` (default): the intercept and the linear slope, the
+#'     standard growth mixture model. Cases in a class differ in where they
+#'     start and in how fast they change.
+#'   * `"intercept"`: the intercept only. Cases start at different levels but
+#'     change in parallel.
+#'   * `"none"`: no within-class variation, which is latent class growth
+#'     analysis, the same fit [`fit_lcga()`] returns.
+#'   * `"all"`: every growth factor, including a quadratic or higher term.
 #'
 #'   With several outcomes a keyword applies to each outcome's curve. Or name
 #'   the random growth factors one by one, as
-#'   `c("intercept_DEP", "linear_DEP", "intercept_ANX")`: a factor left out
-#'   has no variance and no covariances, so every case in a class shares it,
-#'   which is how a slope that does not vary is written.
-#' @param psi How the growth-factor covariance \eqn{\Psi} may differ across
-#'   classes: held `"equal"` (the default); class-specific `"variances"` with
-#'   the covariances between growth factors held equal; or estimated `"free"`ly
-#'   in each class. `"variances"` sits between the other two, and with a single
-#'   random effect it is the same model as `"free"`.
-#'
-#'   \eqn{\Psi} is estimated without bounds. The likelihood depends on it only
-#'   through each class's covariance of the repeated measures,
-#'   \eqn{\Sigma_k = \Lambda \Psi_k \Lambda' + \Theta_k}, so the maximum can lie
-#'   at a \eqn{\Psi} with a negative variance or a correlation beyond
-#'   \eqn{\pm 1} while every \eqn{\Sigma_k} remains positive definite. Such a fit
-#'   is reported as estimated, with every parameter counted, and a warning
-#'   names the class and the value; its log-likelihood and BIC are valid, but
-#'   the value itself is not a variance or a correlation. Under `"equal"` or
-#'   `"variances"` it usually means the classes' covariances differ (try
-#'   `"free"`); under `"free"`, that a variance is truly zero.
-#'   Equality is the better default in practice as well as by convention: it is
-#'   what BIC typically selects, and a class-specific \eqn{\Psi} is
-#'   where growth mixture models most often produce a negative variance.
-#'
-#'   It is not free, though, and the cost runs the other way. Simulation work
-#'   reported by Lee et al. (2023, p. 651) finds that equality restrictions on
-#'   the growth-factor variances and covariances "could result in the
-#'   over-extraction of latent classes and biased parameter estimates" — the
-#'   within-class heterogeneity the constraint refuses to let differ between
-#'   classes has to go somewhere, and an extra class is where it goes. So
-#'   `psi = "equal"` buys stability and bounds the likelihood, and it can buy an
-#'   extra class that is an artefact of the constraint. Where the number of
-#'   classes is itself the finding, fit both and report which was used.
-#'
-#'   This pulls against the collapsed-variance warning, which fires more often
-#'   under `psi = "free"`. That is not a contradiction: they are the two sides
-#'   of one trade-off between a model flexible enough to be realistic and one
-#'   constrained enough to be estimable.
-#' @param residual Whether the residual variances are `"occasion"`-specific (the
-#'   default) or `"constant"` across occasions.
-#' @param residual_equal Logical. Hold the residual variances equal across
-#'   classes (the conventional default).
-#'
-#'   Under the default priors (`bayes_constants`, see [fit_mixture()]) a
-#'   single outcome's covariance over the occasions carries the variance
-#'   prior: each class gains `variances / K` pseudo-cases, each occasion
-#'   centred on that occasion's own observed variance (the penalty of Chen,
-#'   Tan and Zhang, 2008, as on [fit_mixture()]'s continuous items, applied
-#'   to the whole covariance the growth factors and residuals imply). It
-#'   keeps a class's covariance from collapsing onto its few cases. With
-#'   `bayes_constants = list(variances = 0)` the fit is plain ML.
+#'   `c("intercept_DEP", "linear_DEP", "intercept_ANX")`; a factor left out
+#'   has no variance, so every case in a class shares it.
+#' @param psi How the growth-factor covariance \eqn{\Psi}{Psi} may differ
+#'   across classes: `"equal"` (the default), `"variances"` (class-specific
+#'   variances, shared covariances) or `"free"`. See "Equal or class-specific
+#'   covariances".
+#' @param residual Whether the residual variances are `"occasion"`-specific
+#'   (the default) or `"constant"` across occasions.
+#' @param residual_equal Hold the residual variances equal across classes
+#'   (`TRUE`, the conventional default). See also "The variance prior".
 #' @param residual_covariances Residual covariances to estimate: `NULL` (the
-#'   default) for none; `"occasion"` for every
-#'   pair of outcomes measured at the same occasion; a pair of data columns,
-#'   as `c("DEP@T3", "DEP@T4")` or `"DEP@T3 with DEP@T4"`, for one cell, such
-#'   as an outcome's residuals at two adjacent occasions; or a list of these.
-#'   Columns are named `"<outcome>@<occasion>"`, as `colnames(fit$data)` shows
-#'   them. Needs `residual = "occasion"`. The likelihood depends on the
-#'   residual covariance only through each class's covariance of the repeated
-#'   measures, which the fit keeps positive definite; if the residual
-#'   covariance itself is not, a warning says so.
-#' @param covariances_equal Logical or `NULL`. Hold the residual covariances
-#'   named by `residual_covariances` equal across classes (`TRUE`) or let each
-#'   class have its own (`FALSE`). `NULL`, the default, follows
-#'   `residual_equal`, so the residual variances and covariances are shared or
-#'   class-specific together; set it to share one and not the other.
-#' @param time_scores Numeric values of time used in the polynomial, one per
-#'   occasion. Defaults to `0, 1, ..., times - 1`, which makes the intercept
-#'   growth factor the level at the first occasion. Supply the actual
-#'   measurement times when the occasions are unequally spaced.
+#'   default) for none; `"occasion"` for every pair of outcomes measured at
+#'   the same occasion; one pair of data columns, as `c("DEP@T3", "DEP@T4")`
+#'   or `"DEP@T3 with DEP@T4"`; or a list of these. Columns are named
+#'   `"<outcome>@<occasion>"`, as `colnames(fit$data)` shows them. Needs
+#'   `residual = "occasion"`. If the estimated residual covariance is not
+#'   positive definite (the fit only needs each class's total covariance to
+#'   be), a warning says so.
+#' @param covariances_equal Hold the residual covariances named by
+#'   `residual_covariances` equal across classes (`TRUE`) or not (`FALSE`).
+#'   `NULL`, the default, follows `residual_equal`.
+#' @param time_scores The value of time at each occasion. Defaults to
+#'   `0, 1, ..., times - 1`, which makes the intercept the level at the first
+#'   occasion. Give the actual measurement times when the occasions are
+#'   unequally spaced.
 #' @param layout For wide input with a three-dimensional array or several
-#'   columns per occasion, whether columns run `"time_major"` or `"item_major"`.
-#' @param id,time For long input, the case and occasion identifiers, given
-#'   either as column names or as vectors.
+#'   columns per occasion, whether columns run `"time_major"` (every outcome
+#'   at occasion 1, then at occasion 2, ...) or `"item_major"`.
+#' @param id,time For long input, the case and occasion identifiers, as
+#'   column names or vectors.
 #' @param item For long input, the column holding the outcome.
 #' @param time_labels Optional display labels for the occasions.
-#' @param predictors Optional predictors of class membership (`c ON x`), passed
-#'   to [`fit_mixture()`]'s three-step machinery.
-#' @param growth_predictors Optional covariates regressing the growth factors
-#'   themselves (`i s ON x`): a vector, matrix or data frame with one row per
-#'   case, factors dummy-coded. These enter the measurement model rather than
-#'   the structural one, so they are estimated jointly with the trajectories in
-#'   a single pass regardless of `n_steps`. They must be complete: a case
-#'   missing a covariate has no model-implied mean, and unlike a missing
-#'   occasion there is nothing here to integrate it out, so remove or impute
-#'   those cases first.
-#' @param growth_predictors_equal Logical. Hold the growth-factor regressions
-#'   equal across classes (the conventional default). Set `FALSE` to let each class have its
-#'   own, which asks whether a covariate matters differently in different
-#'   trajectory groups.
-#' @param fix Optional data frame of parameters to hold at a given value or
-#'   equal to each other, one row per parameter, in the names
-#'   [`growth_estimates()`] prints: columns `parameter`, `item`, `class`, and
-#'   `value` or `label`.
-#'
-#'   `"growth_mean"` rows name a growth factor (`item = "linear"`) in a class;
-#'   `"residual_variance"` rows name an occasion as printed (`"T3"`, or the
-#'   column with several outcomes). Either takes a `value` (fixed there) or
-#'   a `label`: rows sharing a label are one parameter, so two rows labelled
-#'   `"s"` for classes 1 and 2 give those classes one slope mean, and
-#'   residual variances labelled alike are equal across those occasions. A
-#'   row with `class` missing (or no `class` column) stands for every class.
-#'   While the residual variances are shared by the classes
-#'   (`residual_equal = TRUE`) their rows name no class. These rows keep the
-#'   classes in the numbering the table gives them rather than ordering them
-#'   by size, need `residual = "occasion"` for residual variances, and are not
-#'   available with `growth_predictors` or `family = "binomial"`.
-#'
-#'   `"growth_variance"` and `"growth_covariance"` rows (a growth factor, or
-#'   a pair such as `"intercept with linear"`) take a `value` in a class.
-#'   Fixing every variance of one class at zero
-#'   makes it a class with no variation around its own trajectory beside
-#'   classes that have some (a partially constrained growth mixture); a
-#'   variance fixed at zero needs its covariances fixed at zero too. Elements
-#'   not fixed follow `psi`, so under `"equal"` a free element is shared by the
-#'   classes where it is free. Classes are numbered by size after fitting, as
-#'   always, and the fixed values move with their class; `fit$growth$fix`
-#'   shows where they ended. Fixed values have no standard error, and
-#'   [`blrt()`] refuses such a fit.
-#' @param second_order `NULL` (the default) for a growth model of the
-#'   outcomes themselves, or, with several outcomes measured at the same
-#'   occasions, a second-order growth mixture:
-#'   * `"curve_of_factors"`: a factor at each occasion, measured by the
-#'     outcomes, and the classes' growth in those factors. The first outcome
-#'     sets the factor's scale (loading 1, intercept 0); every other
-#'     outcome's loading and intercept are the same at every occasion, so the
-#'     factor means the same thing at each one. Each occasion factor has its
-#'     own residual variance.
-#'   * `"factor_of_curves"`: a growth curve for each outcome, and growth
-#'     factors the outcomes share. Each outcome's intercept and slope load on
-#'     the shared intercept and slope with one loading per outcome (1 for the
-#'     first), have their own intercepts (0 for the first outcome) and covary
-#'     with each other within the outcome.
-#'
-#'   The shared growth factors' means differ by class; `psi` says how their
-#'   covariance is held across classes (`"variances"` frees only the
-#'   variances by class), and `random_effects` which of them vary within a
-#'   class (`"none"` gives the latent class growth version). Everything else
-#'   is shared by the classes. `residual_covariances` frees residual
-#'   covariances between the data's columns as usual. Class predictors work
-#'   as for any growth mixture: `predictors` with `n_steps = 1` in one step,
-#'   or [add_covariates()] and [add_outcome()] on the fitted model in three.
-#'
-#'   With `"curve_of_factors"`, `constraints` (passed on through `...`)
-#'   regroups single cells: a data frame with one row per cell, columns
-#'   `parameter` (`"intercept"`, `"loading"` or `"variance"`, the residual
-#'   variance), `item` (a column of the data, such as `"ANX@T1"`), and either
-#'   `value` (the cell is fixed there) or `label`. A labelled cell leaves its
-#'   default group (its outcome's one intercept or loading, or its column's
-#'   own variance) and joins the cells with the same label: one labelled row
-#'   frees a single occasion's intercept (partial invariance), three rows
-#'   with one label hold three residual variances equal. The rows name no
-#'   class, since these parameters are shared by every class; cells that were
-#'   regrouped are then reported at every occasion.
-#'
-#'   With `"factor_of_curves"`, `constraints` takes `"variance"` rows as
-#'   above, and `"factor_covariance"` rows naming an outcome (such as
-#'   `item = "ANX"`) with `value = 0`: that outcome's own intercept and slope
-#'   then covary only through the shared growth factors, the model with no
-#'   pairwise covariance among each outcome's growth factors.
-#'
-#'   Not available yet with
-#'   `growth_predictors`, `fix`, `residual_equal = FALSE`,
-#'   `residual = "constant"` or `family = "binomial"`. See Hancock, Kuo and
-#'   Lawrence (2001) and Wickrama, Lee, O'Neal and Lorenz (2022, ch. 9).
-#' @param family Required. Distribution of the outcome given class and random
-#'   effects: `"gaussian"` for a continuous outcome, `"binomial"` for a
-#'   binary one in `{0, 1}`, modelled on the logit scale (see Details). There
-#'   is no default: the outcome's distribution is the model's most
-#'   consequential choice.
-#'   `residual` and `residual_equal` apply to the continuous outcome only.
-#'   With a binary outcome `growth_predictors` shift each case's log-odds
-#'   trajectory by \eqn{\Lambda \Gamma_k x_i} and need random effects, and
-#'   `fix` can hold a growth-factor variance at zero (with its covariances),
-#'   the intercept's variance at any value and its covariances, under
-#'   `psi = "equal"` or `"free"`.
-#' @param n_quadrature `family = "binomial"` only: the density of the
-#'   Gauss-Hermite rule over the random effects. With one random effect it is
-#'   the number of nodes. With two or more, the rule is laid along each
-#'   class's principal axes of the random effects, and each axis gets
-#'   `2 * n_quadrature / 3` nodes per unit of the log-odds standard deviation
-#'   it carries (at least `n_quadrature / 10`), scaled down where needed to
-#'   keep within `n_quadrature^q` nodes for q random effects. A nearly
-#'   singular growth-factor covariance, wide along one axis and narrow along
-#'   the other, then gets its nodes where the likelihood needs them. The
-#'   default, 30, puts the log-likelihood within about 0.003 of its limit at
-#'   growth-factor variances up to 6 on the logit scale, and usually within
-#'   0.0005. Every
-#'   fit is rescored at `n_quadrature + 10` (`fit$growth$quadrature_check`),
-#'   and a warning says so when the two differ by more than 0.01, which
-#'   happens when a variance is much wider than that; refit with a larger
-#'   `n_quadrature` then.
+#' @param predictors Optional predictors of class membership, as in
+#'   [`fit_mixture()`].
+#' @param growth_predictors Optional covariates on the growth factors
+#'   themselves, a vector, matrix or data frame with one row per case. They
+#'   are estimated together with the trajectories whatever `n_steps` says,
+#'   and must be complete: remove or impute cases missing a covariate first.
+#'   See "Covariates on the growth factors".
+#' @param growth_predictors_equal Hold the growth-factor regressions equal
+#'   across classes (`TRUE`, the conventional default). `FALSE` asks whether a
+#'   covariate matters differently in different trajectory groups.
+#' @param fix Optional data frame of parameters to hold at a value or equal
+#'   to each other, one row per parameter, in the names
+#'   [`growth_estimates()`] prints. See "Fixing and tying parameters".
+#' @param second_order `NULL` (the default), or, with several outcomes
+#'   measured at the same occasions, `"curve_of_factors"` (growth in a
+#'   factor the outcomes measure at each occasion) or `"factor_of_curves"`
+#'   (growth factors the outcomes' own curves share). See "Second-order
+#'   growth".
+#' @param family Required: `"gaussian"` for a continuous outcome,
+#'   `"binomial"` for a 0/1 outcome modelled on the logit scale (see "A
+#'   binary outcome"). There is no default, because the outcome's
+#'   distribution is the model's most consequential choice.
+#' @param n_quadrature `family = "binomial"` only: how many quadrature nodes
+#'   to use over the random effects (default 30). Raise it when the fit warns
+#'   that the check at `n_quadrature + 10` differs. See "A binary outcome".
 #' @param ... Further arguments passed to [`fit_mixture()`], such as `outcome`
 #'   and its companions, `n_init`, `random_state`, `weights`, `strata` or
 #'   `cluster`.
 #' @param indicator Old name of `indicators`; still accepted.
-#'
 #' @return An object of class `c("gmm", "mixture_model")`. In addition to the
 #'   usual fields it carries `$growth`, holding the design matrix, time scores,
 #'   the per-class growth-factor means, the fitted class trajectories, the
@@ -638,6 +627,9 @@
 #' mixture models: Implications for overextraction of latent trajectory
 #' classes. \emph{Psychological Methods}, \emph{8}(3), 338-363.
 #' \doi{10.1037/1082-989X.8.3.338}
+#'
+#' Chen, J., Tan, X., & Zhang, R. (2008). Inference for normal mixtures in mean
+#' and variance. \emph{Statistica Sinica}, \emph{18}(2), 443-465.
 #'
 #' Day, N. E. (1969). Estimating the components of a mixture of normal
 #' distributions. *Biometrika*, *56*(3), 463-474.
